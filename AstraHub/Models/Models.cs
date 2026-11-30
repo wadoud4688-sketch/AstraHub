@@ -1,0 +1,413 @@
+﻿using System.ComponentModel;
+using System.Runtime.CompilerServices;
+using System.Text.Json.Serialization;
+
+namespace AstraHub.Models;
+
+public class Observable : INotifyPropertyChanged
+{
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    protected bool Set<T>(ref T field, T value, [CallerMemberName] string? name = null)
+    {
+        if (EqualityComparer<T>.Default.Equals(field, value)) return false;
+        field = value;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+        return true;
+    }
+
+    protected void Raise(string name) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+}
+
+public enum GameSource { Steam, Dossier, Manuel }
+public enum GamePriority { Normal, AboveNormal, High }
+
+/// <summary>Réglages propres à un jeu.</summary>
+public class GameSettings
+{
+    public GamePriority Priority { get; set; } = GamePriority.Normal;
+    public string LaunchArgs { get; set; } = "";
+    /// <summary>Masque d'affinité CPU (bit n = cœur logique n). 0 = tous les cœurs.</summary>
+    public ulong AffinityMask { get; set; }
+    public bool BoostOnLaunch { get; set; }
+    public bool FreeRamBeforeLaunch { get; set; }
+    public bool RunAsAdmin { get; set; }
+}
+
+public class Game : Observable
+{
+    private string _name = "";
+    private string _coverPath = "";
+    private bool _coverIsIcon;
+    private bool _isRunning;
+    private bool _hidden;
+    private DateTime _lastPlayed;
+
+    public string Id { get; set; } = "";
+    public string Name { get => _name; set => Set(ref _name, value); }
+    public GameSource Source { get; set; }
+    public string InstallDir { get; set; } = "";
+    public string ExePath { get; set; } = "";
+    /// <summary>Exécutables du jeu détectés (utilisés pour la préférence GPU du boost).</summary>
+    public List<string> Executables { get; set; } = new();
+    public string SteamAppId { get; set; } = "";
+    public string CoverPath { get => _coverPath; set => Set(ref _coverPath, value); }
+    public bool CoverIsIcon { get => _coverIsIcon; set => Set(ref _coverIsIcon, value); }
+    public bool CustomCover { get; set; }
+    public bool CustomExe { get; set; }
+    public bool CustomName { get; set; }
+    public bool Hidden { get => _hidden; set => Set(ref _hidden, value); }
+    public DateTime LastPlayed { get => _lastPlayed; set => Set(ref _lastPlayed, value); }
+    public GameSettings Settings { get; set; } = new();
+    /// <summary>Jeu d'émulateur en cours de lancement (jeu provisoire créé par le lanceur).</summary>
+    [JsonIgnore] public string RomPath { get; set; } = "";
+
+    [JsonIgnore] public bool IsRunning { get => _isRunning; set { if (Set(ref _isRunning, value)) Raise(nameof(StatusText)); } }
+    [JsonIgnore] public string SourceLabel => Source switch { GameSource.Steam => "STEAM", GameSource.Dossier => "DOSSIER", _ => "MANUEL" };
+    [JsonIgnore] public string StatusText => IsRunning ? "En cours" : "";
+}
+
+/// <summary>Élément nommé activable (service, application, etc.).</summary>
+public class NamedToggle : Observable
+{
+    private bool _enabled;
+    private string _info = "";
+    public string Name { get; set; } = "";
+    public bool Enabled { get => _enabled; set => Set(ref _enabled, value); }
+    [JsonIgnore] public string Info { get => _info; set => Set(ref _info, value); }
+}
+
+public class BoostOptions
+{
+    /// <summary>Pendant une partie : jeu en priorité haute, jamais bridé par l'économie d'énergie.</summary>
+    public bool GameFocus { get; set; } = true;
+    /// <summary>Pendant une partie : applications de fond en priorité basse et mode efficacité.</summary>
+    public bool BackgroundEco { get; set; } = true;
+    /// <summary>Pendant une partie : liste de mémoire en attente vidée quand la mémoire libre devient basse.</summary>
+    public bool StandbyPurge { get; set; } = true;
+    public bool PowerPlan { get; set; } = true;
+    public bool GameMode { get; set; } = true;
+    public bool DisableGameDvr { get; set; } = true;
+    public bool GpuPreference { get; set; } = true;
+    public bool FreeRam { get; set; } = true;
+    public bool StopServices { get; set; } = true;
+    public bool CloseApps { get; set; } = true;
+    public bool RelaunchApps { get; set; } = true;
+    /// <summary>Le Super Boost reste actif quand AstraHub est fermé, et reprend à son prochain démarrage.</summary>
+    public bool KeepAfterExit { get; set; } = true;
+    public List<NamedToggle> Services { get; set; } = new();
+    public List<NamedToggle> Apps { get; set; } = new();
+}
+
+/// <summary>Liste de domaines publicitaires (fichier texte dans %LOCALAPPDATA%\AstraHub\adblock).</summary>
+public class BlockList : Observable
+{
+    private bool _enabled = true;
+    private int _count;
+    public string Name { get; set; } = "";
+    public string File { get; set; } = "";
+    public string SourceUrl { get; set; } = "";
+    public bool BuiltIn { get; set; }
+    public bool Enabled { get => _enabled; set => Set(ref _enabled, value); }
+    public int Count { get => _count; set { if (Set(ref _count, value)) Raise(nameof(CountText)); } }
+    [JsonIgnore] public string CountText => $"{Count:N0} domaines";
+}
+
+/// <summary>Règle du gardien de fenêtres : ferme les fenêtres correspondant au processus et/ou au titre.</summary>
+public class PopupRule : Observable
+{
+    private bool _enabled = true;
+    public string Process { get; set; } = "";
+    public string TitleContains { get; set; } = "";
+    public bool Enabled { get => _enabled; set => Set(ref _enabled, value); }
+    [JsonIgnore]
+    public string Summary =>
+        (string.IsNullOrWhiteSpace(Process) ? "Tout processus" : Process) +
+        (string.IsNullOrWhiteSpace(TitleContains) ? "  ·  tout titre" : $"  ·  titre contenant « {TitleContains} »");
+}
+
+public class SecurityOptions
+{
+    public List<BlockList> Lists { get; set; } = new();
+    public bool GuardEnabled { get; set; }
+    public List<PopupRule> Rules { get; set; } = new();
+}
+
+/// <summary>Réglages d'image d'un profil. Les valeurs neutres ne modifient rien.</summary>
+public class PictureValues
+{
+    public int Backlight { get; set; } = -1;        // luminosité du moniteur en % (DDC/CI) ; -1 = ne pas y toucher
+    public int Brightness { get; set; }             // -50..50
+    public int Contrast { get; set; } = 100;        // 50..150
+    public int Gamma { get; set; } = 100;           // 60..160 ; au-dessus de 100 : tons moyens plus sombres
+    public int Shadows { get; set; }                // 0..100 : éclaircit les zones sombres sans toucher au noir
+    public int Temperature { get; set; } = 6500;    // 4000..10000 K
+    public int Saturation { get; set; } = 100;      // 0..200 (pilote AMD)
+    public int Hue { get; set; }                    // -30..30 (pilote AMD)
+    public int Hdr { get; set; }                    // 0 = inchangé, 1 = activé, 2 = désactivé
+
+    public PictureValues Clone() => (PictureValues)MemberwiseClone();
+
+    [JsonIgnore]
+    public bool IsNeutral => Backlight < 0 && Brightness == 0 && Contrast == 100 && Gamma == 100 && Shadows == 0
+        && Temperature == 6500 && Saturation == 100 && Hue == 0 && Hdr == 0;
+}
+
+/// <summary>Surveillance de la consommation : alimentation du PC et prix de l'électricité.</summary>
+public class PowerOptions
+{
+    /// <summary>Puissance de l'alimentation (W) ; 0 : non renseignée.</summary>
+    public int PsuWatts { get; set; }
+    /// <summary>Certification 80 PLUS : standard, bronze, silver, gold, platinum, titanium.</summary>
+    public string Rating { get; set; } = "gold";
+    /// <summary>Prix du kWh (€).</summary>
+    public double PricePerKwh { get; set; } = 0.20;
+}
+
+/// <summary>Sauvegardes des jeux : copie automatique, dossier des archives, choix par jeu.</summary>
+public class SavesOptions
+{
+    /// <summary>Copie après chaque partie (archive ajoutée seulement si quelque chose a changé).</summary>
+    public bool Auto { get; set; } = true;
+    /// <summary>Dossier des archives ; vide : Documents\AstraHub\Sauvegardes.</summary>
+    public string Folder { get; set; } = "";
+    /// <summary>Versions gardées par jeu.</summary>
+    public int Keep { get; set; } = 10;
+    /// <summary>Au-delà, un jeu n'est pas copié (Mo).</summary>
+    public int MaxMb { get; set; } = 2048;
+    /// <summary>Liste publique des emplacements (téléchargée).</summary>
+    public bool UseList { get; set; } = true;
+    /// <summary>Dossiers choisis par l'utilisateur (clé du jeu → dossiers).</summary>
+    public Dictionary<string, List<string>> Custom { get; set; } = new();
+    /// <summary>Jeux exclus de la copie automatique.</summary>
+    public List<string> Excluded { get; set; } = new();
+}
+
+/// <summary>Onglet Dyson : catégories cochées par l'utilisateur et critères des fichiers oubliés.</summary>
+public class DysonOptions
+{
+    public bool Deep { get; set; }
+    public Dictionary<string, bool> Checked { get; set; } = new();
+    public int Months { get; set; } = 6;
+    public int MinMb { get; set; } = 50;
+}
+
+public class PictureOptions
+{
+    public string Active { get; set; } = "defaut";
+    /// <summary>Profils retouchés par l'utilisateur (identifiant du profil → valeurs).</summary>
+    public Dictionary<string, PictureValues> Custom { get; set; } = new();
+    /// <summary>Le profil d'image reste appliqué après la fermeture d'AstraHub et revient à chaque démarrage.</summary>
+    public bool KeepAfterExit { get; set; } = true;
+    public bool UseBacklight { get; set; } = true;
+    public bool KeepApplied { get; set; } = true;
+    public bool FpsOnGameLaunch { get; set; }
+}
+
+public class LatencyOptions
+{
+    /// <summary>Pendant la partie : jeu prioritaire et jamais bridé, applications de fond en retrait.</summary>
+    public bool GameFocus { get; set; } = true;
+    /// <summary>Pendant la partie : minuteur de Windows à 0,5 ms (autorisation globale sur Windows 11, après redémarrage).</summary>
+    public bool TimerResolution { get; set; } = true;
+    /// <summary>Souris, clavier et manettes USB jamais mis en veille sélective.</summary>
+    public bool UsbAwake { get; set; } = true;
+    /// <summary>Algorithme de Nagle désactivé (jeux en ligne qui passent par TCP).</summary>
+    public bool NagleOff { get; set; } = true;
+    /// <summary>Mode hardcore : processeur jamais en veille pendant les parties (consommation et chaleur élevées).</summary>
+    public bool HardcoreNoIdle { get; set; }
+    public bool FreeSyncOff { get; set; } = true;
+    public bool VsrOff { get; set; } = true;
+    public bool AntiLagOn { get; set; } = true;
+    public bool VSyncOff { get; set; } = true;
+    public bool EnhancedSyncOff { get; set; } = true;
+    public bool ChillOff { get; set; } = true;
+    public bool WindowsVrrOff { get; set; } = true;
+    public bool WindowedOptimizations { get; set; } = true;
+    public bool Multimedia { get; set; } = true;
+    public bool MaxRefresh { get; set; } = true;
+    public bool MouseAccelOff { get; set; }
+}
+
+/// <summary>Émulateur géré par l'onglet Émulateurs.</summary>
+public class Emulator : Observable
+{
+    private int _romCount = -1;
+    public string Id { get; set; } = Guid.NewGuid().ToString("N")[..10];
+    public string Name { get; set; } = "";
+    public string Platform { get; set; } = "";
+    public string ExePath { get; set; } = "";
+    /// <summary>Arguments de lancement ; {rom} = chemin du jeu, {romname} = nom sans extension, {romdir} = son dossier, {emudir} = dossier de l'émulateur.</summary>
+    public string Args { get; set; } = "\"{rom}\"";
+    /// <summary>Extensions des jeux, séparées par des espaces (« .iso .chd »).</summary>
+    public string Extensions { get; set; } = "";
+    public string Family { get; set; } = "";
+    public string IconPath { get; set; } = "";
+    public List<string> RomFolders { get; set; } = new();
+    public bool BoostOnLaunch { get; set; }
+
+    [JsonIgnore] public int RomCount { get => _romCount; set { if (Set(ref _romCount, value)) Raise(nameof(Summary)); } }
+    [JsonIgnore] public string Summary => Platform + (RomCount < 0 ? "" : RomCount == 0 ? "  ·  aucun jeu" : $"  ·  {RomCount} jeu{(RomCount > 1 ? "x" : "")}");
+    [JsonIgnore] public bool Exists => File.Exists(ExePath);
+    public void Refresh() { Raise(nameof(Name)); Raise(nameof(Summary)); Raise(nameof(IconPath)); }
+}
+
+/// <summary>Bibliothèque des émulateurs : choix automatique de l'émulateur, réglages optimisés, résultats des parties.</summary>
+public class EmuOptions
+{
+    /// <summary>Chaque jeu se lance avec le meilleur émulateur disponible.</summary>
+    public bool AutoBest { get; set; } = true;
+    /// <summary>Réglages optimisés pour ce PC écrits dans les réglages propres à chaque jeu de l'émulateur.</summary>
+    public bool Optimize { get; set; }
+    /// <summary>AstraHub repère seul les nouveaux émulateurs, dossiers et jeux, et prépare leur jaquette.</summary>
+    public bool AutoManage { get; set; } = true;
+    /// <summary>Jeux déjà vus (pour annoncer seulement les nouveaux).</summary>
+    public List<string> KnownGames { get; set; } = new();
+    public bool KnownInitialized { get; set; }
+    /// <summary>Résultats par jeu et par émulateur (clé du jeu|identifiant de l'émulateur).</summary>
+    public Dictionary<string, EmuTrack> Tracks { get; set; } = new();
+}
+
+public class EmuTrack
+{
+    /// <summary>Parties d'au moins 5 minutes.</summary>
+    public int Ok { get; set; }
+    /// <summary>Lancements ratés : émulateur jamais apparu, ou fermé en moins d'une minute.</summary>
+    public int Fail { get; set; }
+    public double Minutes { get; set; }
+    public DateTime Last { get; set; }
+}
+
+public class RomPlay
+{
+    public string EmulatorId { get; set; } = "";
+    public string RomPath { get; set; } = "";
+    public DateTime Last { get; set; }
+}
+
+/// <summary>Réglages sonores d'un thème : dix bandes d'égalisation (dB), préampli, mode de son spatial.</summary>
+public class AudioValues
+{
+    public double[] Bands { get; set; } = new double[10];
+    public double Preamp { get; set; }
+    /// <summary>« keep » : format d'origine ; « off » : désactivé ; « auto » : meilleur format accepté ; sinon identifiant du format.</summary>
+    public string Spatial { get; set; } = "keep";
+    /// <summary>Intensité de la signature sonore du thème, en % (0 = sans, 100 = prévue, 150 = renforcée).</summary>
+    public int Intensity { get; set; } = 100;
+    public AudioValues Clone() => new() { Bands = (double[])Bands.Clone(), Preamp = Preamp, Spatial = Spatial, Intensity = Intensity };
+}
+
+public class AudioOptions
+{
+    public string Active { get; set; } = "defaut";
+    public Dictionary<string, AudioValues> Custom { get; set; } = new();
+    /// <summary>Format de son spatial trouvé avant le premier changement fait par AstraHub.</summary>
+    public string? OriginalSpatial { get; set; }
+    /// <summary>Version des courbes des thèmes. Passage à la 2 : les anciennes retouches des thèmes Musique, Jeux et
+    /// Film reposaient sur les anciennes courbes, trop douces ; elles sont remises à zéro une fois.</summary>
+    public int CurveVersion { get; set; }
+
+    public void Upgrade()
+    {
+        if (CurveVersion >= 2) return;
+        foreach (string id in new[] { "musique", "jeux", "film" }) Custom.Remove(id);
+        CurveVersion = 2;
+    }
+}
+
+public class DriverOptions
+{
+    /// <summary>Installation automatique des mises à jour de pilotes stables. Désactivée par défaut.</summary>
+    public bool AutoInstall { get; set; }
+    public DateTime LastAutoCheck { get; set; }
+}
+
+public class AppSettings
+{
+    public AudioOptions Audio { get; set; } = new();
+    public DriverOptions Drivers { get; set; } = new();
+    public string Theme { get; set; } = "nebuleuse";
+    /// <summary>La croix de la fenêtre réduit AstraHub dans la zone de notification au lieu de le quitter.</summary>
+    public bool CloseToTray { get; set; } = true;
+    /// <summary>Rappel « AstraHub reste ouvert » à la première réduction de chaque session.</summary>
+    public bool TrayHint { get; set; } = true;
+    public List<Emulator> Emulators { get; set; } = new();
+    public bool EmulatorsScanned { get; set; }
+    /// <summary>Onglet Émulateurs : « bibliotheque » (jaquettes) ou « emulateurs » (réglages).</summary>
+    public string EmulatorsMode { get; set; } = "bibliotheque";
+    /// <summary>Dernière partie de chaque jeu d'émulateur (clé du jeu → émulateur utilisé, date).</summary>
+    public Dictionary<string, RomPlay> RomPlays { get; set; } = new();
+    public EmuOptions Emu { get; set; } = new();
+    public PictureOptions Picture { get; set; } = new();
+    public DysonOptions Dyson { get; set; } = new();
+    public PowerOptions Power { get; set; } = new();
+    public SavesOptions Saves { get; set; } = new();
+    /// <summary>Journal de jeu : parties notées sur ce PC.</summary>
+    public bool Journal { get; set; } = true;
+    public LatencyOptions Latency { get; set; } = new();
+    public bool FirstRunDone { get; set; }
+    public string SteamPath { get; set; } = "";
+    public bool ScanSteam { get; set; } = true;
+    public List<string> GameFolders { get; set; } = new();
+    public bool AutoElevate { get; set; } = true;
+    public bool DownloadCovers { get; set; } = true;
+    public bool DeepClean { get; set; }
+    public List<string> RamExclusions { get; set; } = new();
+    public BoostOptions Boost { get; set; } = new();
+    public SecurityOptions Security { get; set; } = new();
+
+    /// <summary>Valeurs par défaut raisonnables au premier lancement (toutes modifiables dans l'application).</summary>
+    public void EnsureDefaults()
+    {
+        Audio.Upgrade();
+        if (Boost.Services.Count == 0)
+        {
+            Boost.Services.AddRange(new[]
+            {
+                new NamedToggle { Name = "SysMain", Enabled = true },      // préchargement (Superfetch)
+                new NamedToggle { Name = "WSearch", Enabled = true },      // indexation Windows Search
+                new NamedToggle { Name = "DiagTrack", Enabled = true },    // télémétrie
+                new NamedToggle { Name = "MapsBroker", Enabled = true },   // cartes hors connexion
+                new NamedToggle { Name = "BITS", Enabled = true },         // transferts en arrière-plan
+                new NamedToggle { Name = "wuauserv", Enabled = true },     // Windows Update (redémarre seul)
+                new NamedToggle { Name = "PcaSvc", Enabled = false },      // assistant de compatibilité
+                new NamedToggle { Name = "Spooler", Enabled = false },     // impression
+            });
+        }
+        if (Boost.Apps.Count == 0)
+        {
+            Boost.Apps.AddRange(new[]
+            {
+                new NamedToggle { Name = "OneDrive", Enabled = true },
+                new NamedToggle { Name = "PhoneExperienceHost", Enabled = true },
+                new NamedToggle { Name = "Widgets", Enabled = true },
+                new NamedToggle { Name = "ms-teams", Enabled = false },
+                new NamedToggle { Name = "Skype", Enabled = false },
+            });
+        }
+        if (FirstRunDone) return;
+        FirstRunDone = true;
+
+        // Dossier « x86 game » et emplacements de jeux courants, s'ils existent.
+        var candidates = new List<string>
+        {
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "game"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "games"),
+        };
+        foreach (var drive in DriveInfo.GetDrives())
+        {
+            try
+            {
+                if (drive.DriveType != DriveType.Fixed || !drive.IsReady) continue;
+                string label = (drive.VolumeLabel ?? "").Replace(" ", "").Replace("_", "").ToLowerInvariant();
+                if (label.Contains("x86game") || label == "games" || label == "jeux") candidates.Add(drive.RootDirectory.FullName);
+                foreach (var name in new[] { "x86 game", "x86 games", "x86game", "Games", "Jeux" })
+                    candidates.Add(Path.Combine(drive.RootDirectory.FullName, name));
+            }
+            catch { }
+        }
+        foreach (var c in candidates)
+            if (Directory.Exists(c) && !GameFolders.Contains(c, StringComparer.OrdinalIgnoreCase))
+                GameFolders.Add(c);
+    }
+}

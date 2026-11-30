@@ -1,1 +1,1045 @@
-# AstraHub
+﻿# AstraHub — centre de jeu pour Windows 10/11
+
+Bibliothèque de jeux (Steam + dossiers), lanceur avec réglages par jeu, gestionnaire de mods avec restauration,
+libérateur de RAM, Super Boost réversible, anti-pub et anti pop-up. Interface sombre en français.
+
+![Tableau de bord](docs/tableau-de-bord.png)
+
+## Pile technique
+
+**C# / WPF sur .NET 10, sans aucune dépendance externe.**
+
+- Tout ce que fait l'application passe par des API Windows natives (mémoire, services, plans d'alimentation,
+  registre, jetons de sécurité, hooks de fenêtres) : C# les appelle directement (P/Invoke), sans surcouche.
+- WPF donne une interface accélérée par le GPU, avec animations, et se compile en **un seul `.exe`**.
+- Aucune bibliothèque tierce. Depuis la 1.0.22, le projet cible le SDK Windows 10 (`net10.0-windows10.0.19041.0`) pour l'API de son
+  spatial : à la première compilation, .NET télécharge le pack de référence Microsoft correspondant.
+
+## Démarrage rapide
+
+Prérequis : le SDK .NET 10 (déjà présent sur ce PC). Sur un autre PC :
+
+```bash
+winget install Microsoft.DotNet.SDK.10
+```
+
+Lancer depuis les sources :
+
+```bash
+dotnet run --project AstraHub
+```
+
+Produire l'exécutable (`publish\AstraHub.exe`, environ 25 Mo depuis la 1.0.22, nécessite le runtime .NET 10 Desktop) :
+
+```bash
+powershell -ExecutionPolicy Bypass -File build.ps1
+```
+
+Variante autonome, sans aucun prérequis sur le PC cible (environ 70 Mo, télécharge le runtime via NuGet) :
+
+```bash
+powershell -ExecutionPolicy Bypass -File build.ps1 -SelfContained
+```
+
+Installer pour votre compte (copie dans `%LOCALAPPDATA%\Programs\AstraHub`, raccourcis menu Démarrer et Bureau) :
+
+```bash
+powershell -ExecutionPolicy Bypass -File install.ps1
+```
+
+Désinstaller :
+
+```bash
+powershell -ExecutionPolicy Bypass -File install.ps1 -Uninstall
+```
+
+Installeur classique `AstraHub-Setup.exe` (facultatif) : installez Inno Setup
+(`winget install JRSoftware.InnoSetup`), puis `iscc installer\AstraHub.iss`.
+
+## Droits administrateur (UAC)
+
+L'application demande l'élévation **au démarrage** (désactivable dans Paramètres). Si vous refusez, elle
+continue en **mode limité** et l'indique par un bandeau.
+
+| Fonction | Sans admin | Avec admin |
+|---|---|---|
+| Bibliothèque, lanceur, priorité/affinité | oui | oui |
+| Libérateur de RAM | vos processus uniquement | tous les processus non critiques + nettoyage profond |
+| Super Boost | plan d'alimentation, Mode Jeu, DVR, GPU, RAM | + arrêt temporaire des services |
+| Anti-pub (fichier hosts) | non | oui |
+| Stratégies navigateur anti pop-up | non | oui |
+| Mods d'un jeu dans `Program Files` | non | oui |
+
+Les jeux sont **toujours lancés avec vos droits normaux**, même quand AstraHub est élevé (jeton de
+l'Explorateur), sauf si vous cochez « Lancer en administrateur » pour un jeu précis.
+
+Options de ligne de commande : `--no-elevate` démarre sans demander l'élévation.
+
+## Fonctions et périmètre réel
+
+### Libérateur de RAM
+Réduit le *working set* des processus (`EmptyWorkingSet`) et affiche la RAM utilisée avant/après, mesurée
+par Windows. Jamais touchés : processus système critiques, compositeur d'écran, audio, antivirus, fenêtre
+active, jeux lancés par AstraHub et tout processus provenant d'un dossier de jeu de la bibliothèque.
+Le « nettoyage profond » purge en plus la liste de veille (cache de fichiers).
+
+**Limite honnête :** Windows gère déjà bien la mémoire. Les pages libérées sont rechargées quand les
+programmes en ont besoin ; le gain est réel juste avant de lancer un jeu gourmand, pas un gain permanent.
+
+### Bibliothèque et lanceur
+- **Steam** : chemin lu dans le registre, bibliothèques dans `libraryfolders.vdf`, jeux dans les
+  `appmanifest_*.acf`, pochettes dans le cache local de Steam (téléchargement depuis le CDN public de
+  Steam seulement si elles manquent, désactivable).
+- **Dossiers** : `C:\Program Files (x86)\game` (votre dossier « x86 game ») et `C:\Games` ont été ajoutés
+  automatiquement ; ajoutez ou retirez des dossiers et lecteurs dans Paramètres. Un sous-dossier contenant
+  un exécutable = un jeu ; un dossier contenant directement l'exécutable = un seul jeu.
+- **Par jeu** : exécutable, options de lancement, priorité, affinité CPU, Super Boost au lancement,
+  libération de RAM avant lancement, pochette et nom personnalisés.
+- Les jeux Steam sont lancés par Steam (`steam.exe -applaunch`), donc avec leur DRM et leur overlay.
+  Priorité et affinité sont appliquées aux processus du jeu dès qu'ils apparaissent.
+
+### Gestionnaire de mods
+Les mods (archive `.zip` ou dossier) sont stockés à part dans `%LOCALAPPDATA%\AstraHub\mods`, puis copiés
+dans le jeu à l'activation. Chaque fichier d'origine écrasé est **sauvegardé avant**, et remis en place à la
+désactivation. « Restaurer l'état d'origine » désactive tout et remet tous les fichiers. L'ordre de la liste
+règle les conflits (le dernier l'emporte). Les `.7z` et `.rar` doivent être extraits au préalable.
+
+### Super Boost
+Applique, puis **annule intégralement** : plan d'alimentation hautes performances (laissé tel quel si vous
+êtes déjà sur un plan de type performances), Mode Jeu, coupure de l'enregistrement en arrière-plan,
+préférence GPU hautes performances pour les exécutables de vos jeux, arrêt temporaire de services
+(liste modifiable), fermeture d'applications d'arrière-plan (liste modifiable), libération de RAM.
+
+Sécurité : chaque valeur d'origine est écrite dans `boost_state.json` **avant** d'être modifiée. La
+restauration a lieu à la désactivation, à la fermeture du jeu (si le boost a été activé par le lancement),
+à la fermeture d'AstraHub, à la fermeture de session, et au démarrage suivant après un plantage.
+Le type de démarrage des services n'est jamais modifié.
+
+### Anti-pub
+Filtrage DNS local : les domaines des listes actives sont redirigés vers `0.0.0.0` dans un bloc balisé du
+fichier `hosts`. Le reste du fichier n'est pas touché ; une copie octet pour octet du fichier sans ce bloc
+est gardée dans `%LOCALAPPDATA%\AstraHub\adblock\hosts.origine.bak` (rafraîchie à chaque activation). À la
+désactivation, si vous n'avez rien modifié d'autre entre-temps, `hosts` est remis à l'octet près. Liste de
+base de 190 hôtes, liste personnalisée, liste blanche, import par fichier ou par URL.
+
+- **Bloque** : ces domaines, pour tout le système (navigateurs, jeux, applications).
+- **Ne bloque pas** : les pubs servies depuis le même domaine que le contenu (YouTube, Twitch…), les
+  sous-domaines non listés (pas de jokers dans `hosts`), les navigateurs dont le « DNS sécurisé »
+  (DNS-over-HTTPS) est activé.
+
+### Anti pop-up
+Trois protections indépendantes :
+1. **Windows** : désactive suggestions, astuces et promotions (14 réglages du compte courant, sauvegardés).
+2. **Sites web** : stratégie Chrome/Edge/Brave/Firefox qui bloque les pop-ups et refuse d'office les demandes
+   de notifications. Le navigateur affiche alors « Géré par votre organisation ».
+3. **Gardien de fenêtres** : ferme, dès leur apparition, les fenêtres qui correspondent à vos règles
+   (processus et/ou texte du titre). Actif tant qu'AstraHub est ouvert, même réduit.
+
+Il ne « devine » pas ce qui est indésirable et ne remplace pas un antivirus.
+
+### Dolby Vision (profils d'image) — version 1.01
+Cinq profils appliqués à l'écran en un clic : **Défaut**, **Film**, **Shopping**, **Lecture**, **FPS**. Huit
+curseurs pour retoucher chaque profil ; l'image suit en direct et le profil garde vos valeurs
+(« Réinitialiser ce profil » revient aux valeurs prévues).
+
+Ce n'est **pas** le format HDR Dolby Vision : celui-ci dépend de l'écran et du contenu, aucune application ne
+peut l'ajouter. L'onglet applique de vrais réglages d'image, par quatre moyens :
+
+| Réglage | Moyen | Condition |
+|---|---|---|
+| Luminosité de l'image, contraste, gamma, zones sombres, température | table gamma de Windows | toute carte graphique |
+| Saturation, nuance | pilote AMD (ADLX, `amdadlx64.dll`) | carte et pilote AMD Radeon |
+| Luminosité du moniteur | DDC/CI | écran compatible ; souvent verrouillée par l'écran en HDR |
+| HDR de Windows (activer / couper) | API d'affichage de Windows | écran HDR |
+
+- L'état d'origine (table gamma, saturation, nuance, luminosité, HDR) est écrit dans `picture_state.json`
+  avant la première modification ; il est rétabli à la fermeture d'AstraHub (option), au profil Défaut, et
+  au démarrage suivant après un plantage.
+- La table est composée avec la table d'origine : un étalonnage existant est conservé.
+- Windows refuse une table trop éloignée de la normale (tous les curseurs au plus sombre, par exemple) :
+  AstraHub l'indique et garde l'image précédente.
+- Windows réinitialise parfois la table (veille, changement de mode) : l'option « Maintenir le profil » la
+  repose. Un jeu en plein écran exclusif peut imposer sa propre table.
+- Option : profil FPS automatique quand un jeu est lancé depuis AstraHub, retour au profil précédent ensuite.
+
+### Latency (latence minimale) — version 1.01
+Un interrupteur, onze réglages au choix. Contrairement au Super Boost, le mode **reste en place après la
+fermeture d'AstraHub** ; les valeurs d'origine sont gardées dans `latency_state.json` jusqu'à la
+désactivation, qui remet tout comme avant.
+
+- **Pilote AMD (ADLX)** : FreeSync / VRR coupé, Virtual Super Resolution coupé, Radeon Anti-Lag activé,
+  synchronisation verticale « toujours désactivée », Enhanced Sync et Chill coupés. Ce sont les réglages
+  globaux d'Adrenalin ; un profil propre à un jeu dans Adrenalin garde la priorité.
+- **Windows** : fréquence de rafraîchissement variable coupée, optimisations des jeux fenêtrés activées
+  (les deux dans `DirectXUserGlobalSettings`), fréquence d'affichage au maximum, planificateur multimédia
+  (réserve 10 %, réseau non bridé ; administrateur), accélération de la souris coupée (facultatif).
+- **Écran** : le réglage FreeSync / VRR du menu du moniteur ne peut pas être changé par logiciel. Une fois
+  FreeSync coupé dans le pilote, la carte envoie une fréquence fixe et ce réglage n'a plus d'effet.
+- FreeSync n'ajoute pas de latence par lui-même : le couper n'est utile que sans synchronisation verticale
+  et sans limite d'images, au prix de déchirures possibles.
+- Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
+  vaut que pour le processus qui la demande, pas pour le jeu).
+
+### Version 1.48 — sauvegardes, journal et mode canapé
+- L'onglet **Bibliothèque** regroupe trois vues : Jeux, Sauvegardes, Journal. Aucun onglet de plus dans le menu.
+- **Sauvegardes** : après chaque partie, les sauvegardes du jeu sont copiées dans une archive ZIP datée (Documents\AstraHub\
+  Sauvegardes, modifiable), seulement si quelque chose a changé ; 10 versions par jeu. Restauration en un clic, jeu fermé ;
+  l'état actuel est gardé avant. Emplacements : dossiers choisis, liste publique Ludusavi / PCGamingWiki, moteurs Unity et
+  Unreal, émulateurs (Switch, PS2, PS3, PS4, PSP, Vita, Wii, GameCube, Wii U, 3DS, consoles à cartouche). Non copiées :
+  les sauvegardes du Registre ou seulement en ligne. Cartes mémoire PS2 / GameCube communes à plusieurs jeux : signalé.
+- **Journal** : temps de jeu par jour, calendrier d'activité, jeux les plus joués (avec le temps tenu par Steam), dernières
+  parties, énergie estimée. Les jeux lancés hors d'AstraHub comptent aussi. Reste sur le PC.
+- **Mode canapé** (bouton manette en haut, ou F11) : tous les jeux en plein écran, boîtes 3D en grand (stick droit pour les
+  tourner), manette Xbox ou compatible XInput, DualShock 4 / DualSense, clavier ou souris.
+### Version 1.47 — consommation électrique en temps réel
+- Nouvelle carte **Alimentation** sur le Tableau de bord : puissance fournie au PC, courbe, plus forte valeur vue.
+- **Mesuré** : processeur (compteurs d'énergie de Windows), carte graphique AMD (carte entière, pilote) ou NVIDIA
+  (NVML) ; sur un portable débranché, le total lu sur la batterie.
+- **Estimé, et affiché comme tel** : le reste du PC (carte mère, RAM, disques, ventilateurs, USB) et la puissance à la
+  prise (rendement 80 PLUS typique). Une alimentation ordinaire n'a aucun capteur lisible par un logiciel.
+- Roue dentée : puissance de l'alimentation (donne le taux de charge et une alerte au-delà de 90 %), certification,
+  prix du kWh. L'écran et les enceintes ne sont pas compris ; les pics de quelques millisecondes ne sont pas visibles.
+- Aucune mesure quand le Tableau de bord n'est pas affiché. Sans compteur du processeur, le total est donné « ≥ ».
+
+### Version 1.46 — onglet Dyson (nettoyage du stockage)
+- **Nettoyage rapide** : fichiers temporaires de plus de 2 jours, cache des navigateurs et des applications, rapports
+  d'erreur et vidages de plantage, miniatures, téléchargements de Windows Update, Corbeille (non cochée).
+- **Nettoyage profond** : en plus, installateurs de pilotes AMD / NVIDIA, anciennes versions d'AstraHub (les deux plus
+  récentes sont gardées), journaux de Windows ; et, non cochés, caches de shaders, caches de développement, anciens
+  composants de Windows (DISM).
+- **Fichiers non utilisés depuis longtemps** (3, 6, 12 ou 24 mois ; Téléchargements, Bureau, Vidéos) : listés, rien de
+  coché d'avance, envoyés dans la **Corbeille**. D'après les dates d'ouverture, de modification et de création, et les
+  documents récents de Windows. Jamais proposés : jeux, ROM, sauvegardes, clés, dossiers de programmes et de projets,
+  OneDrive, Documents, Images.
+- Analyse d'abord, confirmation ensuite, puis bilan de ce qui a vraiment été libéré. Les liens et jonctions ne sont jamais
+  suivis ; les fichiers ouverts, le cache d'un programme ouvert et les dossiers temporaires en cours d'usage sont laissés.
+  Jamais touchés : Prefetch, dossiers d'installation de Windows, mots de passe, cookies, historiques.
+
+### Version 1.45 — profils d'image en HDR
+- Les profils de l'onglet Dolby Vision agissent en **HDR**. Windows n'y applique plus la table gamma, ni le pilote AMD sa
+  saturation : AstraHub pose à la place un profil de couleur matériel (ICC « MHC2 », la voie officielle de Windows),
+  appliqué par la carte graphique à toute l'image, jeux plein écran compris. Tous les curseurs sont pris en charge, sur
+  carte AMD comme NVIDIA ou Intel si le pilote le permet. Windows 11 et droits administrateur requis.
+- L'étalonnage HDR déjà en place (Windows HDR Calibration) est conservé dessous et redevient le profil par défaut au
+  retour sur « Défaut ». Effet complet jusqu'au blanc SDR de Windows, effacé progressivement dans les hautes lumières ;
+  le détail des noirs profonds est préservé.
+- HDR basculé (Win + Alt + B, jeu, Paramètres) : le profil est réappliqué avec le bon moyen en quelques secondes, et le
+  choix de l'utilisateur n'est plus annulé. Le profil FPS ne coupe plus le HDR.
+- **Indicateur HDR** en direct à droite du titre (écran et luminance maximale), animé seulement AstraHub au premier plan.
+- Correction : une copie enregistrée de l'ancien profil FPS (6800 K, saturation 125 %) masquait la correction du bleu de
+  la version 1.22 ; elle est retirée au démarrage. Les vrais profils personnalisés ne sont pas touchés.
+
+### Version 1.44 — bords des pochettes lissés
+- Pochettes 3D plates (Tableau de bord, Bibliothèque) : bordure transparente de 1,5 px autour de l'image, pour un contour
+  lissé quand la carte s'incline. Le bord en escalier se voyait surtout sur les pochettes au bord vif (Borderlands 4).
+
+### Version 1.43 — lancement rapide du Tableau de bord corrigé
+- Tableau de bord → « Lancement rapide » : le voile sombre plat posé par-dessus la pochette 3D est retiré. Inclinée et
+  avancée au survol, la pochette débordait du voile (contour coloré autour de la carte). Seul le bouton Jouer apparaît.
+
+### Version 1.42 — lancement rapide sans voile sombre
+- Bibliothèque (lancement rapide) : plus de voile sombre sur la pochette au survol, comme pour les boîtes des émulateurs.
+  Les petits boutons (réglages, mods, dossier, masquer) sont posés sur une pastille sombre pour rester lisibles.
+
+### Version 1.41 — suivi des parties plus léger, erreurs consignées
+- Suivi d'un jeu lancé depuis AstraHub (toutes les 1,5 s pendant la partie) : chaque processus n'est plus ouvert qu'une
+  fois pour savoir s'il appartient au jeu, au lieu de tous à chaque passage.
+- Erreurs survenues hors de l'interface (tâches en arrière-plan, erreurs fatales) consignées dans le journal, et dans le
+  journal de secours avant une fermeture inattendue, pour pouvoir être corrigées.
+
+### Version 1.40 — profil d'image toujours maintenu
+- Correction : le maintien du profil d'image (rétabli quand Windows réinitialise l'image : mise en veille de l'écran,
+  changement d'affichage, certains jeux) s'arrêtait définitivement après 5 rétablissements dans la session. Le garde-fou
+  contre un programme qui réécrit l'image en boucle est maintenant remis à zéro toutes les 2 minutes, comme dans le
+  gardien d'image utilisé AstraHub fermé.
+
+### Version 1.39 — AstraHub plus léger pendant les parties
+- Mesures du système (processeur, RAM, compteurs GPU) chaque seconde seulement fenêtre au premier plan, toutes les
+  5 secondes fenêtre ouverte derrière un jeu, arrêtées fenêtre réduite ou dans la zone de notification. Disques mesurés
+  seulement sur le Tableau de bord, santé SMART relue toutes les 30 s (au lieu de 5 s, en continu).
+- Balancement de la vitrine 3D suspendu quand AstraHub n'est pas au premier plan (il tournait à chaque image de l'écran,
+  même derrière un jeu).
+- Booster en jeu : les processus déjà écartés ne sont plus rouverts toutes les 3 secondes.
+- Journal : au-delà de 1 Mo, l'ancien est gardé (astrahub.old.log) au lieu d'être effacé. Anti-pub : analyse des listes
+  plus rapide (comparaisons ordinales, sans allocation par ligne).
+
+### Version 1.38 — mode hardcore de Latency mieux visible
+- Onglet Latency : le réglage « Processeur jamais en veille en jeu » a sa propre carte **« ⚠ Mode hardcore »**, sous les
+  réglages du pilote AMD (il était rangé parmi les réglages de Windows).
+
+### Version 1.37 — Super Boost et Latency dans n'importe quel ordre
+- « Souris, clavier et manettes jamais en veille » (Latency) s'applique aussi au plan d'alimentation que le Super Boost
+  remettra à sa désactivation : activer Latency pendant que le Super Boost est actif ne laisse plus la veille USB revenir
+  ensuite. Chaque plan modifié garde sa valeur d'origine, remise à la désactivation de Latency.
+
+### Version 1.36 — mode hardcore de Latency (processeur jamais en veille)
+- Latency → « ⚠ Mode hardcore : processeur jamais en veille en jeu » (désactivé par défaut, avertissement à confirmer) :
+  pendant la partie seulement, le repos des cœurs (états « C ») est interdit dans le plan d'alimentation actif. Aucun délai
+  de réveil : latence système la plus basse et la plus stable (gain de l'ordre de la fraction de milliseconde).
+- Contrepartie : consommation et chaleur nettement plus élevées tant que la partie dure ; à éviter sur un portable ou avec
+  un refroidissement juste.
+- La valeur d'origine est écrite sur disque avant le changement et remise à la fin de chaque partie, à l'arrêt de Latency,
+  à la fermeture d'AstraHub, et au démarrage suivant si AstraHub s'est arrêté brutalement.
+
+### Version 1.35 — Latency « en jeu », moins d'input lag
+Le mode Latency suit lui aussi la partie en cours (même surveillance que le Super Boost, partagée entre les deux modes) :
+- **Jeu prioritaire pendant la partie** : priorité haute, jamais bridé, applications de fond en retrait ; le traitement des
+  entrées et de l'image n'attend plus derrière elles. Rendu à la fin de la partie.
+- **Minuteur de Windows à 0,5 ms en jeu** (au lieu de 15,6 ms) : limiteurs d'images et cadence plus précis, moins de délai
+  entre l'entrée et l'image ; rendu à la fin de la partie. Windows 11 : l'autorisation des demandes globales
+  (GlobalTimerResolutionRequests) est posée une fois, effective après un redémarrage, et retirée à la désactivation.
+- **Souris, clavier et manettes jamais en veille** : veille sélective USB désactivée dans le plan actif (valeur d'origine
+  remise à la désactivation) et dans le plan « AstraHub Super Boost ».
+- **Réseau sans attente** : algorithme de Nagle désactivé (TcpAckFrequency, TCPNoDelay) sur les cartes connectées. Utile aux
+  jeux en ligne en TCP, sans effet sur ceux en UDP ; complet après redémarrage.
+- Mode Latency déjà actif : désactivez-le puis réactivez-le pour appliquer les nouveaux réglages (la partie « en jeu »
+  démarre seule).
+
+### Version 1.34 — mode hardcore (intégrité de la mémoire)
+- Super Boost → carte « ⚠ Mode hardcore » : coupe l'**intégrité de la mémoire** de Windows (isolation du noyau, HVCI),
+  le réglage logiciel qui rend le plus de FPS dans les jeux limités par le processeur (souvent quelques %, parfois jusqu'à
+  environ 10 %). Désactivé par défaut, avec avertissement à confirmer.
+- Contrepartie : Windows protège moins le noyau contre les logiciels malveillants et les pilotes vulnérables ; la Sécurité
+  Windows le signale ; certains anti-triches peuvent exiger cette protection.
+- Redémarrage nécessaire dans les deux sens (bouton « Redémarrer maintenant », dans 10 secondes). La valeur d'origine est
+  sauvegardée avant tout changement et remise à l'identique à la désactivation. L'état affiché est l'état réel du noyau.
+  Impossible (et signalé) si l'intégrité de la mémoire est verrouillée par une stratégie ou par l'UEFI du PC.
+
+### Version 1.33 — Super Boost « en jeu »
+Le Super Boost n'agit plus seulement à l'activation : il suit la partie en cours. Dès qu'un jeu est au premier plan (lancé
+par AstraHub, jeu de la bibliothèque, ou application en plein écran qui n'est ni un navigateur ni un lecteur vidéo) :
+- **Jeu prioritaire** : priorité haute (jamais « temps réel ») et aucune économie d'énergie pour ses threads, même en
+  Alt+Tab.
+- **Applications de fond en retrait** : les applications de la session en priorité normale (navigateur, launchers,
+  utilitaires…) passent en priorité basse et en mode efficacité (EcoQoS). Elles cèdent le processeur au jeu au lieu de le
+  lui prendre au mauvais moment, ce qui améliore surtout les 1 % low. Jamais touchés : processus système et de Windows,
+  audio, saisie, voix (Discord, TeamSpeak…), streaming (OBS), anti-triche, pilotes graphiques, Steam (Steam Input).
+- **Mémoire en attente vidée en jeu** : si la mémoire réellement libre passe sous 1 Go (ou 5 % de la RAM) avec plus de
+  1 Go de cache « en attente », ce cache est vidé d'un coup (au plus toutes les 30 s) au lieu d'être recyclé page par page
+  pendant la partie (administrateur requis).
+- Tout est rendu à la fin de la partie, à l'arrêt du Super Boost et à la fermeture d'AstraHub.
+
+Plan d'alimentation « **AstraHub Super Boost** » (copie temporaire de « Performances élevées », supprimée à la fin ; le
+plan d'origine n'est jamais modifié) : état minimal du processeur 100 %, aucun cœur parqué, boost agressif, préférence
+performances (EPP 0), lien PCI Express de la carte graphique sans économie d'énergie. Exception : processeurs AMD X3D à
+deux puces (7900X3D, 7950X3D, 9900X3D, 9950X3D), dont le pilote place lui-même les jeux sur la puce à cache 3D avec le
+plan d'origine : celui-ci est conservé.
+
+Le gain dépend du PC et du jeu : il est net quand des applications tournent en fond ou que la mémoire est juste, faible
+sur un PC déjà propre où le jeu est limité par la carte graphique.
+
+### Version 1.32 — rappel « AstraHub reste ouvert » désactivable
+- Cliquer sur la notification « AstraHub reste ouvert » la désactive pour toujours (les notifications de la zone de
+  notification de Windows ne peuvent pas contenir de case à cocher).
+- Paramètres → Fermeture de la fenêtre : interrupteur « Afficher le rappel « AstraHub reste ouvert » » pour le couper ou
+  le remettre.
+
+### Version 1.31 — vue détaillée réservée aux boîtes 3D, installation PS2 guidée
+- « Voir la boîte en grand » (menu du clic droit et bouton de la vitrine) n'apparaît que pour un jeu dont la boîte 3D est
+  installée.
+- PS2 : « Installer la boîte complète en 3D… » explique d'abord ce qu'il faut (scan complet : dos + tranche + face) et
+  propose **Chercher le scan** (The Cover Project ouvert dans le navigateur sur ce jeu ; ce site refuse les programmes,
+  AstraHub ne peut donc pas le télécharger lui-même) ou **J'ai le scan…** (choix du fichier téléchargé).
+
+### Version 1.30 — boîte 3D pour les jeux PS2
+- Boîtier PS2 réel : format DVD de 135 × 190 × 14 mm, **plastique bleu**, jaquette de 129,5 × 183 mm par face sous la
+  pochette transparente, coins et arêtes arrondis.
+- Il n'existe pas de base publique de scans complets PS2 (GameTDB ne couvre pas la PS2, la base de PCSX2 n'a que les
+  faces) : clic droit → **« Installer la boîte complète en 3D… »** demande un scan complet (dos + tranche + face côte à
+  côte, environ 1,49 fois plus large que haut). Il est découpé et mesuré comme les scans GameTDB ; une image qui n'a pas
+  ces proportions est refusée, sans rien changer. « Choisir une jaquette… » accepte aussi un scan complet PS2.
+
+### Version 1.29 — jeux ajoutés depuis l'émulateur, ISO bien rangées
+- Un dossier de jeux ajouté dans l'émulateur lui-même (liste de jeux de PCSX2, dossiers d'Eden, de Dolphin…) est pris en
+  compte dès l'ouverture de l'onglet Émulateurs et à la fin de chaque partie, sans attendre la recherche complète
+  (toutes les 15 minutes).
+- Une image **.iso** est rangée d'après son contenu, pas seulement son extension : ISO PS3 (PS3_GAME), PSP (PSP_GAME) ou
+  PS2 (SYSTEM.CNF). Une ISO PS3 n'apparaît plus comme jeu PS2 parce que PCSX2 lit aussi les .iso (et AstraHub ne tente
+  plus de la lancer avec PCSX2) ; un dossier n'est proposé à un émulateur que s'il contient des jeux de sa console.
+
+### Version 1.28 — jonction face / tranche sans couture
+- Sur l'arête arrondie côté tranche, la jaquette passe maintenant d'un seul tenant, comme le papier plié sous le plastique
+  clair : la face continue jusqu'à mi-arrondi (le pli), puis la tranche, puis le dos à l'arrière. Avant, la face s'arrêtait
+  avant l'arrondi et le bord de la tranche y était étiré (cassure nette, traînées blanches).
+- Textures de la face et du dos en coordonnées absolues : aucune image n'est plus écrasée sur une petite surface.
+- Arrondis des arêtes plus fins (bandes de 22,5° au lieu de 30°).
+
+### Version 1.27 — survol des boîtes faites d'un scan choisi
+- Une boîte 3D créée avec « Choisir une jaquette… » (scan complet) gardait le survol des jaquettes simples (voile sombre
+  sur le bas de la boîte, inclinaison plus vive) : elle prend maintenant le même survol doux que les autres boîtes 3D.
+
+### Version 1.26 — grande vue fidèle à la jaquette choisie
+- « Voir la boîte en grand » n'affiche plus la carte générique « Nintendo eShop » de GameTDB à la place de la face (cas
+  des Super Mario Galaxy) : la face HD est écartée si c'est cette carte, et une jaquette choisie à la main n'est jamais
+  remplacée par la version HD de GameTDB.
+- « Retirer la boîte complète en 3D » sur une boîte faite d'un scan choisi à la main retire aussi la face découpée :
+  la jaquette officielle d'origine revient.
+
+### Version 1.25 — boîte 3D depuis un scan complet choisi à la main
+- « Choisir une jaquette… » reconnaît un **scan complet** (dos + tranche + face) aux proportions du boîtier de la console
+  (PS3, Switch, Wii, Wii U, DS, 3DS) : il est découpé comme un scan GameTDB. La face devient la jaquette, la tranche et
+  le dos font la boîte 3D. Une image simple (face seule) reste une jaquette simple, comme avant.
+- Une jaquette déjà choisie qui est un scan complet est convertie en boîte 3D au démarrage, sans la rechoisir.
+
+### Version 1.24 — bibliothèque d'émulation toujours à jour
+- Correction : quand la gestion automatique ajoutait un dossier, un jeu ou un émulateur pendant qu'un autre onglet était
+  affiché, l'onglet Émulateurs ne le voyait pas en revenant (il gardait l'ancienne bibliothèque jusqu'au redémarrage).
+  Il rattrape maintenant tout changement manqué dès qu'on y revient.
+
+### Version 1.23 — jeux déplacés retrouvés
+- La recherche des dossiers de jeux descend jusqu'à 3 niveaux (au lieu d'un seul) sous les disques, les dossiers de jeux,
+  Documents, Bureau, **Téléchargements** et le dossier qui contient l'émulateur : un jeu rangé par exemple dans
+  `C:\Emulateurs\Rom Emulateur\Switch rom` est retrouvé. Dossiers système, AppData et raccourcis de dossiers ignorés.
+- Seuls les dossiers dont le nom contient « ROM » ou « ISO » et qui contiennent des jeux de l'émulateur sont ajoutés ; un
+  sous-dossier d'un dossier déjà suivi n'est pas ajouté en double. Mises à jour et DLC restent exclus de la bibliothèque.
+- Le bouton **Actualiser** de l'onglet Émulateurs lance aussi cette recherche tout de suite (la gestion automatique la fait
+  au démarrage puis toutes les 15 minutes). Un jeu rangé dans un dossier au nom quelconque s'ajoute toujours avec
+  « Ajouter un dossier ».
+
+### Version 1.22 — profil d'image FPS corrigé (CS2)
+- Le profil **FPS** (onglet Dolby Vision) ne bleuit plus l'écran : blanc neutre 6500 K au lieu de 6800 K (qui baissait
+  le rouge et le vert de 4 à 5 %), saturation ramenée de 125 % à 115 % (elle accentuait la dominante bleue).
+- Réglé pour les FPS rapides et précis comme CS2 : zones sombres éclaircies (28) sans délaver le noir, gamma 96,
+  contraste 106 % pour détacher les silhouettes, luminosité du moniteur au maximum, HDR de Windows coupé (CS2 est en SDR).
+  Revenir au profil Défaut rend l'image et l'état HDR d'origine.
+
+### Version 1.21 — titres aérés, installeur public
+- Les titres de chaque onglet sont décalés de 18 px vers le bas : ils ne collent plus aux indicateurs du haut de la fenêtre.
+- Installeur `AstraHub-Setup.exe` autonome (runtime .NET inclus, rien d'autre à installer), pour partager l'app.
+
+### Version 1.20 — fente sur toute l'épaisseur, plus longue
+- La fente pour le pouce est creusée des deux côtés de la bordure d'ouverture (coque avant et coque arrière, à travers
+  la jointure), entre les deux arrondis d'arêtes qui restent entiers.
+- Fente 2,4× plus longue : 86,4 mm sur PS3, 69,1 mm sur Switch ; bouts adoucis sur une longueur fixe.
+
+### Version 1.19 — fente creusée dans la bordure d'ouverture
+- La fente pour le pouce ne mord plus sur la face ni sur le dos : elle est creusée dans la bordure d'ouverture, sous
+  l'arrondi de l'arête avant (coque avant), qui reste entier. Bord supérieur légèrement chanfreiné, comme un plastique moulé.
+- Fente 1,2× plus longue : 36 mm sur PS3, 28,8 mm sur Switch.
+- Plastique transparent dessiné dans un ordre constant : plus de petits tirets parasites dans la fente.
+
+### Version 1.18 — coins arrondis, fente rectangulaire, transparence corrigée
+- **Coins et arêtes arrondis** sur tous les boîtiers 3D (PS3, Switch, Wii, Wii U, DS, 3DS) : rayon des coins de 5 mm
+  (4,5 mm DS/3DS) et arêtes plus douces, comme les vrais boîtiers.
+- **Fente pour le pouce rectangulaire** sur le côté d'ouverture (PS3 : 30 × 2,4 mm ; Switch : 24 × 2,2 mm), sur la coque
+  avant seulement, avec des bouts juste adoucis (elle était ovale).
+- **Transparence aux coins corrigée** : la face et le dos ont maintenant la forme exacte du boîtier (coins arrondis, fente)
+  au lieu d'un rectangle découpé ; le plastique ne se chevauche plus mal derrière les coins.
+
+### Version 1.17 — vue libre de la boîte, survol plus doux
+- **« Voir la boîte en grand »** : glisser fait tourner la boîte dans tous les sens (360° autour de l'axe vertical, jusqu'à
+  ±90° vers l'avant ou l'arrière pour voir le dessus et le dessous) ; la molette zoome jusqu'à 4×, vers le point visé ;
+  le clic droit glissé déplace la vue ; un double-clic revient à la vue de départ.
+- **Survol des boîtes 3D** : mouvement plus lent et plus doux (suivi amorti deux fois et demie plus lent), inclinaison
+  ramenée à 18° (au lieu de 32°), avancée réduite pour ne plus déborder sur les jeux voisins, et plus de voile sombre sur
+  la boîte (le bouton « Jouer » reste). La vitrine se balance plus doucement. Les jaquettes simples ne changent pas.
+
+### Version 1.16 — côtés transparents des boîtiers Switch
+- Le côté d'ouverture, le dessus et le dessous du boîtier Switch étaient rouges : ils sont maintenant en plastique
+  transparent, comme le liseré. Seule la tranche (celle du scan officiel) est en couleur.
+
+### Version 1.15 — liseré transparent des boîtiers Switch
+- Boîtier Switch : la jaquette est sous un plastique transparent qui la dépasse d'environ 2,5 mm tout autour (d'après
+  une photo de boîtier réel).
+
+### Version 1.14 — boîte complète en 3D, au choix, pour chaque jeu
+- **Clic droit → « Installer la boîte complète en 3D »** (et « Retirer la boîte complète en 3D ») pour les jeux PS3,
+  Switch, Wii, Wii U, DS et 3DS. AstraHub télécharge le **scan officiel complet** de la jaquette (GameTDB « coverfull » :
+  dos + tranche + face ; version française d'abord, puis anglaise, puis les autres). Sans scan, rien n'est inventé : un
+  message le dit et la jaquette reste simple. Plus aucun scan n'est téléchargé sans qu'on le demande.
+- **Fidèle à l'original** : la tranche est **repérée dans le scan** (ses deux bords nets, au centre), puis mesurée ;
+  l'épaisseur du boîtier et les proportions de la jaquette viennent de cette mesure, propre à chaque jeu. Seul le plastique
+  autour (liserés, coins, arêtes, encoche, couleur) vient des dimensions du boîtier de chaque console : PS3 transparent
+  avec encoche ; Switch rouge, 105 × 170 × 11 mm, sans encoche ; Wii blanc et Wii U bleu (format DVD, 135 × 190 × 14 mm) ;
+  DS / 3DS transparents. Contrôle : sur Zelda Tears of the Kingdom (Switch), tranche mesurée à 10,2 % de la largeur de
+  face pour 10,6 % attendus, face à 0,619 de large pour 1 de haut (0,620 attendu).
+- God of War Collection garde sa boîte (déjà installée). Correction : un boîtier sans encoche faisait disparaître la face.
+
+### Version 1.13 — jaquettes en français d'abord
+- **Version française d'abord** : pour chaque jaquette (GameTDB, haute définition, scans complets, RetroArch), l'ordre
+  est désormais français, puis anglais, puis les autres régions, quelle que soit la région du jeu. Les jaquettes déjà
+  téléchargées sont revérifiées une fois : la version française les remplace si elle existe (les jaquettes choisies à
+  la main ne sont jamais touchées).
+- **Boîtier réel seulement avec l'illustration officielle** : le boîtier modélisé ne s'affiche que pour un jeu dont la
+  vraie tranche a été trouvée (scan complet de la jaquette). Sans elle, la jaquette reste comme avant. Pour l'instant :
+  PS3 uniquement (pas de scans complets publics pour la PS4 et la PSP ; la Switch attendra).
+
+### Version 1.12 — boîtier PS3 réaliste, retourner la boîte
+- **Forme réelle du boîtier PS3** (133 × 167 × 14 mm selon les fiches des fabricants de boîtiers) : coins arrondis
+  (3,2 mm), arêtes adoucies sur toute l'épaisseur, **deux coques** qui se rejoignent au milieu du côté d'ouverture
+  (jointure sombre), **encoche pour le pouce** au milieu de ce côté, sur la coque avant.
+- **Plastique transparent** : la jaquette (150 mm de haut) est sous le plastique, qui la dépasse en haut, en bas et côté
+  ouverture ; ces liserés sont gris translucide, avec un reflet en diagonale et une arête claire qui accroche la lumière.
+  Côté tranche, la jaquette fait le tour du boîtier : pas de liseré. Les arêtes du plastique sont translucides, plus
+  claires au bord.
+- **Retourner la boîte** : bouton « Voir la boîte » dans la vitrine (et clic droit → « Voir la boîte en grand… ») ;
+  la boîte s'affiche en grand, se fait tourner en la glissant à la souris, et « Retourner la boîte » la montre de dos.
+  Jaquette, tranche et dos y sont en haute définition (environ 1 000 pixels de haut) : le texte du dos se lit.
+- **Fiche du jeu** à côté (GameTDB, en français quand elle existe) : résumé, développeur, éditeur, date de sortie,
+  genre, joueurs, classification, identifiant. GameTDB n'a de résumé que pour une petite partie des jeux (133 jeux PS3
+  sur 10 766, aucun pour God of War Collection) : sinon, le résumé est celui du dos de la boîte. Wikipédia a été
+  écarté : sa page renvoie souvent à la série plutôt qu'au jeu, et il limite les requêtes.
+- Les autres consoles ne changent pas tant que le boîtier PS3 n'est pas validé.
+
+### Version 1.11 — boîtier PS3 modélisé en 3D (essai)
+- **Numéro de version** : le « V1.05 » sous le logo de la barre latérale était écrit en dur ; il suit maintenant le
+  numéro de version de l'application à chaque mise à jour.
+- **Boîtier PS3 réel** (essai sur la PS3 avant les autres consoles) : chaque jeu PS3 est un boîtier aux dimensions
+  réelles (type Blu-ray, plastique transparent, environ 135 × 170 mm, tranche de 14 mm) :
+  - face : la jaquette officielle, comme avant ;
+  - **tranche (côté gauche) : la vraie tranche du jeu**, découpée dans le scan officiel complet de la jaquette
+    (GameTDB « coverfull » : dos + tranche + face), d'après les dimensions réelles de la jaquette PS3 (273 mm de large
+    déplié, tranche de 14 mm) ; toutes les régions sont essayées, la tranche étant la même d'un pays à l'autre ;
+  - **dos : le vrai dos** de la jaquette (dans la langue du scan trouvé : allemand pour God of War Collection) ;
+  - dessus, dessous et côté d'ouverture : le plastique clair du boîtier, seule partie que la jaquette ne couvre pas ;
+  - éclairage de face : la face garde exactement ses couleurs, les côtés sont légèrement plus sombres, comme un vrai
+    boîtier.
+- L'animation est la même ; l'inclinaison au survol monte à 32° pour les boîtiers modélisés (contre 13°), car une tranche
+  de 14 mm vue sous un petit angle ne fait que quelques pixels. La vitrine se balance jusqu'à environ 21°.
+- Les étagères laissent de la place à gauche : la tranche d'un boîtier incliné n'est plus coupée par le bord.
+- Sans scan complet trouvé (ou un scan aux proportions inattendues, refusé plutôt que mal découpé), le boîtier garde
+  ses tranches de couleur, comme avant ; nouvelle recherche après 30 jours.
+- Les autres consoles ne changent pas tant que le rendu PS3 n'est pas validé.
+
+### Version 1.10 — boîtes officielles et réglages pour 7 consoles de plus
+**Base de jaquettes : toujours la boîte officielle**, d'abord par l'identifiant exact du jeu, sinon par son titre :
+
+| Console | Émulateur pris en charge | Jaquette officielle | Identifiant lu dans le jeu |
+|---|---|---|---|
+| PS Vita | Vita3K | base HexFlow (boîtes par identifiant), puis RetroArch | dossier ux0\app\PCSF00012… |
+| PSP | PPSSPP | base HexFlow, puis RetroArch (1 774 boîtes) | PARAM.SFO de l'ISO, ou nom du fichier |
+| PS2 | PCSX2 | base utilisée par PCSX2 lui-même (xlenore, par numéro de série), puis RetroArch (8 502) | SYSTEM.CNF de l'ISO, ou nom du fichier |
+| Wii U | Cemu | GameTDB, puis RetroArch | meta\meta.xml (jeu décompressé) |
+| 3DS | Azahar, Lime3DS, Citra | GameTDB | en-tête de la cartouche .3ds / .cci |
+| DS | melonDS, DeSmuME | GameTDB | en-tête de la cartouche .nds |
+| PS5 | — | aucune source publique | — |
+
+- Le **boîtier composé** avec les illustrations du jeu (PS Vita, PS4) n'est plus qu'un dernier recours : quand la boîte
+  officielle existe, elle le remplace, y compris pour les boîtiers déjà composés (ils sont recherchés de nouveau).
+- **Préférence européenne corrigée** pour les jaquettes RetroArch : les codes de région tirés des noms de fichiers
+  n'étaient pas reconnus, et la version américaine pouvait passer avant la PAL.
+- **PS5** : la console est reconnue (étagère, couleurs), mais aucun émulateur ne fait tourner les jeux PS5 du commerce
+  aujourd'hui, et il n'existe pas de base publique de boîtes PS5. Aucune image n'est inventée : « Choisir une jaquette… »
+  reste possible. AstraHub sera prêt quand un émulateur sortira.
+- Pas de PS4 dans les bases par identifiant (aucune source publique) : RetroArch quand la boîte existe, sinon le
+  boîtier composé avec les illustrations du jeu.
+
+**Réglages optimisés** (même interrupteur ; valeurs vérifiées dans le code source de chaque émulateur) :
+- **3DS — Azahar / Lime3DS / Citra** : réglages propres au jeu (`config\custom\<identifiant 16 chiffres>.ini`) : Vulkan,
+  résolution ×N selon l'écran et la carte (×3 ici), cache des shaders, shaders et affichage asynchrones.
+- **Wii U — Cemu** : profil du jeu (`gameProfiles\<identifiant>.ini`, dossier « portable » ou %APPDATA%\Cemu) : Vulkan,
+  processeur multicœur recompilé. Si Cemu fournit déjà un profil pour ce jeu (corrections de la communauté), il sert de
+  base et ses corrections sont gardées. La définition, dans Cemu, se règle par les « graphic packs » : non modifiée.
+- **PS2 — PCSX2** : PCSX2 n'a de réglages par jeu qu'avec la somme de contrôle de son exécutable ; ce sont donc ses
+  réglages **généraux** (`PCSX2.ini`, Documents\PCSX2\inis ou mode portable) : Vulkan, résolution ×N (×4 ici),
+  textures préchargées, filtrage anisotrope ×16, VU1 sur un cœur séparé (MTVU).
+- **PSP — PPSSPP** : réglages généraux (`memstick\PSP\SYSTEM\ppsspp.ini`) : résolution ×N (×6 ici), anisotrope ×16.
+- **PS Vita — Vita3K** : réglages généraux (`config.yml`) : Vulkan, résolution ×N, cache des shaders, pipelines en
+  arrière-plan.
+- Pour les réglages généraux, AstraHub ne remplace que des clés que l'émulateur a lui-même écrites (rien n'est ajouté) ;
+  comme pour les autres, chaque valeur d'origine est notée et remise quand on désactive l'option.
+- **DS — melonDS** : pas de réglages optimisés. Les valeurs de son rendu 3D et l'emplacement de son fichier n'ont pas
+  pu être confirmés dans son code source, et un fichier TOML mal écrit lui ferait perdre ses réglages.
+- Dossiers de jeux importés aussi depuis les réglages de Cemu (`GamePaths`) et d'Azahar (`gamedirs`).
+- Testé : identifiants lus dans des images ISO, cartouches et meta.xml fabriqués pour le test ; vraies boîtes
+  téléchargées (LittleBigPlanet et Uncharted PS Vita, Daxter PSP, Black et Transformers PS2, New Super Mario Bros. DS,
+  New Super Mario Bros. 2 3DS, New Super Mario Bros. U Wii U) ; réglages appliqués puis retirés sur de fausses
+  configurations Azahar, Cemu, PCSX2, PPSSPP et Vita3K (retour à l'identique). Aucun de ces émulateurs n'est installé
+  sur ce PC : le comportement réel en jeu n'a pas été essayé.
+
+### Version 1.09 — correction de l'ombre au survol des jaquettes
+- Au survol, un dégradé sombre en bas de la jaquette fait ressortir le bouton « Jouer ». C'était un calque plat posé
+  par-dessus : quand la jaquette s'inclinait en 3D, elle ne remplissait plus ce rectangle et le dégradé débordait
+  autour du boîtier (zone sombre dans un coin, bande sur un bord). Le dégradé est maintenant dessiné sur la face 3D
+  elle-même : il s'incline avec elle et reste à l'intérieur du boîtier. Corrigé dans la bibliothèque des émulateurs et
+  dans la bibliothèque de jeux (pochettes en 3D).
+
+### Version 1.08 — émulateurs : gestion automatique
+Nouvel interrupteur « Gestion automatique des nouveaux jeux et émulateurs » (activé par défaut, encadré
+« Performances »). AstraHub s'en occupe en arrière-plan, même fenêtre réduite dans la zone de notification :
+- **Nouvel émulateur installé** : recherche complète au démarrage puis toutes les 15 minutes. Un émulateur reconnu
+  (une trentaine, dont shadPS4 pour la PS4 et Vita3K pour la PS Vita) est ajouté avec ses arguments de lancement,
+  son icône, ses réglages optimisés (s'ils existent pour lui) et **ses dossiers de jeux**, lus dans ses propres
+  réglages (lecture seule) : dossiers de jeux d'Eden et de ses variantes (`qt-config.ini`), `games.yml` de RPCS3,
+  `ISOPath` de Dolphin, `Paths` de PCSX2, `installDirs` de shadPS4, jeux installés de Vita3K (`ux0\app`). Les dossiers
+  « ROM » / « ISO » qui contiennent ses jeux sont aussi ajoutés. Une notification l'annonce.
+- **Nouveau jeu** : les dossiers de jeux sont surveillés en continu ; 8 secondes après une copie, le jeu est repéré,
+  sa jaquette officielle est cherchée et gardée tout de suite (la page est prête avant même d'ouvrir l'onglet), ses
+  réglages optimisés sont écrits si l'option est active, et une notification l'annonce (« Nouveau jeu dans la
+  bibliothèque… jaquette prête »). L'onglet ouvert se met à jour de lui-même, avec l'animation d'arrivée.
+- **PS4 (shadPS4) et PS Vita (Vita3K)** : les jeux installés sont listés (dossier avec `sce_sys\param.sfo` ; titre et
+  identifiant lus dans le jeu ; mises à jour et contenus additionnels écartés). shadPS4 est lancé avec le `eboot.bin`
+  du jeu, Vita3K avec `-r <identifiant>` (option vérifiée dans le code source de Vita3K). Il n'existe presque pas de
+  jaquettes publiques pour ces consoles (20 jaquettes PS4 chez RetroArch, aucune chez GameTDB) : AstraHub prend la
+  vraie boîte quand elle existe, sinon il compose un boîtier avec les **illustrations officielles fournies par le jeu
+  lui-même** (`sce_sys\icon0.png` et `pic1.png`) sous le bandeau de la console. Sur ce PC, le jeu Vita installé
+  « Uncharted: Golden Abyss » (données Vita3K trouvées dans AppData) a ainsi son boîtier.
+- **Ce qu'AstraHub ne fait pas** : il ne télécharge ni micrologiciel, ni BIOS, ni clés (`prod.keys`, firmware PS4 /
+  PS3 / Vita…). Ces fichiers appartiennent aux fabricants des consoles et ne peuvent pas être distribués ; il faut les
+  extraire de sa propre console, comme l'expliquent les guides de chaque émulateur. AstraHub n'installe pas non plus
+  les émulateurs eux-mêmes : il repère ceux que vous installez.
+- Testé : faux émulateurs shadPS4 et Vita3K (dossiers lus dans leur configuration, lanceur Qt de shadPS4 écarté),
+  jeu PS4 et jeu Vita factices avec leur param.sfo, mise à jour écartée, premier passage silencieux, puis un jeu copié
+  pendant la surveillance : repéré en 8 secondes, annoncé, jaquette prête. Vos vrais réglages n'ont pas été modifiés.
+- **Correction (réglages optimisés)** : la copie de sûreté `.astrahub-origine` pouvait être refaite au lancement
+  suivant d'un jeu dont AstraHub avait lui-même créé le fichier de réglages ; elle contenait alors les réglages
+  optimisés et non l'original. Elle n'est plus faite qu'une fois, avant toute modification, et seulement pour un
+  fichier écrit par l'émulateur. Le retour aux réglages d'origine n'était pas touché (il repose sur les valeurs
+  notées clé par clé, pas sur cette copie).
+
+### Version 1.07 — émulateurs : meilleur émulateur et réglages optimisés
+Deux interrupteurs dans l'encadré « Performances » de la bibliothèque des émulateurs.
+- **Meilleur émulateur automatiquement** (activé par défaut) : quand un jeu est disponible dans plusieurs
+  émulateurs (Eden, Lichii, Eglantine ; RPCS3 et son ancienne copie), il se lance avec celui qui a le mieux
+  fonctionné **pour ce jeu sur ce PC** : chaque partie est mesurée (au moins 5 minutes = réussie ; émulateur fermé en
+  moins d'une minute ou jamais apparu = lancement raté). Sans historique, AstraHub prend la **version la plus récente**
+  (date de compilation lue dans l'exécutable). La raison du choix est affichée sous « Jouer » et dans le clic droit,
+  qui permet toujours de jouer avec un autre émulateur. Il n'existe pas de base publique de compatibilité pour ces
+  variantes d'Eden : le choix repose sur vos propres parties, pas sur une liste toute faite.
+- **Réglages optimisés pour ce PC** (désactivé par défaut) : AstraHub lit la carte graphique (mémoire vidéo), le
+  processeur (cœurs physiques) et la définition de l'écran, et en déduit les réglages, écrits dans les réglages
+  **propres à chaque jeu** de l'émulateur (les réglages généraux de l'émulateur ne changent pas) :
+  - Eden et ses variantes (`%APPDATA%\eden\config\custom\<identifiant>.ini`) : rendu Vulkan ; résolution adaptée à
+    l'écran sans dépasser la carte (×1 graphique intégré ou petite carte, ×2 milieu de gamme au plus, ×3 haut de
+    gamme au plus ; ici ×2 pour un écran 1440p) ; shaders compilés en arrière-plan ; caches de shaders ; précision
+    GPU rapide ; vidéos et textures ASTC décodées par la carte graphique ; multicœur ; mode TV ; mémoire vidéo
+    utilisée largement (8 Go et plus). Valeurs vérifiées dans le code source d'Eden (`settings_enums.h`) et au format
+    des fichiers qu'Eden écrit lui-même.
+  - RPCS3 (`config\custom_configs\config_<identifiant>.yml`) : PPU et SPU recompilés (LLVM), Vulkan, résolution
+    100 à 300 % selon l'écran et la carte (ici 200 %), shaders asynchrones, filtrage anisotrope ×16 (milieu de gamme
+    et plus), RSX multicœur (8 cœurs et plus).
+  - Appliqué à toute la bibliothèque quand on l'active, puis avant chaque lancement (nouveaux jeux compris). Le jeu
+    doit être identifié : identifiant Switch entre crochets dans le nom du fichier, identifiant PS3 lu dans l'ISO.
+  - Chaque valeur d'origine est notée (`%LOCALAPPDATA%\AstraHub\emu_reglages.json`) : désactiver remet chaque clé
+    comme avant, supprime les fichiers créés par AstraHub, et laisse les réglages que vous avez changés vous-même
+    entre-temps dans l'émulateur.
+  - Autres émulateurs (Dolphin, PCSX2, Cemu, Ryujinx…) : non pris en charge pour l'instant, ils se lancent avec leurs
+    propres réglages.
+  - Testé sur des copies de vos vrais fichiers Eden et RPCS3 (appliquer, réappliquer, retirer, réglage modifié à la
+    main conservé, retour exact au fichier d'origine) ; vos originaux n'ont pas été modifiés par les tests. Le gain
+    réel en jeu dépend de chaque jeu et n'a pas été mesuré ici.
+
+### Version 1.06
+- **Bouton thème** : placé à gauche des indicateurs Super Boost et Latency. Carré sombre aux mêmes couleurs que ces
+  indicateurs (pas le dégradé d'accent du thème), avec le t-shirt **découpé, donc transparent**, au lieu d'être blanc.
+- **Bibliothèque des émulateurs** : l'onglet Émulateurs s'ouvre sur une galerie de vos jeux avec leur **jaquette
+  officielle** (la vue « Émulateurs » garde les réglages de chaque émulateur, un clic pour passer de l'une à l'autre).
+  - **Rangement** : une étagère par console (Nintendo Switch, PlayStation 3…), avec sa couleur, ses jeux triés par
+    titre, un filtre par console et une recherche. En haut, une vitrine met en avant le jeu de la dernière partie
+    (« Reprendre »), ou celui sur lequel vous cliquez, sur un fond flou tiré de sa jaquette.
+  - **Animation** : chaque jeu est un boîtier en 3D (Viewport3D) dont les tranches, aux couleurs de la console
+    (rouge Switch, noir PS3…), apparaissent quand il s'incline vers la souris. Les boîtiers arrivent en cascade, un
+    reflet de lumière les traverse, et celui de la vitrine se balance doucement tout seul.
+  - **Un jeu = un boîtier** : le même jeu vu par plusieurs émulateurs (Eden, Lichii, Eglantine) ou en plusieurs
+    fichiers (.nsp et .xci) n'apparaît qu'une fois ; les mises à jour et contenus additionnels Switch ne sont pas
+    affichés. Double-clic : jouer avec l'émulateur de la dernière partie ; clic droit : jouer avec un autre
+    émulateur, ouvrir l'emplacement, choisir une jaquette, relancer la recherche.
+  - **Jaquettes** : GameTDB (base utilisée par Dolphin) pour Switch, PS3, Wii, GameCube, Wii U, 3DS et DS ; serveur
+    de vignettes de RetroArch (bases No-Intro / Redump) pour PS1, PS2, PSP et les consoles rétro. Le jeu est
+    reconnu par son **identifiant officiel** lu dans le fichier quand c'est possible (PARAM.SFO à l'intérieur de
+    l'ISO PS3, en-tête des disques Wii / GameCube, cartouches DS / 3DS), sinon par son titre, comparé à la base des
+    titres de la console (téléchargée une fois par mois). Seules ces bases publiques sont téléchargées : aucun nom de
+    jeu ni aucune information personnelle n'est envoyé. Le titre officiel remplace le nom du fichier.
+  - Un jeu vendu seul uniquement en téléchargement n'a, chez GameTDB, qu'une carte « Nintendo eShop » générique :
+    AstraHub l'écarte et prend la boîte physique qui contient le jeu (Super Mario Galaxy → boîte « Super Mario Galaxy
+    + Super Mario Galaxy 2 »).
+  - Sans jaquette trouvée (ou hors ligne), le jeu reçoit une jaquette provisoire dessinée aux couleurs de sa console
+    (bandeau, titre), remplacée dès que la vraie arrive ; une recherche infructueuse est retentée après 7 jours.
+  - Testé sur ce PC : les 6 jeux (5 Switch, God of War Collection PS3) ont leur jaquette officielle, trouvée en
+    moins de 2 secondes ; PS4, PS Vita et Xbox n'ont pas de source publique de jaquettes reconnue par AstraHub et
+    reçoivent la jaquette provisoire (« Choisir une jaquette… » permet d'en mettre une).
+  - Les jaquettes restent dans `%LOCALAPPDATA%\AstraHub\covers\roms` ; l'option « Télécharger les pochettes » des
+    Paramètres s'applique aussi à elles.
+
+### Version 1.05
+- **Logo** : le logo d'origine (carré en dégradé violet → cyan) avec l'éclair **découpé, donc transparent**, au
+  lieu d'un éclair blanc. Le même dessin sert partout : icône de l'exécutable, de la fenêtre, de la zone de
+  notification et logo dans l'application (auparavant, l'application affichait un autre éclair, tiré de la police
+  d'icônes de Windows, et suivait la couleur du thème).
+- **Logo aux couleurs du thème** : le logo de l'application, l'icône de la fenêtre (barre des tâches, Alt+Tab,
+  fenêtre réduite) et celle de la zone de notification sont redessinés aux couleurs du thème choisi (même dessin,
+  éclair transparent). Les raccourcis qui lancent AstraHub (Bureau, menu Démarrer, épinglés) prennent la même icône,
+  enregistrée dans `%LOCALAPPDATA%\AstraHub\icones` ; avec le thème d'origine, ils reprennent l'icône de l'exécutable.
+  Le fichier `AstraHub.exe` lui-même garde son icône violette (une icône d'exécutable est fixe).
+- **Bouton thème** : déplacé en haut, à droite des indicateurs Super Boost et Latency, à la même hauteur. Les
+  prochains raccourcis carrés s'ajouteront à côté.
+- **Pochettes en 3D** (bibliothèque et lancement rapide) : chaque pochette est posée sur un plan vu en
+  perspective (Viewport3D de WPF) qui s'incline vers la souris (jusqu'à 11°), se rapproche légèrement, projette une
+  ombre et porte un reflet de lumière qui suit le pointeur ; elle revient à plat en douceur quand la souris s'en
+  va. Au repos, le plan est exactement de face : l'image est identique à l'ancienne. Le voile sombre au survol est
+  remplacé par un dégradé en bas de la carte, pour que la pochette reste visible. Les jeux sans pochette (icône
+  seule) gardent l'affichage à plat.
+### Version 1.0.4 (révision et corrections)
+- **Profil Shopping** : il ne réglait que la luminosité matérielle du moniteur, que beaucoup d'écrans ignorent en
+  HDR ; l'image restait donc identique au profil Défaut. Il règle maintenant l'image elle-même : plus lumineuse,
+  tons moyens éclaircis, contraste 108 %, couleurs 106 %, blanc neutre.
+- **Cartes coupées au survol** (Dolby Vision, Dolby Atmos) : agrandies au survol, elles touchaient le bord gauche
+  de la zone d'affichage, et la lueur de la carte sélectionnée était tronquée. Marge ajoutée, ainsi que pour les
+  vignettes du tableau de bord et de la bibliothèque.
+- **Optimisation** : les pages ne s'abonnent aux mises à jour des services (mesures chaque seconde, Super Boost,
+  bibliothèque…) que lorsqu'elles sont affichées. Auparavant, une page masquée continuait de les recevoir, et
+  chaque changement de thème laissait les anciennes pages en mémoire, toujours abonnées.
+- **Réglages conservés d'une session à l'autre** : le Super Boost reste actif après la fermeture d'AstraHub (et
+  même après un redémarrage de Windows, les services qu'il arrête étant de nouveau arrêtés au démarrage), le
+  profil Dolby Vision reste appliqué et revient au démarrage, le thème Dolby Atmos est réappliqué au démarrage.
+  Deux options permettent de revenir à l'ancien comportement (tout restaurer en quittant AstraHub) : « Garder le
+  Super Boost actif… » dans l'onglet Super Boost, « Garder le profil… » dans l'onglet Dolby Vision. Le mode
+  Latency, lui, persistait déjà.
+- **Enregistrement plus robuste** : si Windows refuse de remplacer un fichier de données, trois méthodes de repli
+  sont tentées ; la fermeture enregistre les réglages juste après la restauration du système, chaque étape
+  étant isolée. Un journal de secours (`%TEMP%\AstraHub-diagnostic.log`) note à chaque démarrage et fermeture
+  si l'enregistrement a réussi et l'état des modes.
+- Numérotation : « 1.0.4 » suit votre nommage.
+- **Zone de notification** : la croix de la fenêtre réduit AstraHub à côté de l'horloge au lieu de le quitter
+  (option dans Paramètres → « Fermeture de la fenêtre »). Clic sur l'icône : réafficher ; clic droit : menu
+  avec Super Boost et Latency (coche = actif, un clic bascule), et « Quitter AstraHub ». Relancer AstraHub
+  alors qu'il tourne déjà réaffiche simplement sa fenêtre, sans nouvelle invite UAC.
+- **Quitter** ferme AstraHub complètement, mais Dolby Atmos et Dolby Vision restent actifs : le son n'a besoin
+  d'aucun processus (égaliseur gardé par Equalizer APO, son spatial par Windows) ; l'image est maintenue par un
+  **gardien d'image** (même exécutable, lancé avec `--gardien-image`, sans fenêtre, environ 50 Mo), qui repose
+  le profil quand Windows le réinitialise (veille, changement de mode, certains jeux) et s'arrête dès
+  qu'AstraHub est rouvert ou que le profil Défaut est choisi. Le Super Boost et Latency suivent leurs options.
+- **Signatures sonores (Dolby Atmos)** : Musique, Jeux et Film reposent désormais sur des filtres paramétriques
+  ciblés (cloches et plateaux, comme dans Equalizer APO), plus précis et plus marqués que les dix bandes d'avant :
+  - Jeux : grave sous 120 Hz −7 dB (grondements, explosions), 300 Hz −3 dB, 2,5 kHz +6 dB (pas), 4,5 kHz +5 dB
+    (tirs, rechargements), 7,5 kHz +2 dB, aigu dès 12 kHz −2 dB : pas et tirs 14 dB au-dessus des grondements ;
+  - Musique : courbe en V (grave +5 dB, 50 Hz +2 dB, 250 Hz et 2,8 kHz −1,5 dB, brillance +4 dB) ;
+  - Film : grave +6 dB, 300 Hz −2,5 dB, dialogues 2 kHz +4 dB, présence 5 kHz +1,5 dB, ambiances +2 dB.
+  Le thème Défaut est inchangé (plat). Un curseur **Intensité** (0 à 150 %) dose la signature, les dix bandes
+  servent de réglage fin par-dessus, et la **courbe de réponse** réelle est affichée. La compensation
+  anti-saturation est automatique : elle laisse 3 dB de marge pour garder du volume (si vous entendez de la
+  saturation, baissez le préampli). Les anciennes retouches de Musique, Jeux et Film, faites sur les anciennes
+  courbes, sont remises à zéro une fois ; celles du thème Personnalisé sont conservées.
+- `AstraHub.exe --quitter` demande à l'instance en cours de quitter (utilisé par `build.ps1` et `install.ps1`).
+- Si l'état d'origine de l'image est perdu alors qu'un profil est encore affiché, AstraHub le reconnaît et
+  reconstitue l'image neutre comme origine, au lieu d'appliquer le profil une seconde fois par-dessus. Pour Windows, 1.0.4 est numériquement inférieur à 1.0.23 ; cela
+  n'empêche pas l'installation, mais un outil qui compare les versions la verrait comme plus ancienne.
+### Nouveautés de la version 1.0.23
+- **Barres d'état en haut de la fenêtre** : « Super Boost » et « Latency », visibles depuis tous les onglets,
+  vertes avec l'heure d'activation quand le mode est actif, grises sinon ; un clic ouvre l'onglet concerné.
+- **Thème sonore « Personnalisé »** : une courbe libre et le son spatial de votre choix, gardés d'une session
+  à l'autre. Chaque thème a désormais son propre choix de son spatial (garder l'origine, désactivé,
+  automatique, ou un format précis).
+- **Configuration d'exemple d'Equalizer APO** : à l'installation, Equalizer APO active un exemple (préampli de
+  -6 dB et filtres de démonstration) qui s'ajoute aux thèmes. L'onglet le signale et propose de le désactiver
+  (deux lignes mises en commentaire, copie de `config.txt` gardée à côté).
+- **Drivers : recherche approfondie.** La recherche ne se limite plus à Windows Update. Elle interroge aussi :
+  - le **catalogue Microsoft Update**, où les fabricants publient leurs pilotes et où l'on trouve des versions
+    que Windows Update ne propose pas encore à ce PC. Pour chaque composant, AstraHub cherche par identifiant
+    matériel, ne garde qu'une version strictement plus récente que l'installée, visant ce Windows, et dont la
+    fiche déclare exactement ce composant. À l'installation, le paquet est téléchargé depuis les serveurs de
+    Microsoft, son empreinte SHA-256 comparée à celle du catalogue, puis installé par l'outil de Windows
+    (`pnputil`) ; Windows garde le dernier mot.
+  - le **site officiel d'AMD** pour une Radeon RX : la page du modèle est lue, et toute version d'AMD Software
+    plus récente est proposée, « WHQL (recommandée) » ou « Optional » (non certifiée, signalée comme telle).
+    L'installateur est téléchargé depuis `drivers.amd.com`, sa signature AMD vérifiée, puis ouvert : c'est
+    lui qui installe.
+  - Les pilotes trouvés ainsi demandent toujours votre confirmation, avec un avertissement dédié, et ne sont
+    jamais installés par le mode automatique.
+  - Limites : le catalogue n'a pas d'interface de programmation, ses pages sont lues comme le ferait un
+    navigateur et la recherche peut cesser de fonctionner si Microsoft les modifie. NVIDIA et Intel ne sont
+    pas interrogés (bouton vers leur page officielle). Un pilote publié seulement sur le site d'un fabricant
+    de carte mère n'est pas trouvé.
+### Dolby Atmos (son) — version 1.0.22
+Thèmes sonores **Défaut, Musique, Jeux, Film**, égaliseur 10 bandes avec préampli, son spatial, sortie par
+défaut, volume et muet. Chaque thème règle une courbe d'égalisation et un mode de son spatial ; un thème
+retouché garde vos valeurs (« Réinitialiser ce thème » revient aux valeurs prévues).
+
+| Fonction | Moyen | Condition |
+|---|---|---|
+| Sortie par défaut, volume, muet | Core Audio de Windows | aucune |
+| Son spatial (Dolby Atmos, DTS, Windows Sonic, désactivé) | `Windows.Media.Audio` | Windows 10 2004 ; licence valide pour Dolby Atmos et DTS |
+| Égaliseur et courbes des thèmes | Equalizer APO, piloté par AstraHub | **Equalizer APO installé** |
+
+- **Dolby Atmos** est un format de son spatial fourni par l'application Dolby Access et sa licence, pas par
+  AstraHub. Les thèmes Jeux et Film essaient Dolby Atmos, puis DTS, puis Windows Sonic, et gardent le premier
+  que Windows accepte ; le refus (licence absente, par exemple) est affiché tel que Windows le donne.
+- **Windows n'a pas d'égaliseur système.** Sans Equalizer APO (gratuit, open source), les curseurs sont
+  enregistrés mais n'agissent pas sur le son, et l'onglet le dit. Avec lui, AstraHub écrit son propre fichier
+  (`astrahub.txt`) et ajoute une seule ligne `Include:` à la configuration existante, sans toucher au reste ;
+  « Retirer l'égaliseur » supprime les deux. AstraHub n'installe pas Equalizer APO à votre place.
+- Le thème Défaut remet l'égaliseur à plat et le son spatial que vous aviez avant le premier changement.
+
+### Drivers (pilotes) — version 1.0.22
+- **Mises à jour** : recherche dans le catalogue de Windows Update (pilotes signés par Microsoft) pour les
+  composants de ce PC, par l'agent Windows Update lui-même. Chaque mise à jour porte une étiquette :
+  **Stable**, **Bêta / préversion** (marquée bêta par l'éditeur, ou annoncée beta, preview, insider, RC dans
+  son titre) ou **Facultatif** (Windows ne l'installe pas de lui-même).
+- **Avant toute installation** : une confirmation liste les pilotes ; pour une bêta ou un pilote facultatif,
+  elle affiche un avertissement explicite et demande une seconde validation (« Installer quand même »).
+- **Installation automatique** : interrupteur **désactivé par défaut**. Activé, AstraHub vérifie au démarrage
+  puis toutes les six heures et n'installe seul que les pilotes stables sélectionnés d'office par Windows
+  Update ; bêta et facultatifs restent soumis à votre accord.
+- **Pilotes installés** : liste des pilotes des fabricants pour les composants présents (version, date).
+- **Carte graphique** : AMD, NVIDIA et Intel publient leurs pilotes récents, bêta comprises, sur leur site ;
+  ils n'arrivent pas, ou tard, dans Windows Update. AstraHub affiche la version installée et ouvre la page
+  officielle, mais ne télécharge pas ces pilotes à votre place.
+- Installer un pilote demande les droits administrateur ; un redémarrage peut être nécessaire. Retour
+  arrière : Gestionnaire de périphériques → Propriétés du composant → Pilote → Restaurer le pilote.
+### État du SSD (tableau de bord) — version 1.0.21
+Une carte par disque fixe, sous les jauges du tableau de bord :
+
+- **État** : Bon / À surveiller / Critique, d'après les alertes du disque lui-même (réserve de blocs sous le
+  seuil du fabricant, fiabilité dégradée, lecture seule, température hors limites, erreurs de données, usure).
+- **Durée de vie** restante (100 − usure mesurée par le disque), **température**, heures de fonctionnement,
+  volume de données écrites, erreurs de données, réserve de blocs.
+- **Espace** utilisé et libre de chaque volume du disque ; orange à partir de 90 %, rouge à partir de 95 %.
+- **Activité** en direct : pourcentage d'occupation, débits de lecture et d'écriture.
+
+Sources, toutes en lecture seule : journal « SMART / Health » des disques NVMe (`IOCTL_STORAGE_QUERY_PROPERTY`,
+sans droits administrateur), attributs SMART pour les disques SATA (droits administrateur requis, valeur
+d'usure selon le fabricant), compteurs « PhysicalDisk » de Windows pour l'activité. Santé et espace sont
+relus toutes les 5 secondes, l'activité chaque seconde. La durée de vie est l'estimation du fabricant, pas
+une prévision de panne.
+### Émulateurs — version 1.02
+Un onglet qui regroupe vos émulateurs et leurs jeux, avec un bouton « Jouer » par jeu.
+
+- **Détection** : « Détecter » (lancé seul à la première ouverture) cherche une trentaine d'émulateurs connus
+  par le nom de leur exécutable (RPCS3, Eden, yuzu, Ryujinx, Cemu, Dolphin, PCSX2, DuckStation, PPSSPP, Azahar,
+  melonDS, mGBA, Project64, Snes9x, Xenia, xemu, MAME, RetroArch…) dans Program Files, AppData, le Bureau,
+  Documents, Téléchargements, vos dossiers de jeux et la racine des disques. Les variantes de yuzu sous un
+  autre nom sont reconnues au fichier `eden-cli.exe` / `yuzu-cmd.exe` qui les accompagne.
+- **Ajout manuel** : n'importe quel `.exe` peut être ajouté ; nom, console, arguments et extensions sont
+  modifiables. Retirer un émulateur de la liste ne supprime rien sur le disque.
+- **Dossiers de ROM** : un ou plusieurs par émulateur. Les dossiers nommés « ROM », « Roms… », « ISO… » qui
+  contiennent des jeux de l'émulateur sont proposés d'office. Les fichiers sont listés par extension
+  (5 niveaux de sous-dossiers, 20 000 jeux au plus) ; les étiquettes `[…]` et `(…)` sont retirées du titre.
+- **RPCS3** : en plus des `.iso`, les jeux en dossier (`PS3_GAME`) et les jeux installés dans `dev_hdd0`
+  sont listés, avec leur titre lu dans `PARAM.SFO`.
+- **Lancement** : arguments propres à chaque émulateur, avec `{rom}`, `{romname}`, `{romdir}`, `{emudir}`.
+  L'émulateur démarre sans droits administrateur, même si AstraHub est élevé ; Super Boost au lancement en
+  option. Il n'y a pas de pochettes pour les ROM (aucune source locale fiable).
+- Les arguments par défaut viennent de la ligne de commande documentée de chaque émulateur. Seuls ceux de
+  RPCS3 et d'Eden ont été exécutés ici ; RetroArch demande en plus d'indiquer le cœur (`-L …`).
+
+### Thèmes — version 1.02
+Le petit bouton carré « T-shirt », au-dessus des onglets, ouvre le choix du thème : Nébuleuse (d'origine),
+Océan, Émeraude, Braise, Sakura, Or noir, Graphite. Le changement est immédiat et mémorisé. Les prochains
+raccourcis de ce type s'ajoutent dans le même panneau (`QuickBar` dans `MainWindow.xaml`).
+
+Un thème, ce sont quatre couleurs (fond, carte, deux accents) ; toutes les autres nuances en sont dérivées
+par `ThemeService`. Tous les thèmes sont sombres. Les couleurs de signalisation (vert, orange, rouge) et
+l'anneau des jauges du tableau de bord ne changent pas.
+## Ce qui a été vérifié sur ce PC
+
+Exécuté réellement, en mode non élevé :
+
+- compilation sans erreur ni avertissement, publication de `publish\AstraHub.exe` ;
+- détection : 12 jeux Steam + 8 jeux des dossiers (dont RimWorld dans « x86 game »), pochettes ;
+- libérateur de RAM : 26,7 Go → 21,3 Go mesurés ;
+- mods : import zip/dossier, activation, conflits, ordre, désactivation, restauration à l'identique,
+  échec propre sur fichier verrouillé (dossier de jeu factice) ;
+- Super Boost : activation, bascule de plan d'alimentation, registre, 60 préférences GPU, reprise après
+  « plantage » simulé, retour à l'état d'origine identique valeur par valeur ;
+- lanceur : priorité Haute et affinité 4 cœurs constatées par le processus lancé, boost automatique au
+  lancement puis restauré à sa fermeture ;
+- gardien de fenêtres : fenêtre de test interceptée et fermée ;
+- réglages Windows anti pop-up : appliqués puis restaurés à l'identique ;
+- fusion du bloc anti-pub testée sur le contenu de votre vrai `hosts`.
+
+Exécuté réellement, en mode administrateur (invite UAC validée) :
+
+- relance élevée d'AstraHub au démarrage : l'instance élevée s'ouvre et analyse la bibliothèque ;
+- anti-pub : 190 domaines écrits dans le vrai `hosts`, contenu existant intact ; `doubleclick.net` et
+  `pagead2.googlesyndication.com` ne sont plus résolus par Windows pendant le blocage, puis le sont de
+  nouveau après désactivation ; `hosts` revenu identique à l'octet près (5 029 octets) ;
+- stratégies navigateur : 8 valeurs écrites sous `HKLM\SOFTWARE\Policies`, puis retirées avec les clés
+  créées (registre identique à l'état d'avant) ;
+- nettoyage profond : liste de veille 7,4 Go → 832 Mo ;
+- Super Boost : SysMain, WSearch et BITS arrêtés puis redémarrés, application témoin fermée puis relancée
+  sans droits administrateur, registre revenu à l'état d'origine ;
+- lanceur depuis AstraHub élevé : exécutable, script `.cmd` et raccourci `.lnk` démarrés **non élevés**,
+  priorité et affinité appliquées ;
+- vrai jeu Steam (Probably Stolen) lancé par `steam.exe -applaunch` depuis AstraHub élevé : processus du
+  jeu détecté en 6 s, **non élevé**, priorité Haute appliquée, fermeture détectée. Steam doit être
+  connecté : sur son écran de connexion, il garde la commande et lance le jeu après la connexion.
+
+Version 1.01, exécuté réellement sur ce PC (RX 7900 XT, ROG XG27AQWMG en HDR, 280 Hz) :
+
+- profils d'image : table gamma relue identique à la table calculée pour chaque profil ; saturation du
+  pilote AMD relue (88, 125, 100, 106) ; nuance réglée puis remise ; retour à l'origine valeur pour valeur,
+  y compris après un plantage simulé ;
+- curseurs aux extrêmes : chaque curseur seul est accepté par Windows ; tout au plus sombre est refusé ;
+- HDR de Windows : coupé puis réactivé ;
+- mode latence : FreeSync 1 → 0, VSR 1 → 0, Anti-Lag activé sur les deux cartes, synchronisation verticale
+  passée à « toujours désactivée », `VRROptimizeEnable=0` écrit ; puis retour exact à l'état d'origine ;
+- fréquence d'affichage : 240 → 280 Hz par le mode latence, puis fréquence précédente rétablie ;
+- dans la fenêtre : profil FPS choisi, curseurs déplacés, profil réinitialisé, interrupteur Latency cliqué
+  (activation puis désactivation), image d'origine revenue à la fermeture de l'application.
+
+Version 1.02, exécuté réellement sur ce PC :
+
+- détection : 5 émulateurs trouvés en moins d'une seconde (RPCS3 et son ancienne copie, Eden, Lichii,
+  Eglantine), dossiers de ROM proposés, 6 jeux Switch et 1 jeu PS3 listés ;
+- lancement réel par le service puis par le bouton « Jouer » : Eden a démarré Super Mario Galaxy et Super
+  Mario Galaxy 2 (titre du jeu dans la fenêtre d'Eden, processus non élevé), RPCS3 a démarré God of War
+  Collection (environ 30 images par seconde affichées) ; les émulateurs ont ensuite été refermés ;
+- chemin transmis à l'identique à l'émulateur, espaces, crochets et apostrophe compris (émulateur factice) ;
+- jeux PS3 en dossier et installés : lus sur des fichiers `PARAM.SFO` fabriqués pour le test ;
+- thèmes : fenêtre ouverte et refermée par clics réels, thèmes Émeraude, Sakura et Braise appliqués, toutes
+  les pages parcourues sous deux thèmes sans erreur au journal, retour à Nébuleuse.
+
+Version 1.0.21, exécuté réellement sur ce PC (Samsung SSD 980 PRO 2 To, NVMe) :
+
+- santé lue sans droits administrateur : état Bon, 93 % de durée de vie, 36 à 37 °C, 8 630 h, 237 To écrits,
+  aucune erreur de données, réserve de blocs 100 % ;
+- espace de C: identique à celui annoncé par Windows (1,57 To utilisés sur 1,82 To) ;
+- activité : au repos 0 %, puis pendant une écriture de test de 1,5 Go en 6 s (soit 253 Mo/s réels), débit
+  mesuré de 233 à 258 Mo/s et activité de 11 à 20 % ; fichier de test supprimé ;
+- carte rendue avec ces données réelles dans une fenêtre de test (`docs/ssd.png`).
+
+Version 1.0.22, exécuté réellement sur ce PC (casque HyperX Cloud II Wireless, Dolby Access et DTS installés) :
+
+- son : 2 sorties listées, volume 100 → 93 → 100, muet basculé puis rétabli, sortie par défaut changée puis
+  rétablie ;
+- son spatial : passage à Windows Sonic, désactivation, retour à DTS Headphone:X ; Dolby Atmos et DTS:X Ultra
+  refusés par Windows (« la licence de ce format ne couvre pas cette sortie »), refus affiché tel quel ;
+- thèmes : Musique coupe le son spatial, Film retombe sur DTS Headphone:X après le refus de Dolby Atmos,
+  Défaut rétablit le format d'origine ;
+- égaliseur : fichier et ligne d'inclusion écrits puis retirés dans un dossier de configuration simulé,
+  contenu existant intact ;
+- pilotes : 40 pilotes de fabricants listés en 34 ms ; recherche Windows Update réelle en 8 à 14 s, 1 mise à
+  jour proposée et étiquetée « Facultatif » ; installation refusée proprement sans droits administrateur ;
+  interrupteur automatique désactivé par défaut, et rien n'est installé tant qu'il l'est ;
+- les deux onglets rendus avec ces données dans une fenêtre de test (`docs/dolby-atmos.png`, `docs/drivers.png`).
+
+Version 1.0.23, exécuté réellement sur ce PC :
+
+- recherche approfondie : 2 pilotes plus récents trouvés dans le catalogue Microsoft en 6 s (audio AMD
+  10.0.1.41 → 10.0.1.42, Bluetooth MediaTek 1.1044.0.556 → 1.1146.2.576), que Windows Update ne proposait
+  pas ; un pilote réseau plus récent mais publié pour un autre sous-système a été écarté ;
+- paquet du catalogue téléchargé depuis les serveurs de Microsoft, empreinte SHA-256 identique à celle
+  annoncée, puis supprimé sans installation ;
+- site officiel AMD : versions 26.11.1 (Optional) et 26.10.1 (WHQL) lues sur la page de la RX 7900 XT ;
+  rien n'est proposé car la 26.11.1 est déjà installée ; signature d'un exécutable AMD reconnue, exécutable
+  non signé refusé ;
+- Equalizer APO est maintenant installé : le fichier `astrahub.txt` du thème Film et sa ligne d'inclusion
+  sont présents dans sa vraie configuration ; la désactivation de l'exemple a été testée sur une copie de
+  cette configuration ;
+- fenêtre principale, onglets Dolby Atmos et Drivers rendus dans une fenêtre de test (`docs/barres-etat.png`).
+
+Version 1.0.4, vérifié :
+
+- profil Shopping : table gamma calculée différente de l'origine (milieu de gamme à 56,6 % au lieu de 50,2 %)
+  et de chacun des autres profils ;
+- cartes Dolby Vision et Dolby Atmos sélectionnées et agrandies à 103 % : à 7 px du bord gauche, lueur entière
+  (`docs/survol-cartes.png`) ;
+- 12 onglets visités puis 5 changements de thème : nombre d'abonnés aux services inchangé ; tableau de bord
+  désabonné quand il est masqué, réabonné quand il revient ;
+- journal de l'application : une seule erreur enregistrée, provenant d'un banc de test et non de l'application.
+
+**Non vérifié** :
+
+1. l'effet des stratégies dans les navigateurs eux-mêmes (seule l'écriture du registre est vérifiée) ;
+2. le parcours à la souris des écrans en mode administrateur (les fonctions ont été appelées par un banc
+   de test, pas par clics dans la fenêtre) ;
+3. les jeux protégés par un anti-triche (aucun n'a été lancé) ;
+4. **l'effet visible des profils d'image** : la table gamma agit après la capture d'écran, seul votre œil
+   peut juger le rendu, d'autant qu'en HDR les curseurs agissent plus fort qu'en SDR ;
+5. la luminosité du moniteur par DDC/CI : en HDR, cet écran accepte la commande mais ne l'applique pas
+   (AstraHub le signale) ; non essayé en SDR ;
+6. le gain de latence lui-même (aucune mesure d'« input lag » n'a été faite) et les onglets 1.01 sur un PC
+   sans carte AMD (les réglages AMD y sont annoncés indisponibles, chemin non exécuté) ;
+7. les émulateurs autres que RPCS3 et Eden (aucun n'est installé ici) : leurs arguments par défaut n'ont pas
+   été exécutés ; Lichii et Eglantine sont détectés mais n'ont pas été lancés ;
+8. un vrai jeu PS3 en dossier ou installé dans `dev_hdd0` (aucun sur ce PC) ;
+9. la carte SSD pour un disque SATA, un disque dur ou plusieurs disques (un seul SSD NVMe ici) : la lecture
+   des attributs SMART SATA et les seuils « À surveiller / Critique » n'ont pas été exécutés sur un cas réel ;
+10. **l'égaliseur sur le son réel** : Equalizer APO n'est pas installé ici, seule l'écriture de ses fichiers
+    est vérifiée ;
+11. **l'installation d'un pilote** et le mode automatique activé : aucun pilote n'a été installé pendant les
+    essais (ce serait une modification du système que vous n'aviez pas demandée) ; le téléchargement,
+    l'installation et la demande de redémarrage passent par l'agent Windows Update mais n'ont pas été exécutés ;
+12. Dolby Atmos actif : la licence Dolby Access de ce PC ne couvre pas le casque, Windows le refuse ;
+13. l'installation d'un pilote du catalogue (décompression, `pnputil`) et le téléchargement puis l'ouverture
+    de l'installateur AMD : non exécutés, pour la même raison ;
+14. les barres d'état à l'état « actif » : vues seulement à l'état inactif (le Super Boost de la session de
+    l'utilisateur était en cours, aucun mode n'a été activé pendant les essais).
+
+## Limites et risques
+
+- **Anti-triche** : les jeux protégés (EAC, BattlEye, Vanguard…) peuvent refuser le changement de priorité
+  ou d'affinité ; AstraHub l'inscrit au journal et continue. Ne moddez pas un jeu en ligne compétitif.
+- **Mods et mises à jour** : si Steam met à jour un jeu pendant que des mods sont actifs, la sauvegarde
+  contient l'ancienne version des fichiers. Désactivez les mods avant une mise à jour, ou utilisez
+  « Vérifier l'intégrité des fichiers » dans Steam en cas de doute.
+- **Antivirus** : la modification de `hosts` peut être signalée ou annulée. La liste de base ne contient
+  aucun domaine Microsoft pour éviter l'alerte « HostsFileHijack » de Defender.
+- **Applications fermées par le boost** : fermées sans demander ; n'ajoutez à la liste que des programmes
+  sans travail non enregistré. Les applications du Store ne sont pas relancées par AstraHub (Windows le
+  fait à la demande).
+- **Préférence GPU** : sans effet sur un PC à une seule carte graphique (cas de ce PC).
+- **Compte standard élevé avec un autre compte admin** : les réglages « utilisateur » (Mode Jeu, anti
+  pop-up Windows) s'appliqueraient alors au compte administrateur, pas au vôtre.
+- **Jeux Xbox / Game Pass** (`C:\XboxGames`) : non ajoutés par défaut, leurs exécutables ne se lancent pas
+  toujours directement.
+- Le gardien de fenêtres et le suivi des jeux s'arrêtent quand AstraHub est fermé (pas d'icône de zone de
+  notification dans cette version).
+
+## Données
+
+Tout est dans `%LOCALAPPDATA%\AstraHub` : `settings.json`, `library.json`, `mods\`, `adblock\`, `covers\`,
+`picture_state.json` et `latency_state.json` (présents seulement tant qu'un profil ou le mode latence est actif),
+`astrahub.log`. Avant de désinstaller, désactivez l'anti-pub et les protections anti pop-up dans
+l'application, ainsi que le mode latence, pour que tout soit remis en l'état.
+
+## Arborescence
+
+```
+AstraHub/
+  AstraHub.csproj, app.manifest        projet, manifeste (DPI, asInvoker)
+  App.xaml(.cs)                        démarrage, élévation UAC, instance unique, restauration à la sortie
+  MainWindow.xaml(.cs)                 fenêtre, navigation latérale, indicateurs, notifications
+  Themes/Theme.xaml                    thème sombre, boutons, interrupteurs, animations
+  Controls/Controls.cs                 jauge circulaire, mini-courbe, convertisseurs
+  Controls/Dialogs.cs                  boîtes de dialogue
+  Controls/ViewEvents.cs               abonnement des pages aux services, limité à leur affichage
+  Core/Native.cs                       déclarations Win32
+  Core/Admin.cs                        UAC, lancement non élevé, utilitaires de processus
+  Core/RegBackup.cs                    sauvegarde / restauration de valeurs de registre
+  Core/Amd.cs                          pilote AMD par ADLX (FreeSync, VSR, Anti-Lag, V-Sync, saturation, nuance)
+  Core/Screens.cs                      table gamma, DDC/CI, HDR, fréquence d'affichage, souris
+  Core/Disks.cs                        disques : modèle, volumes, santé SMART (NVMe et SATA)
+  Core/Audio.cs                        sorties audio, volume, son spatial
+  Core/InstanceSignal.cs               instance unique : réafficher ou quitter l'instance en cours
+  Core/AppIcon.cs                      logo aux couleurs du thème : fenêtre, notification, raccourcis
+  Core/Store.cs                        chemins, JSON, journal
+  Models/Models.cs                     jeux, réglages, options
+  Services/SystemMonitor.cs            CPU, RAM, GPU en temps réel
+  Services/DiskMonitor.cs              disques : activité, espace et santé en continu
+  Services/RamCleaner.cs               libérateur de RAM
+  Services/SteamScanner.cs             lecture VDF/ACF, bibliothèques Steam
+  Services/LibraryService.cs           analyse des dossiers, fusion, pochettes, icônes
+  Services/GameLauncher.cs             lancement, priorité, affinité, suivi
+  Services/ModManager.cs               mods : magasin, déploiement, sauvegarde, restauration
+  Services/BoostService.cs             Super Boost, services Windows, plans d'alimentation
+  Services/AdBlockService.cs           anti-pub (hosts), listes
+  Services/PopupProtection.cs          réglages anti pop-up, gardien de fenêtres
+  Services/PictureService.cs           profils d'image, calcul de la table gamma, restauration
+  Services/LatencyService.cs           mode latence minimale, sauvegarde et restauration
+  Services/EmulatorService.cs          émulateurs : détection, analyse des ROM, lancement, PARAM.SFO
+  Services/ConsoleCatalog.cs           consoles : couleurs, proportions des boîtiers, sources de jaquettes
+  Services/DiscIds.cs                  identifiants officiels lus dans les jeux (ISO PS3, disques Wii/GameCube, DS/3DS)
+  Services/RomCovers.cs                jaquettes des émulateurs : bases GameTDB / libretro, correspondance, cache
+  Services/EmuLibrary.cs               bibliothèque des émulateurs : regroupement par jeu et par console
+  Controls/CoverArt.cs                 chargement des jaquettes, jaquette provisoire aux couleurs de la console
+  Services/ThemeService.cs             thèmes de couleurs
+  Services/TrayService.cs              icône et menu de la zone de notification
+  Services/AudioService.cs             thèmes sonores, égaliseur (Equalizer APO)
+  Services/EqCurve.cs                  filtres paramétriques, réponse en fréquence, compensation
+  Controls/ResponseCurve.cs            courbe de réponse de l'égaliseur
+  Controls/TiltCover.cs                pochette en 3D qui s'incline vers la souris
+  Services/DriverService.cs            pilotes installés, recherche et installation par Windows Update
+  Services/DriverSources.cs            catalogue Microsoft Update, site officiel AMD, téléchargement vérifié
+  Views/                               Tableau de bord, Bibliothèque, Réglages du jeu, Mods, Émulateurs, Sécurité, Boost, Dolby Vision, Dolby Atmos, Latency, Drivers, Paramètres
+build.ps1, install.ps1                 compilation en .exe, installation / désinstallation
+installer/AstraHub.iss                 script Inno Setup (facultatif)
+tools/make-icon.ps1                    génération de l'icône
+publish/AstraHub.exe                   exécutable compilé
+```
+
+## Version Mac (en pause)
+
+Le dossier `AstraHubMac/` contient le début d'une version pour macOS (interface Avalonia, compilable depuis
+Windows). Elle n'est **pas terminée** : seuls le socle et la lecture de la bibliothèque Steam sont écrits, rien
+n'est livrable.

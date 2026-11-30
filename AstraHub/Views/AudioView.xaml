@@ -1,0 +1,164 @@
+﻿<UserControl x:Class="AstraHub.Views.AudioView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:AstraHub.Controls">
+    <UserControl.Resources>
+        <!-- Carte de profil : sélectionnée = bordure et lueur d'accent -->
+        <Style x:Key="ProfileCard" TargetType="RadioButton">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Margin" Value="6,0"/>
+            <Setter Property="Foreground" Value="{StaticResource Text}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Box" CornerRadius="16" Padding="16,16,16,14" Background="{StaticResource Card}"
+                                BorderBrush="{StaticResource Stroke}" BorderThickness="1.5" RenderTransformOrigin="0.5,0.5">
+                            <Border.RenderTransform><ScaleTransform/></Border.RenderTransform>
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Box" Property="Background" Value="{StaticResource CardAlt}"/>
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="Box" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)" To="1.03" Duration="0:0:0.14"/>
+                                            <DoubleAnimation Storyboard.TargetName="Box" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" To="1.03" Duration="0:0:0.14"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="Box" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)" To="1" Duration="0:0:0.18"/>
+                                            <DoubleAnimation Storyboard.TargetName="Box" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" To="1" Duration="0:0:0.18"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource Accent}"/>
+                                <Setter TargetName="Box" Property="Background" Value="{StaticResource AccentTint}"/>
+                                <Setter TargetName="Box" Property="Effect">
+                                    <Setter.Value><StaticResource ResourceKey="AccentGlow"/></Setter.Value>
+                                </Setter>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Box" Property="Opacity" Value="0.6"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+        <StackPanel Margin="0,0,10,0">
+            <TextBlock Text="Dolby Atmos" Style="{StaticResource H1}"/>
+            <TextBlock Style="{StaticResource Dim}" Margin="0,4,0,18"
+                       Text="Thèmes sonores, égaliseur, son spatial et sortie audio. Le son spatial Dolby Atmos est fourni par l'application Dolby Access et sa licence : AstraHub l'active quand Windows l'accepte, sinon il prend le meilleur format disponible."/>
+
+            <UniformGrid x:Name="ThemesGrid" Rows="1" Margin="4,8,4,10"/>
+
+            <Grid Margin="-8,16,-8,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="3*"/>
+                    <ColumnDefinition Width="2*"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- Égaliseur -->
+                <Border Style="{StaticResource CardBorder}" Margin="8,0">
+                    <StackPanel>
+                        <DockPanel>
+                            <Button x:Name="ResetButton" DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="Réinitialiser ce thème" Padding="12,5" Click="Reset_Click"/>
+                            <TextBlock x:Name="EqTitle" Text="Égaliseur" Style="{StaticResource H2}" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <Border x:Name="EngineBox" Margin="0,10,0,0" Padding="14,11" CornerRadius="12" Background="#1AFBBF24" BorderBrush="#40FBBF24" BorderThickness="1">
+                            <StackPanel>
+                                <TextBlock TextWrapping="Wrap" Foreground="#FDE68A"
+                                           Text="Windows n'a pas d'égaliseur système. AstraHub pilote Equalizer APO (gratuit, open source), qui n'est pas installé sur ce PC : les curseurs ci-dessous sont enregistrés mais n'agissent pas sur le son tant qu'il n'est pas installé."/>
+                                <Button Style="{StaticResource GhostButton}" Content="Ouvrir la page officielle d'Equalizer APO" Margin="0,9,0,0" HorizontalAlignment="Left" Click="OpenEngineSite_Click"/>
+                            </StackPanel>
+                        </Border>
+                        <TextBlock x:Name="EngineOk" Style="{StaticResource Dim}" Margin="0,4,0,0" Visibility="Collapsed"
+                                   Text="Equalizer APO détecté : chaque curseur agit tout de suite sur le son du PC."/>
+                        <Border x:Name="ExampleBox" Visibility="Collapsed" Margin="0,10,0,0" Padding="14,11" CornerRadius="12" Background="#1AFBBF24" BorderBrush="#40FBBF24" BorderThickness="1">
+                            <StackPanel>
+                                <TextBlock TextWrapping="Wrap" Foreground="#FDE68A"
+                                           Text="La configuration d'exemple livrée avec Equalizer APO est encore active : elle ajoute son propre préampli de -6 dB et des filtres de démonstration par-dessus vos thèmes. Le son est donc plus faible et coloré autrement que prévu."/>
+                                <Button x:Name="DisableExampleButton" Style="{StaticResource GhostButton}" Content="Désactiver la configuration d'exemple" Margin="0,9,0,0" HorizontalAlignment="Left" Click="DisableExample_Click"
+                                        ToolTip="Met ces deux lignes en commentaire dans config.txt ; une copie du fichier est gardée à côté"/>
+                            </StackPanel>
+                        </Border>
+                        <Border Margin="0,12,0,0" CornerRadius="12" Background="{StaticResource Raise1}" BorderBrush="{StaticResource Stroke}" BorderThickness="1" Padding="8,8,10,4">
+                            <c:ResponseCurve x:Name="Curve" Height="130"/>
+                        </Border>
+                        <StackPanel x:Name="SignaturePanel" Margin="0,12,0,0">
+                            <TextBlock Text="SIGNATURE DU THÈME" Style="{StaticResource Label}"/>
+                            <TextBlock x:Name="SignatureText" Style="{StaticResource Dim}" TextWrapping="Wrap" FontSize="11.5"/>
+                            <DockPanel Margin="0,10,0,0">
+                                <TextBlock x:Name="IntensityText" DockPanel.Dock="Right" Width="62" TextAlignment="Right" FontWeight="SemiBold" Foreground="{StaticResource Accent2}"/>
+                                <TextBlock Text="Intensité" Width="70" VerticalAlignment="Center" DockPanel.Dock="Left"/>
+                                <Slider x:Name="IntensitySlider" Minimum="0" Maximum="150" SmallChange="5" LargeChange="10" TickFrequency="5" IsSnapToTickEnabled="True"
+                                        VerticalAlignment="Center" ValueChanged="Intensity_Changed" AutomationProperties.AutomationId="Intensity" AutomationProperties.Name="Intensité"/>
+                            </DockPanel>
+                        </StackPanel>
+                        <TextBlock x:Name="FineTitle" Text="RÉGLAGE FIN (10 BANDES)" Style="{StaticResource Label}" Margin="0,16,0,0"/>
+                        <StackPanel x:Name="BandsPanel" Margin="0,0,0,0"/>
+                        <DockPanel Margin="0,16,0,0">
+                            <ComboBox x:Name="ThemeSpatialCombo" DockPanel.Dock="Right" Width="250" SelectionChanged="ThemeSpatial_Changed"/>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,14,0">
+                                <TextBlock Text="Son spatial de ce thème" FontWeight="SemiBold"/>
+                                <TextBlock Style="{StaticResource Dim}" FontSize="11.5" Text="Appliqué chaque fois que vous choisissez ce thème."/>
+                            </StackPanel>
+                        </DockPanel>                        <DockPanel Margin="0,14,0,0">
+                            <Button x:Name="RemoveEqButton" DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="Retirer l'égaliseur" Padding="12,5" Click="RemoveEq_Click"
+                                    ToolTip="Supprime le fichier d'AstraHub et sa ligne dans la configuration d'Equalizer APO"/>
+                            <TextBlock x:Name="EqState" Style="{StaticResource Dim}" VerticalAlignment="Center" FontSize="11.5"/>
+                        </DockPanel>
+                    </StackPanel>
+                </Border>
+
+                <StackPanel Grid.Column="1" Margin="8,0">
+                    <Border Style="{StaticResource CardBorder}">
+                        <StackPanel>
+                            <TextBlock Text="Sortie et volume" Style="{StaticResource H2}"/>
+                            <TextBlock Text="SORTIE PAR DÉFAUT" Style="{StaticResource Label}" Margin="0,12,0,5"/>
+                            <ComboBox x:Name="OutputCombo" DisplayMemberPath="Name" SelectionChanged="Output_Changed"/>
+                            <DockPanel Margin="0,14,0,2">
+                                <TextBlock x:Name="VolumeText" DockPanel.Dock="Right" FontWeight="SemiBold" Foreground="{StaticResource Accent2}"/>
+                                <TextBlock Text="Volume" FontWeight="SemiBold"/>
+                            </DockPanel>
+                            <Slider x:Name="VolumeSlider" Minimum="0" Maximum="100" SmallChange="1" LargeChange="5" ValueChanged="Volume_Changed"/>
+                            <DockPanel Margin="0,12,0,0">
+                                <CheckBox x:Name="MuteToggle" DockPanel.Dock="Right" Style="{StaticResource Switch}" Click="Mute_Click"/>
+                                <TextBlock Text="Couper le son" VerticalAlignment="Center"/>
+                            </DockPanel>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource CardBorder}" Margin="0,16,0,0">
+                        <StackPanel>
+                            <TextBlock Text="Son spatial" Style="{StaticResource H2}"/>
+                            <TextBlock x:Name="SpatialHint" Style="{StaticResource Dim}" Margin="0,3,0,10" FontSize="11.5"
+                                       Text="Format appliqué à la sortie par défaut. Dolby Atmos et DTS demandent une licence valide pour cette sortie."/>
+                            <ComboBox x:Name="SpatialCombo" DisplayMemberPath="Name" SelectionChanged="Spatial_Changed"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource CardBorder}" Margin="0,16,0,0">
+                        <StackPanel>
+                            <TextBlock Text="Dernier résultat" Style="{StaticResource H2}"/>
+                            <ItemsControl x:Name="ReportList" Margin="0,8,0,0">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding}" Margin="0,3" TextWrapping="Wrap"/>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </Grid>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

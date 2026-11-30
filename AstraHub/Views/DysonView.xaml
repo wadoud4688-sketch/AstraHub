@@ -1,0 +1,121 @@
+<UserControl x:Class="AstraHub.Views.DysonView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+        <StackPanel Margin="0,0,10,0">
+            <TextBlock Text="Dyson" Style="{StaticResource H1}"/>
+            <TextBlock Style="{StaticResource Dim}" Margin="0,4,0,18" TextWrapping="Wrap"
+                       Text="Libère de la place en aspirant les caches et les fichiers non essentiels. Rien n'est supprimé avant votre confirmation ; jeux, ROM, sauvegardes, documents, photos, mots de passe et cookies ne sont jamais touchés."/>
+
+            <!-- Aspirateur -->
+            <Border CornerRadius="18" Padding="26,22" BorderBrush="{StaticResource Stroke}" BorderThickness="1">
+                <Border.Background><StaticResource ResourceKey="HeroGradient2"/></Border.Background>
+                <DockPanel>
+                    <Canvas x:Name="Stage" DockPanel.Dock="Left" Width="124" Height="92" Margin="0,0,26,0" ClipToBounds="False" VerticalAlignment="Center">
+                        <Canvas x:Name="Dust" Width="124" Height="92"/>
+                        <Viewbox x:Name="Vacuum" Width="88" Height="88" Canvas.Left="0" Canvas.Top="2" RenderTransformOrigin="0.5,0.9">
+                            <Viewbox.RenderTransform><RotateTransform/></Viewbox.RenderTransform>
+                            <Canvas Width="24" Height="24">
+                                <Path Data="{StaticResource VacuumIcon}" Stroke="{DynamicResource AccentGradient}" StrokeThickness="1.35"
+                                      StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                            </Canvas>
+                        </Viewbox>
+                    </Canvas>
+                    <StackPanel DockPanel.Dock="Right" VerticalAlignment="Center" Margin="26,0,0,0" MinWidth="190">
+                        <Button x:Name="MainButton" Style="{StaticResource PrimaryButton}" Content="Analyser" Padding="22,12" FontSize="14.5" Click="Main_Click"/>
+                        <Button x:Name="RescanButton" Style="{StaticResource GhostButton}" Content="Refaire l'analyse" Padding="14,8" Margin="0,8,0,0" Click="Rescan_Click" Visibility="Collapsed"/>
+                    </StackPanel>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock x:Name="StateTitle" Text="Prêt à aspirer" FontSize="22" FontWeight="SemiBold"/>
+                        <TextBlock x:Name="StateSub" Style="{StaticResource Dim}" Margin="0,4,0,0" TextWrapping="Wrap" Text="Lancez l'analyse pour voir ce qui peut être libéré."/>
+                        <ProgressBar x:Name="Progress" Style="{StaticResource MiniBar}" Margin="0,14,0,0" Visibility="Hidden"/>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <!-- Disques -->
+            <UniformGrid x:Name="DrivesGrid" Rows="1" Margin="-6,14,-6,0"/>
+
+            <!-- Mode -->
+            <Border Style="{StaticResource CardBorder}" Margin="0,14,0,0">
+                <DockPanel>
+                    <CheckBox x:Name="DeepToggle" DockPanel.Dock="Right" Style="{StaticResource BigSwitch}" Click="Deep_Click" VerticalAlignment="Center"/>
+                    <StackPanel Margin="0,0,20,0">
+                        <TextBlock Text="Nettoyage profond" Style="{StaticResource H2}"/>
+                        <TextBlock Style="{StaticResource Dim}" Margin="0,3,0,0" TextWrapping="Wrap"
+                                   Text="Ajoute les installateurs de pilotes, anciennes versions, journaux, caches de shaders et de développement, anciens composants de Windows, et la recherche de vos fichiers non utilisés depuis longtemps."/>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <Border Style="{StaticResource CardBorder}" Margin="0,14,0,0">
+                <StackPanel>
+                    <DockPanel>
+                        <TextBlock x:Name="TotalText" DockPanel.Dock="Right" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource Accent2}" VerticalAlignment="Center"/>
+                        <TextBlock Text="À aspirer" Style="{StaticResource H2}"/>
+                    </DockPanel>
+                    <StackPanel x:Name="CategoriesPanel" Margin="0,6,0,0"/>
+                </StackPanel>
+            </Border>
+
+            <!-- Fichiers oubliés (nettoyage profond) -->
+            <Border x:Name="OldCard" Style="{StaticResource CardBorder}" Margin="0,14,0,0" Visibility="Collapsed">
+                <StackPanel>
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                            <ComboBox x:Name="MonthsCombo" Width="112" Margin="0,0,8,0"/>
+                            <ComboBox x:Name="SizeCombo" Width="122" Margin="0,0,8,0"/>
+                            <Button x:Name="OldScanButton" Style="{StaticResource GhostButton}" Content="Chercher" Padding="16,8" Click="OldScan_Click"/>
+                        </StackPanel>
+                        <TextBlock Text="Fichiers non utilisés depuis longtemps" Style="{StaticResource H2}" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <TextBlock x:Name="OldHint" Style="{StaticResource Dim}" Margin="0,6,0,0" TextWrapping="Wrap"/>
+                    <ListBox x:Name="OldList" MaxHeight="380" Margin="0,12,0,0" Background="Transparent" BorderThickness="0" Visibility="Collapsed" HorizontalContentAlignment="Stretch"
+                             VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem">
+                                <Setter Property="Focusable" Value="False"/>
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="ListBoxItem"><ContentPresenter Margin="0,5,10,5"/></ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <DockPanel Background="Transparent">
+                                    <CheckBox DockPanel.Dock="Left" Style="{StaticResource Switch}" IsChecked="{Binding Checked, Mode=TwoWay}" Click="OldItem_Click" Margin="0,0,14,0" VerticalAlignment="Center"/>
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE8B7;" ToolTip="Ouvrir l'emplacement" Click="Reveal_Click" Margin="10,0,0,0"/>
+                                    <TextBlock DockPanel.Dock="Right" Text="{Binding SizeText}" FontWeight="SemiBold" Width="84" TextAlignment="Right" VerticalAlignment="Center"/>
+                                    <TextBlock DockPanel.Dock="Right" Text="{Binding DateText}" Style="{StaticResource Dim}" Width="150" TextAlignment="Right" VerticalAlignment="Center"/>
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Path}"/>
+                                        <TextBlock Text="{Binding Folder}" Style="{StaticResource Dim}" FontSize="11" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                    <DockPanel x:Name="OldActions" Margin="0,12,0,0" Visibility="Collapsed">
+                        <Button x:Name="OldTrashButton" DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" Content="Mettre à la Corbeille" Padding="16,9" Click="OldTrash_Click" IsEnabled="False"/>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="Tout décocher" Padding="14,9" Margin="0,0,8,0" Click="OldNone_Click"/>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="Tout cocher" Padding="14,9" Margin="0,0,8,0" Click="OldAll_Click"/>
+                        <TextBlock x:Name="OldTotal" Style="{StaticResource Dim}" VerticalAlignment="Center"/>
+                    </DockPanel>
+                </StackPanel>
+            </Border>
+
+            <Border x:Name="ReportCard" Style="{StaticResource CardBorder}" Margin="0,14,0,0" Visibility="Collapsed">
+                <StackPanel>
+                    <TextBlock Text="Dernier nettoyage" Style="{StaticResource H2}"/>
+                    <ItemsControl x:Name="ReportList" Margin="0,8,0,0">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate><TextBlock Text="{Binding}" Margin="0,3" TextWrapping="Wrap"/></DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

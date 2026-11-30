@@ -1,0 +1,186 @@
+﻿using System.Globalization;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using AstraHub.Core;
+using AstraHub.Services;
+
+namespace AstraHub.Controls;
+
+/// <summary>
+/// Jaquettes : chargement des images téléchargées, et jaquette provisoire dessinée aux couleurs de la console
+/// (bandeau, titre) pour un jeu dont la jaquette officielle est introuvable ou pas encore téléchargée.
+/// </summary>
+public static class CoverArt
+{
+    private static readonly Dictionary<string, BitmapSource> Loaded = new();
+
+    /// <summary>Image décodée à la hauteur utile (nette sur écran haute densité), sans verrouiller le fichier.</summary>
+    public static BitmapSource? Load(string? path, int decodeHeight = 420)
+    {
+        if (string.IsNullOrEmpty(path) || !File.Exists(path)) return null;
+        try
+        {
+            string key = path + "|" + File.GetLastWriteTimeUtc(path).Ticks + "|" + decodeHeight;
+            if (Loaded.TryGetValue(key, out var cached)) return cached;
+            var bmp = new BitmapImage();
+            bmp.BeginInit();
+            bmp.CacheOption = BitmapCacheOption.OnLoad;
+            bmp.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
+            bmp.DecodePixelHeight = decodeHeight;
+            bmp.UriSource = new Uri(path);
+            bmp.EndInit();
+            bmp.Freeze();
+            return Loaded[key] = bmp;
+        }
+        catch (Exception e) { Log.Error("Jaquette " + Path.GetFileName(path), e); return null; }
+    }
+
+    public static Color ColorOf(string hex) => (Color)ColorConverter.ConvertFromString(hex);
+
+    private static bool IsLight(Color c) => 0.299 * c.R + 0.587 * c.G + 0.114 * c.B > 165;
+
+    /// <summary>
+    /// Boîtier composé avec les illustrations officielles d'un jeu PS4 / PS Vita (sce_sys : icône et fond fournis par
+    /// l'éditeur) : bandeau de la console, fond du jeu, icône au centre, titre. Enregistré en PNG dans <paramref name="target"/>.
+    /// </summary>
+    public static bool ComposeFromGameArt(ConsoleDef console, string title, string? iconPath, string? backgroundPath, string target, int height = 520)
+    {
+        try
+        {
+            BitmapSource? Read(string? p)
+            {
+                if (p == null || !File.Exists(p)) return null;
+                var b = new BitmapImage();
+                b.BeginInit();
+                b.CacheOption = BitmapCacheOption.OnLoad;
+                b.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
+                b.UriSource = new Uri(p);
+                b.EndInit();
+                b.Freeze();
+                return b;
+            }
+            var icon = Read(iconPath);
+            var bg = Read(backgroundPath);
+            if (icon == null && bg == null) return false;
+            double aspect = console.Aspect;
+            int width = (int)Math.Round(height * aspect);
+            double w = width, h = height;
+            Color spine = ColorOf(console.Spine), accent = ColorOf(console.Accent);
+            var visual = new DrawingVisual();
+            using (var dc = visual.RenderOpen())
+            {
+                dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x10, 0x13, 0x1C)), null, new Rect(0, 0, w, h));
+                double band = Math.Round(h * 0.085);
+                var art = new Rect(0, band, w, h - band);
+                // Fond : l'illustration plein cadre du jeu (recadrée), sinon l'icône agrandie et assombrie.
+                var fill = bg ?? icon!;
+                double scale = Math.Max(art.Width / fill.PixelWidth, art.Height / fill.PixelHeight);
+                double fw = fill.PixelWidth * scale, fh = fill.PixelHeight * scale;
+                dc.PushClip(new RectangleGeometry(art));
+                dc.DrawImage(fill, new Rect(art.X + (art.Width - fw) / 2, art.Y + (art.Height - fh) / 2, fw, fh));
+                var shade = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
+                shade.GradientStops.Add(new GradientStop(Color.FromArgb(bg == null ? (byte)0xB0 : (byte)0x30, 0, 0, 0), 0));
+                shade.GradientStops.Add(new GradientStop(Color.FromArgb(0xE0, 0x08, 0x0A, 0x10), 1));
+                dc.DrawRectangle(shade, null, art);
+                dc.Pop();
+                // Icône officielle au centre, arrondie, avec une ombre.
+                if (icon != null)
+                {
+                    double size = w * 0.62;
+                    var box = new Rect((w - size) / 2, band + (h - band) * 0.36 - size / 2, size, size);
+                    dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(0x70, 0, 0, 0)), null, new Rect(box.X + 3, box.Y + 6, size, size), size * 0.08, size * 0.08);
+                    dc.PushClip(new RectangleGeometry(box, size * 0.08, size * 0.08));
+                    dc.DrawImage(icon, box);
+                    dc.Pop();
+                }
+                // Bandeau de la console.
+                dc.DrawRectangle(new SolidColorBrush(spine), null, new Rect(0, 0, w, band));
+                dc.DrawRectangle(new SolidColorBrush(accent), null, new Rect(0, band, w, Math.Max(2, h * 0.006)));
+                var bandText = Text(console.Name.ToUpperInvariant(), band * 0.42, FontWeights.Bold, IsLight(spine) ? Color.FromRgb(0x20, 0x22, 0x28) : Colors.White, w - band);
+                bandText.TextAlignment = TextAlignment.Left;
+                dc.DrawText(bandText, new Point(band * 0.45, (band - bandText.Height) / 2));
+                // Titre en bas.
+                double fontSize = Math.Clamp(w * 0.085, 12, 34);
+                var titleText = Text(title, fontSize, FontWeights.Bold, Colors.White, w * 0.86);
+                titleText.MaxTextHeight = h * 0.22;
+                titleText.Trimming = TextTrimming.WordEllipsis;
+                dc.DrawText(titleText, new Point(w * 0.07, h - titleText.Height - h * 0.06));
+            }
+            var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(visual);
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(bitmap));
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            using (var fs = File.Create(target)) encoder.Save(fs);
+            return true;
+        }
+        catch (Exception e) { Log.Error("Boîtier composé pour " + title, e); return false; }
+
+        static FormattedText Text(string text, double size, FontWeight weight, Color color, double maxWidth) =>
+            new(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, weight, FontStretches.Normal),
+                size, new SolidColorBrush(color), 1.0) { MaxTextWidth = Math.Max(10, maxWidth), TextAlignment = TextAlignment.Center };
+    }
+
+    /// <summary>Jaquette provisoire : bandeau de la console en haut, titre du jeu, éclair d'AstraHub en filigrane.</summary>
+    public static BitmapSource Generate(ConsoleDef console, string title, double aspect, int height = 420)
+    {
+        int width = (int)Math.Round(height * aspect);
+        double w = width, h = height;
+        Color spine = ColorOf(console.Spine), accent = ColorOf(console.Accent);
+        var visual = new DrawingVisual();
+        using (var dc = visual.RenderOpen())
+        {
+            // Fond : nuit bleutée vers la couleur de la console.
+            var bg = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 1) };
+            bg.GradientStops.Add(new GradientStop(Color.FromRgb(0x14, 0x17, 0x22), 0));
+            bg.GradientStops.Add(new GradientStop(Color.FromRgb(0x1C, 0x20, 0x2E), 0.55));
+            bg.GradientStops.Add(new GradientStop(Color.FromArgb(0xFF, (byte)(accent.R * 0.55), (byte)(accent.G * 0.55), (byte)(accent.B * 0.55)), 1));
+            dc.DrawRectangle(bg, null, new Rect(0, 0, w, h));
+
+            // Halo de lumière et rayures diagonales discrètes.
+            var halo = new RadialGradientBrush(Color.FromArgb(0x55, accent.R, accent.G, accent.B), Color.FromArgb(0, accent.R, accent.G, accent.B))
+            { Center = new Point(0.75, 0.8), GradientOrigin = new Point(0.75, 0.8), RadiusX = 0.8, RadiusY = 0.55 };
+            dc.DrawRectangle(halo, null, new Rect(0, 0, w, h));
+            var stripe = new Pen(new SolidColorBrush(Color.FromArgb(0x10, 255, 255, 255)), w * 0.012);
+            for (double x = -h; x < w; x += w * 0.09) dc.DrawLine(stripe, new Point(x, h), new Point(x + h, 0));
+
+            // Éclair d'AstraHub en filigrane.
+            var bolt = Geometry.Parse("M58,14 L27,56 L47,56 L41,86 L73,43 L53,43 Z").Clone();
+            double s = w * 0.9 / 100;
+            bolt.Transform = new MatrixTransform(s, 0, 0, s, w * 0.32, h - 92 * s);
+            dc.DrawGeometry(new SolidColorBrush(Color.FromArgb(0x16, 255, 255, 255)), null, bolt);
+
+            // Bandeau de la console, comme sur les vrais boîtiers.
+            double band = Math.Round(h * 0.085);
+            dc.DrawRectangle(new SolidColorBrush(spine), null, new Rect(0, 0, w, band));
+            dc.DrawRectangle(new SolidColorBrush(accent), null, new Rect(0, band, w, Math.Max(2, h * 0.006)));
+            var bandText = Text(console.Name.ToUpperInvariant(), band * 0.42, FontWeights.Bold, IsLight(spine) ? Color.FromRgb(0x20, 0x22, 0x28) : Colors.White, w - band);
+            bandText.TextAlignment = TextAlignment.Left;
+            dc.DrawText(bandText, new Point(band * 0.45, (band - bandText.Height) / 2));
+
+            // Titre.
+            double size = Math.Clamp(w * 0.11, 14, 46);
+            var titleText = Text(title, size, FontWeights.Black, Colors.White, w * 0.84);
+            titleText.MaxTextHeight = h * 0.5;
+            titleText.Trimming = TextTrimming.WordEllipsis;
+            titleText.LineHeight = size * 1.1;
+            double y = band + (h - band) * 0.42 - titleText.Height / 2;
+            var shadow = Text(title, size, FontWeights.Black, Color.FromArgb(0x90, 0, 0, 0), w * 0.84);
+            shadow.MaxTextHeight = h * 0.5;
+            shadow.Trimming = TextTrimming.WordEllipsis;
+            shadow.LineHeight = size * 1.1;
+            dc.DrawText(shadow, new Point(w * 0.08 + size * 0.06, y + size * 0.08));
+            dc.DrawText(titleText, new Point(w * 0.08, y));
+            dc.DrawRectangle(new SolidColorBrush(accent), null, new Rect(w * 0.42, y + titleText.Height + size * 0.5, w * 0.16, Math.Max(2, size * 0.12)));
+        }
+        var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(visual);
+        bitmap.Freeze();
+        return bitmap;
+
+        static FormattedText Text(string text, double size, FontWeight weight, Color color, double maxWidth) =>
+            new(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, weight, FontStretches.Normal),
+                size, new SolidColorBrush(color), 1.0) { MaxTextWidth = Math.Max(10, maxWidth), TextAlignment = TextAlignment.Center };
+    }
+}

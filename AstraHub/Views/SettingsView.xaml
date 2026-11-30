@@ -1,0 +1,139 @@
+﻿<UserControl x:Class="AstraHub.Views.SettingsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+        <StackPanel Margin="0,0,10,0">
+            <TextBlock Text="Paramètres" Style="{StaticResource H1}"/>
+            <TextBlock Style="{StaticResource Dim}" Margin="0,4,0,20" Text="Emplacements des jeux, droits administrateur, mémoire et données de l'application."/>
+
+            <!-- ═════════ Emplacements des jeux ═════════ -->
+            <Border Style="{StaticResource CardBorder}">
+                <StackPanel>
+                    <TextBlock Text="Emplacements des jeux" Style="{StaticResource H2}"/>
+
+                    <DockPanel Margin="0,16,0,8">
+                        <CheckBox x:Name="SteamToggle" DockPanel.Dock="Right" Style="{StaticResource Switch}" Click="SteamToggle_Click"/>
+                        <StackPanel>
+                            <TextBlock Text="Détecter les jeux Steam" FontWeight="SemiBold"/>
+                            <TextBlock Style="{StaticResource Dim}" Text="Lit toutes les bibliothèques Steam (libraryfolders.vdf) et leurs manifestes."/>
+                        </StackPanel>
+                    </DockPanel>
+                    <TextBlock Text="DOSSIER D'INSTALLATION DE STEAM" Style="{StaticResource Label}" Margin="0,6,0,6"/>
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="Détecter" Margin="8,0,0,0" Click="DetectSteam_Click"/>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="Parcourir…" Margin="8,0,0,0" Click="BrowseSteam_Click"/>
+                        <TextBox x:Name="SteamPathBox" LostFocus="SteamPath_LostFocus"/>
+                    </DockPanel>
+                    <TextBlock x:Name="SteamInfo" Style="{StaticResource Dim}" FontSize="11.5" Margin="0,6,0,0"/>
+
+                    <DockPanel Margin="0,22,0,8">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" Click="AddFolder_Click">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE710;" Style="{StaticResource Icon}" FontSize="13" Margin="0,0,8,0"/>
+                                <TextBlock Text="Ajouter un dossier ou un lecteur"/>
+                            </StackPanel>
+                        </Button>
+                        <StackPanel>
+                            <TextBlock Text="Autres dossiers et lecteurs de jeux" FontWeight="SemiBold"/>
+                            <TextBlock Style="{StaticResource Dim}" Margin="0,0,16,0" Text="Votre dossier « x86 game » et tout autre emplacement. Chaque sous-dossier contenant un exécutable devient un jeu ; un dossier qui contient directement l'exécutable compte pour un seul jeu."/>
+                        </StackPanel>
+                    </DockPanel>
+                    <ItemsControl x:Name="FoldersList" Margin="0,6,0,0">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Background="{StaticResource CardAlt}" BorderBrush="{StaticResource Stroke}" BorderThickness="1" CornerRadius="12" Padding="14,9" Margin="0,0,0,7">
+                                    <DockPanel>
+                                        <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE74D;" Click="RemoveFolder_Click" Foreground="{StaticResource Bad}" ToolTip="Retirer cet emplacement"/>
+                                        <TextBlock Text="&#xE8B7;" Style="{StaticResource Icon}" Foreground="{StaticResource Accent2}" Margin="0,0,12,0"/>
+                                        <TextBlock Text="{Binding}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                    </DockPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock x:Name="NoFolders" Style="{StaticResource Dim}" Text="Aucun dossier supplémentaire."/>
+
+                    <DockPanel Margin="0,16,0,0">
+                        <CheckBox x:Name="CoversToggle" DockPanel.Dock="Right" Style="{StaticResource Switch}" Click="CoversToggle_Click"/>
+                        <StackPanel>
+                            <TextBlock Text="Télécharger les pochettes manquantes" FontWeight="SemiBold"/>
+                            <TextBlock Style="{StaticResource Dim}" Text="Depuis le CDN public de Steam, seulement si la pochette n'est pas déjà dans le cache local. Seul l'identifiant du jeu est transmis."/>
+                        </StackPanel>
+                    </DockPanel>
+
+                    <Button x:Name="RescanButton" Style="{StaticResource GhostButton}" Content="Relancer l'analyse de la bibliothèque" HorizontalAlignment="Left" Margin="0,16,0,0" Click="Rescan_Click"/>
+                </StackPanel>
+            </Border>
+
+            <!-- ═════════ Droits ═════════ -->
+            <Border Style="{StaticResource CardBorder}" Margin="0,16,0,0">
+                <StackPanel>
+                    <TextBlock Text="Droits administrateur" Style="{StaticResource H2}"/>
+                    <DockPanel Margin="0,16,0,0">
+                        <CheckBox x:Name="ElevateToggle" DockPanel.Dock="Right" Style="{StaticResource Switch}" Click="ElevateToggle_Click"/>
+                        <StackPanel Margin="0,0,16,0">
+                            <TextBlock Text="Demander l'élévation au démarrage" FontWeight="SemiBold"/>
+                            <TextBlock Style="{StaticResource Dim}" Text="Nécessaire pour l'anti-pub (fichier hosts), l'arrêt des services, les stratégies navigateur, le nettoyage complet de la RAM et les mods de jeux installés dans Program Files. Les jeux sont toujours lancés avec vos droits normaux."/>
+                        </StackPanel>
+                    </DockPanel>
+                    <DockPanel Margin="0,14,0,0">
+                        <Button x:Name="ElevateNow" DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="Relancer en administrateur" Click="ElevateNow_Click"/>
+                        <TextBlock x:Name="ElevationState" VerticalAlignment="Center" FontWeight="SemiBold"/>
+                    </DockPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- ═════════ Fenêtre ═════════ -->
+            <Border Style="{StaticResource CardBorder}" Margin="0,16,0,0">
+                <StackPanel>
+                    <TextBlock Text="Fermeture de la fenêtre" Style="{StaticResource H2}"/>
+                    <DockPanel Margin="0,16,0,0">
+                        <CheckBox x:Name="TrayToggle" DockPanel.Dock="Right" Style="{StaticResource Switch}" Click="TrayToggle_Click"/>
+                        <StackPanel Margin="0,0,16,0">
+                            <TextBlock Text="Réduire dans la zone de notification" FontWeight="SemiBold"/>
+                            <TextBlock Style="{StaticResource Dim}" TextWrapping="Wrap" Text="La croix garde AstraHub ouvert, à côté de l'horloge. Pour le fermer complètement : clic droit sur son icône, puis « Quitter AstraHub ». Dolby Vision et Dolby Atmos restent actifs après la fermeture."/>
+                        </StackPanel>
+                    </DockPanel>
+                    <DockPanel Margin="0,16,0,0">
+                        <CheckBox x:Name="TrayHintToggle" DockPanel.Dock="Right" Style="{StaticResource Switch}" Click="TrayHintToggle_Click"/>
+                        <StackPanel Margin="0,0,16,0">
+                            <TextBlock Text="Afficher le rappel « AstraHub reste ouvert »" FontWeight="SemiBold"/>
+                            <TextBlock Style="{StaticResource Dim}" TextWrapping="Wrap" Text="Notification affichée à la première réduction de chaque session. Cliquer sur la notification la désactive aussi."/>
+                        </StackPanel>
+                    </DockPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- ═════════ Mémoire ═════════ -->
+            <Border Style="{StaticResource CardBorder}" Margin="0,16,0,0">
+                <StackPanel>
+                    <TextBlock Text="Libérateur de RAM" Style="{StaticResource H2}"/>
+                    <DockPanel Margin="0,16,0,0">
+                        <CheckBox x:Name="DeepToggle" DockPanel.Dock="Right" Style="{StaticResource Switch}" Click="DeepToggle_Click"/>
+                        <StackPanel Margin="0,0,16,0">
+                            <TextBlock Text="Nettoyage profond (liste de veille)" FontWeight="SemiBold"/>
+                            <TextBlock Style="{StaticResource Dim}" Text="Purge aussi le cache de fichiers en mémoire. Libère davantage, mais les programmes relisent ensuite leurs fichiers depuis le disque. Administrateur requis."/>
+                        </StackPanel>
+                    </DockPanel>
+                    <TextBlock Text="PROCESSUS À NE JAMAIS TOUCHER (SÉPARÉS PAR DES VIRGULES)" Style="{StaticResource Label}" Margin="0,16,0,6"/>
+                    <TextBox x:Name="ExclusionsBox" LostFocus="Exclusions_LostFocus"/>
+                    <TextBlock Style="{StaticResource Dim}" FontSize="11.5" Margin="0,6,0,0"
+                               Text="En plus des protections intégrées : processus système critiques, composition d'écran, audio, antivirus, fenêtre active et tout jeu en cours ou provenant d'un dossier de la bibliothèque."/>
+                </StackPanel>
+            </Border>
+
+            <!-- ═════════ Données ═════════ -->
+            <Border Style="{StaticResource CardBorder}" Margin="0,16,0,0">
+                <StackPanel>
+                    <TextBlock Text="Données de l'application" Style="{StaticResource H2}"/>
+                    <TextBlock x:Name="DataPath" Style="{StaticResource Dim}" Margin="0,6,0,12"/>
+                    <WrapPanel>
+                        <Button Style="{StaticResource GhostButton}" Content="Ouvrir le dossier des données" Click="OpenData_Click" Margin="0,0,8,0"/>
+                        <Button Style="{StaticResource GhostButton}" Content="Ouvrir le journal" Click="OpenLog_Click"/>
+                    </WrapPanel>
+                    <TextBlock x:Name="VersionText" Style="{StaticResource Dim}" FontSize="11.5" Margin="0,14,0,0"/>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

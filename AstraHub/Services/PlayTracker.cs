@@ -1,0 +1,312 @@
+﻿using System.Diagnostics;
+using System.Text.RegularExpressions;
+using AstraHub.Core;
+using AstraHub.Models;
+
+namespace AstraHub.Services;
+
+/// <summary>Une partie du journal.</summary>
+public class PlaySession
+{
+    /// <summary>« pc:identifiant » ou « emu:clé du jeu » (« app:émulateur » si le jeu lancé n'est pas connu).</summary>
+    public string Key { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Where { get; set; } = "";
+    public DateTime Start { get; set; }
+    public double Minutes { get; set; }
+    /// <summary>Énergie de la partie (Wh), estimée d'après les mesures ; 0 : non mesurée.</summary>
+    public double Wh { get; set; }
+}
+
+public class JournalData { public List<PlaySession> Sessions { get; set; } = new(); }
+
+/// <summary>
+/// Journal de jeu : temps passé sur chaque jeu, qu'il soit lancé depuis AstraHub ou non (jeu de la bibliothèque vu au
+/// premier plan). Compté tant que le jeu tourne ; une mise en veille du PC n'est pas comptée. Reste sur ce PC.
+/// </summary>
+public sealed class PlayTracker : IDisposable
+{
+    private sealed class Active
+    {
+        public required PlaySession Session;
+        public int Pid;                 // 0 : partie suivie par le lanceur
+        public Game? Launched;
+        public int Misses;
+        public double Watts; public int Samples;
+        public bool Listed;
+    }
+
+    private const int TickMs = 5000;
+    private readonly object _gate = new();
+    private readonly List<Active> _active = new();
+    private JournalData _data = new();
+    private Timer? _timer;
+    private DateTime _lastTick, _lastSave;
+    private int _tick, _busy;
+    private PowerMonitor? _power;
+
+    public event Action? Changed;
+    /// <summary>Une partie vient de se terminer (clé, nom).</summary>
+    public event Action<string, string>? Ended;
+
+    public static string? FileOverride { get; set; }
+    private static string DataFile => FileOverride ?? Path.Combine(AppPaths.Root, "journal.json");
+
+    public void Load() => _data = Store.Load<JournalData>(DataFile);
+
+    public void Start()
+    {
+        Load();
+        App.Launcher.GameStarted += OnLaunched;
+        App.Launcher.Finished += OnFinished;
+        _lastTick = DateTime.UtcNow;
+        _timer = new Timer(_ => Tick(), null, TickMs, TickMs);
+    }
+
+    public List<PlaySession> Sessions { get { lock (_gate) return _data.Sessions.ToList(); } }
+    /// <summary>Jeu en cours (nom), ou vide.</summary>
+    public string Current { get { lock (_gate) return _active.FirstOrDefault()?.Session.Name ?? ""; } }
+
+    // ───────────── Suivi ─────────────
+    private static PlaySession SessionFor(Game g)
+    {
+        if (!g.Id.StartsWith("emu_")) return new() { Key = "pc:" + g.Id, Name = g.Name, Where = g.Source == GameSource.Steam ? "Steam" : "PC", Start = DateTime.Now };
+        if (g.RomPath.Length > 0 && EmuLibrary.KnownRoms.TryGetValue(g.RomPath, out var rom))
+        {
+            string official = RomCovers.TitleOf(rom.Key);
+            return new() { Key = "emu:" + rom.Key, Name = official.Length > 0 ? official : rom.Title, Where = rom.Console, Start = DateTime.Now };
+        }
+        return new() { Key = "app:" + g.Id, Name = g.Name, Where = "Émulateur", Start = DateTime.Now };
+    }
+
+    private void OnLaunched(Game g)
+    {
+        if (!App.Settings.Journal) return;
+        lock (_gate)
+        {
+            var session = SessionFor(g);
+            // Déjà suivie au premier plan (lancement lent) : le lanceur prend le relais.
+            if (_active.FirstOrDefault(a => a.Session.Key == session.Key) is { } known) { known.Launched = g; known.Pid = 0; return; }
+            Begin(new Active { Session = Continue(session), Launched = g });
+        }
+    }
+
+    private void OnFinished(Game g, bool started, TimeSpan duration)
+    {
+        Active? done;
+        lock (_gate)
+        {
+            done = _active.FirstOrDefault(a => ReferenceEquals(a.Launched, g));
+            if (done == null) return;
+            _active.Remove(done);
+        }
+        Finish(done);
+    }
+
+    /// <summary>Même jeu relancé moins de 3 minutes après (lanceur intermédiaire, redémarrage) : la même partie continue.</summary>
+    private PlaySession Continue(PlaySession s)
+    {
+        var last = _data.Sessions.LastOrDefault(x => x.Key == s.Key);
+        return last != null && s.Start - last.Start.AddMinutes(last.Minutes) < TimeSpan.FromMinutes(3) ? last : s;
+    }
+
+    private void Begin(Active a)
+    {
+        a.Listed = _data.Sessions.Contains(a.Session);
+        _active.Add(a);
+        _power ??= new PowerMonitor();
+    }
+
+    private void Tick()
+    {
+        if (Interlocked.Exchange(ref _busy, 1) == 1) return;
+        var ended = new List<Active>();
+        bool changed = false;
+        try
+        {
+            var now = DateTime.UtcNow;
+            double minutes = Math.Min((now - _lastTick).TotalMinutes, 3 * TickMs / 60000.0);   // veille du PC : non comptée
+            _lastTick = now;
+            _tick++;
+            double? watts = null;
+            bool any;
+            lock (_gate) any = _active.Count > 0;
+            if (any && _tick % 2 == 0 && _power != null)
+                try { var s = _power.Read(); if (s.Complete || s.Battery != null) watts = s.Load; } catch { }
+            lock (_gate)
+            {
+                foreach (var a in _active.ToList())
+                {
+                    a.Session.Minutes += minutes;
+                    if (watts is double w)
+                    {
+                        a.Watts += w; a.Samples++;
+                        a.Session.Wh += w * minutes * 2 / 60;   // une mesure pour deux relevés
+                    }
+                    if (!a.Listed && a.Session.Minutes >= 1) { a.Listed = true; _data.Sessions.Add(a.Session); changed = true; }
+                    if (a.Pid == 0) continue;
+                    if (Alive(a.Pid)) { a.Misses = 0; continue; }
+                    if (++a.Misses >= 2) { _active.Remove(a); ended.Add(a); }
+                }
+                if (App.Settings.Journal && FindForeground() is var (pid, session) && session != null && !_active.Any(a => a.Session.Key == session.Key || a.Pid == pid))
+                    Begin(new Active { Session = Continue(session), Pid = pid });
+                // Enregistrement régulier : une coupure ne fait perdre que deux minutes.
+                if (_active.Any(a => a.Listed) && now - _lastSave > TimeSpan.FromMinutes(2)) { Save(); changed = true; }
+            }
+        }
+        catch (Exception e) { Log.Error("Journal de jeu", e); }
+        finally { _busy = 0; }
+        foreach (var a in ended) Finish(a);
+        if (changed) Changed?.Invoke();
+    }
+
+    private void Finish(Active a)
+    {
+        lock (_gate)
+        {
+            if (!a.Listed) { if (a.Session.Minutes < 1) { Ended?.Invoke(a.Session.Key, a.Session.Name); return; } _data.Sessions.Add(a.Session); }
+            Save();
+            if (_active.Count == 0) _power = null;
+        }
+        Log.Info($"Journal : {a.Session.Name}, {a.Session.Minutes:0} min.");
+        Ended?.Invoke(a.Session.Key, a.Session.Name);
+        Changed?.Invoke();
+    }
+
+    private static bool Alive(int pid) { try { using var p = Process.GetProcessById(pid); return !p.HasExited; } catch (System.ComponentModel.Win32Exception) { return true; } catch { return false; } }
+
+    private int _lastPid; private PlaySession? _lastMatch;
+
+    /// <summary>Jeu au premier plan lancé hors d'AstraHub (Steam, raccourci…) : seulement un jeu de la bibliothèque ou un émulateur connu.</summary>
+    private (int, PlaySession?) FindForeground()
+    {
+        int pid = ProcessUtil.ForegroundPid();
+        if (pid <= 4 || pid == Environment.ProcessId || App.Launcher.RunningPids.ContainsKey(pid)) return (0, null);
+        if (pid == _lastPid && _lastMatch == null) return (0, null);
+        _lastPid = pid;
+        _lastMatch = null;
+        if (ProcessUtil.GetPath(pid) is not string path) return (0, null);
+        if (App.Settings.Emulators.ToList().FirstOrDefault(e => e.ExePath.Equals(path, StringComparison.OrdinalIgnoreCase)) is { } emu)
+            _lastMatch = new() { Key = "app:emu_" + emu.Id, Name = emu.Name, Where = "Émulateur", Start = DateTime.Now };
+        else
+        {
+            Game? game = null;
+            try
+            {
+                game = App.Library.Games.ToList().FirstOrDefault(g => !g.Hidden && (g.ExePath.Equals(path, StringComparison.OrdinalIgnoreCase)
+                    || ProcessUtil.IsSafeGameDir(g.InstallDir) && ProcessUtil.IsUnder(path, g.InstallDir)));
+            }
+            catch (InvalidOperationException) { }   // bibliothèque en cours d'actualisation : prochain relevé
+            if (game != null) _lastMatch = SessionFor(game);
+        }
+        return (pid, _lastMatch);
+    }
+
+    private void Save()
+    {
+        _lastSave = DateTime.UtcNow;
+        if (_data.Sessions.Count > 8000) _data.Sessions.RemoveRange(0, _data.Sessions.Count - 8000);
+        Store.Save(DataFile, _data);
+    }
+
+    public void Remove(PlaySession s) { lock (_gate) { _data.Sessions.Remove(s); Save(); } Changed?.Invoke(); }
+
+    public void Dispose()
+    {
+        _timer?.Dispose();
+        lock (_gate)
+        {
+            foreach (var a in _active.Where(a => !a.Listed && a.Session.Minutes >= 1)) _data.Sessions.Add(a.Session);
+            if (_active.Count > 0) Save();
+        }
+    }
+
+    // ───────────── Totaux ─────────────
+    /// <summary>Temps total : celui de Steam s'il est plus grand (il compte depuis toujours), sinon celui du journal.</summary>
+    public double TotalMinutes(string key)
+    {
+        double tracked;
+        lock (_gate) tracked = _data.Sessions.Where(s => s.Key == key).Sum(s => s.Minutes);
+        if (key.StartsWith("pc:") && App.Library.Games.FirstOrDefault(g => g.Id == key[3..]) is { SteamAppId.Length: > 0 } game)
+            return Math.Max(tracked, SteamStats.Get(game.SteamAppId).Minutes);
+        if (key.StartsWith("emu:"))
+            return Math.Max(tracked, App.Settings.Emu.Tracks.Where(t => t.Key.StartsWith(key[4..] + "|")).Sum(t => t.Value.Minutes));
+        return tracked;
+    }
+
+    public DateTime? LastPlayed(string key)
+    {
+        DateTime? last;
+        lock (_gate) last = _data.Sessions.LastOrDefault(s => s.Key == key)?.Start;
+        DateTime? other = null;
+        if (key.StartsWith("pc:") && App.Library.Games.FirstOrDefault(g => g.Id == key[3..]) is { } game)
+        {
+            other = game.LastPlayed == default ? null : game.LastPlayed;
+            if (game.SteamAppId.Length > 0 && SteamStats.Get(game.SteamAppId).Last is DateTime steam && (other == null || steam > other)) other = steam;
+        }
+        else if (key.StartsWith("emu:") && App.Settings.RomPlays.TryGetValue(key[4..], out var p)) other = p.Last;
+        return last == null ? other : other == null || last > other ? last : other;
+    }
+
+    public static string Duration(double minutes)
+    {
+        int m = (int)Math.Round(minutes);
+        return m < 60 ? $"{m} min" : m < 600 ? $"{m / 60} h {m % 60:00}" : $"{m / 60:N0} h";
+    }
+}
+
+/// <summary>Temps de jeu tenu par Steam sur ce PC (localconfig.vdf, lu seulement).</summary>
+public static class SteamStats
+{
+    private static Dictionary<string, (double Minutes, DateTime? Last)> _apps = new();
+    private static DateTime _read, _stamp;
+
+    public static (double Minutes, DateTime? Last) Get(string appId)
+    {
+        Refresh();
+        return _apps.TryGetValue(appId, out var v) ? v : (0, null);
+    }
+
+    private static void Refresh()
+    {
+        if (DateTime.UtcNow - _read < TimeSpan.FromMinutes(1)) return;
+        _read = DateTime.UtcNow;
+        try
+        {
+            string steam = SteamScanner.FindSteamPath(App.Settings.SteamPath);
+            if (steam.Length == 0) return;
+            // Plusieurs comptes sur ce PC : pour chaque jeu, celui qui y a le plus joué.
+            var files = Directory.GetDirectories(Path.Combine(steam, "userdata")).Select(d => Path.Combine(d, "config", "localconfig.vdf")).Where(File.Exists).ToList();
+            if (files.Count == 0) return;
+            var stamp = files.Max(File.GetLastWriteTimeUtc);
+            if (stamp == _stamp) return;
+            var all = new Dictionary<string, (double Minutes, DateTime? Last)>();
+            foreach (string file in files)
+            {
+                using var reader = new StreamReader(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+                foreach (var (app, (minutes, last)) in Parse(reader.ReadToEnd()))
+                {
+                    all.TryGetValue(app, out var old);
+                    all[app] = (Math.Max(old.Minutes, minutes), old.Last == null || last > old.Last ? last : old.Last);
+                }
+            }
+            _apps = all;
+            _stamp = stamp;
+        }
+        catch (Exception e) { Log.Error("Temps de jeu Steam", e); }
+    }
+
+    public static Dictionary<string, (double, DateTime?)> Parse(string vdf)
+    {
+        var result = new Dictionary<string, (double, DateTime?)>();
+        foreach (Match m in Regex.Matches(vdf, "\"(\\d+)\"\\s*\\{([^{}]*)"))
+        {
+            var time = Regex.Match(m.Groups[2].Value, "\"Playtime\"\\s*\"(\\d+)\"");
+            if (!time.Success) continue;
+            var last = Regex.Match(m.Groups[2].Value, "\"LastPlayed\"\\s*\"(\\d+)\"");
+            DateTime? when = last.Success && long.TryParse(last.Groups[1].Value, out long unix) && unix > 86400 * 365 ? DateTimeOffset.FromUnixTimeSeconds(unix).LocalDateTime : null;
+            result[m.Groups[1].Value] = (double.Parse(time.Groups[1].Value), when);
+        }
+        return result;
+    }
+}

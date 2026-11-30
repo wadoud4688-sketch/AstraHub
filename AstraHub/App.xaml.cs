@@ -1,0 +1,293 @@
+﻿using System.Windows;
+using AstraHub.Core;
+using AstraHub.Models;
+using AstraHub.Services;
+
+namespace AstraHub;
+
+public partial class App : Application
+{
+    public static AppSettings Settings { get; private set; } = new();
+    public static LibraryService Library { get; } = new();
+    public static SystemMonitor Sys { get; } = new();
+    public static DiskMonitor Disk { get; } = new();
+    public static PowerMonitor Power { get; } = new();
+    /// <summary>Journal de jeu.</summary>
+    public static PlayTracker Play { get; } = new();
+    public static AudioService Audio { get; } = new();
+    public static DriverService Drivers { get; } = new();
+    public static BoostService Boost { get; } = new();
+    /// <summary>Partie « en jeu » du Super Boost (jeu prioritaire, applications de fond en retrait, mémoire).</summary>
+    public static GameBooster GameBoost { get; } = new();
+    public static GameLauncher Launcher { get; } = new();
+    public static AdBlockService AdBlock { get; } = new();
+    public static PopupGuard Guard { get; } = new();
+    public static PictureService Picture { get; } = new();
+    public static LatencyService Latency { get; } = new();
+    public static bool RecoveredBoost { get; private set; }
+    public const string VersionLabel = "1.48";
+    /// <summary>Sous le logo de la barre latérale : suit toujours le numéro de version.</summary>
+    public const string SidebarVersion = "CENTRE DE JEU · V" + VersionLabel;
+
+    private static Mutex? _mutex;
+    private static bool _ownsMutex;
+
+    private static Timer? _driverTimer;
+
+    /// <summary>Mode automatique des pilotes (désactivé par défaut) : ne fait rien tant que l'option n'est pas activée.</summary>
+    public static async Task RunDriverAutoUpdateAsync()
+    {
+        try
+        {
+            var result = await Drivers.AutoInstallAsync();
+            if (result == null) return;
+            SaveSettings();
+            Current?.Dispatcher.BeginInvoke(() => Toast("Pilotes : " + string.Join("  ", result.Lines), !result.Success));
+        }
+        catch (Exception e) { Log.Error("Mise à jour automatique des pilotes", e); }
+    }
+
+    public static void SaveSettings() => Store.Save(AppPaths.Settings, Settings);
+
+    /// <summary>Nettoyage RAM avec toutes les protections (jeux en cours, dossiers de jeux, exclusions).</summary>
+    public static RamCleaner.Result CleanRam()
+    {
+        List<string> dirs;
+        try { dirs = Library.InstallDirs(); } catch { dirs = new(); }
+        return RamCleaner.Clean(Settings.DeepClean, Launcher.RunningPids.Keys.ToList(), dirs, Settings.RamExclusions.ToList());
+    }
+
+    public static void Toast(string message, bool error = false)
+    {
+        var app = Current;
+        if (app == null) return;
+        app.Dispatcher.BeginInvoke(() => (app.MainWindow as MainWindow)?.ShowToast(message, error));
+    }
+
+    public static MainWindow? Shell => Current?.MainWindow as MainWindow;
+
+    /// <summary>Le Tableau de bord (seul affichage des disques) est à l'écran.</summary>
+    public static bool DashboardVisible { get; set; }
+
+    /// <summary>
+    /// Cadence des mesures du système selon ce que l'utilisateur voit : chaque seconde fenêtre active, toutes les
+    /// 5 secondes fenêtre ouverte derrière (un jeu au premier plan), arrêtées fenêtre réduite ou dans la zone de
+    /// notification. Les disques ne sont mesurés que pendant l'affichage du Tableau de bord.
+    /// </summary>
+    public static void UpdateMonitoring()
+    {
+        if (Shell is not MainWindow w) return;
+        bool shown = w.IsVisible && w.WindowState != WindowState.Minimized;
+        int rate = !shown ? 0 : w.IsActive ? 1000 : 5000;
+        Sys.SetInterval(rate);
+        Disk.SetInterval(DashboardVisible ? rate : 0);
+        Power.SetInterval(DashboardVisible ? rate : 0);
+        AstraHub.Controls.TiltCover.Paused = rate != 1000 && AstraHub.Views.CouchWindow.Instance?.IsActive != true;   // vitrine immobile quand AstraHub n'est pas au premier plan
+    }
+    public static TrayService Tray { get; } = new();
+    /// <summary>Gestion automatique des émulateurs, jeux et jaquettes.</summary>
+    public static EmuWatcher EmuWatch { get; } = new();
+    /// <summary>Vrai quand l'utilisateur quitte réellement AstraHub (menu « Quitter », fin de session Windows).</summary>
+    public static bool Quitting { get; private set; }
+    private static bool _sessionEnding;
+    private static Mutex? _keeperMutex;
+    private static Timer? _keeperTimer;
+
+    /// <summary>Réaffiche la fenêtre (icône de notification, ou nouveau lancement alors qu'AstraHub tourne déjà).</summary>
+    public static void ShowMain() => Current?.Dispatcher.Invoke(() =>
+    {
+        if (Shell is not MainWindow w) return;
+        w.Show();
+        if (w.WindowState == WindowState.Minimized) w.WindowState = WindowState.Normal;
+        w.Activate();
+        w.Topmost = true;
+        w.Topmost = false;
+        w.Focus();
+    });
+
+    /// <summary>Quitte complètement AstraHub. Dolby Vision et Dolby Atmos restent actifs (voir OnExit).</summary>
+    public static void Quit()
+    {
+        Quitting = true;
+        Current?.Dispatcher.Invoke(() => Current.Shutdown());
+    }
+
+    /// <summary>
+    /// Gardien d'image : processus sans fenêtre, lancé quand AstraHub est quitté, qui ne fait que maintenir le
+    /// profil Dolby Vision à l'écran. Il s'arrête dès qu'AstraHub est rouvert ou que le profil est retiré.
+    /// </summary>
+    private void RunImageKeeper()
+    {
+        ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        _keeperMutex = new Mutex(true, "AstraHub_ImageKeeper_v1", out bool first);
+        if (!first) { Shutdown(); return; }
+        // L'instance qui vient d'être quittée garde son verrou quelques instants : on attend qu'elle soit fermée.
+        var wait = System.Diagnostics.Stopwatch.StartNew();
+        while (InstanceSignal.MainRunning() && wait.Elapsed.TotalSeconds < 15) Thread.Sleep(250);
+        Settings = Store.Load<AppSettings>(AppPaths.Settings);
+        if (InstanceSignal.MainRunning() || !Picture.StartKeeper()) { Shutdown(); return; }
+        Log.Info($"Gardien d'image : profil « {PictureService.Profile(Settings.Picture.Active).Name} » maintenu après la fermeture d'AstraHub.");
+        _keeperTimer = new Timer(_ =>
+        {
+            if (InstanceSignal.MainRunning() || !File.Exists(AppPaths.PictureState)) Dispatcher.BeginInvoke(() => Shutdown());
+        }, null, 3000, 3000);
+    }
+
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+        AppPaths.Ensure();
+        // Erreurs hors du fil d'interface : tâches non attendues (consignées, sans fermer l'application) et erreurs
+        // fatales (consignées dans le journal de secours avant la fermeture, pour pouvoir les corriger).
+        TaskScheduler.UnobservedTaskException += (_, args) => { Log.Error("Tâche en arrière-plan", args.Exception.GetBaseException()); args.SetObserved(); };
+        AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+        {
+            if (args.ExceptionObject is Exception ex) { Log.Error("Erreur fatale", ex); Log.Fallback($"Erreur fatale {VersionLabel} : {ex}"); }
+        };
+        DispatcherUnhandledException += (_, args) =>
+        {
+            Log.Error("Exception non gérée", args.Exception);
+            Toast("Erreur : " + args.Exception.Message, true);
+            args.Handled = true;
+        };
+
+        if (e.Args.Contains("--gardien-image")) { RunImageKeeper(); return; }
+        if (e.Args.Contains("--quitter")) { if (InstanceSignal.MainRunning()) InstanceSignal.AskToQuit(); Shutdown(); return; }
+
+        Settings = Store.Load<AppSettings>(AppPaths.Settings);
+
+        // Déjà ouvert (fenêtre ou zone de notification) : on réaffiche la fenêtre existante, sans nouvelle invite UAC.
+        if (InstanceSignal.MainRunning())
+        {
+            InstanceSignal.AskToShow();
+            Shutdown();
+            return;
+        }
+
+        // Élévation UAC : demandée au démarrage (désactivable). En cas de refus, l'application continue en mode limité.
+        bool skipElevation = e.Args.Contains("--no-elevate") || e.Args.Contains("--elevated");
+        if (!Admin.IsElevated && Settings.AutoElevate && !skipElevation && Admin.RelaunchElevated())
+        {
+            Shutdown();
+            return;
+        }
+
+        if (!AcquireSingleInstance())
+        {
+            InstanceSignal.AskToShow();
+            Shutdown();
+            return;
+        }
+
+        Settings.EnsureDefaults();
+        ThemeService.Apply(Settings.Theme);
+        // Bilan d'enregistrement au démarrage : consigné hors du dossier de données, même si celui-ci est inaccessible.
+        bool saved = Store.Save(AppPaths.Settings, Settings);
+        Log.Fallback($"Démarrage {VersionLabel} — administrateur : {Admin.IsElevated} — données : {AppPaths.Root} — enregistrement des réglages : {(saved ? "OK" : "ÉCHEC")}");
+        AdBlock.EnsureDefaults(Settings.Security);
+        SaveSettings();
+        Admin.EnablePrivileges();
+
+        // Super Boost resté actif à la dernière fermeture : repris si l'option le demande, sinon annulé.
+        if (Settings.Boost.KeepAfterExit) Boost.ResumeIfNeeded();
+        else RecoveredBoost = Boost.RecoverIfNeeded();
+        // Profil d'image : réappliqué ou annulé selon l'option ; le mode latence persiste toujours.
+        try { Picture.Start(); } catch (Exception ex) { Log.Error("Démarrage du service d'image", ex); }
+        Latency.Load();
+        // Thème sonore : réappliqué au démarrage pour retrouver exactement le son choisi (égaliseur et son spatial).
+        string soundTheme = Settings.Audio.Active;
+        if (soundTheme != "defaut")
+            _ = Task.Run(() => { try { Audio.Apply(soundTheme); } catch (Exception ex) { Log.Error("Thème sonore au démarrage", ex); } });
+        Log.Fallback(StateSummary("État au démarrage"));
+
+        Library.Load();
+        Sys.Start();
+        Disk.Start();
+        Power.Start();
+        Play.Start();
+        Play.Ended += (key, name) => _ = SaveBackup.AfterPlayAsync(key, name);
+        UpdateMonitoring();   // démarrage dans la zone de notification : mesures en pause tout de suite
+
+        var window = new MainWindow();
+        MainWindow = window;
+        window.Show();
+        try { Tray.Start(); } catch (Exception ex) { Log.Error("Icône de la zone de notification", ex); }
+        AppIcon.Refresh();   // logo aux couleurs du thème : fenêtre, zone de notification, raccourcis
+        try { EmuWatch.Start(); } catch (Exception ex) { Log.Error("Gestion automatique des émulateurs", ex); }
+
+        Guard.SetRules(Settings.Security.Rules);
+        if (Settings.Security.GuardEnabled) Guard.Start();
+
+        _ = Library.RescanAsync(Settings);
+        _driverTimer = new Timer(_ => _ = RunDriverAutoUpdateAsync(), null, TimeSpan.FromSeconds(20), TimeSpan.FromHours(6));
+    }
+
+    private static string StateSummary(string label) =>
+        $"{label} : thème {Settings.Theme} ; son {Settings.Audio.Active} ; image {Settings.Picture.Active} ; " +
+        $"Super Boost {(Boost.IsActive ? "actif" : "inactif")} ; Latency {(Latency.IsActive ? "actif" : "inactif")}";
+
+    private static bool AcquireSingleInstance()
+    {
+        try
+        {
+            _mutex = new Mutex(false, InstanceSignal.MutexName);
+            // Lors d'une relance élevée, l'ancienne instance peut encore être en train de se fermer.
+            _ownsMutex = _mutex.WaitOne(4000);
+            return _ownsMutex;
+        }
+        catch (AbandonedMutexException) { _ownsMutex = true; return true; }
+        catch (UnauthorizedAccessException) { return false; }   // instance élevée déjà ouverte
+    }
+
+    private void RestoreEverything()
+    {
+        try { if (Boost.IsActive && !Settings.Boost.KeepAfterExit) Boost.Restore(); } catch (Exception ex) { Log.Error("Restauration du boost à la fermeture", ex); }
+        try { Picture.OnExit(); } catch (Exception ex) { Log.Error("Restauration de l'image à la fermeture", ex); }
+    }
+
+    protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
+    {
+        _sessionEnding = true;
+        Quitting = true;
+        RestoreEverything();
+        base.OnSessionEnding(e);
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        if (_ownsMutex)
+        {
+            // Restauration du système d'abord, puis réglages ; chaque étape est isolée pour qu'un échec
+            // (pilote, matériel) n'empêche jamais les suivantes, en particulier l'enregistrement des réglages.
+            void Step(string name, Action action) { try { action(); } catch (Exception ex) { Log.Error("Fermeture / " + name, ex); } }
+            Step("zone de notification", Tray.Dispose);
+            // Jeu et applications de fond rendus à leur priorité d'origine : sans AstraHub, personne ne les rétablirait.
+            Step("super boost en jeu", GameBoost.Stop);
+            Step("restauration", RestoreEverything);
+            Step("journal", Play.Dispose);
+            Step("bibliothèque", () => Library.Save());
+            Step("jaquettes des émulateurs", RomCovers.Flush);
+            bool saved = false;
+            Step("réglages", () => saved = Store.Save(AppPaths.Settings, Settings));
+            Log.Fallback($"Fermeture {VersionLabel} — enregistrement des réglages : {(saved ? "OK" : "ÉCHEC")} — " + StateSummary("état conservé"));
+            // Quitter ferme AstraHub, mais Dolby Vision et Dolby Atmos restent actifs : le son n'a besoin de rien
+            // (égaliseur et son spatial sont gardés par Windows), l'image est maintenue par un gardien léger.
+            Step("gardien d'image", () =>
+            {
+                var p = Settings.Picture;
+                if (!_sessionEnding && p.KeepAfterExit && p.KeepApplied && p.Active != "defaut" && File.Exists(AppPaths.PictureState))
+                    Admin.StartUnelevated(Environment.ProcessPath!, "--gardien-image", Path.GetDirectoryName(Environment.ProcessPath));
+            });
+            Step("gardien", Guard.Dispose);
+            Step("mesures", () => { Sys.Dispose(); Disk.Dispose(); Power.Dispose(); });
+            Step("pilotes", () => { _driverTimer?.Dispose(); Drivers.Dispose(); });
+            Step("émulateurs", EmuWatch.Dispose);
+            Step("AMD", Amd.Shutdown);
+            try { _mutex?.ReleaseMutex(); } catch { }
+        }
+        _mutex?.Dispose();
+        _keeperTimer?.Dispose();
+        try { _keeperMutex?.ReleaseMutex(); } catch { }
+        base.OnExit(e);
+    }
+}

@@ -1,0 +1,199 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using AstraHub.Core;
+using AstraHub.Models;
+
+namespace AstraHub.Services;
+
+/// <summary>
+/// Lanceur : démarre le jeu (Steam ou exécutable), applique priorité et affinité CPU à ses processus,
+/// surveille sa fermeture et restaure le boost si c'est le lancement qui l'a activé.
+/// </summary>
+public class GameLauncher
+{
+    /// <summary>PID des jeux en cours (jamais touchés par le nettoyage RAM).</summary>
+    public ConcurrentDictionary<int, string> RunningPids { get; } = new();
+    public event Action<Game, string>? Status;
+    /// <summary>Premier processus du jeu détecté / dernier processus du jeu terminé.</summary>
+    public event Action<Game>? GameStarted;
+    public event Action<Game>? GameExited;
+    /// <summary>Fin du suivi : le jeu a-t-il démarré, et combien de temps a-t-il tourné.</summary>
+    public event Action<Game, bool, TimeSpan>? Finished;
+
+    public async Task<bool> LaunchAsync(Game game)
+    {
+        if (game.IsRunning) { Status?.Invoke(game, $"{game.Name} est déjà en cours."); return false; }
+        var s = game.Settings;
+        bool isSteam = game.Source == GameSource.Steam && game.SteamAppId.Length > 0;
+
+        if (!isSteam && (game.ExePath.Length == 0 || !File.Exists(game.ExePath)))
+        {
+            Status?.Invoke(game, $"Exécutable introuvable pour {game.Name}. Indiquez-le dans les réglages du jeu.");
+            return false;
+        }
+
+        // 1) Préparation : boost et/ou RAM
+        bool boostedByLaunch = false;
+        if (s.BoostOnLaunch && !App.Boost.IsActive)
+        {
+            Status?.Invoke(game, "Activation du Super Boost…");
+            await Task.Run(() => App.Boost.Apply());
+            boostedByLaunch = App.Boost.IsActive;
+        }
+        else if (s.FreeRamBeforeLaunch)
+        {
+            Status?.Invoke(game, "Libération de la RAM…");
+            await Task.Run(() => App.CleanRam());
+        }
+
+        // 2) Démarrage
+        bool ok;
+        if (isSteam)
+        {
+            string steamExe = Path.Combine(SteamScanner.FindSteamPath(App.Settings.SteamPath), "steam.exe");
+            ok = File.Exists(steamExe)
+                ? Admin.StartUnelevated(steamExe, $"-applaunch {game.SteamAppId} {s.LaunchArgs}".Trim(), Path.GetDirectoryName(steamExe))
+                : Admin.StartNormal("steam://rungameid/" + game.SteamAppId, null, null, false);
+        }
+        else
+        {
+            string dir = Path.GetDirectoryName(game.ExePath) ?? game.InstallDir;
+            ok = s.RunAsAdmin
+                ? Admin.StartNormal(game.ExePath, s.LaunchArgs, dir, true)
+                : Admin.StartUnelevated(game.ExePath, s.LaunchArgs, dir);
+        }
+
+        if (!ok)
+        {
+            Status?.Invoke(game, $"Impossible de lancer {game.Name}.");
+            if (boostedByLaunch) await Task.Run(() => App.Boost.Restore());
+            return false;
+        }
+
+        game.LastPlayed = DateTime.Now;
+        if (!isSteam && !Path.GetExtension(game.ExePath).Equals(".exe", StringComparison.OrdinalIgnoreCase))
+        {
+            // Raccourci ou script : impossible de savoir quel processus est le jeu.
+            Status?.Invoke(game, $"{game.Name} lancé. Suivi, priorité et affinité indisponibles pour un raccourci ou un script"
+                + (boostedByLaunch ? " — pensez à désactiver le Super Boost après la partie." : "."));
+            App.Library.Save();
+            return true;
+        }
+        game.IsRunning = true;
+        Status?.Invoke(game, $"Lancement de {game.Name}…");
+        _ = MonitorAsync(game, boostedByLaunch);
+        return true;
+    }
+
+    private async Task MonitorAsync(Game game, bool boostedByLaunch)
+    {
+        var tuned = new HashSet<int>();
+        var known = new Dictionary<int, bool>();   // processus déjà examinés : appartient au jeu ou non
+        bool seen = false; int misses = 0;
+        var started = DateTime.UtcNow;
+        var firstSeen = DateTime.UtcNow;
+        var lastSeen = DateTime.UtcNow;
+        try
+        {
+            while (true)
+            {
+                await Task.Delay(1500);
+                var pids = await Task.Run(() => FindProcesses(game, known));
+                foreach (int pid in pids)
+                {
+                    RunningPids[pid] = game.Id;
+                    if (tuned.Add(pid)) Tune(pid, game);
+                }
+                foreach (var gone in RunningPids.Where(kv => kv.Value == game.Id && !pids.Contains(kv.Key)).ToList())
+                    RunningPids.TryRemove(gone.Key, out _);
+
+                if (pids.Count > 0)
+                {
+                    lastSeen = DateTime.UtcNow;
+                    if (!seen)
+                    {
+                        seen = true;
+                        firstSeen = DateTime.UtcNow;
+                        Status?.Invoke(game, $"{game.Name} est en cours — réglages appliqués.");
+                        try { GameStarted?.Invoke(game); } catch (Exception e) { Log.Error("GameStarted", e); }
+                    }
+                    misses = 0;
+                }
+                else if (seen) { if (++misses >= 3) break; }                        // jeu fermé
+                else if ((DateTime.UtcNow - started).TotalMinutes > 4) break;       // jamais démarré
+            }
+        }
+        catch (Exception e) { Log.Error("Surveillance de " + game.Name, e); }
+        finally
+        {
+            foreach (var kv in RunningPids.Where(kv => kv.Value == game.Id).ToList()) RunningPids.TryRemove(kv.Key, out _);
+            game.IsRunning = false;
+            if (seen) { try { GameExited?.Invoke(game); } catch (Exception e) { Log.Error("GameExited", e); } }
+            try { Finished?.Invoke(game, seen, seen ? lastSeen - firstSeen : TimeSpan.Zero); } catch (Exception e) { Log.Error("Finished", e); }
+            if (boostedByLaunch && App.Boost.IsActive)
+            {
+                await Task.Run(() => App.Boost.Restore());
+                Status?.Invoke(game, $"{game.Name} fermé — réglages Windows d'origine restaurés.");
+            }
+            else Status?.Invoke(game, seen ? $"{game.Name} fermé." : $"{game.Name} n'a pas démarré (aucun processus détecté).");
+            App.Library.Save();
+        }
+    }
+
+    /// <summary>
+    /// Processus dont l'exécutable se trouve dans le dossier du jeu. <paramref name="known"/> retient la réponse pour
+    /// chaque processus déjà examiné (son exécutable ne change pas) : seuls les nouveaux processus sont ouverts, au lieu
+    /// de tous toutes les 1,5 seconde pendant la partie.
+    /// </summary>
+    private static HashSet<int> FindProcesses(Game game, Dictionary<int, bool> known)
+    {
+        var result = new HashSet<int>();
+        // Dossier partagé (Windows, Program Files, Bureau…) : on ne suit que l'exécutable exact du jeu.
+        string dir = ProcessUtil.IsSafeGameDir(game.InstallDir) ? game.InstallDir : "";
+        if (dir.Length == 0 && game.ExePath.Length == 0) return result;
+        var alive = new HashSet<int>();
+        foreach (var p in Process.GetProcesses())
+        {
+            using (p)
+            {
+                alive.Add(p.Id);
+                if (known.TryGetValue(p.Id, out bool mine)) { if (mine) result.Add(p.Id); continue; }
+                bool match = false;
+                try
+                {
+                    if (p.Id > 4 && p.Id != Environment.ProcessId && !RamCleaner.Critical.Contains(p.ProcessName)
+                        && ProcessUtil.GetPath(p.Id) is string path)
+                        match = (dir.Length > 0 && ProcessUtil.IsUnder(path, dir)) || path.Equals(game.ExePath, StringComparison.OrdinalIgnoreCase);
+                }
+                catch { }
+                known[p.Id] = match;
+                if (match) result.Add(p.Id);
+            }
+        }
+        // Processus terminés oubliés : un numéro réutilisé plus tard sera examiné de nouveau.
+        foreach (int pid in known.Keys.Where(k => !alive.Contains(k)).ToList()) known.Remove(pid);
+        return result;
+    }
+
+    private void Tune(int pid, Game game)
+    {
+        try
+        {
+            using var p = Process.GetProcessById(pid);
+            var s = game.Settings;
+            if (s.Priority != GamePriority.Normal)
+                p.PriorityClass = s.Priority == GamePriority.High ? ProcessPriorityClass.High : ProcessPriorityClass.AboveNormal;
+            if (s.AffinityMask != 0)
+            {
+                ulong all = Environment.ProcessorCount >= 64 ? ulong.MaxValue : (1UL << Environment.ProcessorCount) - 1;
+                ulong mask = s.AffinityMask & all;
+                if (mask != 0 && mask != all) p.ProcessorAffinity = (IntPtr)(long)mask;
+            }
+        }
+        catch (Exception e)
+        {
+            // Typiquement : jeu protégé par un anti-triche, ou jeu élevé alors qu'AstraHub ne l'est pas.
+            Log.Info($"Réglages non appliqués au PID {pid} ({game.Name}) : {e.Message}");
+        }
+    }
+}

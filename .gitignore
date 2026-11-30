@@ -1,0 +1,9 @@
+bin/
+obj/
+publish/
+publish-setup/
+installer/Output/
+docs/
+.claude/
+*.user
+*.tmp

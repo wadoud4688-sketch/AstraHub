@@ -1,0 +1,90 @@
+﻿<UserControl x:Class="AstraHub.Views.LatencyView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+        <StackPanel Margin="0,0,10,0">
+            <TextBlock Text="Latency" Style="{StaticResource H1}"/>
+            <TextBlock Style="{StaticResource Dim}" Margin="0,4,0,20" Text="Réduit le délai entre votre action et son affichage : réglages du pilote AMD Radeon et de Windows, appliqués en un geste et annulables."/>
+
+            <!-- Interrupteur principal -->
+            <Border CornerRadius="18" Padding="26" BorderBrush="{StaticResource Stroke}" BorderThickness="1">
+                <Border.Background><StaticResource ResourceKey="HeroGradient2"/></Border.Background>
+                <DockPanel>
+                    <CheckBox x:Name="MainToggle" DockPanel.Dock="Right" Style="{StaticResource BigSwitch}" Click="MainToggle_Click" VerticalAlignment="Center"/>
+                    <Border DockPanel.Dock="Left" Width="60" Height="60" CornerRadius="18" Background="{StaticResource AccentGradient}" Margin="0,0,20,0">
+                        <Border.Effect><StaticResource ResourceKey="Accent2Glow"/></Border.Effect>
+                        <TextBlock Text="&#xEC4A;" Style="{StaticResource Icon}" FontSize="27" Foreground="White" HorizontalAlignment="Center"/>
+                    </Border>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock x:Name="StateTitle" Text="Mode latence minimale désactivé" FontSize="20" FontWeight="SemiBold"/>
+                        <TextBlock x:Name="StateSub" Style="{StaticResource Dim}" Margin="0,4,20,0"
+                                   Text="Chaque valeur d'origine est enregistrée avant d'être modifiée. Le mode reste en place après la fermeture d'AstraHub, jusqu'à ce que vous le désactiviez ici : tout revient alors comme avant."/>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <Grid Margin="-8,16,-8,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Margin="8,0">
+                    <Border Style="{StaticResource CardBorder}">
+                        <StackPanel>
+                            <TextBlock Text="Pilote AMD Radeon" Style="{StaticResource H2}"/>
+                            <TextBlock x:Name="AmdSub" Style="{StaticResource Dim}" Margin="0,3,0,8" Text="Mêmes réglages que dans AMD Software: Adrenalin, écrits directement dans le pilote."/>
+                            <StackPanel x:Name="AmdPanel"/>
+                        </StackPanel>
+                    </Border>
+                    <!-- Mode hardcore : bien visible, à part des réglages courants -->
+                    <Border Style="{StaticResource CardBorder}" Margin="0,16,0,0">
+                        <StackPanel>
+                            <TextBlock Text="⚠ Mode hardcore" Style="{StaticResource H2}"/>
+                            <TextBlock Style="{StaticResource Dim}" Margin="0,3,0,8" TextWrapping="Wrap" Text="Latence minimale absolue, avec une vraie contrepartie : confirmation demandée avant l'activation. Agit pendant les parties, quand le mode Latency est activé."/>
+                            <StackPanel x:Name="HardcorePanel"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <StackPanel Grid.Column="1" Margin="8,0">
+                    <Border Style="{StaticResource CardBorder}">
+                        <StackPanel>
+                            <TextBlock Text="Windows et écran" Style="{StaticResource H2}"/>
+                            <TextBlock Style="{StaticResource Dim}" Margin="0,3,0,8" Text="Pris en compte à la prochaine activation."/>
+                            <StackPanel x:Name="WindowsPanel"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource CardBorder}" Margin="0,16,0,0">
+                        <StackPanel>
+                            <TextBlock Text="À savoir" Style="{StaticResource H2}"/>
+                            <TextBlock Style="{StaticResource Dim}" Margin="0,8,0,0"
+                                       Text="• La fréquence variable (FreeSync) n'ajoute pas de latence par elle-même. La couper ne sert que si vous jouez sans synchronisation verticale, images non limitées : la latence est alors minimale, au prix de déchirures d'image possibles."/>
+                            <TextBlock Style="{StaticResource Dim}" Margin="0,6,0,0"
+                                       Text="• Le réglage FreeSync / VRR du menu de l'écran lui-même ne peut pas être changé par un logiciel. Une fois FreeSync coupé dans le pilote, la carte envoie une fréquence fixe : le réglage de l'écran n'a plus d'effet."/>
+                            <TextBlock Style="{StaticResource Dim}" Margin="0,6,0,0"
+                                       Text="• Un profil créé pour un jeu précis dans Adrenalin garde la priorité sur ces réglages globaux."/>
+                            <TextBlock Style="{StaticResource Dim}" Margin="0,6,0,0"
+                                       Text="• Mode Jeu et enregistrement en arrière-plan sont gérés par le Super Boost."/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </Grid>
+
+            <!-- Rapport -->
+            <Border Style="{StaticResource CardBorder}" Margin="0,16,0,0">
+                <StackPanel>
+                    <TextBlock Text="Dernier rapport" Style="{StaticResource H2}"/>
+                    <TextBlock x:Name="NoReport" Style="{StaticResource Dim}" Margin="0,6,0,0" Text="Activez le mode pour voir le détail de ce qui a été modifié."/>
+                    <ItemsControl x:Name="ReportList" Margin="0,8,0,0">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding}" Margin="0,3" TextWrapping="Wrap"/>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

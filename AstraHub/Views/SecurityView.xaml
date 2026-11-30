@@ -1,0 +1,145 @@
+﻿<UserControl x:Class="AstraHub.Views.SecurityView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+        <StackPanel Margin="0,0,10,0">
+            <TextBlock Text="Sécurité" Style="{StaticResource H1}"/>
+            <TextBlock Style="{StaticResource Dim}" Margin="0,4,0,20" Text="Protections réelles, réversibles, avec leur périmètre et leurs limites indiqués sans détour."/>
+
+            <!-- ═════════ ANTI-PUB ═════════ -->
+            <Border Style="{StaticResource CardBorder}">
+                <StackPanel>
+                    <DockPanel>
+                        <CheckBox x:Name="AdToggle" DockPanel.Dock="Right" Style="{StaticResource BigSwitch}" Click="AdToggle_Click"/>
+                        <Border DockPanel.Dock="Left" Width="44" Height="44" CornerRadius="13" Background="{StaticResource AccentWash}" Margin="0,0,14,0">
+                            <TextBlock Text="&#xEA18;" Style="{StaticResource Icon}" FontSize="20" Foreground="{StaticResource Accent}" HorizontalAlignment="Center"/>
+                        </Border>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Anti-pub" Style="{StaticResource H2}"/>
+                            <TextBlock x:Name="AdStatus" Margin="0,3,0,0" Foreground="{StaticResource TextDim}"/>
+                        </StackPanel>
+                    </DockPanel>
+
+                    <TextBlock Text="LISTES DE BLOCAGE" Style="{StaticResource Label}" Margin="0,20,0,8"/>
+                    <ItemsControl x:Name="ListsControl">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Background="{StaticResource CardAlt}" BorderBrush="{StaticResource Stroke}" BorderThickness="1" CornerRadius="12" Padding="14,10" Margin="0,0,0,7">
+                                    <DockPanel>
+                                        <CheckBox DockPanel.Dock="Left" Style="{StaticResource Switch}" IsChecked="{Binding Enabled, Mode=OneWay}" Click="ListToggle_Click" Margin="0,0,14,0"/>
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                            <Button Style="{StaticResource IconButton}" Content="&#xE70F;" Click="ListEdit_Click" ToolTip="Modifier la liste" Margin="3,0"/>
+                                            <Button Style="{StaticResource IconButton}" Content="&#xE74D;" Click="ListDelete_Click" ToolTip="Supprimer la liste" Margin="3,0"
+                                                    Foreground="{StaticResource Bad}" Visibility="{Binding BuiltIn, Converter={StaticResource NotBoolVis}}"/>
+                                        </StackPanel>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold"/>
+                                            <TextBlock Text="{Binding CountText}" Style="{StaticResource Dim}" FontSize="11.5"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <WrapPanel Margin="0,8,0,0">
+                        <Button Style="{StaticResource GhostButton}" Content="Ajouter une liste par URL" Click="AddUrl_Click" Margin="0,0,8,8"/>
+                        <Button Style="{StaticResource GhostButton}" Content="Importer un fichier" Click="AddFile_Click" Margin="0,0,8,8"/>
+                        <Button Style="{StaticResource GhostButton}" Content="Liste blanche (exceptions)" Click="Whitelist_Click" Margin="0,0,8,8"/>
+                        <Button Style="{StaticResource GhostButton}" Content="Voir le fichier hosts" Click="OpenHosts_Click" Margin="0,0,8,8"/>
+                    </WrapPanel>
+
+                    <Border Background="{StaticResource Field}" CornerRadius="12" Padding="16,13" Margin="0,8,0,0">
+                        <StackPanel>
+                            <TextBlock Text="PÉRIMÈTRE ET LIMITES" Style="{StaticResource Label}"/>
+                            <TextBlock Style="{StaticResource Dim}">
+                                <Run Foreground="{StaticResource Good}" Text="Ce que ça bloque :"/> les domaines des listes actives, pour tout le système (navigateurs, jeux, applications), via le fichier hosts de Windows. Droits administrateur requis.<LineBreak/>
+                                <Run Foreground="{StaticResource Warn}" Text="Ce que ça ne bloque pas :"/> les pubs servies depuis le même domaine que le contenu (YouTube, Twitch, Facebook…), les sous-domaines non listés (hosts n'accepte pas les jokers), ni les navigateurs avec « DNS sécurisé » (DNS-over-HTTPS) activé — désactivez-le dans Chrome/Edge/Firefox pour que le filtre s'applique.<LineBreak/>
+                                <Run Foreground="{StaticResource TextDim}" FontWeight="SemiBold" Text="À savoir :"/> redémarrez le navigateur après activation. Un antivirus peut signaler ou annuler la modification du fichier hosts. Une très grande liste (&gt; 100 000 domaines) peut ralentir la résolution DNS. Pour un blocage complet dans le navigateur, ajoutez une extension comme uBlock Origin.
+                            </TextBlock>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </Border>
+
+            <!-- ═════════ ANTI POP-UP ═════════ -->
+            <Border Style="{StaticResource CardBorder}" Margin="0,16,0,0">
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,8">
+                        <Border DockPanel.Dock="Left" Width="44" Height="44" CornerRadius="13" Background="{StaticResource Accent2Wash}" Margin="0,0,14,0">
+                            <TextBlock Text="&#xE8A7;" Style="{StaticResource Icon}" FontSize="19" Foreground="{StaticResource Accent2}" HorizontalAlignment="Center"/>
+                        </Border>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Anti pop-up" Style="{StaticResource H2}"/>
+                            <TextBlock Margin="0,3,0,0" Foreground="{StaticResource TextDim}" Text="Trois protections indépendantes, chacune restaurable."/>
+                        </StackPanel>
+                    </DockPanel>
+
+                    <!-- 1. Windows -->
+                    <DockPanel Margin="0,14,0,0">
+                        <CheckBox x:Name="WinAdsToggle" DockPanel.Dock="Right" Style="{StaticResource Switch}" Click="WinAds_Click"/>
+                        <StackPanel Margin="0,0,16,0">
+                            <TextBlock Text="Suggestions et publicités de Windows" FontWeight="SemiBold"/>
+                            <TextBlock Style="{StaticResource Dim}" Text="Désactive les « conseils et astuces », suggestions du menu Démarrer et de Paramètres, promotions de l'Explorateur, écran « Terminons la configuration » et installations d'applications promues. Compte Windows courant ; certains réglages prennent effet à la prochaine ouverture de session."/>
+                        </StackPanel>
+                    </DockPanel>
+
+                    <!-- 2. Navigateurs -->
+                    <DockPanel Margin="0,18,0,0">
+                        <CheckBox x:Name="BrowserToggle" DockPanel.Dock="Right" Style="{StaticResource Switch}" Click="Browser_Click"/>
+                        <StackPanel Margin="0,0,16,0">
+                            <TextBlock Text="Pop-ups et demandes de notification des sites web" FontWeight="SemiBold"/>
+                            <TextBlock Style="{StaticResource Dim}" Text="Applique une stratégie à Chrome, Edge, Brave et Firefox : fenêtres pop-up des sites bloquées et demandes « Autoriser les notifications » refusées d'office (principale source de pop-ups indésirables). Administrateur requis ; le navigateur affichera « Géré par votre organisation » et doit être redémarré."/>
+                        </StackPanel>
+                    </DockPanel>
+
+                    <!-- 3. Gardien de fenêtres -->
+                    <DockPanel Margin="0,18,0,0">
+                        <CheckBox x:Name="GuardToggle" DockPanel.Dock="Right" Style="{StaticResource Switch}" Click="Guard_Click"/>
+                        <StackPanel Margin="0,0,16,0">
+                            <TextBlock Text="Gardien de fenêtres (règles personnalisées)" FontWeight="SemiBold"/>
+                            <TextBlock Style="{StaticResource Dim}" Text="Ferme automatiquement, dès leur apparition, les fenêtres d'applications qui correspondent à vos règles (nom du processus et/ou texte du titre). Actif tant qu'AstraHub est ouvert, y compris réduit."/>
+                        </StackPanel>
+                    </DockPanel>
+
+                    <ItemsControl x:Name="RulesControl" Margin="0,12,0,0">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Background="{StaticResource CardAlt}" BorderBrush="{StaticResource Stroke}" BorderThickness="1" CornerRadius="12" Padding="14,9" Margin="0,0,0,7">
+                                    <DockPanel>
+                                        <CheckBox DockPanel.Dock="Left" Style="{StaticResource Switch}" IsChecked="{Binding Enabled, Mode=OneWay}" Click="RuleToggle_Click" Margin="0,0,14,0"/>
+                                        <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE74D;" Click="RuleDelete_Click" Foreground="{StaticResource Bad}" ToolTip="Supprimer la règle"/>
+                                        <TextBlock Text="{Binding Summary}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                    </DockPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <WrapPanel Margin="0,4,0,0">
+                        <Button Style="{StaticResource GhostButton}" Content="Créer une règle depuis une fenêtre ouverte" Click="RuleFromWindow_Click" Margin="0,0,8,8"/>
+                        <Button Style="{StaticResource GhostButton}" Content="Nouvelle règle manuelle" Click="RuleManual_Click" Margin="0,0,8,8"/>
+                    </WrapPanel>
+
+                    <TextBlock x:Name="BlockedTitle" Text="DERNIÈRES FENÊTRES FERMÉES" Style="{StaticResource Label}" Margin="0,10,0,6"/>
+                    <ItemsControl x:Name="BlockedLog" MaxHeight="120">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding}" Style="{StaticResource Dim}" FontSize="11.5" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock x:Name="NoBlocked" Style="{StaticResource Dim}" FontSize="11.5" Text="Aucune fenêtre fermée pendant cette session."/>
+
+                    <Border Background="{StaticResource Field}" CornerRadius="12" Padding="16,13" Margin="0,14,0,0">
+                        <StackPanel>
+                            <TextBlock Text="PÉRIMÈTRE ET LIMITES" Style="{StaticResource Label}"/>
+                            <TextBlock Style="{StaticResource Dim}">
+                                Le gardien ne « devine » pas ce qui est indésirable : il applique vos règles, à des fenêtres d'applications (pas aux onglets ni aux pop-ups internes d'une page web, gérés par la protection « sites web » ci-dessus). Il envoie une demande de fermeture normale : une application peut l'ignorer, et une fenêtre peut apparaître une fraction de seconde. En mode limité, il ne peut pas fermer les fenêtres de programmes lancés en administrateur. Aucune de ces protections ne remplace un antivirus : un logiciel publicitaire installé doit être désinstallé.
+                            </TextBlock>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

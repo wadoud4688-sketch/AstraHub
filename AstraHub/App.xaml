@@ -1,0 +1,16 @@
+<Application x:Class="AstraHub.App"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:AstraHub.Controls"
+             ShutdownMode="OnMainWindowClose">
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="Themes/Theme.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+            <c:CoverConverter x:Key="Cover"/>
+            <c:BoolToVisibilityConverter x:Key="BoolVis"/>
+            <c:BoolToVisibilityConverter x:Key="NotBoolVis" Invert="True"/>
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>

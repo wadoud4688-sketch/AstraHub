@@ -1,0 +1,137 @@
+<Window x:Class="AstraHub.Views.CouchWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:c="clr-namespace:AstraHub.Controls"
+        Title="AstraHub — mode canapé" WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="True" Background="#06080D"
+        Foreground="White" FontFamily="Segoe UI Variable Text, Segoe UI" UseLayoutRounding="False" Icon="pack://application:,,,/AstraHub;component/Assets/app.ico">
+    <Grid x:Name="Root" ClipToBounds="True">
+        <!-- Fond : la jaquette du jeu choisi, floutée une fois pour toutes -->
+        <Image x:Name="BackA" Stretch="UniformToFill" Opacity="0" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5"/>
+        <Image x:Name="BackB" Stretch="UniformToFill" Opacity="0" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5"/>
+        <Rectangle IsHitTestVisible="False">
+            <Rectangle.Fill>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                    <GradientStop Color="#E006080D" Offset="0"/>
+                    <GradientStop Color="#9006080D" Offset="0.5"/>
+                    <GradientStop Color="#3806080D" Offset="1"/>
+                </LinearGradientBrush>
+            </Rectangle.Fill>
+        </Rectangle>
+        <Rectangle IsHitTestVisible="False">
+            <Rectangle.Fill>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                    <GradientStop Color="#9006080D" Offset="0"/>
+                    <GradientStop Color="#0006080D" Offset="0.25"/>
+                    <GradientStop Color="#2806080D" Offset="0.6"/>
+                    <GradientStop Color="#F506080D" Offset="1"/>
+                </LinearGradientBrush>
+            </Rectangle.Fill>
+        </Rectangle>
+
+        <Viewbox Stretch="Uniform">
+            <Grid x:Name="Stage" Width="1920" Height="1080">
+                <!-- En-tête -->
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="96,58,0,0">
+                    <Path Width="44" Height="44" Stretch="Fill"
+                          Data="F0 M24,0 H76 A24,24 0 0 1 100,24 V76 A24,24 0 0 1 76,100 H24 A24,24 0 0 1 0,76 V24 A24,24 0 0 1 24,0 Z M58,14 L27,56 L47,56 L41,86 L73,43 L53,43 Z">
+                        <Path.Fill><DynamicResource ResourceKey="AccentGradient"/></Path.Fill>
+                    </Path>
+                    <Border x:Name="GlyphLB" Margin="46,0,18,0" VerticalAlignment="Center"/>
+                    <StackPanel x:Name="Tabs" Orientation="Horizontal" VerticalAlignment="Center"/>
+                    <Border x:Name="GlyphRB" Margin="18,0,0,0" VerticalAlignment="Center"/>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,54,96,0">
+                    <TextBlock x:Name="PadIcon" Text="&#xE7FC;" FontFamily="{StaticResource IconFont}" FontSize="28" VerticalAlignment="Center" Margin="0,0,26,0" Opacity="0.35"/>
+                    <TextBlock x:Name="Clock" FontSize="38" FontWeight="SemiBold" FontFamily="Segoe UI Variable Display, Segoe UI"/>
+                </StackPanel>
+
+                <!-- Jeu choisi -->
+                <StackPanel x:Name="Info" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="96,218,0,0" Width="1010">
+                    <StackPanel.RenderTransform><TranslateTransform x:Name="InfoShift"/></StackPanel.RenderTransform>
+                    <StackPanel Orientation="Horizontal">
+                        <Ellipse x:Name="Dot" Width="13" Height="13" VerticalAlignment="Center" Margin="0,2,14,0"/>
+                        <TextBlock x:Name="Where" FontSize="21" FontWeight="Bold" Foreground="#D5DAE6"/>
+                    </StackPanel>
+                    <TextBlock x:Name="GameTitle" FontSize="74" FontWeight="Bold" FontFamily="Segoe UI Variable Display, Segoe UI" TextWrapping="Wrap" MaxHeight="205"
+                               TextTrimming="WordEllipsis" LineHeight="84" LineStackingStrategy="BlockLineHeight" Margin="0,14,0,0"/>
+                    <WrapPanel x:Name="Facts" Margin="0,22,0,0"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,34,0,0">
+                        <Button x:Name="PlayButton" Click="Play_Click" Focusable="False" Cursor="Hand">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border CornerRadius="18" Background="{DynamicResource AccentGradient}" Padding="44,18,50,18">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="&#xE768;" FontFamily="{StaticResource IconFont}" FontSize="26" VerticalAlignment="Center" Margin="0,2,18,0" Foreground="White"/>
+                                            <TextBlock x:Name="T" Text="{TemplateBinding Content}" FontSize="28" FontWeight="SemiBold" Foreground="White"/>
+                                        </StackPanel>
+                                    </Border>
+                                </ControlTemplate>
+                            </Button.Template>
+                        </Button>
+                        <TextBlock x:Name="With" FontSize="21" Foreground="#B6BDCC" VerticalAlignment="Center" Margin="30,0,0,0"/>
+                    </StackPanel>
+                </StackPanel>
+
+                <!-- Boîte en grand : stick droit pour la tourner -->
+                <Grid x:Name="BoxHost" Height="560" Width="400" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,164,250,0" Background="Transparent">
+                    <Ellipse Height="40" VerticalAlignment="Bottom" Margin="6,0,6,-30" IsHitTestVisible="False">
+                        <Ellipse.Fill><RadialGradientBrush><GradientStop Color="#B0000000" Offset="0"/><GradientStop Color="#00000000" Offset="1"/></RadialGradientBrush></Ellipse.Fill>
+                    </Ellipse>
+                    <c:TiltCover x:Name="Box" CornerRadius="10" MaxAngle="14" Idle="True" Smoothing="0.08"/>
+                    <Border x:Name="IconBox" CornerRadius="26" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" Visibility="Collapsed">
+                        <Border.Background><StaticResource ResourceKey="CoverGradient"/></Border.Background>
+                        <Image x:Name="IconImage" Width="190" Height="190" RenderOptions.BitmapScalingMode="HighQuality"/>
+                    </Border>
+                </Grid>
+
+                <!-- Bandeau des jeux -->
+                <Grid VerticalAlignment="Bottom" Height="300" Margin="0,0,0,74">
+                    <Canvas x:Name="Strip" HorizontalAlignment="Left" VerticalAlignment="Stretch">
+                        <Canvas.RenderTransform><TranslateTransform x:Name="StripShift"/></Canvas.RenderTransform>
+                    </Canvas>
+                </Grid>
+                <TextBlock x:Name="Empty" FontSize="26" Foreground="#B6BDCC" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" Visibility="Collapsed"/>
+
+                <!-- Aide des boutons -->
+                <StackPanel x:Name="Legend" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,96,30"/>
+                <TextBlock x:Name="Position" FontSize="19" Foreground="#8D96AA" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="96,0,0,34"/>
+            </Grid>
+        </Viewbox>
+
+        <!-- Menu du jeu -->
+        <Grid x:Name="MenuLayer" Visibility="Collapsed" Background="#99000000" MouseLeftButtonDown="MenuLayer_MouseDown">
+            <Viewbox Stretch="Uniform" HorizontalAlignment="Right">
+                <Grid Width="1920" Height="1080">
+                    <Border HorizontalAlignment="Right" Width="640" Background="#F40E1119" BorderBrush="{DynamicResource Stroke}" BorderThickness="1,0,0,0" Padding="48,84,48,48">
+                        <Border.RenderTransform><TranslateTransform x:Name="MenuShift"/></Border.RenderTransform>
+                        <StackPanel>
+                            <TextBlock x:Name="MenuTitle" FontSize="34" FontWeight="Bold" TextWrapping="Wrap" FontFamily="Segoe UI Variable Display, Segoe UI"/>
+                            <TextBlock x:Name="MenuText" FontSize="20" Foreground="#B6BDCC" TextWrapping="Wrap" Margin="0,12,0,0" LineHeight="29"/>
+                            <StackPanel x:Name="MenuItems" Margin="0,32,0,0"/>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </Viewbox>
+        </Grid>
+
+        <!-- Lancement -->
+        <Grid x:Name="LaunchLayer" Visibility="Collapsed" Background="#D906080D">
+            <Viewbox Stretch="Uniform">
+                <Grid Width="1920" Height="1080">
+                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                        <Ellipse x:Name="Spinner" Width="64" Height="64" StrokeThickness="6" StrokeDashArray="18 14" StrokeDashCap="Round" Stroke="{DynamicResource AccentGradient}" RenderTransformOrigin="0.5,0.5">
+                            <Ellipse.RenderTransform><RotateTransform x:Name="SpinnerTurn"/></Ellipse.RenderTransform>
+                        </Ellipse>
+                        <TextBlock x:Name="LaunchText" FontSize="36" FontWeight="SemiBold" Margin="0,34,0,0" TextAlignment="Center"/>
+                        <TextBlock x:Name="LaunchSub" FontSize="21" Foreground="#B6BDCC" Margin="0,10,0,0" TextAlignment="Center"/>
+                    </StackPanel>
+                </Grid>
+            </Viewbox>
+        </Grid>
+
+        <!-- Message -->
+        <Border x:Name="NoteBox" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,34,0,0" Padding="28,16" CornerRadius="16" Background="#F01B2030" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" Opacity="0" IsHitTestVisible="False" MaxWidth="1100">
+            <TextBlock x:Name="NoteText" FontSize="20" TextWrapping="Wrap"/>
+        </Border>
+    </Grid>
+</Window>

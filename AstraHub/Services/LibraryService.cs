@@ -1,0 +1,346 @@
+using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
+using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using AstraHub.Core;
+using AstraHub.Models;
+
+namespace AstraHub.Services;
+
+/// <summary>Bibliothèque : fusion des jeux Steam, des dossiers analysés et des ajouts manuels.</summary>
+public class LibraryService
+{
+    public ObservableCollection<Game> Games { get; } = new();
+    public event Action? Changed;
+    public bool IsScanning { get; private set; }
+
+    private static readonly Regex NotAGame = new(
+        @"unins|setup|install|redist|dxsetup|dxwebsetup|crash|report|helper|updat|patch|config|prereq|dotnet|directx|physx|oalinst|" +
+        @"anticheat|battleye|beservice|cefprocess|subprocess|benchmark|dedicated|server|editor|7z|touchup|activation|cleanup|diagnos|" +
+        @"handler|notification|overlay|bootstrap|quicksfv|dump|vc_|vcredist",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    public void Load()
+    {
+        foreach (var g in Store.Load<List<Game>>(AppPaths.Library).OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase))
+            Games.Add(g);
+    }
+
+    public void Save() => Store.Save(AppPaths.Library, Games.ToList());
+
+    /// <summary>Dossiers d'installation de tous les jeux connus (pour les protéger du nettoyage RAM).</summary>
+    public List<string> InstallDirs() => Games.Select(g => g.InstallDir).Where(ProcessUtil.IsSafeGameDir).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+    // ───────────── Analyse ─────────────
+    public async Task RescanAsync(AppSettings settings)
+    {
+        if (IsScanning) return;
+        IsScanning = true;
+        Changed?.Invoke();
+        try
+        {
+            string steamPath = settings.ScanSteam ? SteamScanner.FindSteamPath(settings.SteamPath) : "";
+            var folders = settings.GameFolders.ToList();
+            var found = await Task.Run(() =>
+            {
+                var list = new List<Game>();
+                if (steamPath.Length > 0) list.AddRange(SteamScanner.Scan(steamPath));
+                var steamDirs = new HashSet<string>(list.Select(g => g.InstallDir), StringComparer.OrdinalIgnoreCase);
+                foreach (string folder in folders)
+                {
+                    try { list.AddRange(ScanFolder(folder).Where(g => !steamDirs.Contains(g.InstallDir))); }
+                    catch (Exception e) { Log.Error("Analyse de " + folder, e); }
+                }
+                list = list.GroupBy(g => g.Id).Select(g => g.First()).ToList();
+                // Exécutables de chaque jeu : sert au lancement et à la préférence GPU du boost.
+                foreach (var g in list)
+                {
+                    g.Executables = RankExes(g.InstallDir, g.Name).Where(e => !NotAGame.IsMatch(Path.GetFileNameWithoutExtension(e))).ToList();
+                    if (g.ExePath.Length == 0) g.ExePath = g.Executables.FirstOrDefault() ?? "";
+                }
+                return list;
+            });
+
+            // Fusion sur le fil d'interface : on conserve les réglages propres à chaque jeu.
+            var byId = Games.ToDictionary(g => g.Id);
+            var foundIds = new HashSet<string>(found.Select(g => g.Id));
+            foreach (var old in Games.Where(g => g.Source != GameSource.Manuel && !foundIds.Contains(g.Id)).ToList())
+                Games.Remove(old);
+            foreach (var g in found)
+            {
+                if (byId.TryGetValue(g.Id, out var existing))
+                {
+                    if (!existing.CustomName) existing.Name = g.Name;
+                    existing.InstallDir = g.InstallDir;
+                    existing.Executables = g.Executables;
+                    if (!existing.CustomExe && g.ExePath.Length > 0) existing.ExePath = g.ExePath;
+                    if (g.LastPlayed > existing.LastPlayed) existing.LastPlayed = g.LastPlayed;
+                }
+                else InsertSorted(g);
+            }
+            Save();
+            Log.Info($"Analyse : {found.Count} jeux détectés ({found.Count(g => g.Source == GameSource.Steam)} Steam).");
+            await ResolveCoversAsync(steamPath, settings.DownloadCovers);
+            Save();
+        }
+        finally
+        {
+            IsScanning = false;
+            Changed?.Invoke();
+        }
+    }
+
+    private void InsertSorted(Game g)
+    {
+        int i = 0;
+        while (i < Games.Count && string.Compare(Games[i].Name, g.Name, StringComparison.CurrentCultureIgnoreCase) < 0) i++;
+        Games.Insert(i, g);
+    }
+
+    /// <summary>
+    /// Analyse un emplacement : si le dossier contient directement un exécutable de jeu, c'est UN jeu ;
+    /// sinon chaque sous-dossier contenant un exécutable est un jeu.
+    /// </summary>
+    public static List<Game> ScanFolder(string folder)
+    {
+        var games = new List<Game>();
+        if (!Directory.Exists(folder)) return games;
+
+        bool rootHasExe = Directory.EnumerateFiles(folder, "*.exe").Any(f => !NotAGame.IsMatch(Path.GetFileNameWithoutExtension(f)));
+        if (rootHasExe)
+        {
+            var g = BuildFolderGame(folder, true);
+            if (g != null) games.Add(g);
+            return games;
+        }
+        foreach (string dir in Directory.EnumerateDirectories(folder))
+        {
+            try
+            {
+                var attr = File.GetAttributes(dir);
+                if ((attr & (FileAttributes.Hidden | FileAttributes.System)) != 0) continue;
+                var g = BuildFolderGame(dir, false);
+                if (g != null) games.Add(g);
+            }
+            catch { }
+        }
+        return games;
+    }
+
+    private static Game? BuildFolderGame(string dir, bool nameFromExe)
+    {
+        string? exe = GuessExe(dir, Path.GetFileName(dir.TrimEnd('\\')));
+        if (exe == null) return null;
+        string name = Path.GetFileName(dir.TrimEnd('\\'));
+        if (nameFromExe) name = NameFromExe(exe);
+        return new Game
+        {
+            Id = "dir_" + Fmt.ShortHash(dir),
+            Name = name,
+            Source = GameSource.Dossier,
+            InstallDir = dir,
+            ExePath = exe,
+        };
+    }
+
+    public static string NameFromExe(string exe)
+    {
+        try
+        {
+            string? product = FileVersionInfo.GetVersionInfo(exe).ProductName?.Trim();
+            if (!string.IsNullOrEmpty(product) && product.Length is > 2 and < 60) return product;
+        }
+        catch { }
+        string n = Path.GetFileNameWithoutExtension(exe);
+        n = Regex.Replace(n, @"([-_ ]?(win)?(64|32)|[-_ ]?x(64|86)|-shipping|[-_ ]?launcher)+$", "", RegexOptions.IgnoreCase);
+        return n.Length > 0 ? n : Path.GetFileNameWithoutExtension(exe);
+    }
+
+    /// <summary>Choisit l'exécutable principal le plus probable d'un dossier de jeu.</summary>
+    public static string? GuessExe(string dir, string gameName) => RankExes(dir, gameName).FirstOrDefault();
+
+    /// <summary>
+    /// Exécutables d'un dossier de jeu, du plus au moins probable. Les utilitaires (désinstalleur,
+    /// redistribuables, rapport de plantage…) sont relégués en fin de liste ou écartés.
+    /// </summary>
+    public static List<string> RankExes(string dir, string gameName, int max = 8)
+    {
+        var ranked = new List<(string path, double score)>();
+        try
+        {
+            var opt = new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 4, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.System };
+            string key = Normalize(gameName);
+            // Sigle du nom : « Counter-Strike 2 » → « cs2 »
+            string acronym = string.Concat(Regex.Split(gameName, @"[^\p{L}\p{N}]+").Where(w => w.Length > 0)
+                .Select(w => char.IsDigit(w[0]) ? w : w[..1])).ToLowerInvariant();
+            int seen = 0;
+            foreach (string exe in Directory.EnumerateFiles(dir, "*.exe", opt))
+            {
+                if (++seen > 400) break;
+                string file = Path.GetFileNameWithoutExtension(exe);
+                if (Regex.IsMatch(file, @"^unins|setup|redist|crashhandler|vc_", RegexOptions.IgnoreCase)) continue;
+                string rel = Path.GetRelativePath(dir, exe);
+                if (Regex.IsMatch(rel, @"(^|\\)(_?commonredist|redist|redistributables|support|tools|engine\\extras|__installer|directx|dotnet)(\\)", RegexOptions.IgnoreCase)) continue;
+                int depth = rel.Count(c => c == '\\');
+                double sizeMb = new FileInfo(exe).Length / 1048576.0;
+                string norm = Normalize(file);
+                double score = Math.Min(sizeMb, 60) * 0.5 - depth * 15;
+                if (key.Length > 2 && norm == key) score += 100;
+                else if (key.Length > 2 && (norm.Contains(key) || (norm.Length > 3 && key.Contains(norm)))) score += 50;
+                else if (acronym.Length >= 2 && norm == acronym) score += 60;
+                if (file.Contains("launcher", StringComparison.OrdinalIgnoreCase)) score -= 10;
+                if (NotAGame.IsMatch(file)) score -= 200;   // utilitaire probable : seulement en dernier recours
+                ranked.Add((exe, score));
+            }
+        }
+        catch (Exception e) { Log.Error("Recherche d'exécutable dans " + dir, e); }
+        return ranked.OrderByDescending(r => r.score).Take(max).Select(r => r.path).ToList();
+    }
+
+    private static string Normalize(string s) => new string(s.Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();
+
+    // ───────────── Ajouts manuels ─────────────
+    public Game? AddManual(string exePath)
+    {
+        if (!File.Exists(exePath)) return null;
+        string id = "exe_" + Fmt.ShortHash(exePath);
+        var existing = Games.FirstOrDefault(g => g.Id == id || string.Equals(g.ExePath, exePath, StringComparison.OrdinalIgnoreCase));
+        if (existing != null) { existing.Hidden = false; return existing; }
+        var g = new Game
+        {
+            Id = id,
+            Name = Path.GetExtension(exePath).Equals(".exe", StringComparison.OrdinalIgnoreCase) ? NameFromExe(exePath) : Path.GetFileNameWithoutExtension(exePath),
+            Source = GameSource.Manuel,
+            InstallDir = Path.GetDirectoryName(exePath) ?? "",
+            ExePath = exePath,
+            CustomExe = true,
+        };
+        InsertSorted(g);
+        Save();
+        _ = ResolveCoversAsync(SteamScanner.FindSteamPath(App.Settings.SteamPath), false);
+        return g;
+    }
+
+    public void Remove(Game g)
+    {
+        Games.Remove(g);
+        Save();
+    }
+
+    // ───────────── Pochettes ─────────────
+    public async Task ResolveCoversAsync(string steamPath, bool allowDownload)
+    {
+        var pending = Games.Where(g => !g.CustomCover && (g.CoverPath.Length == 0 || !File.Exists(g.CoverPath) || (g.CoverIsIcon && g.Source == GameSource.Steam))).ToList();
+        if (pending.Count == 0) return;
+
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(8) };
+        foreach (var g in pending)
+        {
+            try
+            {
+                string? cover = null; bool isIcon = false;
+                if (g.Source == GameSource.Steam)
+                {
+                    cover = SteamScanner.FindLocalCover(steamPath, g.SteamAppId);
+                    if (cover == null && allowDownload)
+                    {
+                        string target = Path.Combine(AppPaths.Covers, g.Id + ".jpg");
+                        if (File.Exists(target)) cover = target;
+                        else
+                        {
+                            try
+                            {
+                                // Seul l'identifiant public du jeu est envoyé au CDN de Steam.
+                                using var resp = await http.GetAsync($"https://cdn.cloudflare.steamstatic.com/steam/apps/{g.SteamAppId}/library_600x900.jpg");
+                                if (resp.IsSuccessStatusCode && (resp.Content.Headers.ContentType?.MediaType ?? "").StartsWith("image"))
+                                {
+                                    await File.WriteAllBytesAsync(target, await resp.Content.ReadAsByteArrayAsync());
+                                    cover = target;
+                                }
+                            }
+                            catch { /* hors ligne : on retombera sur l'icône */ }
+                        }
+                    }
+                }
+                if (cover == null)
+                {
+                    if (g.ExePath.Length == 0 || !File.Exists(g.ExePath))
+                        g.ExePath = await Task.Run(() => GuessExe(g.InstallDir, g.Name)) ?? g.ExePath;
+                    if (g.ExePath.Length > 0 && File.Exists(g.ExePath))
+                    {
+                        string png = Path.Combine(AppPaths.Covers, g.Id + "_icon.png");
+                        if (File.Exists(png) || await IconExtractor.SaveAsync(g.ExePath, png)) { cover = png; isIcon = true; }
+                    }
+                }
+                if (cover != null) { g.CoverIsIcon = isIcon; g.CoverPath = cover; }
+            }
+            catch (Exception e) { Log.Error("Pochette de " + g.Name, e); }
+        }
+    }
+}
+
+/// <summary>Extraction de l'icône 256 px d'un exécutable vers un PNG (sur un fil STA dédié).</summary>
+public static class IconExtractor
+{
+    public static Task<bool> SaveAsync(string exePath, string pngPath)
+    {
+        var tcs = new TaskCompletionSource<bool>();
+        var t = new Thread(() =>
+        {
+            try { tcs.SetResult(Save(exePath, pngPath)); }
+            catch (Exception e) { Log.Error("Icône de " + exePath, e); tcs.SetResult(false); }
+        });
+        t.SetApartmentState(ApartmentState.STA);
+        t.IsBackground = true;
+        t.Start();
+        return tcs.Task;
+    }
+
+    private static bool Save(string exePath, string pngPath)
+    {
+        var info = new Native.SHFILEINFO();
+        if (Native.SHGetFileInfoW(exePath, 0, ref info, (uint)Marshal.SizeOf<Native.SHFILEINFO>(), Native.SHGFI_SYSICONINDEX) == IntPtr.Zero) return false;
+
+        BitmapSource? bmp = Extract(info.iIcon, Native.SHIL_JUMBO);
+        if (bmp != null && IsMostlyEmpty(bmp)) bmp = Extract(info.iIcon, Native.SHIL_EXTRALARGE) ?? bmp; // icône sans version 256 px
+        if (bmp == null) return false;
+
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(bmp));
+        using var fs = File.Create(pngPath);
+        encoder.Save(fs);
+        return true;
+    }
+
+    private static BitmapSource? Extract(int index, int listKind)
+    {
+        Guid iid = typeof(Native.IImageList).GUID;
+        if (Native.SHGetImageList(listKind, ref iid, out var list) != 0 || list == null) return null;
+        if (list.GetIcon(index, Native.ILD_TRANSPARENT, out IntPtr hIcon) != 0 || hIcon == IntPtr.Zero) return null;
+        try
+        {
+            var src = Imaging.CreateBitmapSourceFromHIcon(hIcon, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+            src.Freeze();
+            return src;
+        }
+        finally { Native.DestroyIcon(hIcon); }
+    }
+
+    /// <summary>Vrai si l'image 256 px ne contient qu'une petite icône dans le coin supérieur gauche.</summary>
+    private static bool IsMostlyEmpty(BitmapSource bmp)
+    {
+        var conv = new FormatConvertedBitmap(bmp, PixelFormats.Bgra32, null, 0);
+        int w = conv.PixelWidth, h = conv.PixelHeight, stride = w * 4;
+        if (w < 128) return false;
+        byte[] px = new byte[stride * h];
+        conv.CopyPixels(px, stride, 0);
+        for (int y = 0; y < h; y += 4)
+            for (int x = 0; x < w; x += 4)
+                if ((x >= 72 || y >= 72) && px[y * stride + x * 4 + 3] != 0) return false;
+        return true;
+    }
+}

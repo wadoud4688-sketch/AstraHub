@@ -1,0 +1,363 @@
+﻿using System.Runtime.InteropServices;
+
+namespace AstraHub.Core;
+
+/// <summary>Réglage du pilote AMD accessible par ADLX. Les valeurs sont des entiers (0/1 pour les interrupteurs).</summary>
+public enum AmdSetting
+{
+    // Par écran
+    FreeSync, Vsr, Saturation, Hue,
+    // Par carte graphique
+    AntiLag, Chill, EnhancedSync, VSyncMode
+}
+
+/// <summary>Valeur lue sur une cible (écran ou carte graphique) qui prend en charge le réglage.</summary>
+public record AmdValue(string Key, string Target, int Value, int Min, int Max);
+
+/// <summary>
+/// Accès au pilote AMD Radeon par ADLX (amdadlx64.dll, installée avec le pilote Adrenalin).
+/// ADLX expose des interfaces C++ : on appelle leurs méthodes virtuelles par leur position dans la table,
+/// telle que publiée dans les en-têtes du SDK (ISystem.h, IDisplays.h, IDisplaySettings.h, I3DSettings.h).
+/// Sans carte ou pilote AMD, <see cref="Available"/> vaut false et rien n'est appelé.
+/// </summary>
+public static unsafe class Amd
+{
+    [DllImport("amdadlx64.dll", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int ADLXQueryFullVersion(out ulong fullVersion);
+    [DllImport("amdadlx64.dll", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int ADLXInitialize(ulong version, out IntPtr system);
+    [DllImport("amdadlx64.dll", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int ADLXTerminate();
+
+    private static readonly object Gate = new();
+    private static IntPtr _system;
+    private static bool _tried;
+
+    public static string Status { get; private set; } = "non initialisé";
+
+    public static bool Available
+    {
+        get { lock (Gate) { Init(); return _system != IntPtr.Zero; } }
+    }
+
+    private static void Init()
+    {
+        if (_tried) return;
+        _tried = true;
+        try
+        {
+            // Version 1.0 du contrat : toutes les interfaces utilisées ici existent depuis la première version d'ADLX.
+            ulong wanted = 1UL << 48;
+            int r = ADLXInitialize(wanted, out _system);
+            if (r != 0 && ADLXQueryFullVersion(out ulong dllVersion) == 0)
+                r = ADLXInitialize(dllVersion, out _system);
+            if (r != 0 || _system == IntPtr.Zero) { _system = IntPtr.Zero; Status = $"ADLX a refusé l'initialisation (code {r})"; return; }
+            Status = "pilote AMD détecté";
+        }
+        catch (DllNotFoundException) { Status = "pilote AMD Adrenalin absent"; }
+        catch (EntryPointNotFoundException) { Status = "pilote AMD trop ancien (ADLX incomplet)"; }
+        catch (BadImageFormatException) { Status = "bibliothèque ADLX incompatible"; }
+        catch (Exception e) { Status = "ADLX indisponible : " + e.Message; }
+    }
+
+    public static void Shutdown()
+    {
+        lock (Gate)
+        {
+            if (_system == IntPtr.Zero) return;
+            try { ADLXTerminate(); } catch { }
+            _system = IntPtr.Zero;
+        }
+    }
+
+    // ───────────── Appels par position dans la table virtuelle ─────────────
+    private static void* Slot(IntPtr obj, int index) => (*(void***)obj)[index];
+    private static void Release(IntPtr obj) { if (obj != IntPtr.Zero) ((delegate* unmanaged[Stdcall]<IntPtr, int>)Slot(obj, 1))(obj); }
+    private static int GetObj(IntPtr obj, int slot, out IntPtr result)
+    {
+        IntPtr p = IntPtr.Zero;
+        int r = ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int>)Slot(obj, slot))(obj, &p);
+        result = p; return r;
+    }
+    private static int GetObj(IntPtr obj, int slot, IntPtr arg, out IntPtr result)
+    {
+        IntPtr p = IntPtr.Zero;
+        int r = ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr*, int>)Slot(obj, slot))(obj, arg, &p);
+        result = p; return r;
+    }
+    private static bool GetBool(IntPtr obj, int slot, out bool value)
+    {
+        byte b = 0;
+        int r = ((delegate* unmanaged[Stdcall]<IntPtr, byte*, int>)Slot(obj, slot))(obj, &b);
+        value = b != 0; return r == 0;
+    }
+    private static int SetBool(IntPtr obj, int slot, bool value) =>
+        ((delegate* unmanaged[Stdcall]<IntPtr, byte, int>)Slot(obj, slot))(obj, value ? (byte)1 : (byte)0);
+    private static bool GetInt(IntPtr obj, int slot, out int value)
+    {
+        int v = 0;
+        int r = ((delegate* unmanaged[Stdcall]<IntPtr, int*, int>)Slot(obj, slot))(obj, &v);
+        value = v; return r == 0;
+    }
+    private static int SetInt(IntPtr obj, int slot, int value) =>
+        ((delegate* unmanaged[Stdcall]<IntPtr, int, int>)Slot(obj, slot))(obj, value);
+    private static bool GetRange(IntPtr obj, int slot, out int min, out int max)
+    {
+        int* range = stackalloc int[3];   // ADLX_IntRange { minValue, maxValue, step }
+        int r = ((delegate* unmanaged[Stdcall]<IntPtr, int*, int>)Slot(obj, slot))(obj, range);
+        min = range[0]; max = range[1]; return r == 0;
+    }
+    private static string GetString(IntPtr obj, int slot)
+    {
+        IntPtr s = IntPtr.Zero;
+        int r = ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int>)Slot(obj, slot))(obj, &s);
+        return r == 0 && s != IntPtr.Zero ? Marshal.PtrToStringAnsi(s) ?? "" : "";
+    }
+
+    // Positions (en-têtes du SDK ADLX)
+    private const int SysGetGpus = 1, SysGetDisplayServices = 3, SysGet3DServices = 7;
+    private const int ListSize = 3, ListAt = 11;   // 11 = At typé (At_DisplayList / At_GPUList) ; l'At générique (7) répond « interface inconnue »
+    private const int DisplayName = 6, DisplayUniqueId = 13, GpuName = 7, GpuUniqueId = 18;
+    private const int DsGetDisplays = 4, DsGetFreeSync = 9, DsGetVsr = 10, DsGetCustomColor = 16;
+    private const int S3GetAntiLag = 3, S3GetChill = 4, S3GetEnhancedSync = 7, S3GetVSync = 8;
+
+    private static bool IsDisplaySetting(AmdSetting s) => s is AmdSetting.FreeSync or AmdSetting.Vsr or AmdSetting.Saturation or AmdSetting.Hue;
+
+    private delegate void Visitor(string key, string name, IntPtr feature);
+
+    /// <summary>Parcourt les écrans ou les cartes et fournit l'objet ADLX du réglage demandé pour chacun.</summary>
+    private static void ForEach(AmdSetting setting, Visitor visit)
+    {
+        lock (Gate)
+        {
+            Init();
+            if (_system == IntPtr.Zero) return;
+            bool display = IsDisplaySetting(setting);
+            IntPtr services = IntPtr.Zero, list = IntPtr.Zero, displayServices = IntPtr.Zero;
+            try
+            {
+                if (display)
+                {
+                    if (GetObj(_system, SysGetDisplayServices, out displayServices) != 0 || displayServices == IntPtr.Zero) return;
+                    if (GetObj(displayServices, DsGetDisplays, out list) != 0 || list == IntPtr.Zero) return;
+                    services = displayServices;
+                }
+                else
+                {
+                    if (GetObj(_system, SysGet3DServices, out services) != 0 || services == IntPtr.Zero) return;
+                    if (GetObj(_system, SysGetGpus, out list) != 0 || list == IntPtr.Zero) return;
+                }
+
+                uint count = ((delegate* unmanaged[Stdcall]<IntPtr, uint>)Slot(list, ListSize))(list);
+                for (uint i = 0; i < count && i < 16; i++)
+                {
+                    IntPtr item = IntPtr.Zero, feature = IntPtr.Zero;
+                    try
+                    {
+                        if (((delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr*, int>)Slot(list, ListAt))(list, i, &item) != 0 || item == IntPtr.Zero) continue;
+                        string name, key;
+                        if (display)
+                        {
+                            name = GetString(item, DisplayName);
+                            nuint id = 0;
+                            ((delegate* unmanaged[Stdcall]<IntPtr, nuint*, int>)Slot(item, DisplayUniqueId))(item, &id);
+                            key = "ecran:" + id;
+                        }
+                        else
+                        {
+                            name = GetString(item, GpuName);
+                            GetInt(item, GpuUniqueId, out int id);
+                            key = "gpu:" + id;
+                        }
+                        int getter = setting switch
+                        {
+                            AmdSetting.FreeSync => DsGetFreeSync,
+                            AmdSetting.Vsr => DsGetVsr,
+                            AmdSetting.Saturation or AmdSetting.Hue => DsGetCustomColor,
+                            AmdSetting.AntiLag => S3GetAntiLag,
+                            AmdSetting.Chill => S3GetChill,
+                            AmdSetting.EnhancedSync => S3GetEnhancedSync,
+                            _ => S3GetVSync
+                        };
+                        if (GetObj(services, getter, item, out feature) != 0 || feature == IntPtr.Zero) continue;
+                        visit(key, name, feature);
+                    }
+                    finally { Release(feature); Release(item); }
+                }
+            }
+            catch (Exception e) { Log.Error("ADLX / " + setting, e); }
+            finally
+            {
+                Release(list);
+                if (display) Release(displayServices); else Release(services);
+            }
+        }
+    }
+
+    // Mesures (IPerformanceMonitoring.h) : services de suivi, puis relevé d'une carte.
+    private const int SysGetPerformance = 9, PmCurrentGpu = 18, GpuType = 5, MetricPower = 9, MetricBoardPower = 10;
+
+    private static double? GetDouble(IntPtr obj, int slot)
+    {
+        double v = 0;
+        return ((delegate* unmanaged[Stdcall]<IntPtr, double*, int>)Slot(obj, slot))(obj, &v) == 0 && v > 0 && v < 2000 ? v : null;
+    }
+
+    /// <summary>
+    /// Puissance des cartes dédiées AMD (W). Board : carte entière (« Total Board Power »), sinon la puce seule. Le circuit
+    /// graphique intégré est ignoré : le compteur du processeur le comprend déjà.
+    /// </summary>
+    public static (double? Watts, bool Board, int Cards) ReadPower()
+    {
+        lock (Gate)
+        {
+            Init();
+            if (_system == IntPtr.Zero) return (null, false, 0);
+            IntPtr services = IntPtr.Zero, list = IntPtr.Zero;
+            double? watts = null;
+            bool board = true;
+            int cards = 0;
+            try
+            {
+                if (GetObj(_system, SysGetPerformance, out services) != 0 || services == IntPtr.Zero) return (null, false, 0);
+                if (GetObj(_system, SysGetGpus, out list) != 0 || list == IntPtr.Zero) return (null, false, 0);
+                uint count = ((delegate* unmanaged[Stdcall]<IntPtr, uint>)Slot(list, ListSize))(list);
+                for (uint i = 0; i < count && i < 16; i++)
+                {
+                    IntPtr gpu = IntPtr.Zero, metrics = IntPtr.Zero;
+                    try
+                    {
+                        if (((delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr*, int>)Slot(list, ListAt))(list, i, &gpu) != 0 || gpu == IntPtr.Zero) continue;
+                        if (!GetInt(gpu, GpuType, out int type) || type == 1 /*GPUTYPE_INTEGRATED*/) continue;
+                        cards++;
+                        if (GetObj(services, PmCurrentGpu, gpu, out metrics) != 0 || metrics == IntPtr.Zero) continue;
+                        double? total = GetDouble(metrics, MetricBoardPower);
+                        if (total == null) { total = GetDouble(metrics, MetricPower); if (total != null) board = false; }
+                        if (total != null) watts = (watts ?? 0) + total;
+                    }
+                    finally { Release(metrics); Release(gpu); }
+                }
+            }
+            catch (Exception e) { Log.Error("ADLX / puissance", e); }
+            finally { Release(list); Release(services); }
+            return (watts, board, cards);
+        }
+    }
+
+    /// <summary>Diagnostic : écrans et cartes vus par ADLX, avec les codes de retour bruts.</summary>
+    public static List<string> Diagnose()
+    {
+        var lines = new List<string>();
+        lock (Gate)
+        {
+            Init();
+            lines.Add("ADLX : " + Status);
+            if (_system == IntPtr.Zero) return lines;
+            try
+            {
+                int r = GetObj(_system, SysGetDisplayServices, out IntPtr ds);
+                lines.Add($"services écrans : code {r}");
+                if (r == 0 && ds != IntPtr.Zero)
+                {
+                    r = GetObj(ds, DsGetDisplays, out IntPtr list);
+                    uint n = r == 0 && list != IntPtr.Zero ? ((delegate* unmanaged[Stdcall]<IntPtr, uint>)Slot(list, ListSize))(list) : 0;
+                    lines.Add($"liste des écrans : code {r}, {n} écran(s)");
+                    for (uint i = 0; i < n; i++)
+                    {
+                        IntPtr item = IntPtr.Zero;
+                        int ra = ((delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr*, int>)Slot(list, ListAt))(list, i, &item);
+                        if (ra != 0 || item == IntPtr.Zero) { lines.Add($"  écran {i} : code {ra}"); continue; }
+                        int rf = GetObj(ds, DsGetFreeSync, item, out IntPtr fs);
+                        byte sup = 0, en = 0; int rs = -1, re = -1;
+                        if (rf == 0 && fs != IntPtr.Zero)
+                        {
+                            rs = ((delegate* unmanaged[Stdcall]<IntPtr, byte*, int>)Slot(fs, 3))(fs, &sup);
+                            re = ((delegate* unmanaged[Stdcall]<IntPtr, byte*, int>)Slot(fs, 4))(fs, &en);
+                        }
+                        lines.Add($"  écran {i} : « {GetString(item, DisplayName)} » ; FreeSync objet code {rf}, IsSupported code {rs} = {sup}, IsEnabled code {re} = {en}");
+                        Release(fs); Release(item);
+                    }
+                    Release(list); Release(ds);
+                }
+                r = GetObj(_system, SysGetGpus, out IntPtr gpus);
+                uint g = r == 0 && gpus != IntPtr.Zero ? ((delegate* unmanaged[Stdcall]<IntPtr, uint>)Slot(gpus, ListSize))(gpus) : 0;
+                lines.Add($"liste des cartes : code {r}, {g} carte(s)");
+                int r3 = GetObj(_system, SysGet3DServices, out IntPtr s3);
+                lines.Add($"services 3D : code {r3}");
+                for (uint i = 0; i < g; i++)
+                {
+                    IntPtr item = IntPtr.Zero;
+                    int ra = ((delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr*, int>)Slot(gpus, ListAt))(gpus, i, &item);
+                    if (ra != 0 || item == IntPtr.Zero) { lines.Add($"  carte {i} : code {ra}"); continue; }
+                    string line = $"  carte {i} : « {GetString(item, GpuName)} »";
+                    if (r3 == 0 && s3 != IntPtr.Zero)
+                    {
+                        int rf = GetObj(s3, S3GetAntiLag, item, out IntPtr al);
+                        byte sup = 0; int rs = -1;
+                        if (rf == 0 && al != IntPtr.Zero) rs = ((delegate* unmanaged[Stdcall]<IntPtr, byte*, int>)Slot(al, 3))(al, &sup);
+                        line += $" ; Anti-Lag objet code {rf}, IsSupported code {rs} = {sup}";
+                        Release(al);
+                    }
+                    lines.Add(line);
+                    Release(item);
+                }
+                Release(s3); Release(gpus);
+            }
+            catch (Exception e) { lines.Add("exception : " + e.Message); }
+        }
+        return lines;
+    }
+
+    // Positions dans chaque interface de réglage : (IsSupported, lecture, écriture, plage)
+    private static (int supported, int get, int set, int range) Slots(AmdSetting s) => s switch
+    {
+        AmdSetting.Chill => (3, 4, 8, -1),
+        AmdSetting.VSyncMode => (3, 5, 6, -1),
+        AmdSetting.Hue => (3, 5, 6, 4),
+        AmdSetting.Saturation => (7, 9, 10, 8),
+        _ => (3, 4, 5, -1)   // FreeSync, VSR, Anti-Lag, Enhanced Sync : IsSupported, IsEnabled, SetEnabled
+    };
+
+    private static bool IsIntSetting(AmdSetting s) => s is AmdSetting.VSyncMode or AmdSetting.Hue or AmdSetting.Saturation;
+
+    /// <summary>Valeur actuelle du réglage sur chaque écran / carte qui le prend en charge.</summary>
+    public static List<AmdValue> Read(AmdSetting setting)
+    {
+        var result = new List<AmdValue>();
+        var (supported, get, _, range) = Slots(setting);
+        ForEach(setting, (key, name, feature) =>
+        {
+            if (!GetBool(feature, supported, out bool ok) || !ok) return;
+            int value, min = 0, max = 1;
+            if (IsIntSetting(setting))
+            {
+                if (!GetInt(feature, get, out value)) return;
+                if (range >= 0) { if (!GetRange(feature, range, out min, out max)) return; }
+                else max = 3;
+            }
+            else
+            {
+                if (!GetBool(feature, get, out bool on)) return;
+                value = on ? 1 : 0;
+            }
+            result.Add(new AmdValue(key, name, value, min, max));
+        });
+        return result;
+    }
+
+    /// <summary>Écrit le réglage sur une cible précise (<paramref name="key"/>) ou sur toutes (null). Retourne le nombre de cibles modifiées.</summary>
+    public static int Write(AmdSetting setting, int value, string? key = null)
+    {
+        int done = 0;
+        var (supported, _, set, _) = Slots(setting);
+        ForEach(setting, (k, name, feature) =>
+        {
+            if (key != null && k != key) return;
+            if (!GetBool(feature, supported, out bool ok) || !ok) return;
+            int r = IsIntSetting(setting) ? SetInt(feature, set, value) : SetBool(feature, set, value != 0);
+            if (r == 0 || r == 1 /*ADLX_ALREADY_ENABLED*/) done++;
+            else Log.Info($"ADLX : {setting} = {value} refusé sur {name} (code {r})");
+        });
+        return done;
+    }
+}
