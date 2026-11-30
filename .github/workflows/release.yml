@@ -1,0 +1,56 @@
+# Chaque étiquette « v1.48 » envoyée sur GitHub produit la release correspondante :
+# le setup, et un zip avec AstraHub.exe (autonome, sans installation).
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Version
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = $env:GITHUB_REF_NAME.TrimStart('v')
+          if ((Get-Content AstraHub/AstraHub.csproj -Raw) -notmatch "<InformationalVersion>$([regex]::Escape($version))</InformationalVersion>") { throw "AstraHub.csproj n'est pas en version $version" }
+          if ((Get-Content installer/AstraHub.iss -Raw) -notmatch "AppVersion=$([regex]::Escape($version))\s") { throw "AstraHub.iss n'est pas en version $version" }
+          "VERSION=$version" >> $env:GITHUB_ENV
+      - name: Compilation
+        run: |
+          dotnet publish AstraHub/AstraHub.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -o publish-setup -nologo
+          if ($LASTEXITCODE -ne 0) { throw 'compilation' }
+          $got = (Get-Item publish-setup/AstraHub.exe).VersionInfo.ProductVersion
+          if ($got -ne $env:VERSION) { throw "AstraHub.exe est en $got" }
+      - name: Setup et zip
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup --no-progress -y; if ($LASTEXITCODE -ne 0) { throw 'Inno Setup' } }
+          & $iscc /Q installer/AstraHub.iss
+          if ($LASTEXITCODE -ne 0) { throw 'setup' }
+          New-Item -ItemType Directory zip | Out-Null
+          Copy-Item publish-setup/AstraHub.exe, README.md zip/
+          Compress-Archive zip/* "AstraHub-$env:VERSION-portable.zip"
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # Notes : la section de cette version dans le README.
+          $readme = Get-Content README.md -Raw -Encoding utf8
+          $m = [regex]::Match($readme, "(?ms)^### Version $([regex]::Escape($env:VERSION)) .*?\r?\n(.*?)(?=^#{1,3} |\z)")
+          $notes = if ($m.Success) { $m.Groups[1].Value.Trim() } else { "AstraHub $env:VERSION" }
+          $notes += "`n`n**Setup** : installation classique. **Zip** : AstraHub.exe à lancer directement, sans installation. Windows 10 / 11 64 bits, aucun prérequis."
+          [IO.File]::WriteAllText("$PWD/notes.md", $notes)
+          gh release create $env:GITHUB_REF_NAME "installer/Output/AstraHub-Setup-$env:VERSION.exe" "AstraHub-$env:VERSION-portable.zip" --title "AstraHub $env:VERSION" --notes-file notes.md --latest
+          if ($LASTEXITCODE -ne 0) { throw 'release' }
