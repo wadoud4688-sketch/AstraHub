@@ -180,6 +180,14 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 1.50 — mode canapé fluide et animation d'ouverture
+- **Plus fluide** : le mode canapé ne force plus un nouveau dessin de tout l'écran à chaque image (sur un écran 240 ou
+  280 Hz, c'était 4 à 5 fois plus de travail que nécessaire). Manette lue 60 fois par seconde ; roue de chargement
+  arrêtée quand elle est cachée ; grandes jaquettes et temps de jeu Steam lus hors du fil d'interface ; recherche de
+  manette en arrière-plan ; boîte 3D mise à jour 60 fois par seconde, à la même vitesse quel que soit l'écran.
+- Animations de toute l'application limitées à 60 images par seconde.
+- **Animation d'ouverture** du mode canapé : l'éclair d'AstraHub dans un éclat de lumière, puis l'écran se dévoile
+  (en-tête, jeu choisi, boîte, jaquettes une à une). N'importe quel bouton la passe.
 ### Version 1.49 — profils de lancement et mode canapé complet
 - **Profils de lancement** pour chaque jeu PC (jamais l'émulation) : Mes réglages, Performance, Équilibré, Qualité. Choix
   sur la carte du jeu (un clic passe au suivant), dans ses réglages, ou dans le mode canapé.

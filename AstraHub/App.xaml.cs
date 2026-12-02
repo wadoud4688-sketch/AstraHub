@@ -25,7 +25,7 @@ public partial class App : Application
     public static PictureService Picture { get; } = new();
     public static LatencyService Latency { get; } = new();
     public static bool RecoveredBoost { get; private set; }
-    public const string VersionLabel = "1.49";
+    public const string VersionLabel = "1.50";
     /// <summary>Sous le logo de la barre latérale : suit toujours le numéro de version.</summary>
     public const string SidebarVersion = "CENTRE DE JEU · V" + VersionLabel;
 
@@ -136,6 +136,8 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        // Animations à 60 images par seconde : un écran 240 ou 280 Hz ne fait pas tout redessiner quatre fois plus souvent.
+        try { System.Windows.Media.Animation.Timeline.DesiredFrameRateProperty.OverrideMetadata(typeof(System.Windows.Media.Animation.Timeline), new FrameworkPropertyMetadata { DefaultValue = 60 }); } catch { }
         AppPaths.Ensure();
         // Erreurs hors du fil d'interface : tâches non attendues (consignées, sans fermer l'application) et erreurs
         // fatales (consignées dans le journal de secours avant la fermeture, pour pouvoir les corriger).

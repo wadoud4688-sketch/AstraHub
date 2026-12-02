@@ -90,6 +90,9 @@ public class TiltCover : FrameworkElement
 
     private double _tx, _ty, _cx, _cy, _hoverTarget, _hover;   // cibles et valeurs courantes (inclinaison, survol)
     private bool _animating, _hovered;
+    private long _lastFrame;
+    /// <summary>Ombre portée de la boîte (effet recalculé à chaque image : à couper sur une très grande boîte qui a sa propre ombre).</summary>
+    public bool CastShadow { get => _viewport.Effect != null; set => _viewport.Effect = value ? _shadow : null; }
     private readonly DateTime _born = DateTime.Now;
 
     public TiltCover()
@@ -490,6 +493,7 @@ public class TiltCover : FrameworkElement
     {
         if (_animating) return;
         _animating = true;
+        _lastFrame = 0;
         CompositionTarget.Rendering += OnFrame;
     }
 
@@ -503,6 +507,13 @@ public class TiltCover : FrameworkElement
     /// <summary>Chaque image : on se rapproche des cibles en douceur (suivi amorti, sans à-coups).</summary>
     private void OnFrame(object? sender, EventArgs e)
     {
+        // 60 mises à jour par seconde au plus, et un mouvement réglé sur le temps écoulé : même vitesse sur un écran
+        // 60 Hz ou 280 Hz, sans recalculer la scène 3D à chaque image d'un écran très rapide.
+        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+        double dt = _lastFrame == 0 ? 1 / 60.0 : (now - _lastFrame) / (double)System.Diagnostics.Stopwatch.Frequency;
+        if (dt < 1 / 62.0) return;
+        _lastFrame = now;
+        double frames = Math.Min(dt * 60, 6);
         bool idle = Idle && IsVisible && !_hovered && !Paused;
         if (idle)
         {
@@ -513,12 +524,13 @@ public class TiltCover : FrameworkElement
             _hoverTarget = 0.35;
             _glareBrush.Center = _glareBrush.GradientOrigin = new Point(0.5 + _ty / (2 * MaxAngle), 0.5 + _tx / (2 * MaxAngle));
         }
-        double k = Smoothing;
+        double k = 1 - Math.Pow(1 - Smoothing, frames);
+        double turn = 1 - Math.Pow(0.88, frames);
         _cx += (_tx - _cx) * k;
         _cy += (_ty - _cy) * k;
         _hover += (_hoverTarget - _hover) * k;
-        _spin += (_spinTarget - _spin) * 0.12;
-        _pitch += (_pitchTarget - _pitch) * 0.12;
+        _spin += (_spinTarget - _spin) * turn;
+        _pitch += (_pitchTarget - _pitch) * turn;
         _rotX.Angle = _cx + _pitch;
         _rotY.Angle = _cy + _spin;
         _lift.OffsetZ = Lift * _hover;

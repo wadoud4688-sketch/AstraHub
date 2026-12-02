@@ -261,9 +261,14 @@ public static class SteamStats
     private static Dictionary<string, (double Minutes, DateTime? Last)> _apps = new();
     private static DateTime _read, _stamp;
 
+    private static int _refreshing;
+
+    /// <summary>Réponse immédiate (dernière lecture) ; la relecture des fichiers de Steam se fait à part.</summary>
     public static (double Minutes, DateTime? Last) Get(string appId)
     {
-        Refresh();
+        if (_apps.Count == 0 && _stamp == default) Refresh();
+        else if (DateTime.UtcNow - _read > TimeSpan.FromMinutes(1) && Interlocked.Exchange(ref _refreshing, 1) == 0)
+            Task.Run(() => { try { Refresh(); } finally { _refreshing = 0; } });
         return _apps.TryGetValue(appId, out var v) ? v : (0, null);
     }
 

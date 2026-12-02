@@ -37,6 +37,8 @@ public partial class CouchWindow : Window
 
     private readonly Gamepad _pad = new();
     private readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromSeconds(5) };
+    /// <summary>Lecture de la manette à 60 Hz, sans forcer WPF à tout redessiner à chaque image de l'écran.</summary>
+    private readonly DispatcherTimer _input = new(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(16) };
     private List<Shelf> _shelves = new();
     private readonly Dictionary<string, int> _positions = new();   // dernier jeu regardé de chaque étagère
     private int _shelf;
@@ -66,17 +68,18 @@ public partial class CouchWindow : Window
         SourceInitialized += (_, _) => CoverScreen();
         Loaded += async (_, _) =>
         {
-            CompositionTarget.Rendering += OnFrame;
+            _input.Tick += OnFrame;
+            _input.Start();
             _clock.Tick += (_, _) => Tick();
             _clock.Start();
             Tick();
             BuildShelves();
-            SpinnerTurn.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(0, 360, TimeSpan.FromSeconds(1.6)) { RepeatBehavior = RepeatBehavior.Forever });
+            PlayIntro();
             await LoadEmuAsync();
         };
         Closed += (_, _) =>
         {
-            CompositionTarget.Rendering -= OnFrame;
+            _input.Stop();
             _clock.Stop();
             App.Launcher.Status -= OnStatus;
             App.Launcher.GameStarted -= OnGameStarted;
@@ -250,6 +253,150 @@ public partial class CouchWindow : Window
             double shift = width <= TabClip.MaxWidth ? 0 : -Math.Max(0, Math.Min(width - TabClip.MaxWidth, right - TabClip.MaxWidth * 0.6));
             TabShift.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(shift, TimeSpan.FromMilliseconds(240)));
         }
+    }
+
+    // ───────────── Ouverture ─────────────
+    private Grid? _intro;
+    private readonly List<(UIElement Element, DependencyProperty Property)> _revealed = new();
+    private const double RevealAt = 1.35;
+
+    /// <summary>
+    /// Ouverture : l'éclair d'AstraHub apparaît dans un éclat de lumière, puis l'écran se dévoile (en-tête, jeu choisi,
+    /// boîte, jaquettes une à une). Un bouton, une touche ou un clic passe directement à la fin.
+    /// </summary>
+    private void PlayIntro()
+    {
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        DoubleAnimation Anim(double from, double to, double at, double length, IEasingFunction? e = null) =>
+            new(from, to, TimeSpan.FromSeconds(length)) { BeginTime = TimeSpan.FromSeconds(at), EasingFunction = e ?? ease, FillBehavior = FillBehavior.HoldEnd };
+        var accent = ((SolidColorBrush)FindResource("Accent")).Color;
+        var accent2 = ((SolidColorBrush)FindResource("Accent2")).Color;
+
+        var stage = new Grid { Width = 1920, Height = 1080 };
+        System.Windows.Shapes.Ellipse Round(double size, Brush? fill, Brush? stroke, double thickness)
+        {
+            var e = new System.Windows.Shapes.Ellipse { Width = size, Height = size, Fill = fill, Stroke = stroke, StrokeThickness = thickness, RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = new ScaleTransform(0.2, 0.2), Opacity = 0, IsHitTestVisible = false };
+            stage.Children.Add(e);
+            return e;
+        }
+        var glow = new RadialGradientBrush();
+        glow.GradientStops.Add(new GradientStop(Color.FromArgb(0xC0, accent.R, accent.G, accent.B), 0));
+        glow.GradientStops.Add(new GradientStop(Color.FromArgb(0x50, accent2.R, accent2.G, accent2.B), 0.45));
+        glow.GradientStops.Add(new GradientStop(Color.FromArgb(0, accent2.R, accent2.G, accent2.B), 1));
+        var burst = Round(560, glow, null, 0);
+        var ring = Round(300, null, (Brush)FindResource("AccentGradient"), 3);
+        var ring2 = Round(300, null, new SolidColorBrush(Color.FromArgb(0x90, 0xFF, 0xFF, 0xFF)), 1.5);
+
+        var logo = new System.Windows.Shapes.Path
+        {
+            Width = 156, Height = 156, Stretch = Stretch.Fill, Opacity = 0, RenderTransformOrigin = new Point(0.5, 0.5),
+            Data = Geometry.Parse("F0 M24,0 H76 A24,24 0 0 1 100,24 V76 A24,24 0 0 1 76,100 H24 A24,24 0 0 1 0,76 V24 A24,24 0 0 1 24,0 Z M58,14 L27,56 L47,56 L41,86 L73,43 L53,43 Z"),
+            Fill = (Brush)FindResource("AccentGradient"),
+            Effect = new DropShadowEffect { Color = accent, BlurRadius = 60, ShadowDepth = 0, Opacity = 0.9 },
+        };
+        var logoScale = new ScaleTransform(0.35, 0.35);
+        var logoTurn = new RotateTransform(-14);
+        logo.RenderTransform = new TransformGroup { Children = { logoScale, logoTurn } };
+        stage.Children.Add(logo);
+
+        var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 300, 0, 0), Opacity = 0, RenderTransform = new TranslateTransform(0, 24) };
+        words.Children.Add(new TextBlock { Text = "AstraHub", FontSize = 66, FontWeight = FontWeights.Bold, FontFamily = new FontFamily("Segoe UI Variable Display, Segoe UI"), HorizontalAlignment = HorizontalAlignment.Center, Foreground = Brushes.White });
+        var tagline = new TextBlock { Text = "M O D E   C A N A P É", FontSize = 20, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 10, 0, 0), Opacity = 0, Foreground = new SolidColorBrush(Color.FromRgb(0xB6, 0xBD, 0xCC)) };
+        words.Children.Add(tagline);
+        stage.Children.Add(words);
+
+        _intro = new Grid { Background = new SolidColorBrush(Color.FromRgb(6, 8, 13)), Children = { new Viewbox { Stretch = Stretch.Uniform, Child = stage } } };
+        _intro.MouseLeftButtonDown += (_, _) => SkipIntro();
+        Root.Children.Add(_intro);
+
+        // 1) L'éclair et la lumière
+        logo.BeginAnimation(OpacityProperty, Anim(0, 1, 0.1, 0.35));
+        var pop = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.45 };
+        logoScale.BeginAnimation(ScaleTransform.ScaleXProperty, Anim(0.35, 1, 0.1, 0.7, pop));
+        logoScale.BeginAnimation(ScaleTransform.ScaleYProperty, Anim(0.35, 1, 0.1, 0.7, pop));
+        logoTurn.BeginAnimation(RotateTransform.AngleProperty, Anim(-14, 0, 0.1, 0.7, pop));
+        foreach (var (e, at, to, length) in new[] { (burst, 0.3, 2.8, 1.0), (ring, 0.38, 2.4, 0.85), (ring2, 0.52, 3.2, 1.0) })
+        {
+            var scale = (ScaleTransform)e.RenderTransform;
+            scale.BeginAnimation(ScaleTransform.ScaleXProperty, Anim(0.2, to, at, length));
+            scale.BeginAnimation(ScaleTransform.ScaleYProperty, Anim(0.2, to, at, length));
+            var fade = new DoubleAnimationUsingKeyFrames { BeginTime = TimeSpan.FromSeconds(at) };
+            fade.KeyFrames.Add(new LinearDoubleKeyFrame(1, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(0.08))));
+            fade.KeyFrames.Add(new EasingDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(length)), ease));
+            e.BeginAnimation(OpacityProperty, fade);
+        }
+        words.BeginAnimation(OpacityProperty, Anim(0, 1, 0.55, 0.45));
+        ((TranslateTransform)words.RenderTransform).BeginAnimation(TranslateTransform.YProperty, Anim(24, 0, 0.55, 0.55));
+        tagline.BeginAnimation(OpacityProperty, Anim(0, 1, 0.8, 0.45));
+        var out_ = Anim(1, 0, RevealAt - 0.05, 0.45);
+        out_.Completed += (_, _) => EndIntro();
+        _intro.BeginAnimation(OpacityProperty, out_);
+
+        // 2) L'écran se dévoile
+        Reveal(RevealAt);
+    }
+
+    private void Reveal(double at)
+    {
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        void Slide(UIElement e, DependencyProperty property, double from, double to, double delay, double length)
+        {
+            e.BeginAnimation(property, new DoubleAnimation(from, to, TimeSpan.FromSeconds(length)) { BeginTime = TimeSpan.FromSeconds(at + delay), EasingFunction = ease });
+            _revealed.Add((e, property));
+        }
+        void Enter(FrameworkElement e, double dx, double dy, double delay, double length = 0.55)
+        {
+            // Décalage : celui de l'élément s'il en a un (le jeu choisi glisse déjà ainsi), sinon un nouveau.
+            TranslateTransform? shift = e.RenderTransform as TranslateTransform;
+            if (shift == null && (e.RenderTransform == null || e.RenderTransform.Value.IsIdentity && e.RenderTransform is not TransformGroup)) e.RenderTransform = shift = new TranslateTransform();
+            if (shift != null && shift.IsFrozen) e.RenderTransform = shift = new TranslateTransform();
+            Slide(e, OpacityProperty, 0, 1, delay, length * 0.8);
+            if (shift != null) { shift.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(dx, 0, TimeSpan.FromSeconds(length)) { BeginTime = TimeSpan.FromSeconds(at + delay), EasingFunction = ease }); shift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(dy, 0, TimeSpan.FromSeconds(length)) { BeginTime = TimeSpan.FromSeconds(at + delay), EasingFunction = ease }); }
+        }
+        if (Modes.Parent is FrameworkElement header && header.Parent is FrameworkElement top) Enter(top, 0, -36, 0);
+        Enter(TabRow, 0, -24, 0.08);
+        Enter(Info, -70, 0, 0.16, 0.7);
+        Enter(Legend, 0, 30, 0.5);
+        Enter(Position, 0, 30, 0.5);
+        Enter(BoxHost, 0, 0, 0.22, 0.7);
+        var pop = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.3 };
+        foreach (var p in new[] { ScaleTransform.ScaleXProperty, ScaleTransform.ScaleYProperty })
+            BoxZoom.BeginAnimation(p, new DoubleAnimation(0.78, 1, TimeSpan.FromSeconds(0.75)) { BeginTime = TimeSpan.FromSeconds(at + 0.22), EasingFunction = pop });
+        _ = Task.Delay(TimeSpan.FromSeconds(at + 0.6)).ContinueWith(_ => Dispatcher.BeginInvoke(() => Box.Shine(0)));
+        // Les jaquettes montent une à une.
+        foreach (var (index, v) in _visuals.OrderBy(x => x.Key))
+        {
+            double delay = 0.3 + Math.Max(0, index - _index + 1) * 0.05;
+            double y0 = Canvas.GetTop(v);
+            v.BeginAnimation(Canvas.TopProperty, new DoubleAnimation(y0 + 120, y0, TimeSpan.FromSeconds(0.6)) { BeginTime = TimeSpan.FromSeconds(at + delay), EasingFunction = ease });
+            var target = v.Opacity;
+            v.BeginAnimation(OpacityProperty, new DoubleAnimation(0, index == _index ? 1 : 0.62, TimeSpan.FromSeconds(0.45)) { BeginTime = TimeSpan.FromSeconds(at + delay) });
+        }
+    }
+
+    /// <summary>Passe directement à l'écran des jeux.</summary>
+    private void SkipIntro()
+    {
+        if (_intro == null) return;
+        foreach (var (e, p) in _revealed) e.BeginAnimation(p, null);
+        foreach (var e in new UIElement[] { TabRow, Info, Legend, Position }) if (e is FrameworkElement f && f.RenderTransform is TranslateTransform t) { t.BeginAnimation(TranslateTransform.XProperty, null); t.BeginAnimation(TranslateTransform.YProperty, null); }
+        if (Modes.Parent is FrameworkElement h && h.Parent is FrameworkElement top && top.RenderTransform is TranslateTransform tt) { tt.BeginAnimation(TranslateTransform.XProperty, null); tt.BeginAnimation(TranslateTransform.YProperty, null); }
+        foreach (var p in new[] { ScaleTransform.ScaleXProperty, ScaleTransform.ScaleYProperty }) BoxZoom.BeginAnimation(p, null);
+        foreach (var v in _visuals.Values) v.BeginAnimation(Canvas.TopProperty, null);
+        ShowStrip();
+        var intro = _intro;
+        intro.IsHitTestVisible = false;
+        intro.BeginAnimation(OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(180)));
+        EndIntro();
+    }
+
+    private void EndIntro()
+    {
+        if (_intro == null) return;
+        var intro = _intro;
+        _intro = null;
+        _revealed.Clear();
+        _ = Task.Delay(250).ContinueWith(_ => Dispatcher.BeginInvoke(() => Root.Children.Remove(intro)));
     }
 
     // ───────────── Modes ─────────────
@@ -504,7 +651,7 @@ public partial class CouchWindow : Window
         {
             BoxHost.Width = 374;
             string path = item.Game?.CoverPath ?? item.App?.IconPath ?? "";
-            IconImage.Source = path.Length > 0 ? CoverArt.Load(path, 256) : null;
+            IconImage.Source = path.Length > 0 ? (ImageSource?)((System.Windows.Data.IValueConverter)Application.Current.FindResource("Cover")).Convert(path, typeof(ImageSource), null!, null!) : null;
             return;
         }
         if (item.Emu is { } e)
@@ -518,10 +665,11 @@ public partial class CouchWindow : Window
             Box.Shape = e.CaseShape;
             Box.RimColor = e.RimColor;
             // Jaquette relue en grand : celle de la bibliothèque est réduite à la taille des étagères.
-            Box.Source = (e.HasArt && RomCovers.Cached(e.Key) is string art ? CoverArt.Load(art, 900) : null) ?? e.Cover;
+            Box.Source = e.Cover;
+            if (e.HasArt && RomCovers.Cached(e.Key) is string art) Sharpen(item, art);
             return;
         }
-        var image = CoverArt.Load(item.Game!.CoverPath, 900);
+        var image = (BitmapSource?)((System.Windows.Data.IValueConverter)Application.Current.FindResource("Cover")).Convert(item.Game!.CoverPath, typeof(ImageSource), null!, null!);
         BoxHost.Width = image == null ? 374 : Math.Clamp(BoxHost.Height * image.PixelWidth / image.PixelHeight, 280, 660);
         Box.EdgeBrush = null;
         Box.Depth = 0;
@@ -531,6 +679,14 @@ public partial class CouchWindow : Window
         Box.Shape = null;
         Box.RimColor = null;
         Box.Source = image;
+        Sharpen(item, item.Game.CoverPath);
+    }
+
+    /// <summary>Jaquette en grande taille, lue hors du fil d'interface : le défilement ne s'arrête jamais pour décoder une image.</summary>
+    private async void Sharpen(Item item, string path)
+    {
+        var big = await Task.Run(() => CoverArt.Load(path, 900));
+        if (big != null && Current == item && !_sheet) Box.Source = big;
     }
 
     private bool _backFlip;
@@ -571,6 +727,7 @@ public partial class CouchWindow : Window
     // ───────────── Commandes ─────────────
     private void OnPad(Pad p)
     {
+        if (_intro != null) { SkipIntro(); return; }
         Mouse.OverrideCursor = Cursors.None;
         if (_launching) { if (p == Pad.B) EndLaunch(); return; }
         if (MenuLayer.Visibility == Visibility.Visible)
@@ -616,6 +773,7 @@ public partial class CouchWindow : Window
 
     private void OnKey(object sender, KeyEventArgs e)
     {
+        if (_intro != null) { SkipIntro(); e.Handled = true; return; }
         Pad? p = e.Key switch
         {
             Key.Left => Pad.Left, Key.Right => Pad.Right, Key.Up => Pad.Up, Key.Down => Pad.Down, Key.Enter or Key.Space => Pad.A,
@@ -895,6 +1053,7 @@ public partial class CouchWindow : Window
         CloseSheet();
         LaunchSub.Text = "Lancement…";
         LaunchLayer.Visibility = Visibility.Visible;
+        SpinnerTurn.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(0, 360, TimeSpan.FromSeconds(1.6)) { RepeatBehavior = RepeatBehavior.Forever });
         LaunchLayer.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220)));
         bool ok;
         try
@@ -927,6 +1086,7 @@ public partial class CouchWindow : Window
     {
         _launching = false;
         LaunchLayer.Visibility = Visibility.Collapsed;
+        SpinnerTurn.BeginAnimation(RotateTransform.AngleProperty, null);   // une animation sans fin, même cachée, ferait tout redessiner sans arrêt
         if (Current != null) ShowCurrent();
     }
 

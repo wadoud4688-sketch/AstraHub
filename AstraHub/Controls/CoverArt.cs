@@ -22,7 +22,7 @@ public static class CoverArt
         try
         {
             string key = path + "|" + File.GetLastWriteTimeUtc(path).Ticks + "|" + decodeHeight;
-            if (Loaded.TryGetValue(key, out var cached)) return cached;
+            lock (Loaded) if (Loaded.TryGetValue(key, out var cached)) return cached;
             var bmp = new BitmapImage();
             bmp.BeginInit();
             bmp.CacheOption = BitmapCacheOption.OnLoad;
@@ -31,7 +31,8 @@ public static class CoverArt
             bmp.UriSource = new Uri(path);
             bmp.EndInit();
             bmp.Freeze();
-            return Loaded[key] = bmp;
+            lock (Loaded) { if (Loaded.Count > 400) Loaded.Clear(); Loaded[key] = bmp; }
+            return bmp;
         }
         catch (Exception e) { Log.Error("Jaquette " + Path.GetFileName(path), e); return null; }
     }

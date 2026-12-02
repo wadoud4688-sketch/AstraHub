@@ -28,8 +28,9 @@ public sealed class Gamepad
     public string Kind { get; private set; } = "";
     public event Action? KindChanged;
 
-    private int _xinput = -1, _joy = -1;
-    private long _nextSearch;
+    private volatile int _xinput = -1, _joy = -1;
+    private long _nextSearch, _nextJoyRefresh;
+    private int _searching;
     private readonly Dictionary<Pad, long> _held = new();   // prochain déclenchement (répétition), 0 : pas de répétition
     private bool _noXInput;
 
@@ -39,7 +40,20 @@ public sealed class Gamepad
     public void Poll(bool listen)
     {
         long now = Environment.TickCount64;
-        if (_xinput < 0 && _joy < 0 && now >= _nextSearch) { _nextSearch = now + 2000; Search(); }
+        // Recherche d'une manette hors du fil d'interface : la relecture des manettes de Windows peut prendre du temps.
+        if (_xinput < 0 && _joy < 0 && now >= _nextSearch && Interlocked.Exchange(ref _searching, 1) == 0)
+        {
+            _nextSearch = now + 2500;
+            bool refresh = now >= _nextJoyRefresh;
+            if (refresh) _nextJoyRefresh = now + 15000;
+            var ui = System.Windows.Threading.Dispatcher.CurrentDispatcher;
+            Task.Run(() =>
+            {
+                try { var (x, j, kind) = Search(refresh); if (kind.Length > 0) ui.BeginInvoke(() => { _xinput = x; _joy = j; SetKind(kind); }); }
+                catch { }
+                finally { _searching = 0; }
+            });
+        }
         var down = new HashSet<Pad>();
         RightX = RightY = 0;
         if (_xinput >= 0)
@@ -99,18 +113,19 @@ public sealed class Gamepad
 
     private void SetKind(string kind) { if (Kind == kind) return; Kind = kind; KindChanged?.Invoke(); }
 
-    private void Search()
+    private (int XInput, int Joy, string Kind) Search(bool refresh)
     {
         if (!_noXInput)
-            try { for (int i = 0; i < 4; i++) if (XInputGetState(i, out _) == 0) { _xinput = i; SetKind("xbox"); return; } }
+            try { for (int i = 0; i < 4; i++) if (XInputGetState(i, out _) == 0) return (i, -1, "xbox"); }
             catch (DllNotFoundException) { _noXInput = true; }
-        joyConfigChanged(0);   // relit les manettes branchées depuis
+        if (refresh) joyConfigChanged(0);   // relit les manettes branchées depuis
         var caps = new byte[728];
         for (int i = 0; i < 16; i++)
             if (joyGetDevCapsW((IntPtr)i, caps, caps.Length) == 0 && BitConverter.ToUInt16(caps, 0) == 0x054C /*Sony*/)
             {
                 var info = new JoyInfo { Size = Marshal.SizeOf<JoyInfo>(), Flags = 0xFF };
-                if (joyGetPosEx(i, ref info) == 0) { _joy = i; SetKind("playstation"); return; }
+                if (joyGetPosEx(i, ref info) == 0) return (-1, i, "playstation");
             }
+        return (-1, -1, "");
     }
 }

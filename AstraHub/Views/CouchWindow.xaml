@@ -98,7 +98,7 @@
                     <Ellipse Height="40" VerticalAlignment="Bottom" Margin="6,0,6,-30" IsHitTestVisible="False">
                         <Ellipse.Fill><RadialGradientBrush><GradientStop Color="#B0000000" Offset="0"/><GradientStop Color="#00000000" Offset="1"/></RadialGradientBrush></Ellipse.Fill>
                     </Ellipse>
-                    <c:TiltCover x:Name="Box" CornerRadius="10" MaxAngle="14" Idle="True" Smoothing="0.08"/>
+                    <c:TiltCover x:Name="Box" CornerRadius="10" MaxAngle="14" Idle="True" Smoothing="0.08" CastShadow="False"/>
                     <Border x:Name="IconBox" CornerRadius="26" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" Visibility="Collapsed">
                         <Border.Background><StaticResource ResourceKey="CoverGradient"/></Border.Background>
                         <Image x:Name="IconImage" Width="190" Height="190" RenderOptions.BitmapScalingMode="HighQuality"/>
