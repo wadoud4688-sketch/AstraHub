@@ -8,7 +8,8 @@ public enum AmdSetting
     // Par écran
     FreeSync, Vsr, Saturation, Hue,
     // Par carte graphique
-    AntiLag, Chill, EnhancedSync, VSyncMode
+    AntiLag, Chill, EnhancedSync, VSyncMode,
+    ImageSharpening, Sharpness, AnisotropicOn, AnisotropicLevel, TessellationMode, TessellationLevel
 }
 
 /// <summary>Valeur lue sur une cible (écran ou carte graphique) qui prend en charge le réglage.</summary>
@@ -119,7 +120,8 @@ public static unsafe class Amd
     private const int ListSize = 3, ListAt = 11;   // 11 = At typé (At_DisplayList / At_GPUList) ; l'At générique (7) répond « interface inconnue »
     private const int DisplayName = 6, DisplayUniqueId = 13, GpuName = 7, GpuUniqueId = 18;
     private const int DsGetDisplays = 4, DsGetFreeSync = 9, DsGetVsr = 10, DsGetCustomColor = 16;
-    private const int S3GetAntiLag = 3, S3GetChill = 4, S3GetEnhancedSync = 7, S3GetVSync = 8;
+    private const int S3GetAntiLag = 3, S3GetChill = 4, S3GetImageSharpening = 6, S3GetEnhancedSync = 7, S3GetVSync = 8,
+        S3GetAnisotropic = 12, S3GetTessellation = 13;
 
     private static bool IsDisplaySetting(AmdSetting s) => s is AmdSetting.FreeSync or AmdSetting.Vsr or AmdSetting.Saturation or AmdSetting.Hue;
 
@@ -177,6 +179,9 @@ public static unsafe class Amd
                             AmdSetting.AntiLag => S3GetAntiLag,
                             AmdSetting.Chill => S3GetChill,
                             AmdSetting.EnhancedSync => S3GetEnhancedSync,
+                            AmdSetting.ImageSharpening or AmdSetting.Sharpness => S3GetImageSharpening,
+                            AmdSetting.AnisotropicOn or AmdSetting.AnisotropicLevel => S3GetAnisotropic,
+                            AmdSetting.TessellationMode or AmdSetting.TessellationLevel => S3GetTessellation,
                             _ => S3GetVSync
                         };
                         if (GetObj(services, getter, item, out feature) != 0 || feature == IntPtr.Zero) continue;
@@ -315,10 +320,17 @@ public static unsafe class Amd
         AmdSetting.VSyncMode => (3, 5, 6, -1),
         AmdSetting.Hue => (3, 5, 6, 4),
         AmdSetting.Saturation => (7, 9, 10, 8),
+        AmdSetting.ImageSharpening => (3, 4, 7, -1),
+        AmdSetting.Sharpness => (3, 6, 8, 5),
+        AmdSetting.AnisotropicOn => (3, 4, 6, -1),
+        AmdSetting.AnisotropicLevel => (3, 5, 7, -1),
+        AmdSetting.TessellationMode => (3, 4, 6, -1),
+        AmdSetting.TessellationLevel => (3, 5, 7, -1),
         _ => (3, 4, 5, -1)   // FreeSync, VSR, Anti-Lag, Enhanced Sync : IsSupported, IsEnabled, SetEnabled
     };
 
-    private static bool IsIntSetting(AmdSetting s) => s is AmdSetting.VSyncMode or AmdSetting.Hue or AmdSetting.Saturation;
+    private static bool IsIntSetting(AmdSetting s) => s is AmdSetting.VSyncMode or AmdSetting.Hue or AmdSetting.Saturation
+        or AmdSetting.Sharpness or AmdSetting.AnisotropicLevel or AmdSetting.TessellationMode or AmdSetting.TessellationLevel;
 
     /// <summary>Valeur actuelle du réglage sur chaque écran / carte qui le prend en charge.</summary>
     public static List<AmdValue> Read(AmdSetting setting)
@@ -333,7 +345,7 @@ public static unsafe class Amd
             {
                 if (!GetInt(feature, get, out value)) return;
                 if (range >= 0) { if (!GetRange(feature, range, out min, out max)) return; }
-                else max = 3;
+                else max = setting is AmdSetting.AnisotropicLevel ? 16 : setting is AmdSetting.TessellationLevel ? 64 : 3;
             }
             else
             {

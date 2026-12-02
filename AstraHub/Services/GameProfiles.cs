@@ -1,0 +1,625 @@
+using System.Globalization;
+using System.Text;
+using System.Text.RegularExpressions;
+using AstraHub.Core;
+using AstraHub.Models;
+using Microsoft.Win32;
+
+namespace AstraHub.Services;
+
+/// <summary>
+/// Un réglage graphique d'un jeu. Valeurs par profil : une valeur fixe, ou « *0.4 » (part du réglage d'origine, au moins 1).
+/// Pour un nombre, Performance ne dépasse jamais le réglage d'origine et Qualité ne descend jamais dessous.
+/// </summary>
+public sealed record GameTweak(string Place, string Section, string Key, string Label, string Performance, string Balanced, string Quality, bool Insert = false)
+{
+    public string Id => Place + "|" + Section + "|" + Key;
+    public string For(LaunchProfile p) => p switch { LaunchProfile.Performance => Performance, LaunchProfile.Balanced => Balanced, _ => Quality };
+}
+
+/// <summary>Réglage modifié par AstraHub : valeur d'origine (null : absente) et dernière valeur écrite.</summary>
+public class SavedTweak
+{
+    public string Place { get; set; } = "";
+    public string Section { get; set; } = "";
+    public string Key { get; set; } = "";
+    public string? Original { get; set; }
+    public string Written { get; set; } = "";
+}
+
+public class GameProfileState
+{
+    public string Game { get; set; } = "";
+    public Dictionary<string, SavedTweak> Keys { get; set; } = new();
+    /// <summary>Réglages repris par l'utilisateur dans un profil (profil → réglage → valeur).</summary>
+    public Dictionary<string, Dictionary<string, string>> Custom { get; set; } = new();
+    /// <summary>Bilan de la dernière partie : réglages gardés par le jeu, sur ceux écrits.</summary>
+    public int Kept { get; set; } = -1;
+    public int Written { get; set; }
+}
+
+/// <summary>
+/// Profils de lancement des jeux PC (jamais les émulateurs) : avant le lancement, écrit les réglages graphiques du jeu dans
+/// son propre fichier de configuration, et règle le pilote AMD pour la durée de la partie. « Mes réglages » remet tout.
+/// Seuls des fichiers de réglages sont touchés : ni le jeu, ni sa mémoire. La résolution n'est jamais changée.
+/// </summary>
+public static class GameProfiles
+{
+    public static string? FileOverride { get; set; }
+    private static string StateFile => FileOverride ?? Path.Combine(AppPaths.Root, "profils_jeux.json");
+    private static string CopyDir => Path.Combine(Path.GetDirectoryName(StateFile)!, "profils_origine");
+    private static readonly object Gate = new();
+    private static Dictionary<string, GameProfileState>? _states;
+    private static Dictionary<string, GameProfileState> States => _states ??= Store.Load<Dictionary<string, GameProfileState>>(StateFile);
+    private static void Save() => Store.Save(StateFile, States);
+
+    public static readonly LaunchProfile[] All = { LaunchProfile.None, LaunchProfile.Performance, LaunchProfile.Balanced, LaunchProfile.Quality };
+    public static string Name(LaunchProfile p) => p switch { LaunchProfile.Performance => "Performance", LaunchProfile.Balanced => "Équilibré", LaunchProfile.Quality => "Qualité", _ => "Mes réglages" };
+    public static string Icon(LaunchProfile p) => p switch { LaunchProfile.Performance => "\uE945", LaunchProfile.Balanced => "\uE9E9", LaunchProfile.Quality => "\uE734", _ => "\uE77B" };
+    public static string Hint(LaunchProfile p) => p switch
+    {
+        LaunchProfile.Performance => "Le plus d'images par seconde et le moins de latence.",
+        LaunchProfile.Balanced => "Bonne image sans les réglages les plus gourmands.",
+        LaunchProfile.Quality => "La plus belle image que le jeu propose.",
+        _ => "Le jeu et le pilote gardent vos réglages.",
+    };
+
+    /// <summary>Jeux PC seulement : ni émulateur, ni jeu d'émulateur.</summary>
+    public static bool Allowed(Game g) => !g.Id.StartsWith("emu_") && g.RomPath.Length == 0
+        && EmulatorService.Identify(g.ExePath) == null && !App.Settings.Emulators.Any(e => e.ExePath.Equals(g.ExePath, StringComparison.OrdinalIgnoreCase));
+
+    // ───────────── Documents de réglages ─────────────
+    public interface IDoc { string? Get(string section, string key); bool Set(string section, string key, string? value); void Save(); }
+
+    /// <summary>Essais : travaille sur une copie au lieu de l'emplacement réel.</summary>
+    public static Func<string, string>? Redirect { get; set; }
+
+    public static IDoc? Open(string place)
+    {
+        if (Redirect != null) place = Redirect(place);
+        if (place.StartsWith("HKCU\\")) { var k = Registry.CurrentUser.OpenSubKey(place[5..], true); return k == null ? null : new RegDoc(k); }
+        if (!File.Exists(place) || (File.GetAttributes(place) & FileAttributes.ReadOnly) != 0) return null;
+        return new TextDoc(place);
+    }
+
+    /// <summary>Valeurs DWORD ou texte du Registre ; le type d'origine est gardé.</summary>
+    private sealed class RegDoc : IDoc
+    {
+        private readonly RegistryKey _key;
+        public RegDoc(RegistryKey key) => _key = key;
+        public string? Get(string section, string key) => _key.GetValue(key) is { } v ? Convert.ToString(v, CultureInfo.InvariantCulture) : null;
+        public bool Set(string section, string key, string? value)
+        {
+            if (_key.GetValue(key) == null) return false;   // jamais de valeur inventée
+            var kind = _key.GetValueKind(key);
+            if (kind == RegistryValueKind.DWord && int.TryParse(value, out int n)) _key.SetValue(key, n, kind);
+            else if (kind == RegistryValueKind.String && value != null) _key.SetValue(key, value, kind);
+            else return false;
+            return true;
+        }
+        public void Save() => _key.Dispose();
+    }
+
+    /// <summary>
+    /// Fichier texte : INI (« clé=valeur » par section), cs2_video.txt (« "clé" "valeur" ») ou élément d'une liste Unreal
+    /// (clé « Liste#Nom »). Encodage, fins de ligne et tout le reste du fichier sont conservés à l'octet près.
+    /// </summary>
+    private sealed class TextDoc : IDoc
+    {
+        private readonly string _path, _newline;
+        private readonly Encoding _encoding;
+        private readonly byte[] _bom;
+        private readonly List<string> _lines;
+        private readonly bool _quoted;
+        private bool _changed;
+
+        public TextDoc(string path)
+        {
+            _path = path;
+            byte[] data = File.ReadAllBytes(path);
+            (_encoding, _bom) = data is [0xFF, 0xFE, ..] ? (Encoding.Unicode, new byte[] { 0xFF, 0xFE }) : data is [0xEF, 0xBB, 0xBF, ..] ? (new UTF8Encoding(false), new byte[] { 0xEF, 0xBB, 0xBF }) : (Encoding.Latin1, Array.Empty<byte>());
+            string text = _encoding.GetString(data, _bom.Length, data.Length - _bom.Length);   // Latin1 : chaque octet est rendu tel quel
+            _newline = text.Contains("\r\n") ? "\r\n" : "\n";
+            _lines = text.Split('\n').Select(l => l.TrimEnd('\r')).ToList();
+            _quoted = path.EndsWith("cs2_video.txt", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private (int Start, int End) Section(string name)
+        {
+            if (name.Length == 0) return (0, _lines.Count);
+            int s = _lines.FindIndex(l => l.Trim().Equals("[" + name + "]", StringComparison.OrdinalIgnoreCase));
+            if (s < 0) return (-1, -1);
+            int e = _lines.FindIndex(s + 1, l => l.StartsWith('['));
+            return (s + 1, e < 0 ? _lines.Count : e);
+        }
+
+        private int Find(string section, string key, out Match match)
+        {
+            match = Match.Empty;
+            var (s, e) = Section(section);
+            if (s < 0) return -1;
+            string pattern = _quoted ? "^(\\s*\"" + Regex.Escape(key) + "\"\\s+\")([^\"]*)(\".*)$" : "^(\\s*" + Regex.Escape(key) + "\\s*=\\s*)(.*?)(\\s*)$";
+            for (int i = s; i < e; i++) { var m = Regex.Match(_lines[i], pattern); if (m.Success) { match = m; return i; } }
+            return -1;
+        }
+
+        private static string ItemPattern(string item) => "(\\(\"" + Regex.Escape(item) + "\",\\s*\")([^\"]*)(\"\\))";
+
+        public string? Get(string section, string key)
+        {
+            int hash = key.IndexOf('#');
+            if (Find(section, hash < 0 ? key : key[..hash], out var m) < 0) return null;
+            if (hash < 0) return m.Groups[2].Value;
+            var item = Regex.Match(m.Groups[2].Value, ItemPattern(key[(hash + 1)..]));
+            return item.Success ? item.Groups[2].Value : null;
+        }
+
+        public bool Set(string section, string key, string? value)
+        {
+            int hash = key.IndexOf('#');
+            int at = Find(section, hash < 0 ? key : key[..hash], out var m);
+            if (hash >= 0)
+            {
+                if (at < 0 || value == null) return false;
+                string list = Regex.Replace(m.Groups[2].Value, ItemPattern(key[(hash + 1)..]), x => x.Groups[1].Value + value + x.Groups[3].Value);
+                _lines[at] = m.Groups[1].Value + list + m.Groups[3].Value;
+            }
+            else if (at >= 0 && value == null) _lines.RemoveAt(at);
+            else if (at >= 0) _lines[at] = m.Groups[1].Value + value + m.Groups[3].Value;
+            else if (value == null) return false;
+            else
+            {
+                if (_quoted) return false;
+                var (s, e) = Section(section);
+                if (s < 0)
+                {
+                    if (_lines.Count > 0 && _lines[^1].Length > 0) _lines.Add("");
+                    _lines.Add("[" + section + "]");
+                    _lines.Add(key + "=" + value);
+                    _lines.Add("");
+                }
+                else
+                {
+                    while (e > s && _lines[e - 1].Trim().Length == 0) e--;
+                    _lines.Insert(e, key + "=" + value);
+                }
+            }
+            _changed = true;
+            return true;
+        }
+
+        public void Save()
+        {
+            if (!_changed) return;
+            byte[] body = _encoding.GetBytes(string.Join(_newline, _lines));
+            byte[] data = _bom.Concat(body).ToArray();
+            string tmp = _path + ".astrahub";
+            File.WriteAllBytes(tmp, data);
+            try { File.Move(tmp, _path, true); }
+            catch (Exception) { File.WriteAllBytes(_path, data); try { File.Delete(tmp); } catch { } }
+        }
+    }
+
+    // ───────────── Réglages connus de chaque jeu ─────────────
+    private static string Local => Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+    private static string Documents => Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+
+    /// <summary>Réglages modifiables de ce jeu, et d'où ils viennent (vide : AstraHub ne connaît pas ce jeu).</summary>
+    public static (List<GameTweak> Tweaks, string Source) TweaksFor(Game g)
+    {
+        try
+        {
+            if (g.SteamAppId == "730") return (Cs2(), "Counter-Strike 2");
+            string name = SaveFinder.Norm(g.Name);
+            if (g.SteamAppId == "292030" || name.StartsWith("thewitcher3") || g.ExePath.EndsWith("\\witcher3.exe", StringComparison.OrdinalIgnoreCase)) return (Witcher3(), "The Witcher 3");
+            if (g.SteamAppId == "1716740" || name == "starfield") return (Starfield(), "Starfield");
+            if (name.StartsWith("assassinscreedshadows")) return (Shadows(), "Assassin's Creed Shadows");
+            if (name.StartsWith("007firstlight")) return (FirstLight(), "007 First Light");
+            var unreal = Unreal(g);
+            return unreal.Count > 0 ? (unreal, "moteur Unreal") : (new(), "");
+        }
+        catch (Exception e) { Log.Error("Réglages de " + g.Name, e); return (new(), ""); }
+    }
+
+    private static IEnumerable<GameTweak> Existing(string place, IEnumerable<GameTweak> tweaks) =>
+        Open(place) is { } doc ? tweaks.Where(t => t.Insert || doc.Get(t.Section, t.Key) != null).ToList() : Enumerable.Empty<GameTweak>();
+
+    private static List<GameTweak> Cs2()
+    {
+        string steam = SteamScanner.FindSteamPath(App.Settings.SteamPath);
+        if (steam.Length == 0) return new();
+        return SaveFinder.Glob(Path.Combine(steam.Replace('/', '\\'), "userdata", "*", "730", "local", "cfg", "cs2_video.txt")).SelectMany(f => Existing(f, new[]
+        {
+            new GameTweak(f, "", "setting.shaderquality", "Détail des shaders", "0", "1", "1"),
+            new GameTweak(f, "", "setting.r_texturefilteringquality", "Filtrage des textures", "2", "3", "5"),
+            new GameTweak(f, "", "setting.msaa_samples", "Anticrénelage MSAA", "2", "4", "8"),
+            new GameTweak(f, "", "setting.videocfg_shadow_quality", "Ombres", "1", "2", "3"),
+            new GameTweak(f, "", "setting.videocfg_texture_detail", "Textures", "1", "2", "2"),
+            new GameTweak(f, "", "setting.videocfg_particle_detail", "Particules", "0", "1", "3"),
+            new GameTweak(f, "", "setting.videocfg_ao_detail", "Occlusion ambiante", "0", "2", "3"),
+        })).ToList();
+    }
+
+    private static List<GameTweak> Witcher3()
+    {
+        string dir = Path.Combine(Documents, "The Witcher 3");
+        return new[] { "dx12user.settings", "user.settings" }.Select(f => Path.Combine(dir, f)).SelectMany(f => Existing(f, new[]
+        {
+            new GameTweak(f, "Rendering/RT", "EnableRT", "Ray tracing", "false", "false", "true"),
+            new GameTweak(f, "PostProcess", "GTAOQuality", "Occlusion ambiante", "0", "1", "2"),
+            new GameTweak(f, "Rendering", "SSREnabled", "Reflets écran", "false", "true", "true"),
+            new GameTweak(f, "Rendering", "HairWorksLevel", "HairWorks", "0", "0", "2"),
+            new GameTweak(f, "Rendering", "GrassDensity", "Densité de l'herbe", "1800", "3000", "6000"),
+            new GameTweak(f, "Rendering", "CascadeShadowmapSize", "Finesse des ombres", "2048", "3072", "4096"),
+            new GameTweak(f, "Rendering/SpeedTree", "GrassDistanceScale", "Distance de l'herbe", "1", "1.5", "2.5"),
+            new GameTweak(f, "Rendering/SpeedTree", "FoliageDistanceScale", "Distance du feuillage", "0.68", "1", "1.8"),
+        })).ToList();
+    }
+
+    private static List<GameTweak> Starfield()
+    {
+        string f = Path.Combine(Documents, "My Games", "Starfield", "StarfieldPrefs.ini");
+        return Existing(f, new[]
+        {
+            new GameTweak(f, "Display", "fRenderResolutionScaleFactor", "Résolution interne", "0.6200", "0.7700", "1.0000"),
+            new GameTweak(f, "Display", "fMaxAnisotropy", "Filtrage des textures", "4.0000", "8.0000", "16.0000"),
+        }).ToList();
+    }
+
+    private static GameTweak Part(string place, string section, string key, string label) => new(place, section, key, label, "*0.4", "*0.7", "*1");
+
+    private static List<GameTweak> Shadows()
+    {
+        string f = Path.Combine(Documents, "Assassin's Creed Shadows", "ACShadows.ini");
+        // Réglages personnalisés seulement : avec un préréglage du jeu, cette section n'est pas lue.
+        if (Open(f) is not { } doc || doc.Get("Scalability", "Profile") != "pc_custom") return new();
+        return Existing(f, new[]
+        {
+            ("character_hairstrands", "Cheveux"), ("character_quality", "Personnages"), ("effects_particlequality", "Particules"), ("effects_waterquality", "Eau"),
+            ("geometry_drawingdistance", "Distance d'affichage"), ("geometry_loadingdistance", "Distance de chargement"), ("lighting_lightquality", "Éclairage"),
+            ("lighting_screenspaceeffects", "Effets d'écran"), ("lighting_shadowquality", "Ombres"), ("terrain_quality", "Terrain"), ("terrain_scatterdensity", "Végétation"),
+            ("textures_texturequality", "Textures"), ("volumetriceffects_fogquality", "Brouillard"), ("volumetriceffects_cloudquality", "Nuages"),
+        }.Select(x => Part(f, "Scalability_Custom", x.Item1, x.Item2))).ToList();
+    }
+
+    private static List<GameTweak> FirstLight()
+    {
+        const string k = "HKCU\\Software\\IO Interactive\\007 First Light";
+        return Existing(k, new[]
+        {
+            ("ShadowQuality", "Ombres"), ("SSRQuality", "Reflets écran"), ("MirrorQuality", "Miroirs"), ("LevelOfDetail", "Niveau de détail"), ("ReflectionQuality", "Reflets"),
+            ("TerrainQuality", "Terrain"), ("VolumetricFogQuality", "Brouillard"), ("VolumetricEffectsQuality", "Effets volumétriques"), ("GlobalIlluminationQuality", "Éclairage global"),
+        }.Select(x => Part(k, "", x.Item1, x.Item2))).ToList();
+    }
+
+    /// <summary>GameUserSettings.ini d'un jeu Unreal, d'après le nom de son projet.</summary>
+    public static string? UnrealSettings(Game g)
+    {
+        if (!ProcessUtil.IsSafeGameDir(g.InstallDir) || !Directory.Exists(g.InstallDir)) return null;
+        string[] Dirs(string d) { try { return Directory.GetDirectories(d); } catch { return Array.Empty<string>(); } }
+        var files = new List<string>();
+        foreach (string root in new[] { g.InstallDir }.Concat(Dirs(g.InstallDir)))
+            foreach (string project in Dirs(root))
+            {
+                string name = Path.GetFileName(project);
+                if (name.Equals("Engine", StringComparison.OrdinalIgnoreCase) || !Directory.Exists(Path.Combine(project, "Content", "Paks")) && !Directory.Exists(Path.Combine(project, "Binaries", "Win64"))) continue;
+                foreach (string saved in new[] { Path.Combine(Local, name), project, Path.Combine(Documents, "My Games", name), Path.Combine(Documents, "My Games", Path.GetFileName(g.InstallDir.TrimEnd('\\'))) })
+                    files.AddRange(SaveFinder.Glob(Path.Combine(saved, "Saved", "Config", "Win*", "GameUserSettings.ini")));
+            }
+        return files.Where(File.Exists).OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault();
+    }
+
+    private static List<GameTweak> Unreal(Game g)
+    {
+        if (UnrealSettings(g) is not string f) return new();
+        GameTweak Sg(string key, string label, string p, string b) => new(f, "ScalabilityGroups", "sg." + key, label, p, b, "3", true);
+        var list = new List<GameTweak>
+        {
+            Sg("ViewDistanceQuality", "Distance d'affichage", "1", "2"), Sg("AntiAliasingQuality", "Anticrénelage", "2", "3"), Sg("ShadowQuality", "Ombres", "1", "2"),
+            Sg("GlobalIlluminationQuality", "Éclairage global", "1", "2"), Sg("ReflectionQuality", "Reflets", "1", "2"), Sg("PostProcessQuality", "Post-traitement", "1", "2"),
+            Sg("TextureQuality", "Textures", "2", "3"), Sg("EffectsQuality", "Effets", "1", "2"), Sg("FoliageQuality", "Végétation", "1", "2"), Sg("ShadingQuality", "Ombrage", "1", "2"),
+        };
+        // Borderlands 4 : mise à l'échelle et textures ont leur propre liste.
+        const string oak = "/Script/OakGame.OakUIGameUserSettings";
+        list.Add(new(f, oak, "GraphicsSettings#Upscaling", "Mise à l'échelle", "Performance", "Balanced", "Quality"));
+        return Existing(f, list).ToList();
+    }
+
+    // ───────────── Valeurs ─────────────
+    private static bool Number(string? s, out double v) => double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out v);
+
+    public static string Resolve(GameTweak t, LaunchProfile p, string? original)
+    {
+        string value = t.For(p);
+        if (value.StartsWith('*'))
+        {
+            if (!Number(original, out double o) || !Number(value[1..], out double part)) return original ?? "";
+            return part >= 1 || o <= 1 ? original! : Math.Max(1, Math.Round(o * part)).ToString("0", CultureInfo.InvariantCulture);
+        }
+        if (Number(value, out double v) && Number(original, out double orig))
+        {
+            if (p == LaunchProfile.Performance && orig < v || p == LaunchProfile.Quality && orig > v) return original!;
+        }
+        return value;
+    }
+
+    // ───────────── Appliquer / remettre ─────────────
+    public sealed record Report(int Written, int Total, string Message);
+
+    /// <summary>Écrit les réglages du profil du jeu (ou remet ceux d'origine). Jeu fermé.</summary>
+    public static Report Apply(Game g, LaunchProfile p)
+    {
+        lock (Gate)
+        {
+            if (!Allowed(g)) return new(0, 0, "Profils réservés aux jeux PC.");
+            if (p == LaunchProfile.None) return Restore(g);
+            var (tweaks, _) = TweaksFor(g);
+            if (tweaks.Count == 0) return new(0, 0, "");
+            States.TryGetValue(g.Id, out var state);
+            state ??= States[g.Id] = new GameProfileState();
+            state.Game = g.Name;
+            state.Custom.TryGetValue(p.ToString(), out var custom);
+            int written = 0, failed = 0;
+            foreach (var group in tweaks.GroupBy(t => t.Place))
+            {
+                try
+                {
+                    if (Open(group.Key) is not { } doc) { failed += group.Count(); continue; }
+                    KeepCopy(g, group.Key);
+                    var done = new List<(GameTweak T, string? Original, string Value)>();
+                    foreach (var t in group)
+                    {
+                        string? current = doc.Get(t.Section, t.Key);
+                        if (current == null && !t.Insert) continue;
+                        string? original = state.Keys.TryGetValue(t.Id, out var saved) ? saved.Original : current;
+                        string value = custom != null && custom.TryGetValue(t.Id, out string? mine) ? mine : Resolve(t, p, original);
+                        if (value.Length == 0 || current != value && !doc.Set(t.Section, t.Key, value)) { failed++; continue; }
+                        done.Add((t, original, value));
+                    }
+                    // L'état d'origine est enregistré avant d'écrire : une coupure ne le fait pas perdre.
+                    foreach (var (t, original, value) in done)
+                        state.Keys[t.Id] = new SavedTweak { Place = t.Place, Section = t.Section, Key = t.Key, Original = original, Written = value };
+                    Save();
+                    doc.Save();
+                    written += done.Count;
+                }
+                catch (Exception e) { Log.Error($"Profil de {g.Name} ({group.Key})", e); failed += group.Count(); }
+            }
+            state.Written = written;
+            state.Kept = -1;
+            Save();
+            Log.Info($"Profil {Name(p)} de {g.Name} : {written} réglage(s) écrits" + (failed > 0 ? $", {failed} refusé(s)" : "") + ".");
+            return new(written, tweaks.Count, failed == 0 ? "" : $"{failed} réglage(s) de {g.Name} n'ont pas pu être écrits.");
+        }
+    }
+
+    /// <summary>Remet les réglages d'origine. Un réglage changé depuis dans le jeu par l'utilisateur est laissé tel quel.</summary>
+    public static Report Restore(Game g)
+    {
+        lock (Gate)
+        {
+            if (!States.TryGetValue(g.Id, out var state) || state.Keys.Count == 0) return new(0, 0, "");
+            int restored = 0, total = state.Keys.Count;
+            foreach (var group in state.Keys.Values.GroupBy(k => k.Place).ToList())
+            {
+                try
+                {
+                    if (Open(group.Key) is { } doc)
+                    {
+                        foreach (var k in group)
+                            if (doc.Get(k.Section, k.Key) == k.Written && k.Original != k.Written && doc.Set(k.Section, k.Key, k.Original)) restored++;
+                        doc.Save();
+                    }
+                    else if (group.Key.StartsWith("HKCU\\") || File.Exists(group.Key)) continue;   // illisible pour l'instant : on réessaiera
+                    foreach (var k in group) state.Keys.Remove(k.Place + "|" + k.Section + "|" + k.Key);
+                }
+                catch (Exception e) { Log.Error("Réglages d'origine de " + g.Name, e); }
+            }
+            state.Written = 0;
+            state.Kept = -1;
+            Save();
+            if (restored > 0) Log.Info($"Réglages d'origine de {g.Name} remis ({restored}).");
+            return new(restored, total, "");
+        }
+    }
+
+    /// <summary>Copie unique du fichier d'origine, en plus du suivi réglage par réglage.</summary>
+    private static void KeepCopy(Game g, string place)
+    {
+        if (place.StartsWith("HKCU\\")) return;
+        Directory.CreateDirectory(CopyDir);
+        string copy = Path.Combine(CopyDir, Fmt.ShortHash(place) + "_" + Path.GetFileName(place));
+        if (!File.Exists(copy)) File.Copy(place, copy);
+    }
+
+    /// <summary>Après la partie : combien de réglages le jeu a-t-il gardés ? (un jeu peut réécrire les siens)</summary>
+    private static void Check(Game g)
+    {
+        lock (Gate)
+        {
+            if (!States.TryGetValue(g.Id, out var state) || state.Keys.Count == 0) return;
+            try
+            {
+                state.Kept = state.Keys.Values.GroupBy(k => k.Place).Sum(x => Open(x.Key) is { } doc ? x.Count(k => doc.Get(k.Section, k.Key) == k.Written) : 0);
+                state.Written = state.Keys.Count;
+                Save();
+            }
+            catch (Exception e) { Log.Error("Vérification du profil de " + g.Name, e); }
+        }
+    }
+
+    /// <summary>Reprend dans un profil les réglages actuels du jeu (faits dans son propre menu).</summary>
+    public static int Capture(Game g, LaunchProfile p)
+    {
+        lock (Gate)
+        {
+            if (p == LaunchProfile.None) return 0;
+            if (!States.TryGetValue(g.Id, out var state)) state = States[g.Id] = new GameProfileState { Game = g.Name };
+            var values = new Dictionary<string, string>();
+            foreach (var group in TweaksFor(g).Tweaks.GroupBy(t => t.Place))
+                if (Open(group.Key) is { } doc)
+                    foreach (var t in group) if (doc.Get(t.Section, t.Key) is { } v) values[t.Id] = v;
+            state.Custom[p.ToString()] = values;
+            Save();
+            return values.Count;
+        }
+    }
+
+    public static bool IsCustom(Game g, LaunchProfile p) { lock (Gate) return States.TryGetValue(g.Id, out var s) && s.Custom.ContainsKey(p.ToString()); }
+    public static void Forget(Game g, LaunchProfile p) { lock (Gate) { if (States.TryGetValue(g.Id, out var s) && s.Custom.Remove(p.ToString())) Save(); } }
+
+    /// <summary>Ce que fait le profil pour ce jeu, réglage par réglage (affichage).</summary>
+    public static List<(string Label, string Value)> Preview(Game g, LaunchProfile p)
+    {
+        var list = new List<(string, string)>();
+        if (p == LaunchProfile.None) return list;
+        lock (Gate)
+        {
+            States.TryGetValue(g.Id, out var state);
+            Dictionary<string, string>? custom = null;
+            state?.Custom.TryGetValue(p.ToString(), out custom);
+            foreach (var group in TweaksFor(g).Tweaks.GroupBy(t => t.Place))
+            {
+                if (Open(group.Key) is not { } doc) continue;
+                foreach (var t in group)
+                {
+                    string? original = state != null && state.Keys.TryGetValue(t.Id, out var saved) ? saved.Original : doc.Get(t.Section, t.Key);
+                    string value = custom != null && custom.TryGetValue(t.Id, out string? mine) ? mine : Resolve(t, p, original);
+                    if (list.Any(x => x.Item1 == t.Label)) continue;
+                    list.Add((t.Label, original == null || original == value ? value : $"{original} → {value}"));
+                }
+            }
+        }
+        return list.Select(x => (x.Item1, x.Item2.Replace("false", "non").Replace("true", "oui"))).ToList();
+    }
+
+    public static string Summary(Game g)
+    {
+        var (tweaks, source) = TweaksFor(g);
+        string game = tweaks.Count > 0 ? $"{tweaks.Select(t => t.Label).Distinct().Count()} réglages du jeu ({source})" : "réglages du jeu inconnus d'AstraHub";
+        string amd = Amd.Available ? "pilote AMD pendant la partie" : "pas de pilote AMD";
+        string kept = "";
+        lock (Gate) if (States.TryGetValue(g.Id, out var s) && s.Kept >= 0 && s.Written > 0) kept = s.Kept == s.Written ? " · dernière partie : tout gardé par le jeu" : $" · dernière partie : le jeu a gardé {s.Kept} réglages sur {s.Written}";
+        return game + " + " + amd + kept;
+    }
+
+    // ───────────── Lancement ─────────────
+    /// <summary>Avant le lancement. <paramref name="tracked"/> : la fin de partie sera vue (sinon le pilote n'est pas touché).</summary>
+    public static string Prepare(Game g, bool tracked)
+    {
+        if (!Allowed(g)) return "";
+        var p = g.Settings.Profile;
+        string running = SaveBackup.RunningName(SaveTarget.Of(g)) ?? "";
+        var report = running.Length > 0 ? new Report(0, 0, "") : Apply(g, p);
+        if (p == LaunchProfile.None) return "";
+        int amd = tracked ? AmdProfile.Apply(g.Id, p) : 0;
+        if (report.Message.Length > 0) return report.Message;
+        return $"Profil {Name(p)} : " + (report.Written > 0 ? $"{report.Written} réglages du jeu" : "réglages du jeu inchangés") + (amd > 0 ? $", pilote AMD réglé ({amd})" : "") + ".";
+    }
+
+    public static void After(Game g)
+    {
+        if (!Allowed(g)) return;
+        AmdProfile.Restore(g.Id);
+        Check(g);
+    }
+
+    /// <summary>Change le profil d'un jeu ; « Mes réglages » remet tout de suite ceux d'origine si le jeu est fermé.</summary>
+    public static void Select(Game g, LaunchProfile p)
+    {
+        g.Settings.Profile = p;
+        g.NotifyProfile();
+        App.Library.Save();
+        if (p == LaunchProfile.None)
+            _ = Task.Run(() => { try { if (SaveBackup.RunningName(SaveTarget.Of(g)) == null) Restore(g); } catch (Exception e) { Log.Error("Retour aux réglages d'origine", e); } });
+    }
+
+    public static LaunchProfile Next(LaunchProfile p) => All[((int)p + 1) % All.Length];
+}
+
+/// <summary>
+/// Partie « pilote » d'un profil : réglages Radeon appliqués avant le lancement et remis à la fermeture du jeu (ou au prochain
+/// démarrage après une coupure). ADLX n'offre pas d'accès aux profils par jeu d'Adrenalin : AstraHub règle donc le profil
+/// global pendant la partie seulement. Un profil créé dans Adrenalin pour ce jeu reste prioritaire.
+/// </summary>
+public static class AmdProfile
+{
+    public class State
+    {
+        public string Game { get; set; } = "";
+        public List<AmdBackup> Values { get; set; } = new();
+    }
+
+    public static string? FileOverride { get; set; }
+    private static string StateFile => FileOverride ?? Path.Combine(AppPaths.Root, "amd_profil_state.json");
+    private static readonly object Gate = new();
+
+    /// <summary>Réglages gérés par le mode Latency : laissés tranquilles tant qu'il est actif.</summary>
+    private static readonly AmdSetting[] LatencyOwned = { AmdSetting.AntiLag, AmdSetting.Chill, AmdSetting.VSyncMode, AmdSetting.EnhancedSync };
+
+    public static List<(AmdSetting Setting, int Value, string Label)> Values(LaunchProfile p) => p switch
+    {
+        LaunchProfile.Performance => new()
+        {
+            (AmdSetting.AntiLag, 1, "Anti-Lag activé"), (AmdSetting.Chill, 0, "Chill désactivé"), (AmdSetting.VSyncMode, 0, "Synchro verticale toujours désactivée"), (AmdSetting.EnhancedSync, 0, "Enhanced Sync désactivé"),
+            (AmdSetting.ImageSharpening, 0, "Netteté Radeon désactivée"), (AmdSetting.AnisotropicOn, 0, "Filtrage laissé au jeu"), (AmdSetting.TessellationLevel, 8, "Tessellation limitée à 8×"), (AmdSetting.TessellationMode, 2, ""),
+        },
+        LaunchProfile.Balanced => new()
+        {
+            (AmdSetting.AntiLag, 1, "Anti-Lag activé"), (AmdSetting.Chill, 0, "Chill désactivé"), (AmdSetting.VSyncMode, 1, "Synchro verticale au choix du jeu"), (AmdSetting.EnhancedSync, 0, "Enhanced Sync désactivé"),
+            (AmdSetting.ImageSharpening, 0, "Netteté Radeon désactivée"), (AmdSetting.AnisotropicOn, 0, "Filtrage laissé au jeu"), (AmdSetting.TessellationMode, 0, "Tessellation optimisée AMD"),
+        },
+        LaunchProfile.Quality => new()
+        {
+            (AmdSetting.AntiLag, 1, "Anti-Lag activé"), (AmdSetting.Chill, 0, "Chill désactivé"), (AmdSetting.VSyncMode, 1, "Synchro verticale au choix du jeu"), (AmdSetting.EnhancedSync, 0, "Enhanced Sync désactivé"),
+            (AmdSetting.Sharpness, 30, "Netteté Radeon (30 % si elle était coupée)"), (AmdSetting.ImageSharpening, 1, ""), (AmdSetting.AnisotropicLevel, 16, "Filtrage anisotrope 16×"), (AmdSetting.AnisotropicOn, 1, ""), (AmdSetting.TessellationMode, 1, "Tessellation complète"),
+        },
+        _ => new(),
+    };
+
+    public static int Apply(string gameId, LaunchProfile p)
+    {
+        lock (Gate)
+        {
+            RestoreCore();
+            if (!Amd.Available) return 0;
+            var state = new State { Game = gameId };
+            int done = 0;
+            foreach (var (setting, value, _) in Values(p))
+            {
+                if (App.Latency.IsActive && LatencyOwned.Contains(setting)) continue;
+                foreach (var v in Amd.Read(setting))
+                {
+                    // Netteté Radeon déjà activée par l'utilisateur : son intensité est gardée.
+                    if (setting == AmdSetting.Sharpness && Amd.Read(AmdSetting.ImageSharpening).Any(x => x.Key == v.Key && x.Value == 1)) continue;
+                    if (v.Value == value) { done++; continue; }
+                    state.Values.Add(new AmdBackup { Setting = setting, Key = v.Key, Target = v.Target, Value = v.Value });
+                    Store.Save(StateFile, state);   // avant d'écrire : rien n'est perdu en cas de coupure
+                    if (Amd.Write(setting, value, v.Key) > 0) done++;
+                }
+            }
+            return done;
+        }
+    }
+
+    public static void Restore(string gameId)
+    {
+        lock (Gate)
+        {
+            if (!File.Exists(StateFile)) return;
+            if (Store.Load<State>(StateFile).Game == gameId) RestoreCore();
+        }
+    }
+
+    /// <summary>Démarrage après une coupure, ou fermeture d'AstraHub.</summary>
+    public static void RestoreAny() { lock (Gate) RestoreCore(); }
+
+    private static void RestoreCore()
+    {
+        if (!File.Exists(StateFile)) return;
+        if (!Amd.Available) return;
+        foreach (var b in Enumerable.Reverse(Store.Load<State>(StateFile).Values))
+            if (!(App.Latency.IsActive && LatencyOwned.Contains(b.Setting))) Amd.Write(b.Setting, b.Value, b.Key);
+        try { File.Delete(StateFile); } catch { }
+    }
+}

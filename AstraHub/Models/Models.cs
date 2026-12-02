@@ -21,11 +21,15 @@ public class Observable : INotifyPropertyChanged
 
 public enum GameSource { Steam, Dossier, Manuel }
 public enum GamePriority { Normal, AboveNormal, High }
+/// <summary>Profil de lancement d'un jeu PC (None : les réglages de l'utilisateur).</summary>
+public enum LaunchProfile { None, Performance, Balanced, Quality }
 
 /// <summary>Réglages propres à un jeu.</summary>
 public class GameSettings
 {
     public GamePriority Priority { get; set; } = GamePriority.Normal;
+    /// <summary>Profil de lancement : réglages du jeu et du pilote.</summary>
+    public LaunchProfile Profile { get; set; }
     public string LaunchArgs { get; set; } = "";
     /// <summary>Masque d'affinité CPU (bit n = cœur logique n). 0 = tous les cœurs.</summary>
     public ulong AffinityMask { get; set; }
@@ -64,6 +68,11 @@ public class Game : Observable
 
     [JsonIgnore] public bool IsRunning { get => _isRunning; set { if (Set(ref _isRunning, value)) Raise(nameof(StatusText)); } }
     [JsonIgnore] public string SourceLabel => Source switch { GameSource.Steam => "STEAM", GameSource.Dossier => "DOSSIER", _ => "MANUEL" };
+    [JsonIgnore] public bool HasProfiles => Services.GameProfiles.Allowed(this);
+    [JsonIgnore] public string ProfileText => Settings.Profile == LaunchProfile.None ? "Profil" : Services.GameProfiles.Name(Settings.Profile);
+    [JsonIgnore] public string ProfileIcon => Services.GameProfiles.Icon(Settings.Profile);
+    [JsonIgnore] public bool ProfileOn => Settings.Profile != LaunchProfile.None;
+    public void NotifyProfile() { Raise(nameof(ProfileText)); Raise(nameof(ProfileIcon)); Raise(nameof(ProfileOn)); }
     [JsonIgnore] public string StatusText => IsRunning ? "En cours" : "";
 }
 

@@ -42,6 +42,8 @@ public partial class GameSettingsWindow : Window
         NameBox.IsEnabled = !steam;
         RemoveButton.Visibility = game.Source == GameSource.Manuel ? Visibility.Visible : Visibility.Collapsed;
 
+        BuildProfiles();
+
         int count = Math.Min(Environment.ProcessorCount, 64);
         var chip = (Style)FindResource("Chip");
         for (int i = 0; i < count; i++)
@@ -58,6 +60,56 @@ public partial class GameSettingsWindow : Window
             CoresPanel.Children.Add(t);
         }
     }
+
+    // ───────────── Profil de lancement ─────────────
+    private LaunchProfile _profile;
+
+    private void BuildProfiles()
+    {
+        if (!Services.GameProfiles.Allowed(_game)) { ProfileBox.Visibility = Visibility.Collapsed; return; }
+        _profile = _game.Settings.Profile;
+        foreach (var p in Services.GameProfiles.All)
+        {
+            var content = new StackPanel { Orientation = Orientation.Horizontal };
+            content.Children.Add(new TextBlock { Text = Services.GameProfiles.Icon(p), Style = (Style)FindResource("Icon"), FontSize = 11, Margin = new Thickness(0, 0, 6, 0) });
+            content.Children.Add(new TextBlock { Text = Services.GameProfiles.Name(p) });
+            var chip = new RadioButton { Style = (Style)FindResource("Chip"), GroupName = "LaunchProfile", Content = content, Margin = new Thickness(6, 0, 0, 0), IsChecked = p == _profile };
+            chip.Checked += (_, _) => { _profile = p; ShowProfile(); };
+            ProfileChips.Children.Add(chip);
+        }
+        ShowProfile();
+    }
+
+    private void ShowProfile()
+    {
+        ProfileHint.Text = Services.GameProfiles.Hint(_profile);
+        ProfileSummary.Text = Services.GameProfiles.Summary(_game);
+        ProfileDetails.Children.Clear();
+        bool on = _profile != LaunchProfile.None;
+        ProfileScroll.Visibility = ProfileActions.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        if (!on) return;
+        var tweaks = Services.GameProfiles.Preview(_game, _profile);
+        foreach (var (label, value) in tweaks) AddDetail(label + " : " + value);
+        if (Amd.Available) foreach (var v in Services.AmdProfile.Values(_profile).Where(v => v.Label.Length > 0)) AddDetail("AMD · " + v.Label);
+        CaptureButton.Visibility = tweaks.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ForgetButton.Visibility = Services.GameProfiles.IsCustom(_game, _profile) ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void AddDetail(string text)
+    {
+        var box = new Border { CornerRadius = new CornerRadius(7), Padding = new Thickness(8, 3, 8, 4), Margin = new Thickness(0, 0, 6, 6), Child = new TextBlock { Text = text, FontSize = 11 } };
+        box.SetResourceReference(Border.BackgroundProperty, "CardAlt");
+        ProfileDetails.Children.Add(box);
+    }
+
+    private void Capture_Click(object sender, RoutedEventArgs e)
+    {
+        int n = Services.GameProfiles.Capture(_game, _profile);
+        App.Toast(n > 0 ? $"Profil {Services.GameProfiles.Name(_profile)} : {n} réglages repris du jeu." : "Aucun réglage lu.", n == 0);
+        ShowProfile();
+    }
+
+    private void Forget_Click(object sender, RoutedEventArgs e) { Services.GameProfiles.Forget(_game, _profile); ShowProfile(); }
 
     private void ShowCover(string path, bool isIcon)
     {
@@ -122,6 +174,7 @@ public partial class GameSettingsWindow : Window
         var s = _game.Settings;
         s.LaunchArgs = ArgsBox.Text.Trim();
         s.Priority = (GamePriority)Math.Max(0, PriorityBox.SelectedIndex);
+        if (s.Profile != _profile) Services.GameProfiles.Select(_game, _profile);
         s.AffinityMask = allCores ? 0 : mask;
         s.BoostOnLaunch = BoostCheck.IsChecked == true;
         s.FreeRamBeforeLaunch = RamCheck.IsChecked == true;

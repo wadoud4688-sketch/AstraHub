@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 
 namespace AstraHub.Core;
 
-public enum Pad { Up, Down, Left, Right, A, B, X, Y, LB, RB, Start, Back }
+public enum Pad { Up, Down, Left, Right, A, B, X, Y, LB, RB, Start, Back, LT, RT }
 
 /// <summary>
 /// Manette : Xbox et compatibles par XInput (DS4Windows, DSX et Steam Input se présentent ainsi), sinon DualShock 4 /
@@ -49,6 +49,8 @@ public sealed class Gamepad
             Map(0x1, Pad.Up); Map(0x2, Pad.Down); Map(0x4, Pad.Left); Map(0x8, Pad.Right);
             Map(0x10, Pad.Start); Map(0x20, Pad.Back); Map(0x100, Pad.LB); Map(0x200, Pad.RB);
             Map(0x1000, Pad.A); Map(0x2000, Pad.B); Map(0x4000, Pad.X); Map(0x8000, Pad.Y);
+            if (s.LT > 120) down.Add(Pad.LT);
+            if (s.RT > 120) down.Add(Pad.RT);
             Stick(down, s.LX / 32768.0, s.LY / 32768.0);
             RightX = Dead(s.RX / 32768.0);
             RightY = Dead(s.RY / 32768.0);
@@ -59,7 +61,7 @@ public sealed class Gamepad
             if (joyGetPosEx(_joy, ref info) != 0) { Lost(); return; }
             // Ordre des boutons d'une manette PlayStation : carré, croix, rond, triangle, L1, R1, L2, R2, Share, Options.
             void Map(int bit, Pad p) { if ((info.Buttons & (1 << bit)) != 0) down.Add(p); }
-            Map(0, Pad.X); Map(1, Pad.A); Map(2, Pad.B); Map(3, Pad.Y); Map(4, Pad.LB); Map(5, Pad.RB); Map(8, Pad.Back); Map(9, Pad.Start);
+            Map(0, Pad.X); Map(1, Pad.A); Map(2, Pad.B); Map(3, Pad.Y); Map(4, Pad.LB); Map(5, Pad.RB); Map(6, Pad.LT); Map(7, Pad.RT); Map(8, Pad.Back); Map(9, Pad.Start);
             int pov = info.Pov & 0xFFFF;
             if (pov != 0xFFFF)
             {

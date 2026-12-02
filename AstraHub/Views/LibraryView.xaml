@@ -52,7 +52,34 @@
                     </StackPanel>
                 </Border>
 
-                <TextBlock Grid.Row="1" Text="{Binding Name}" Margin="3,9,3,0" FontSize="12.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
+                <StackPanel Grid.Row="1">
+                    <TextBlock Text="{Binding Name}" Margin="3,9,3,0" FontSize="12.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
+                    <!-- Profil de lancement : un clic passe au suivant -->
+                    <Button Click="Profile_Click" HorizontalAlignment="Left" Margin="0,6,0,0" Cursor="Hand" FocusVisualStyle="{x:Null}" Visibility="{Binding HasProfiles, Converter={StaticResource BoolVis}}"
+                            ToolTip="Profil de lancement : cliquez pour passer de Mes réglages à Performance, Équilibré, Qualité">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="B" CornerRadius="8" Padding="8,3,10,4" Background="{DynamicResource Raise1}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock x:Name="I" Text="{Binding ProfileIcon}" Style="{StaticResource Icon}" FontSize="11" Margin="0,0,6,0" Foreground="{DynamicResource TextDim}"/>
+                                        <TextBlock x:Name="T" Text="{Binding ProfileText}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextDim}"/>
+                                    </StackPanel>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding ProfileOn}" Value="True">
+                                        <Setter TargetName="B" Property="Background" Value="{DynamicResource AccentWash}"/>
+                                        <Setter TargetName="B" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                                        <Setter TargetName="I" Property="Foreground" Value="{DynamicResource Accent2}"/>
+                                        <Setter TargetName="T" Property="Foreground" Value="{DynamicResource Text}"/>
+                                    </DataTrigger>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="B" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                    </Button>
+                </StackPanel>
             </Grid>
             <DataTemplate.Triggers>
                 <Trigger SourceName="CardRoot" Property="IsMouseOver" Value="True">

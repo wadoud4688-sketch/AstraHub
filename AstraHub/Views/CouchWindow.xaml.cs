@@ -25,8 +25,9 @@ public partial class CouchWindow : Window
     {
         public Game? Game;
         public EmuGame? Emu;
-        public string Key => Game != null ? "pc:" + Game.Id : "emu:" + Emu!.Key;
-        public string Name => Game?.Name ?? Emu!.Title;
+        public Emulator? App;   // l'émulateur lui-même
+        public string Key => Game != null ? "pc:" + Game.Id : Emu != null ? "emu:" + Emu.Key : "app:emu_" + App!.Id;
+        public string Name => Game?.Name ?? Emu?.Title ?? App!.Name;
         public DateTime Last;
         public SaveTarget Target => Game != null ? SaveTarget.Of(Game) : SaveTarget.Of(Emu!);
     }
@@ -42,6 +43,9 @@ public partial class CouchWindow : Window
     private int _index;
     private readonly Dictionary<int, FrameworkElement> _visuals = new();
     private List<EmuGame> _emu = new();
+    /// <summary>« jeux » : jeux PC et reprises ; « emulateurs » : consoles et émulateurs.</summary>
+    private string _mode = "jeux";
+    private bool _emuLoaded, _sheet;
     private Item? Current => _shelf < _shelves.Count && _index < _shelves[_shelf].Items.Count ? _shelves[_shelf].Items[_index] : null;
     private bool _launching, _padUsed;
     private Point _mouse;
@@ -134,15 +138,17 @@ public partial class CouchWindow : Window
     // ───────────── Jeux ─────────────
     private async Task LoadEmuAsync()
     {
-        if (App.Settings.Emulators.Count == 0) return;
+        if (App.Settings.Emulators.Count == 0) { _emuLoaded = true; return; }
         try
         {
             var games = await EmuLibrary.ScanAsync(App.Settings.Emulators.ToList());
             foreach (var g in games) { g.Prepare(); await Dispatcher.Yield(DispatcherPriority.Background); if (Instance != this) return; }
             _emu = games;
+            _emuLoaded = true;
             BuildShelves();
+            foreach (var g in games.Where(g => !g.HasArt).ToList()) { if (Instance != this) return; await g.ResolveAsync(); }
         }
-        catch (Exception ex) { Log.Error("Mode canapé : jeux d'émulateurs", ex); }
+        catch (Exception ex) { Log.Error("Mode canapé : jeux d'émulateurs", ex); _emuLoaded = true; }
     }
 
     private void BuildShelves()
@@ -153,13 +159,36 @@ public partial class CouchWindow : Window
             .OrderBy(i => i.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
         var shelves = new List<Shelf>();
         var consoles = EmuLibrary.Shelves(_emu).Select(s => new Shelf(s.Console.Name, s.Games.Select(g => new Item { Emu = g, Last = App.Play.LastPlayed("emu:" + g.Key) ?? default }).ToList())).ToList();
-        var recent = pc.Concat(consoles.SelectMany(c => c.Items)).Where(i => i.Last != default).OrderByDescending(i => i.Last).Take(14).ToList();
-        if (recent.Count > 0) shelves.Add(new Shelf("Reprendre", recent));
-        if (pc.Count > 0) shelves.Add(new Shelf("PC", pc));
-        shelves.AddRange(consoles);
+        var emuItems = consoles.SelectMany(c => c.Items).ToList();
+        List<Item> Recent(IEnumerable<Item> items) => items.Where(i => i.Last != default).OrderByDescending(i => i.Last).Take(14).ToList();
+        if (_mode == "jeux")
+        {
+            var recent = Recent(pc.Concat(emuItems));
+            if (recent.Count > 0) shelves.Add(new Shelf("Reprendre", recent));
+            if (pc.Count > 0) shelves.Add(new Shelf("Tous les jeux PC", pc));
+            var steam = pc.Where(i => i.Game!.Source == GameSource.Steam).ToList();
+            if (steam.Count > 0 && steam.Count < pc.Count)
+            {
+                shelves.Add(new Shelf("Steam", steam));
+                shelves.Add(new Shelf("Hors Steam", pc.Except(steam).ToList()));
+            }
+            var tuned = pc.Where(i => i.Game!.Settings.Profile != LaunchProfile.None).ToList();
+            if (tuned.Count > 0) shelves.Add(new Shelf("Avec un profil", tuned));
+        }
+        else
+        {
+            var recent = Recent(emuItems);
+            if (recent.Count > 0) shelves.Add(new Shelf("Reprendre", recent));
+            shelves.AddRange(consoles);
+            if (emuItems.Count > 0 && consoles.Count > 1) shelves.Add(new Shelf("Tous les jeux", emuItems.OrderBy(i => i.Name, StringComparer.CurrentCultureIgnoreCase).ToList()));
+            var apps = App.Settings.Emulators.Where(x => x.Exists).Select(x => new Item { App = x, Last = App.Play.LastPlayed("app:emu_" + x.Id) ?? default }).ToList();
+            if (apps.Count > 0) shelves.Add(new Shelf("Mes émulateurs", apps));
+        }
         _shelves = shelves;
+        ShowModes();
         Empty.Visibility = shelves.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        Empty.Text = "Aucun jeu dans la bibliothèque pour l'instant.";
+        Empty.Text = _mode == "jeux" ? "Aucun jeu dans la bibliothèque pour l'instant."
+            : !_emuLoaded ? "Lecture de vos jeux d'émulateurs…" : "Aucun émulateur pour l'instant.\nOuvrez le menu rapide (Start, ou Tab au clavier) pour les chercher sur ce PC.";
         int shelf = Math.Max(0, shelves.FindIndex(s => s.Name == name));
         int index = keep == null || shelves.Count == 0 ? 0 : Math.Max(0, shelves[shelf].Items.FindIndex(i => i.Key == keep));
         GoTo(shelf, index, true);
@@ -167,11 +196,19 @@ public partial class CouchWindow : Window
 
     private void GoTo(int shelf, int index, bool rebuild)
     {
-        if (_shelves.Count == 0) { Tabs.Children.Clear(); Info.Visibility = BoxHost.Visibility = Visibility.Collapsed; return; }
-        Info.Visibility = BoxHost.Visibility = Visibility.Visible;
+        if (_shelves.Count == 0)
+        {
+            Tabs.Children.Clear();
+            foreach (var v in _visuals.Values) Strip.Children.Remove(v);
+            _visuals.Clear();
+            Position.Text = "";
+            Info.Visibility = BoxHost.Visibility = TabRow.Visibility = Visibility.Collapsed;
+            return;
+        }
+        Info.Visibility = BoxHost.Visibility = TabRow.Visibility = Visibility.Visible;
         _shelf = Math.Clamp(shelf, 0, _shelves.Count - 1);
         _index = Math.Clamp(index, 0, _shelves[_shelf].Items.Count - 1);
-        _positions[_shelves[_shelf].Name] = _index;
+        _positions[_mode + _shelves[_shelf].Name] = _index;
         if (rebuild)
         {
             ShowTabs();
@@ -205,6 +242,91 @@ public partial class CouchWindow : Window
             stack.MouseLeftButtonDown += (_, _) => SwitchShelf(target);
             Tabs.Children.Add(stack);
         }
+        // Beaucoup de consoles : la ligne glisse pour garder l'étagère choisie visible.
+        Tabs.UpdateLayout();
+        if (Tabs.Children.Count > _shelf && Tabs.Children[_shelf] is FrameworkElement tab)
+        {
+            double right = tab.TranslatePoint(new Point(tab.ActualWidth, 0), Tabs).X, width = Tabs.Children.OfType<FrameworkElement>().Sum(c => c.ActualWidth + 32);
+            double shift = width <= TabClip.MaxWidth ? 0 : -Math.Max(0, Math.Min(width - TabClip.MaxWidth, right - TabClip.MaxWidth * 0.6));
+            TabShift.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(shift, TimeSpan.FromMilliseconds(240)));
+        }
+    }
+
+    // ───────────── Modes ─────────────
+    private void ShowModes()
+    {
+        Modes.Children.Clear();
+        foreach (var (key, icon, text) in new[] { ("jeux", "\uE7FC", "Jeux PC"), ("emulateurs", "\uE990", "Émulateurs") })
+        {
+            bool on = key == _mode;
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            row.Children.Add(new TextBlock { Text = icon, FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 21, Margin = new Thickness(0, 2, 12, 0), VerticalAlignment = VerticalAlignment.Center });
+            row.Children.Add(new TextBlock { Text = text, FontSize = 23, FontWeight = FontWeights.SemiBold });
+            var pill = new Border { CornerRadius = new CornerRadius(16), Padding = new Thickness(24, 8, 26, 10), Child = row, Cursor = Cursors.Hand, Background = Brushes.Transparent, Opacity = on ? 1 : 0.62 };
+            if (on) pill.SetResourceReference(Border.BackgroundProperty, "AccentGradient");
+            pill.MouseLeftButtonDown += (_, _) => SetMode(key);
+            Modes.Children.Add(pill);
+        }
+    }
+
+    private void SetMode(string mode)
+    {
+        if (mode == _mode || _launching) return;
+        CloseSheet();
+        _mode = mode;
+        _shelf = 0;
+        _index = 0;
+        BuildShelves();
+        Stage.BeginAnimation(OpacityProperty, new DoubleAnimation(0.2, 1, TimeSpan.FromMilliseconds(300)));
+    }
+
+    // ───────────── Vue en grand ─────────────
+    /// <summary>Boîte en grand, à tourner au stick droit, avec la fiche du jeu quand elle existe.</summary>
+    private async void OpenSheet(Item item)
+    {
+        if (item.Emu is not { } emu) return;
+        _sheet = true;
+        Info.Visibility = Visibility.Collapsed;
+        TabRow.Opacity = Strip.Opacity = Position.Opacity = 0;
+        Strip.BeginAnimation(OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(200)));
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        BoxZoom.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1.42, TimeSpan.FromMilliseconds(380)) { EasingFunction = ease });
+        BoxZoom.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1.42, TimeSpan.FromMilliseconds(380)) { EasingFunction = ease });
+        BoxMove.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(110, TimeSpan.FromMilliseconds(380)) { EasingFunction = ease });
+        SheetWhere.Text = emu.Console.Name.ToUpper();
+        SheetTitle.Text = emu.Title;
+        SheetText.Text = "Recherche de la fiche du jeu…";
+        SheetFacts.Text = "";
+        Sheet.Visibility = Visibility.Visible;
+        Sheet.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(300)));
+        ShowLegend();
+        try
+        {
+            var hq = RomCovers.ResolveHqAsync(emu.Query);
+            var found = RomCovers.SheetAsync(emu.Query);
+            if (await hq is string file && _sheet && Current == item && CoverArt.Load(file, 1400) is { } image) Box.Source = image;
+            var sheet = await found;
+            if (!_sheet || Current != item) return;
+            SheetText.Text = sheet == null ? "Pas de fiche disponible pour ce jeu." : sheet.Synopsis.Length > 0 ? sheet.Synopsis : "Pas de résumé : retournez la boîte pour lire celui de la jaquette.";
+            if (sheet != null)
+                SheetFacts.Text = string.Join("\n", new[] { ("Développeur", sheet.Developer), ("Éditeur", sheet.Publisher), ("Sortie", sheet.Date), ("Genre", sheet.Genre), ("Joueurs", sheet.Players) }
+                    .Where(x => x.Item2.Length > 0).Select(x => x.Item1 + " : " + x.Item2));
+        }
+        catch (Exception ex) { Log.Error("Mode canapé : fiche", ex); if (_sheet) SheetText.Text = "Fiche indisponible."; }
+    }
+
+    private void CloseSheet()
+    {
+        if (!_sheet) return;
+        _sheet = false;
+        Sheet.Visibility = Visibility.Collapsed;
+        Info.Visibility = Visibility.Visible;
+        TabRow.Opacity = Position.Opacity = 1;
+        Strip.BeginAnimation(OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(240)));
+        foreach (var p in new[] { ScaleTransform.ScaleXProperty, ScaleTransform.ScaleYProperty }) BoxZoom.BeginAnimation(p, new DoubleAnimation(1, TimeSpan.FromMilliseconds(260)));
+        BoxMove.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(260)));
+        Box.ResetView();
+        ShowLegend();
     }
 
     private void SwitchShelf(int shelf)
@@ -212,12 +334,12 @@ public partial class CouchWindow : Window
         if (_shelves.Count == 0) return;
         shelf = (shelf + _shelves.Count) % _shelves.Count;
         if (shelf == _shelf) return;
-        GoTo(shelf, _positions.GetValueOrDefault(_shelves[shelf].Name), true);
+        GoTo(shelf, _positions.GetValueOrDefault(_mode + _shelves[shelf].Name), true);
     }
 
     private void Move(int delta)
     {
-        if (_launching || _shelves.Count == 0) return;
+        if (_launching || _sheet || _shelves.Count == 0) return;
         int target = Math.Clamp(_index + delta, 0, _shelves[_shelf].Items.Count - 1);
         if (target != _index) GoTo(_shelf, target, false);
     }
@@ -251,8 +373,8 @@ public partial class CouchWindow : Window
 
     private FrameworkElement MakeCover(Item item, int index)
     {
-        ImageSource? source = item.Emu?.Cover ?? (ImageSource?)((System.Windows.Data.IValueConverter)Application.Current.FindResource("Cover")).Convert(item.Game?.CoverPath ?? "", typeof(ImageSource), null!, null!);
-        bool icon = item.Game?.CoverIsIcon == true || source == null;
+        ImageSource? source = item.Emu?.Cover ?? (ImageSource?)((System.Windows.Data.IValueConverter)Application.Current.FindResource("Cover")).Convert(item.Game?.CoverPath ?? item.App?.IconPath ?? "", typeof(ImageSource), null!, null!);
+        bool icon = item.Game?.CoverIsIcon == true || item.App != null || source == null;
         double aspect = icon || source == null ? 2 / 3.0 : Math.Clamp(source.Width / source.Height, 0.5, 1.2);
         double width = Math.Min(Slot - 24, CoverHeight * aspect), height = icon ? CoverHeight : Math.Min(CoverHeight, width / aspect);
         var grid = new Grid { Width = width, Height = height, RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = new ScaleTransform(1, 1), Opacity = 0.62, Cursor = Cursors.Hand };
@@ -286,19 +408,31 @@ public partial class CouchWindow : Window
     {
         if (Current is not { } item) return;
         int token = ++_shown;
-        Where.Text = (item.Emu?.Console.Name ?? (item.Game!.Source == GameSource.Steam ? "Steam" : "PC")).ToUpper();
+        Where.Text = (item.Emu?.Console.Name ?? (item.App != null ? item.App.Platform : item.Game!.Source == GameSource.Steam ? "Steam" : "PC")).ToUpper();
         Dot.Fill = item.Emu?.AccentBrush ?? (Brush)FindResource("Accent");
+        Tint(((SolidColorBrush)Dot.Fill).Color);
         GameTitle.Text = item.Name;
         GameTitle.FontSize = item.Name.Length > 34 ? 58 : 74;
         GameTitle.LineHeight = item.Name.Length > 34 ? 67 : 84;
         var copy = item.Emu?.PlayCopy();
         With.Text = copy == null ? "" : "avec " + copy.Emulator.Name;
-        PlayButton.Content = item.Game?.IsRunning == true ? "En cours" : item.Last == default ? "Jouer" : "Reprendre";
-        PlayButton.IsEnabled = item.Game != null || copy != null;
+        PlayButton.Content = item.App != null ? "Ouvrir" : item.Game?.IsRunning == true ? "En cours" : item.Last == default ? "Jouer" : "Reprendre";
+        PlayButton.IsEnabled = item.Game != null || item.App != null || copy != null;
         Facts.Children.Clear();
         double total = App.Play.TotalMinutes(item.Key);
-        if (total >= 1) AddFact("", PlayTracker.Duration(total));
-        AddFact("", item.Last == default ? "Jamais lancé" : EmuGame.Ago(item.Last));
+        if (total >= 1) AddFact("\uE823", PlayTracker.Duration(total));
+        if (item.App is { } app)
+        {
+            int count = _emu.Count(g => g.Copies.Any(c => c.Emulator.Id == app.Id));
+            AddFact("\uE7FC", count == 1 ? "1 jeu" : $"{count} jeux");
+            var built = EmuLibrary.BuildDate(app.ExePath);
+            if (built != DateTime.MinValue) AddFact("\uE787", "Version du " + built.ToString("d MMM yyyy"));
+            if (EmuTuning.Supports(app) && App.Settings.Emu.Optimize) AddFact("\uE9F5", "Réglages optimisés");
+        }
+        else AddFact("\uE81C", item.Last == default ? "Jamais lancé" : EmuGame.Ago(item.Last));
+        if (item.Emu != null && App.Settings.Emu.AutoBest && item.Emu.Copies.Where(c => c.Emulator.Exists).Select(c => c.Emulator.Id).Distinct().Count() > 1) AddFact("\uE735", item.Emu.Best().Reason);
+        ShowProfiles(item);
+        ShowLegend();
         ShowBox(item);
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
         Info.BeginAnimation(OpacityProperty, new DoubleAnimation(0.15, 1, TimeSpan.FromMilliseconds(300)));
@@ -309,12 +443,47 @@ public partial class CouchWindow : Window
         {
             if (token != _shown || Current != item) return;
             ShowBackdrop(item);
+            if (item.App != null) return;
             var target = item.Target;
             Task.Run(() => SaveBackup.Versions(target).FirstOrDefault()).ContinueWith(t => Dispatcher.BeginInvoke(() =>
             {
-                if (token == _shown && t.Status == TaskStatus.RanToCompletion && t.Result is { } v) AddFact("", "Sauvegardé " + SaveBackup.Ago(v.Created));
+                if (token == _shown && t.Status == TaskStatus.RanToCompletion && t.Result is { } v) AddFact("\uE74E", "Sauvegardé " + SaveBackup.Ago(v.Created));
             }));
         }));
+    }
+
+    /// <summary>Couleur d'ambiance : celle de la console, ou celle du thème pour un jeu PC.</summary>
+    private void Tint(Color c)
+    {
+        GlowIn.BeginAnimation(GradientStop.ColorProperty, new ColorAnimation(Color.FromArgb(0x4C, c.R, c.G, c.B), TimeSpan.FromMilliseconds(450)));
+        GlowOut.BeginAnimation(GradientStop.ColorProperty, new ColorAnimation(Color.FromArgb(0, c.R, c.G, c.B), TimeSpan.FromMilliseconds(450)));
+    }
+
+    /// <summary>Profils de lancement (jeux PC seulement).</summary>
+    private void ShowProfiles(Item item)
+    {
+        Profiles.Children.Clear();
+        if (item.Game is not { } game || !GameProfiles.Allowed(game)) return;
+        foreach (var p in GameProfiles.All)
+        {
+            bool on = game.Settings.Profile == p;
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            row.Children.Add(new TextBlock { Text = GameProfiles.Icon(p), FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 18, Margin = new Thickness(0, 2, 10, 0), VerticalAlignment = VerticalAlignment.Center });
+            row.Children.Add(new TextBlock { Text = GameProfiles.Name(p), FontSize = 20, FontWeight = on ? FontWeights.SemiBold : FontWeights.Normal });
+            var pill = new Border { CornerRadius = new CornerRadius(14), Padding = new Thickness(16, 8, 18, 9), Margin = new Thickness(0, 0, 10, 0), BorderThickness = new Thickness(2), Child = row, Cursor = Cursors.Hand,
+                Background = new SolidColorBrush(Color.FromArgb(on ? (byte)0x30 : (byte)0x10, 0xFF, 0xFF, 0xFF)), BorderBrush = Brushes.Transparent, Opacity = on ? 1 : 0.6 };
+            if (on) pill.SetResourceReference(Border.BorderBrushProperty, "AccentGradient");
+            pill.MouseLeftButtonDown += (_, _) => SetProfile(item, p);
+            Profiles.Children.Add(pill);
+        }
+    }
+
+    private void SetProfile(Item item, LaunchProfile p)
+    {
+        if (item.Game is not { } game || !GameProfiles.Allowed(game)) return;
+        GameProfiles.Select(game, p);
+        ShowProfiles(item);
+        Note($"{GameProfiles.Name(p)} : {GameProfiles.Hint(p)}");
     }
 
     private void AddFact(string icon, string text)
@@ -327,14 +496,15 @@ public partial class CouchWindow : Window
 
     private void ShowBox(Item item)
     {
-        bool icon = item.Game is { } g && (g.CoverIsIcon || g.CoverPath.Length == 0 || !File.Exists(g.CoverPath));
+        bool icon = item.App != null || item.Game is { } g && (g.CoverIsIcon || g.CoverPath.Length == 0 || !File.Exists(g.CoverPath));
         IconBox.Visibility = icon ? Visibility.Visible : Visibility.Collapsed;
         Box.Visibility = icon ? Visibility.Collapsed : Visibility.Visible;
         Box.ResetView();
         if (icon)
         {
             BoxHost.Width = 374;
-            IconImage.Source = item.Game!.CoverPath.Length > 0 ? CoverArt.Load(item.Game.CoverPath, 256) : null;
+            string path = item.Game?.CoverPath ?? item.App?.IconPath ?? "";
+            IconImage.Source = path.Length > 0 ? CoverArt.Load(path, 256) : null;
             return;
         }
         if (item.Emu is { } e)
@@ -370,7 +540,7 @@ public partial class CouchWindow : Window
     {
         if (!_blurred.TryGetValue(item.Key, out var back))
         {
-            var source = item.Emu?.Cover ?? (item.Game!.CoverIsIcon ? null : CoverArt.Load(item.Game.CoverPath, 220));
+            var source = item.Emu?.Cover ?? (item.Game == null || item.Game.CoverIsIcon ? null : CoverArt.Load(item.Game.CoverPath, 220));
             back = source == null ? null : Blur(source);
             if (back != null) { if (_blurred.Count > 60) _blurred.Clear(); _blurred[item.Key] = back; }
         }
@@ -414,15 +584,32 @@ public partial class CouchWindow : Window
             }
             return;
         }
+        if (_sheet)
+        {
+            switch (p)
+            {
+                case Pad.B or Pad.Back: CloseSheet(); break;
+                case Pad.X: Flip(); break;
+                case Pad.A: CloseSheet(); _ = PlayAsync(null); break;
+                case Pad.Left: Box.SpinTo(Box.Spin - 90); break;
+                case Pad.Right: Box.SpinTo(Box.Spin + 90); break;
+            }
+            return;
+        }
         switch (p)
         {
+            case Pad.LT: SetMode("jeux"); break;
+            case Pad.RT: SetMode("emulateurs"); break;
+            case Pad.Start: OpenQuickMenu(); break;
+            case Pad.X when Current?.Game is { } pc: if (GameProfiles.Allowed(pc)) SetProfile(Current, GameProfiles.Next(pc.Settings.Profile)); break;
+            case Pad.X when Current?.Emu != null: OpenSheet(Current); break;
+            case Pad.X: break;
             case Pad.Left: Move(-1); break;
             case Pad.Right: Move(1); break;
             case Pad.Up or Pad.LB: SwitchShelf(_shelf - 1); break;
             case Pad.Down or Pad.RB: SwitchShelf(_shelf + 1); break;
             case Pad.A: _ = PlayAsync(null); break;
-            case Pad.X: Flip(); break;
-            case Pad.Y or Pad.Start: OpenGameMenu(); break;
+            case Pad.Y: OpenGameMenu(); break;
             case Pad.B or Pad.Back: OpenExitMenu(); break;
         }
     }
@@ -432,7 +619,7 @@ public partial class CouchWindow : Window
         Pad? p = e.Key switch
         {
             Key.Left => Pad.Left, Key.Right => Pad.Right, Key.Up => Pad.Up, Key.Down => Pad.Down, Key.Enter or Key.Space => Pad.A,
-            Key.Escape or Key.Back => Pad.B, Key.F11 => null, Key.M or Key.Apps => Pad.Y, Key.R => Pad.X, Key.PageUp => Pad.LB, Key.PageDown => Pad.RB, _ => null,
+            Key.Escape or Key.Back => Pad.B, Key.F11 => null, Key.M or Key.Apps => Pad.Y, Key.R or Key.P => Pad.X, Key.PageUp => Pad.LB, Key.PageDown => Pad.RB, Key.Tab => Pad.Start, Key.F1 => Pad.LT, Key.F2 => Pad.RT, _ => null,
         };
         if (e.Key == Key.F11) { Close(); e.Handled = true; return; }
         if (p == null) return;
@@ -455,11 +642,19 @@ public partial class CouchWindow : Window
             Legend.Children.Add(Glyph(pad ? ps ? sony : xbox : key));
             Legend.Children.Add(new TextBlock { Text = text, FontSize = 20, Foreground = new SolidColorBrush(Color.FromRgb(0xC4, 0xCA, 0xD6)), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 34, 0) });
         }
-        Add("A", "✕", "Entrée", "Jouer");
-        Add("Y", "△", "M", "Options");
-        Add("X", "□", "R", "Retourner");
-        Add("B", "○", "Échap", "Quitter");
+        if (_sheet) { Add("X", "□", "R", "Retourner"); Add("A", "✕", "Entrée", "Jouer"); Add("B", "○", "Échap", "Revenir"); }
+        else
+        {
+            Add("A", "✕", "Entrée", Current?.App != null ? "Ouvrir" : "Jouer");
+            if (Current?.Game is { } game && GameProfiles.Allowed(game)) Add("X", "□", "P", "Profil");
+            else if (Current?.Emu != null) Add("X", "□", "R", "Voir la boîte");
+            Add("Y", "△", "M", "Options");
+            Add("☰", "OPT", "Tab", "Menu rapide");
+            Add("B", "○", "Échap", "Quitter");
+        }
         if (Legend.Children[^1] is FrameworkElement last) last.Margin = new Thickness(12, 0, 0, 0);
+        GlyphLT.Child = Glyph(pad ? ps ? "L2" : "LT" : "F1");
+        GlyphRT.Child = Glyph(pad ? ps ? "R2" : "RT" : "F2");
         GlyphLB.Child = Glyph(pad ? ps ? "L1" : "LB" : "▲");
         GlyphRB.Child = Glyph(pad ? ps ? "R1" : "RB" : "▼");
     }
@@ -523,18 +718,134 @@ public partial class CouchWindow : Window
     private void OpenGameMenu()
     {
         if (Current is not { } item) return;
-        var items = new List<(string, string, Action)> { ("", item.Last == default ? "Jouer" : "Reprendre", () => { CloseMenu(); _ = PlayAsync(null); }) };
+        if (item.App is { } app) { OpenEmulatorMenu(item, app); return; }
+        var items = new List<(string, string, Action)> { ("\uE768", item.Last == default ? "Jouer" : "Reprendre", () => { CloseMenu(); _ = PlayAsync(null); }) };
         if (item.Emu is { } emu)
         {
             var copies = emu.Copies.Where(c => c.Emulator.Exists).GroupBy(c => c.Emulator.Id).Select(g => g.First()).ToList();
-            if (copies.Count > 1) items.Add(("", "Jouer avec un autre émulateur", () => OpenMenu(item.Name, "Avec quel émulateur ?", OpenGameMenu,
-                copies.Select(c => ("", c.Emulator.Name, (Action)(() => { CloseMenu(); _ = PlayAsync(c); }))).ToArray())));
+            if (copies.Count > 1) items.Add(("\uE7FC", "Jouer avec un autre émulateur", () => OpenMenu(item.Name, "Avec quel émulateur ?", OpenGameMenu,
+                copies.Select(c => ("\uE768", c.Emulator.Name, (Action)(() => { CloseMenu(); _ = PlayAsync(c); }))).ToArray())));
         }
-        items.Add(("", "Sauvegarder maintenant", () => { CloseMenu(); _ = BackupAsync(item); }));
-        items.Add(("", "Remettre une sauvegarde", () => OpenVersions(item)));
-        items.Add(("", "Fermer ce menu", CloseMenu));
+        if (item.Emu is { } boxed)
+        {
+            items.Add(("\uE7AD", "Voir la boîte en grand", () => { CloseMenu(); OpenSheet(item); }));
+            if (!boxed.Modeled && boxed.Console.Case != null && boxed.Console.Tdb != null && App.Settings.DownloadCovers)
+                items.Add(("\uE896", "Installer la boîte 3D", async () =>
+                {
+                    CloseMenu();
+                    Note("Recherche du scan officiel complet…");
+                    bool ok = await boxed.InstallCaseAsync();
+                    if (Current == item) ShowCurrent();
+                    Note(ok ? "Boîte 3D installée." : "Pas de scan officiel complet pour ce jeu : rien n'est inventé.");
+                }));
+            if (App.Settings.DownloadCovers) items.Add(("\uE72C", "Chercher la jaquette à nouveau", async () =>
+            {
+                CloseMenu();
+                await boxed.ResolveAsync(force: true);
+                if (Current == item) GoTo(_shelf, _index, true);
+                Note(boxed.HasArt ? "Jaquette trouvée." : "Aucune jaquette officielle trouvée.");
+            }));
+        }
+        if (item.Game is { } pcGame && GameProfiles.Allowed(pcGame)) items.Add((GameProfiles.Icon(pcGame.Settings.Profile), "Profil : " + GameProfiles.Name(pcGame.Settings.Profile), () => OpenProfileMenu(item, pcGame)));
+        items.Add(("\uE74E", "Sauvegarder maintenant", () => { CloseMenu(); _ = BackupAsync(item); }));
+        items.Add(("\uE81C", "Remettre une sauvegarde", () => OpenVersions(item)));
+        items.Add(("\uE8BB", "Fermer ce menu", CloseMenu));
         double total = App.Play.TotalMinutes(item.Key);
         OpenMenu(item.Name, total >= 1 ? $"{PlayTracker.Duration(total)} de jeu" : "", null, items.ToArray());
+    }
+
+    private void OpenProfileMenu(Item item, Game game) =>
+        OpenMenu("Profil de lancement", GameProfiles.Summary(game), OpenGameMenu, GameProfiles.All.Select(p => (GameProfiles.Icon(p), GameProfiles.Name(p) + (game.Settings.Profile == p ? "  ✓" : ""), (Action)(() =>
+        {
+            if (p == LaunchProfile.None) { SetProfile(item, p); CloseMenu(); return; }
+            var lines = GameProfiles.Preview(game, p).Select(x => x.Label + " : " + x.Value).ToList();
+            if (Amd.Available) lines.Add("AMD : " + string.Join(", ", AmdProfile.Values(p).Where(v => v.Label.Length > 0).Select(v => v.Label)));
+            OpenMenu(GameProfiles.Name(p), string.Join("\n", lines.Take(16)), () => OpenProfileMenu(item, game),
+                ("\uE73E", "Choisir ce profil", () => { CloseMenu(); SetProfile(item, p); }), ("\uE72B", "Retour", () => OpenProfileMenu(item, game)));
+        }))).ToArray());
+
+    private void OpenEmulatorMenu(Item item, Emulator app) => OpenMenu(app.Name, app.Platform, null,
+        ("\uE768", "Ouvrir l'émulateur", () => { CloseMenu(); _ = PlayAsync(null); }),
+        ("\uE7FC", "Voir ses jeux", () =>
+        {
+            CloseMenu();
+            var first = _emu.FirstOrDefault(g => g.Copies.Any(c => c.Emulator.Id == app.Id));
+            int shelf = first == null ? -1 : _shelves.FindIndex(s => s.Name == first.Console.Name);
+            if (shelf >= 0) GoTo(shelf, 0, true); else Note("Aucun jeu trouvé pour cet émulateur.");
+        }),
+        ("\uE8BB", "Fermer ce menu", CloseMenu));
+
+    // ───────────── Menu rapide ─────────────
+    private void OpenQuickMenu()
+    {
+        string watts = App.Power.Last is { Complete: true } w ? $"Processeur {w.Cpu:0} W · carte graphique {w.Gpu:0} W" : "";
+        OpenMenu("Menu rapide", watts, null,
+            ("\uE945", App.Boost.IsActive ? "Super Boost : actif" : "Super Boost : inactif", () => _ = Toggle("Super Boost", App.Boost.IsActive, () => App.Boost.Apply(), () => App.Boost.Restore())),
+            ("\uEC4A", App.Latency.IsActive ? "Latency : actif" : "Latency : inactif", () => _ = Toggle("Latency", App.Latency.IsActive, () => App.Latency.Apply(), () => App.Latency.Restore())),
+            ("\uE7F4", "Image : " + PictureService.Profile(App.Settings.Picture.Active).Name, () => OpenMenu("Image", "Profil appliqué tout de suite.", OpenQuickMenu,
+                PictureService.Profiles.Select(p => ("\uE7F4", p.Name + (p.Id == App.Settings.Picture.Active ? "  ✓" : ""), (Action)(() => _ = Run("Image " + p.Name, () => App.Picture.Apply(p.Id))))).ToArray())),
+            ("\uE767", "Son : " + AudioService.Theme(App.Settings.Audio.Active).Name, () => OpenMenu("Son", "Thème appliqué tout de suite.", OpenQuickMenu,
+                AudioService.Themes.Select(t => ("\uE767", t.Name + (t.Id == App.Settings.Audio.Active ? "  ✓" : ""), (Action)(() => _ = Run("Son " + t.Name, () => App.Audio.Apply(t.Id))))).ToArray())),
+            ("\uE9D9", "Libérer la mémoire", () => _ = Run("Mémoire libérée", () => { App.CleanRam(); return new List<string>(); })),
+            ("\uE990", "Réglages des émulateurs", OpenEmuSettings),
+            ("\uE7E8", "Quitter ou mettre en veille", OpenExitMenu));
+    }
+
+    private async Task Toggle(string name, bool active, Func<List<string>> apply, Func<List<string>> restore) =>
+        await Run(active ? name + " désactivé" : name + " activé", active ? restore : apply);
+
+    private async Task Run(string done, Func<List<string>> work)
+    {
+        CloseMenu();
+        Note("Un instant…");
+        try
+        {
+            var report = await Task.Run(work);
+            App.SaveSettings();
+            Note(report.FirstOrDefault(l => l.StartsWith("✗")) is string bad ? bad[2..] : done + ".");
+        }
+        catch (Exception ex) { Log.Error("Mode canapé : " + done, ex); Note(ex.Message); }
+    }
+
+    private void OpenEmuSettings()
+    {
+        var o = App.Settings.Emu;
+        OpenMenu("Émulateurs", "Meilleur émulateur : choisi d'après vos parties. Réglages optimisés : écrits pour ce PC avant chaque lancement.", OpenQuickMenu,
+            ("\uE735", "Meilleur émulateur automatique : " + (o.AutoBest ? "oui" : "non"), () => { o.AutoBest = !o.AutoBest; App.SaveSettings(); OpenEmuSettings(); if (Current != null) ShowCurrent(); }),
+            ("\uE9F5", "Réglages optimisés : " + (o.Optimize ? "oui" : "non"), () =>
+            {
+                o.Optimize = !o.Optimize;
+                App.SaveSettings();
+                if (!o.Optimize) _ = Run("Réglages d'origine des émulateurs remis", () => { EmuTuning.RestoreAll(); return new List<string>(); });
+                else OpenEmuSettings();
+            }),
+            ("\uE72C", "Relire mes jeux", async () => { CloseMenu(); Note("Lecture des dossiers de jeux…"); await LoadEmuAsync(); Note("Jeux à jour."); }),
+            ("\uE721", "Chercher des émulateurs sur ce PC", () => _ = DetectEmulators()),
+            ("\uE72B", "Retour", OpenQuickMenu));
+    }
+
+    private async Task DetectEmulators()
+    {
+        CloseMenu();
+        Note("Recherche des émulateurs…");
+        try
+        {
+            var found = await Task.Run(() => EmulatorService.Detect(App.Settings.Emulators.ToList()));
+            foreach (var emu in found) { await EmulatorService.EnsureIconAsync(emu); App.Settings.Emulators.Add(emu); }
+            App.Settings.EmulatorsScanned = true;
+            App.SaveSettings();
+            if (found.Count > 0)
+            {
+                foreach (var emu in found)
+                    foreach (string folder in await Task.Run(() => EmulatorService.SuggestRomFolders(emu)))
+                        if (!emu.RomFolders.Contains(folder, StringComparer.OrdinalIgnoreCase)) emu.RomFolders.Add(folder);
+                App.SaveSettings();
+                await LoadEmuAsync();
+                SetMode("emulateurs");
+            }
+            Note(found.Count == 0 ? "Aucun nouvel émulateur trouvé." : $"{found.Count} émulateur{(found.Count > 1 ? "s" : "")} : {string.Join(", ", found.Select(f => f.Name))}.");
+        }
+        catch (Exception ex) { Log.Error("Mode canapé : émulateurs", ex); Note(ex.Message); }
     }
 
     private async void OpenVersions(Item item)
@@ -543,10 +854,10 @@ public partial class CouchWindow : Window
         var versions = await Task.Run(() => SaveBackup.Versions(target));
         if (versions.Count == 0) { Note("Aucune sauvegarde gardée pour ce jeu."); return; }
         bool shared = versions[0].Roots.Any(r => r.Path.EndsWith(".ps2", StringComparison.OrdinalIgnoreCase) || r.Path.EndsWith(".raw", StringComparison.OrdinalIgnoreCase));
-        OpenMenu("Remettre une sauvegarde", item.Name, OpenGameMenu, versions.Take(7).Select(v => ("", $"{v.Created:ddd d MMM à HH:mm} · {v.ReasonText}", (Action)(() =>
+        OpenMenu("Remettre une sauvegarde", item.Name, OpenGameMenu, versions.Take(7).Select(v => ("\uE81C", $"{v.Created:ddd d MMM à HH:mm} · {v.ReasonText}", (Action)(() =>
             OpenMenu("Remettre en place ?", SavesView.RestoreWarning(target, v, shared), () => OpenVersions(item),
-                ("", "Annuler", () => OpenVersions(item)),
-                ("", "Remettre en place", async () =>
+                ("\uE711", "Annuler", () => OpenVersions(item)),
+                ("\uE73E", "Remettre en place", async () =>
                 {
                     CloseMenu();
                     var r = await Task.Run(() => SaveBackup.Restore(target, v));
@@ -564,11 +875,11 @@ public partial class CouchWindow : Window
     }
 
     private void OpenExitMenu() => OpenMenu("Mode canapé", "", null,
-        ("", "Revenir aux jeux", CloseMenu),
-        ("", "Retour à AstraHub", () => { Close(); App.ShowMain(); }),
-        ("", "Mettre le PC en veille", () => OpenMenu("Mettre le PC en veille ?", "Les jeux en cours restent ouverts.", OpenExitMenu,
-            ("", "Annuler", OpenExitMenu),
-            ("", "Mettre en veille", () => { CloseMenu(); System.Windows.Forms.Application.SetSuspendState(System.Windows.Forms.PowerState.Suspend, false, false); }))));
+        ("\uE72B", "Revenir aux jeux", CloseMenu),
+        ("\uE8A7", "Retour à AstraHub", () => { Close(); App.ShowMain(); }),
+        ("\uE708", "Mettre le PC en veille", () => OpenMenu("Mettre le PC en veille ?", "Les jeux en cours restent ouverts.", OpenExitMenu,
+            ("\uE711", "Annuler", OpenExitMenu),
+            ("\uE708", "Mettre en veille", () => { CloseMenu(); System.Windows.Forms.Application.SetSuspendState(System.Windows.Forms.PowerState.Suspend, false, false); }))));
 
     // ───────────── Lancement ─────────────
     private bool _started;
@@ -581,6 +892,7 @@ public partial class CouchWindow : Window
         _started = false;
         _playing = item.Name;
         LaunchText.Text = item.Name;
+        CloseSheet();
         LaunchSub.Text = "Lancement…";
         LaunchLayer.Visibility = Visibility.Visible;
         LaunchLayer.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220)));
@@ -588,6 +900,7 @@ public partial class CouchWindow : Window
         try
         {
             if (item.Game is { } game) ok = await App.Launcher.LaunchAsync(game);
+            else if (item.App is { } app) ok = await EmulatorsView.LaunchAsync(app, null);
             else
             {
                 var emu = item.Emu!;

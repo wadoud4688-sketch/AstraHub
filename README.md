@@ -180,6 +180,22 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 1.49 — profils de lancement et mode canapé complet
+- **Profils de lancement** pour chaque jeu PC (jamais l'émulation) : Mes réglages, Performance, Équilibré, Qualité. Choix
+  sur la carte du jeu (un clic passe au suivant), dans ses réglages, ou dans le mode canapé.
+- **Réglages du jeu** écrits dans son propre fichier avant le lancement : Counter-Strike 2, The Witcher 3, Starfield,
+  Assassin's Creed Shadows (réglages personnalisés), 007 First Light et les jeux Unreal Engine (dont Borderlands 4,
+  Mafia The Old Country). La résolution n'est jamais changée. « Mes réglages » remet les valeurs d'origine, sauf celles
+  changées depuis dans le jeu. Un profil peut reprendre les réglages faits dans le menu du jeu.
+- **Pilote AMD** pendant la partie : Anti-Lag, Chill, synchro verticale, Enhanced Sync, netteté Radeon, filtrage
+  anisotrope, tessellation. Remis à la fermeture du jeu (ou au démarrage suivant après une coupure). ADLX ne donne pas
+  accès aux profils par jeu d'Adrenalin : c'est le réglage global qui change, le temps de la partie ; un profil créé
+  dans Adrenalin pour ce jeu reste prioritaire. Le mode Latency garde la main sur ses propres réglages.
+- Jeux inconnus d'AstraHub : seule la partie pilote s'applique, et c'est indiqué.
+- **Mode canapé** : deux modes, Jeux PC et Émulateurs (gâchettes LT / RT, F1 / F2). Émulateurs : reprises, consoles,
+  tous les jeux, émulateurs eux-mêmes ; boîte en grand avec la fiche du jeu ; boîte 3D et jaquette à la manette ;
+  ambiance à la couleur de la console. **Menu rapide** (Start, Tab) : Super Boost, Latency, image, son, mémoire,
+  réglages des émulateurs, recherche d'émulateurs, veille.
 ### Version 1.48 — sauvegardes, journal et mode canapé
 - L'onglet **Bibliothèque** regroupe trois vues : Jeux, Sauvegardes, Journal. Aucun onglet de plus dans le menu.
 - **Sauvegardes** : après chaque partie, les sauvegardes du jeu sont copiées dans une archive ZIP datée (Documents\AstraHub\

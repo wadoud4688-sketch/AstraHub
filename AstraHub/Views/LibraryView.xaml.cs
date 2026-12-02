@@ -97,6 +97,14 @@ public partial class LibraryView : UserControl
         if (GameOf(sender) is Game g) await App.Launcher.LaunchAsync(g);
     }
 
+    private void Profile_Click(object sender, RoutedEventArgs e)
+    {
+        if (GameOf(sender) is not Game g) return;
+        var p = Services.GameProfiles.Next(g.Settings.Profile);
+        Services.GameProfiles.Select(g, p);
+        App.Toast(p == LaunchProfile.None ? $"{g.Name} : vos réglages." : $"{g.Name} : profil {Services.GameProfiles.Name(p)} au prochain lancement.");
+    }
+
     private void Settings_Click(object sender, RoutedEventArgs e)
     {
         if (GameOf(sender) is not Game g) return;

@@ -30,15 +30,34 @@
 
         <Viewbox Stretch="Uniform">
             <Grid x:Name="Stage" Width="1920" Height="1080">
+                <Ellipse Width="1150" Height="1050" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-90,-110,0" IsHitTestVisible="False">
+                    <Ellipse.Fill>
+                        <RadialGradientBrush>
+                            <GradientStop x:Name="GlowIn" Color="#407C5CFF" Offset="0"/>
+                            <GradientStop x:Name="GlowOut" Color="#007C5CFF" Offset="1"/>
+                        </RadialGradientBrush>
+                    </Ellipse.Fill>
+                </Ellipse>
                 <!-- En-tête -->
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="96,58,0,0">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="96,50,0,0">
                     <Path Width="44" Height="44" Stretch="Fill"
                           Data="F0 M24,0 H76 A24,24 0 0 1 100,24 V76 A24,24 0 0 1 76,100 H24 A24,24 0 0 1 0,76 V24 A24,24 0 0 1 24,0 Z M58,14 L27,56 L47,56 L41,86 L73,43 L53,43 Z">
                         <Path.Fill><DynamicResource ResourceKey="AccentGradient"/></Path.Fill>
                     </Path>
-                    <Border x:Name="GlyphLB" Margin="46,0,18,0" VerticalAlignment="Center"/>
-                    <StackPanel x:Name="Tabs" Orientation="Horizontal" VerticalAlignment="Center"/>
-                    <Border x:Name="GlyphRB" Margin="18,0,0,0" VerticalAlignment="Center"/>
+                    <Border x:Name="GlyphLT" Margin="40,0,14,0" VerticalAlignment="Center"/>
+                    <Border CornerRadius="20" Padding="5" Background="#24FFFFFF" VerticalAlignment="Center">
+                        <StackPanel x:Name="Modes" Orientation="Horizontal"/>
+                    </Border>
+                    <Border x:Name="GlyphRT" Margin="14,0,0,0" VerticalAlignment="Center"/>
+                </StackPanel>
+                <StackPanel x:Name="TabRow" Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="96,132,0,0">
+                    <Border x:Name="GlyphLB" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                    <Border x:Name="TabClip" MaxWidth="1560" ClipToBounds="True">
+                        <StackPanel x:Name="Tabs" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left">
+                            <StackPanel.RenderTransform><TranslateTransform x:Name="TabShift"/></StackPanel.RenderTransform>
+                        </StackPanel>
+                    </Border>
+                    <Border x:Name="GlyphRB" Margin="10,0,0,0" VerticalAlignment="Center"/>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,54,96,0">
                     <TextBlock x:Name="PadIcon" Text="&#xE7FC;" FontFamily="{StaticResource IconFont}" FontSize="28" VerticalAlignment="Center" Margin="0,0,26,0" Opacity="0.35"/>
@@ -46,7 +65,7 @@
                 </StackPanel>
 
                 <!-- Jeu choisi -->
-                <StackPanel x:Name="Info" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="96,218,0,0" Width="1010">
+                <StackPanel x:Name="Info" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="96,232,0,0" Width="1010">
                     <StackPanel.RenderTransform><TranslateTransform x:Name="InfoShift"/></StackPanel.RenderTransform>
                     <StackPanel Orientation="Horizontal">
                         <Ellipse x:Name="Dot" Width="13" Height="13" VerticalAlignment="Center" Margin="0,2,14,0"/>
@@ -55,7 +74,8 @@
                     <TextBlock x:Name="GameTitle" FontSize="74" FontWeight="Bold" FontFamily="Segoe UI Variable Display, Segoe UI" TextWrapping="Wrap" MaxHeight="205"
                                TextTrimming="WordEllipsis" LineHeight="84" LineStackingStrategy="BlockLineHeight" Margin="0,14,0,0"/>
                     <WrapPanel x:Name="Facts" Margin="0,22,0,0"/>
-                    <StackPanel Orientation="Horizontal" Margin="0,34,0,0">
+                    <StackPanel x:Name="Profiles" Orientation="Horizontal" Margin="0,14,0,0"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,30,0,0">
                         <Button x:Name="PlayButton" Click="Play_Click" Focusable="False" Cursor="Hand">
                             <Button.Template>
                                 <ControlTemplate TargetType="Button">
@@ -73,7 +93,8 @@
                 </StackPanel>
 
                 <!-- Boîte en grand : stick droit pour la tourner -->
-                <Grid x:Name="BoxHost" Height="560" Width="400" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,164,250,0" Background="Transparent">
+                <Grid x:Name="BoxHost" Height="530" Width="400" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,186,250,0" Background="Transparent" RenderTransformOrigin="0.5,0.5">
+                    <Grid.RenderTransform><TransformGroup><ScaleTransform x:Name="BoxZoom"/><TranslateTransform x:Name="BoxMove"/></TransformGroup></Grid.RenderTransform>
                     <Ellipse Height="40" VerticalAlignment="Bottom" Margin="6,0,6,-30" IsHitTestVisible="False">
                         <Ellipse.Fill><RadialGradientBrush><GradientStop Color="#B0000000" Offset="0"/><GradientStop Color="#00000000" Offset="1"/></RadialGradientBrush></Ellipse.Fill>
                     </Ellipse>
@@ -91,6 +112,14 @@
                     </Canvas>
                 </Grid>
                 <TextBlock x:Name="Empty" FontSize="26" Foreground="#B6BDCC" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" Visibility="Collapsed"/>
+
+                <!-- Fiche du jeu (vue en grand) -->
+                <StackPanel x:Name="Sheet" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="96,40,0,0" Width="820" Visibility="Collapsed">
+                    <TextBlock x:Name="SheetWhere" FontSize="21" FontWeight="Bold" Foreground="#D5DAE6"/>
+                    <TextBlock x:Name="SheetTitle" FontSize="52" FontWeight="Bold" FontFamily="Segoe UI Variable Display, Segoe UI" TextWrapping="Wrap" Margin="0,10,0,0"/>
+                    <TextBlock x:Name="SheetText" FontSize="22" LineHeight="34" Foreground="#D6DAE4" TextWrapping="Wrap" Margin="0,24,0,0" MaxHeight="410" TextTrimming="WordEllipsis"/>
+                    <TextBlock x:Name="SheetFacts" FontSize="20" LineHeight="32" Foreground="#AEB4C4" TextWrapping="Wrap" Margin="0,24,0,0"/>
+                </StackPanel>
 
                 <!-- Aide des boutons -->
                 <StackPanel x:Name="Legend" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,96,30"/>

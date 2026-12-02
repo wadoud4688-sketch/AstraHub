@@ -25,7 +25,7 @@ public partial class App : Application
     public static PictureService Picture { get; } = new();
     public static LatencyService Latency { get; } = new();
     public static bool RecoveredBoost { get; private set; }
-    public const string VersionLabel = "1.48";
+    public const string VersionLabel = "1.49";
     /// <summary>Sous le logo de la barre latérale : suit toujours le numéro de version.</summary>
     public const string SidebarVersion = "CENTRE DE JEU · V" + VersionLabel;
 
@@ -194,6 +194,8 @@ public partial class App : Application
         // Profil d'image : réappliqué ou annulé selon l'option ; le mode latence persiste toujours.
         try { Picture.Start(); } catch (Exception ex) { Log.Error("Démarrage du service d'image", ex); }
         Latency.Load();
+        // Profil de lancement interrompu par une coupure : pilote AMD remis comme avant la partie.
+        _ = Task.Run(() => { try { AmdProfile.RestoreAny(); } catch (Exception ex) { Log.Error("Profil AMD au démarrage", ex); } });
         // Thème sonore : réappliqué au démarrage pour retrouver exactement le son choisi (égaliseur et son spatial).
         string soundTheme = Settings.Audio.Active;
         if (soundTheme != "defaut")
@@ -265,6 +267,7 @@ public partial class App : Application
             Step("super boost en jeu", GameBoost.Stop);
             Step("restauration", RestoreEverything);
             Step("journal", Play.Dispose);
+            Step("profil AMD", AmdProfile.RestoreAny);
             Step("bibliothèque", () => Library.Save());
             Step("jaquettes des émulateurs", RomCovers.Flush);
             bool saved = false;

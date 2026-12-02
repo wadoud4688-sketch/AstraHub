@@ -46,6 +46,15 @@ public class GameLauncher
             await Task.Run(() => App.CleanRam());
         }
 
+        // Profil de lancement (jeux PC) : réglages du jeu, puis du pilote pour la durée de la partie.
+        bool tracked = isSteam || Path.GetExtension(game.ExePath).Equals(".exe", StringComparison.OrdinalIgnoreCase);
+        try
+        {
+            string prepared = await Task.Run(() => GameProfiles.Prepare(game, tracked));
+            if (prepared.Length > 0) Status?.Invoke(game, prepared);
+        }
+        catch (Exception e) { Log.Error("Profil de lancement de " + game.Name, e); }
+
         // 2) Démarrage
         bool ok;
         if (isSteam)
@@ -66,6 +75,7 @@ public class GameLauncher
         if (!ok)
         {
             Status?.Invoke(game, $"Impossible de lancer {game.Name}.");
+            await Task.Run(() => GameProfiles.After(game));
             if (boostedByLaunch) await Task.Run(() => App.Boost.Restore());
             return false;
         }
@@ -128,6 +138,7 @@ public class GameLauncher
         {
             foreach (var kv in RunningPids.Where(kv => kv.Value == game.Id).ToList()) RunningPids.TryRemove(kv.Key, out _);
             game.IsRunning = false;
+            try { await Task.Run(() => GameProfiles.After(game)); } catch (Exception e) { Log.Error("Fin du profil de " + game.Name, e); }
             if (seen) { try { GameExited?.Invoke(game); } catch (Exception e) { Log.Error("GameExited", e); } }
             try { Finished?.Invoke(game, seen, seen ? lastSeen - firstSeen : TimeSpan.Zero); } catch (Exception e) { Log.Error("Finished", e); }
             if (boostedByLaunch && App.Boost.IsActive)
