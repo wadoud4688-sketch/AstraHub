@@ -54,3 +54,16 @@ jobs:
           [IO.File]::WriteAllText("$PWD/notes.md", $notes)
           gh release create $env:GITHUB_REF_NAME "installer/Output/AstraHub-Setup-$env:VERSION.exe" "AstraHub-$env:VERSION-portable.zip" --title "AstraHub $env:VERSION" --notes-file notes.md --latest
           if ($LASTEXITCODE -ne 0) { throw 'release' }
+          # Version Mac (numéros à part) : ses images disque et sa note suivent la dernière release Windows.
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          foreach ($t in (gh release list --limit 20 --json tagName -q '.[].tagName')) {
+            if ($t -eq $env:GITHUB_REF_NAME) { continue }
+            $macs = @(gh release view $t --json assets -q '.assets[].name' | Where-Object { $_ -like 'AstraHub-Mac-*' })
+            if ($macs.Count -eq 0) { continue }
+            gh release download $t --pattern 'AstraHub-Mac-*' --dir mac
+            gh release upload $env:GITHUB_REF_NAME (Get-ChildItem mac).FullName
+            $line = (gh release view $t --json body -q .body) | Where-Object { $_ -like '**AstraHub pour Mac*' } | Select-Object -First 1
+            if ($line) { [IO.File]::AppendAllText("$PWD/notes.md", "`n`n$line"); gh release edit $env:GITHUB_REF_NAME --notes-file notes.md }
+            Write-Host "Images Mac reprises de $t"
+            break
+          }
