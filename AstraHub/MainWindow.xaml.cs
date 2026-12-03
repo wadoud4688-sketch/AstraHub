@@ -175,55 +175,82 @@ public partial class MainWindow : Window
     }
 
     // ───────────── Barres d'état des modes ─────────────
-    private int _waves = -1;
-    private bool _wasOn;
+    private bool _boostOn, _latencyOn, _boostMoving, _latencyMoving;
 
     /// <summary>
-    /// Une icône pour Super Boost et Latency : éteinte au repos ; allumée (dégradé du thème, halo) quand l'un est actif,
-    /// avec une onde qui part de l'icône (deux ondes quand les deux le sont). Les ondes s'arrêtent fenêtre en arrière-plan.
+    /// Deux icônes, une par mode, chacune avec son animation : Super Boost (éclair aux couleurs du thème, une charge de
+    /// lumière remonte l'éclair) et Latency (cible cyan, un radar tourne autour). Éteintes au repos. Les animations
+    /// s'arrêtent quand AstraHub n'est pas au premier plan : rien ne tourne derrière un jeu.
     /// </summary>
     private void UpdateModeBars()
     {
-        if (ModeButton == null) return;
-        bool boost = App.Boost.IsActive, latency = App.Latency.IsActive, on = boost || latency;
-        ModeButton.ToolTip = (boost ? $"Super Boost actif depuis {App.Boost.ActiveSince:HH:mm}" : "Super Boost inactif") + "\n"
-            + (latency ? $"Latency actif depuis le {App.Latency.ActiveSince:dd/MM à HH:mm}" : "Latency inactif") + "\nCliquer pour les régler";
-        System.Windows.Automation.AutomationProperties.SetHelpText(ModeButton, ModeButton.ToolTip.ToString());
-        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-        ModeOn.BeginAnimation(OpacityProperty, new DoubleAnimation(on ? 1 : 0, TimeSpan.FromMilliseconds(350)));
-        ModeOutline.BeginAnimation(OpacityProperty, new DoubleAnimation(on ? 0 : 1, TimeSpan.FromMilliseconds(350)));
-        if (on && !_wasOn)
+        if (BoostIcon == null) return;
+        bool boost = App.Boost.IsActive, latency = App.Latency.IsActive;
+        bool visible = IsActive && IsVisible && WindowState != WindowState.Minimized;
+        BoostIcon.ToolTip = (boost ? $"Super Boost actif depuis {App.Boost.ActiveSince:HH:mm}" : "Super Boost inactif") + "\nCliquer pour le régler";
+        LatencyIcon.ToolTip = (latency ? $"Latency actif depuis le {App.Latency.ActiveSince:dd/MM à HH:mm}" : "Latency inactif") + "\nCliquer pour le régler";
+        System.Windows.Automation.AutomationProperties.SetHelpText(BoostIcon, boost ? "actif" : "inactif");
+        System.Windows.Automation.AutomationProperties.SetHelpText(LatencyIcon, latency ? "actif" : "inactif");
+        if (LatencyOn.Fill == null || LatencyOn.Fill.IsFrozen || !ReferenceEquals(LatencyOn.Tag, FindResource("Accent2")))
         {
-            // Allumage : petit rebond de l'icône.
-            var pop = new DoubleAnimationUsingKeyFrames();
-            pop.KeyFrames.Add(new EasingDoubleKeyFrame(1.22, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(160)), ease));
-            pop.KeyFrames.Add(new EasingDoubleKeyFrame(1, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(520)), new ElasticEase { Oscillations = 1, Springiness = 4 }));
-            ModePop.BeginAnimation(ScaleTransform.ScaleXProperty, pop);
-            ModePop.BeginAnimation(ScaleTransform.ScaleYProperty, pop);
+            // Dégradé de Latency : cyan du thème vers le vert « actif », refait à chaque thème.
+            LatencyOn.Fill = new LinearGradientBrush(((SolidColorBrush)FindResource("Accent2")).Color, ((SolidColorBrush)FindResource("Good")).Color, 45);
+            LatencyOn.Tag = FindResource("Accent2");
         }
-        _wasOn = on;
-        int waves = !on || !IsActive || !IsVisible || WindowState == WindowState.Minimized ? 0 : boost && latency ? 2 : 1;
-        if (waves == _waves) return;
-        _waves = waves;
-        void Wave(Border ring, ScaleTransform scale, bool run, double delay)
+        Light(BoostOn, BoostOutline, BoostPop, boost, ref _boostOn);
+        Light(LatencyOn, LatencyOutline, LatencyPop, latency, ref _latencyOn);
+
+        // Super Boost : la charge remonte l'éclair, puis une courte pause.
+        bool boostMove = boost && visible;
+        if (boostMove != _boostMoving)
         {
-            if (!run)
+            _boostMoving = boostMove;
+            if (boostMove)
             {
-                foreach (var p in new[] { ScaleTransform.ScaleXProperty, ScaleTransform.ScaleYProperty }) scale.BeginAnimation(p, null);
-                ring.BeginAnimation(OpacityProperty, null);
-                ring.Opacity = 0;
-                return;
+                var sweep = new DoubleAnimationUsingKeyFrames { RepeatBehavior = RepeatBehavior.Forever };
+                sweep.KeyFrames.Add(new DiscreteDoubleKeyFrame(1, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+                sweep.KeyFrames.Add(new EasingDoubleKeyFrame(-1, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(0.9)), new SineEase { EasingMode = EasingMode.EaseInOut }));
+                sweep.KeyFrames.Add(new DiscreteDoubleKeyFrame(-1, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(1.6))));
+                BoostChargeMove.BeginAnimation(TranslateTransform.YProperty, sweep);
+                BoostCharge.BeginAnimation(OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(250)));
             }
-            var grow = new DoubleAnimation(1, 1.75, TimeSpan.FromSeconds(1.9)) { BeginTime = TimeSpan.FromSeconds(delay), RepeatBehavior = RepeatBehavior.Forever, EasingFunction = ease };
-            scale.BeginAnimation(ScaleTransform.ScaleXProperty, grow);
-            scale.BeginAnimation(ScaleTransform.ScaleYProperty, grow);
-            ring.BeginAnimation(OpacityProperty, new DoubleAnimation(0.85, 0, TimeSpan.FromSeconds(1.9)) { BeginTime = TimeSpan.FromSeconds(delay), RepeatBehavior = RepeatBehavior.Forever, EasingFunction = ease });
+            else
+            {
+                BoostChargeMove.BeginAnimation(TranslateTransform.YProperty, null);
+                BoostCharge.BeginAnimation(OpacityProperty, new DoubleAnimation(boost ? 0.55 : 0, TimeSpan.FromMilliseconds(250)));
+            }
         }
-        Wave(ModeWave, ModeWaveScale, waves >= 1, 0);
-        Wave(ModeWave2, ModeWaveScale2, waves >= 2, 0.95);
+        else if (!boost) BoostCharge.BeginAnimation(OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(250)));
+
+        // Latency : le radar tourne autour de la cible.
+        bool latencyMove = latency && visible;
+        if (latencyMove != _latencyMoving)
+        {
+            _latencyMoving = latencyMove;
+            if (latencyMove) LatencyTurn.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(0, 360, TimeSpan.FromSeconds(1.4)) { RepeatBehavior = RepeatBehavior.Forever });
+            else LatencyTurn.BeginAnimation(RotateTransform.AngleProperty, null);
+        }
+        LatencyRadar.BeginAnimation(OpacityProperty, new DoubleAnimation(latency ? 1 : 0, TimeSpan.FromMilliseconds(300)));
     }
 
-    private void ModeButton_Click(object sender, RoutedEventArgs e) => Navigate(App.Latency.IsActive && !App.Boost.IsActive ? "latency" : "boost");
+    /// <summary>Allume ou éteint une icône ; à l'allumage, petit rebond.</summary>
+    private static void Light(UIElement on, UIElement outline, ScaleTransform pop, bool active, ref bool was)
+    {
+        on.BeginAnimation(OpacityProperty, new DoubleAnimation(active ? 1 : 0, TimeSpan.FromMilliseconds(350)));
+        outline.BeginAnimation(OpacityProperty, new DoubleAnimation(active ? 0 : 1, TimeSpan.FromMilliseconds(350)));
+        if (active && !was)
+        {
+            var bounce = new DoubleAnimationUsingKeyFrames();
+            bounce.KeyFrames.Add(new EasingDoubleKeyFrame(1.25, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(160)), new CubicEase { EasingMode = EasingMode.EaseOut }));
+            bounce.KeyFrames.Add(new EasingDoubleKeyFrame(1, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(560)), new ElasticEase { Oscillations = 1, Springiness = 4 }));
+            pop.BeginAnimation(ScaleTransform.ScaleXProperty, bounce);
+            pop.BeginAnimation(ScaleTransform.ScaleYProperty, bounce);
+        }
+        was = active;
+    }
+
+    private void BoostIcon_Click(object sender, RoutedEventArgs e) => Navigate("boost");
+    private void LatencyIcon_Click(object sender, RoutedEventArgs e) => Navigate("latency");
 
     // ───────────── Mode canapé (bouton carré « manette », F11) ─────────────
     private void Couch_Click(object sender, RoutedEventArgs e) => CouchWindow.Open();

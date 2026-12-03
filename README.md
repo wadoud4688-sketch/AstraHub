@@ -180,6 +180,11 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 1.53 — une icône pour Super Boost, une pour Latency
+- **Super Boost** : un éclair. Actif : tuile allumée aux couleurs du thème, une charge de lumière remonte l'éclair.
+- **Latency** : une cible. Actif : tuile allumée en cyan, un radar tourne autour.
+- Les deux se lisent d'un coup d'œil, séparément ; petit rebond à l'allumage ; un clic ouvre les réglages du mode.
+  Les animations s'arrêtent quand AstraHub n'est pas au premier plan.
 ### Version 1.52 — une icône pour Super Boost et Latency
 - Les deux pastilles du haut sont remplacées par une seule icône carrée, à côté du thème et du mode canapé : éteinte au
   repos ; allumée aux couleurs du thème, avec un halo et une onde, quand Super Boost ou Latency est actif ; deux ondes
