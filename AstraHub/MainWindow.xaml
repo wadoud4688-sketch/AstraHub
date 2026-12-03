@@ -246,8 +246,8 @@
                             </ControlTemplate>
                         </Button.Template>
                         <Grid>
-                            <Path Fill="{DynamicResource Raise0}" Stretch="Uniform" Data="F0 M30,0 H70 A30,30 0 0 1 100,30 V70 A30,30 0 0 1 70,100 H30 A30,30 0 0 1 0,70 V30 A30,30 0 0 1 30,0 Z M43.5,25.9 L44.5,15.4 L55.5,15.4 L56.5,25.9 L62.5,28.3 L70.6,21.7 L78.3,29.4 L71.7,37.5 L74.1,43.5 L84.6,44.5 L84.6,55.5 L74.1,56.5 L71.7,62.5 L78.3,70.6 L70.6,78.3 L62.5,71.7 L56.5,74.1 L55.5,84.6 L44.5,84.6 L43.5,74.1 L37.5,71.7 L29.4,78.3 L21.7,70.6 L28.3,62.5 L25.9,56.5 L15.4,55.5 L15.4,44.5 L25.9,43.5 L28.3,37.5 L21.7,29.4 L29.4,21.7 L37.5,28.3 Z M50,39 A11,11 0 1 1 49.99,39 Z"/>
-                            <Path x:Name="SettingsOn" Fill="{DynamicResource AccentGradient}" Stretch="Uniform" Opacity="0" Data="F0 M30,0 H70 A30,30 0 0 1 100,30 V70 A30,30 0 0 1 70,100 H30 A30,30 0 0 1 0,70 V30 A30,30 0 0 1 30,0 Z M43.5,25.9 L44.5,15.4 L55.5,15.4 L56.5,25.9 L62.5,28.3 L70.6,21.7 L78.3,29.4 L71.7,37.5 L74.1,43.5 L84.6,44.5 L84.6,55.5 L74.1,56.5 L71.7,62.5 L78.3,70.6 L70.6,78.3 L62.5,71.7 L56.5,74.1 L55.5,84.6 L44.5,84.6 L43.5,74.1 L37.5,71.7 L29.4,78.3 L21.7,70.6 L28.3,62.5 L25.9,56.5 L15.4,55.5 L15.4,44.5 L25.9,43.5 L28.3,37.5 L21.7,29.4 L29.4,21.7 L37.5,28.3 Z M50,39 A11,11 0 1 1 49.99,39 Z"/>
+                            <Path Fill="{DynamicResource AccentGradient}" Stretch="Uniform" Data="F0 M30,0 H70 A30,30 0 0 1 100,30 V70 A30,30 0 0 1 70,100 H30 A30,30 0 0 1 0,70 V30 A30,30 0 0 1 30,0 Z M43.5,25.9 L44.5,15.4 L55.5,15.4 L56.5,25.9 L62.5,28.3 L70.6,21.7 L78.3,29.4 L71.7,37.5 L74.1,43.5 L84.6,44.5 L84.6,55.5 L74.1,56.5 L71.7,62.5 L78.3,70.6 L70.6,78.3 L62.5,71.7 L56.5,74.1 L55.5,84.6 L44.5,84.6 L43.5,74.1 L37.5,71.7 L29.4,78.3 L21.7,70.6 L28.3,62.5 L25.9,56.5 L15.4,55.5 L15.4,44.5 L25.9,43.5 L28.3,37.5 L21.7,29.4 L29.4,21.7 L37.5,28.3 Z M50,39 A11,11 0 1 1 49.99,39 Z"/>
+                            <Path x:Name="SettingsOn" Fill="{DynamicResource AccentGradient}" Stretch="Uniform" Opacity="0" Effect="{DynamicResource AccentGlow}" Data="F0 M30,0 H70 A30,30 0 0 1 100,30 V70 A30,30 0 0 1 70,100 H30 A30,30 0 0 1 0,70 V30 A30,30 0 0 1 30,0 Z M43.5,25.9 L44.5,15.4 L55.5,15.4 L56.5,25.9 L62.5,28.3 L70.6,21.7 L78.3,29.4 L71.7,37.5 L74.1,43.5 L84.6,44.5 L84.6,55.5 L74.1,56.5 L71.7,62.5 L78.3,70.6 L70.6,78.3 L62.5,71.7 L56.5,74.1 L55.5,84.6 L44.5,84.6 L43.5,74.1 L37.5,71.7 L29.4,78.3 L21.7,70.6 L28.3,62.5 L25.9,56.5 L15.4,55.5 L15.4,44.5 L25.9,43.5 L28.3,37.5 L21.7,29.4 L29.4,21.7 L37.5,28.3 Z M50,39 A11,11 0 1 1 49.99,39 Z"/>
                             <Border x:Name="SettingsOutline" CornerRadius="9" BorderThickness="1" BorderBrush="{DynamicResource Stroke}" Background="{x:Null}"/>
                         </Grid>
                     </Button>
@@ -256,7 +256,7 @@
                         <Button.Template>
                             <ControlTemplate TargetType="Button">
                                 <Grid x:Name="Root" Background="Transparent" RenderTransformOrigin="0.5,0.5">
-                                    <Path x:Name="Shape" Fill="{DynamicResource Raise0}" Stretch="Uniform"
+                                    <Path x:Name="Shape" Fill="{DynamicResource AccentGradient}" Stretch="Uniform"
                                           Data="F0 M30,0 H70 A30,30 0 0 1 100,30 V70 A30,30 0 0 1 70,100 H30 A30,30 0 0 1 0,70 V30 A30,30 0 0 1 30,0 Z M37.6,22.1 L22.1,31.4 L28.3,43.8 L34.5,40.7 L34.5,77.9 L65.5,77.9 L65.5,40.7 L71.7,43.8 L77.9,31.4 L62.4,22.1 C60.85,27.68 55.89,29.85 50,29.85 C44.11,29.85 39.15,27.68 37.6,22.1 Z"/>
                                     <Border x:Name="Outline" CornerRadius="9" BorderThickness="1" BorderBrush="{DynamicResource Stroke}" Background="{x:Null}"/>
                                 </Grid>
@@ -279,7 +279,7 @@
                         <Button.Template>
                             <ControlTemplate TargetType="Button">
                                 <Grid x:Name="Root" Background="Transparent" RenderTransformOrigin="0.5,0.5">
-                                    <Path x:Name="Shape" Fill="{DynamicResource Raise0}" Stretch="Uniform"
+                                    <Path x:Name="Shape" Fill="{DynamicResource AccentGradient}" Stretch="Uniform"
                                           Data="F0 M30,0 H70 A30,30 0 0 1 100,30 V70 A30,30 0 0 1 70,100 H30 A30,30 0 0 1 0,70 V30 A30,30 0 0 1 30,0 Z M31,30 H69 C82,30 87,52 87,64 C87,76 76,76 71,67 L66,60 H34 L29,67 C24,76 13,76 13,64 C13,52 18,30 31,30 Z M31.5,38 H36.5 V42.5 H41 V47.5 H36.5 V52 H31.5 V47.5 H27 V42.5 H31.5 Z M62,45 A3.4,3.4 0 1 0 62,44.9 Z M70,50 A3.4,3.4 0 1 0 70,49.9 Z"/>
                                     <Border x:Name="Outline" CornerRadius="9" BorderThickness="1" BorderBrush="{DynamicResource Stroke}" Background="{x:Null}"/>
                                 </Grid>
@@ -315,7 +315,7 @@
                         </Button.Template>
                         <Grid RenderTransformOrigin="0.5,0.5">
                             <Grid.RenderTransform><ScaleTransform x:Name="BoostPop"/></Grid.RenderTransform>
-                            <Path Fill="{DynamicResource Raise0}" Stretch="Uniform" Data="F0 M30,0 H70 A30,30 0 0 1 100,30 V70 A30,30 0 0 1 70,100 H30 A30,30 0 0 1 0,70 V30 A30,30 0 0 1 30,0 Z M58,14 L27,56 L47,56 L41,86 L73,43 L53,43 Z"/>
+                            <Path Fill="{DynamicResource AccentGradient}" Stretch="Uniform" Data="F0 M30,0 H70 A30,30 0 0 1 100,30 V70 A30,30 0 0 1 70,100 H30 A30,30 0 0 1 0,70 V30 A30,30 0 0 1 30,0 Z M58,14 L27,56 L47,56 L41,86 L73,43 L53,43 Z"/>
                             <Path x:Name="BoostOn" Fill="{DynamicResource AccentGradient}" Stretch="Uniform" Opacity="0" Effect="{DynamicResource AccentGlow}" Data="F0 M30,0 H70 A30,30 0 0 1 100,30 V70 A30,30 0 0 1 70,100 H30 A30,30 0 0 1 0,70 V30 A30,30 0 0 1 30,0 Z M58,14 L27,56 L47,56 L41,86 L73,43 L53,43 Z"/>
                             <!-- La charge : une bande de lumière qui traverse l'éclair de bas en haut -->
                             <Path x:Name="BoostCharge" Stretch="Uniform" Opacity="0" IsHitTestVisible="False" Data="M0,0 M100,100 M58,14 L27,56 L47,56 L41,86 L73,43 L53,43 Z">
@@ -350,7 +350,7 @@
                         </Button.Template>
                         <Grid RenderTransformOrigin="0.5,0.5">
                             <Grid.RenderTransform><ScaleTransform x:Name="LatencyPop"/></Grid.RenderTransform>
-                            <Path Fill="{DynamicResource Raise0}" Stretch="Uniform" Data="F0 M30,0 H70 A30,30 0 0 1 100,30 V70 A30,30 0 0 1 70,100 H30 A30,30 0 0 1 0,70 V30 A30,30 0 0 1 30,0 Z M50,20 A30,30 0 1 1 49.99,20 Z M50,29 A21,21 0 1 1 49.99,29 Z M50,43 A7,7 0 1 1 49.99,43 Z M47,8 H53 V20 H47 Z M47,80 H53 V92 H47 Z M8,47 H20 V53 H8 Z M80,47 H92 V53 H80 Z"/>
+                            <Path Fill="{DynamicResource AccentGradient}" Stretch="Uniform" Data="F0 M30,0 H70 A30,30 0 0 1 100,30 V70 A30,30 0 0 1 70,100 H30 A30,30 0 0 1 0,70 V30 A30,30 0 0 1 30,0 Z M50,20 A30,30 0 1 1 49.99,20 Z M50,29 A21,21 0 1 1 49.99,29 Z M50,43 A7,7 0 1 1 49.99,43 Z M47,8 H53 V20 H47 Z M47,80 H53 V92 H47 Z M8,47 H20 V53 H8 Z M80,47 H92 V53 H80 Z"/>
                             <Path x:Name="LatencyOn" Stretch="Uniform" Opacity="0" Data="F0 M30,0 H70 A30,30 0 0 1 100,30 V70 A30,30 0 0 1 70,100 H30 A30,30 0 0 1 0,70 V30 A30,30 0 0 1 30,0 Z M50,20 A30,30 0 1 1 49.99,20 Z M50,29 A21,21 0 1 1 49.99,29 Z M50,43 A7,7 0 1 1 49.99,43 Z M47,8 H53 V20 H47 Z M47,80 H53 V92 H47 Z M8,47 H20 V53 H8 Z M80,47 H92 V53 H80 Z">
                                 <Path.Effect><DropShadowEffect Color="#22D3EE" BlurRadius="22" ShadowDepth="0" Opacity="0.55"/></Path.Effect>
                             </Path>

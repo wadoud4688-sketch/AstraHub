@@ -8,14 +8,14 @@
 [Setup]
 AppId={{6F0B7C1E-5B7A-4E0E-9B1B-A57A4B0C2D11}
 AppName=AstraHub
-AppVersion=1.62
+AppVersion=1.63
 AppPublisher=AstraHub
 DefaultDirName={autopf}\AstraHub
 DefaultGroupName=AstraHub
 DisableProgramGroupPage=yes
 OutputDir=Output
 OutputBaseFilename=AstraHub-Setup-{#SetupSetting("AppVersion")}
-VersionInfoVersion=1.6.2
+VersionInfoVersion=1.6.3
 UninstallDisplayName=AstraHub
 SetupIconFile=..\AstraHub\Assets\app.ico
 UninstallDisplayIcon={app}\AstraHub.exe

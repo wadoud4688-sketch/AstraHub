@@ -180,6 +180,11 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 1.63 — icônes du haut aux couleurs du thème
+- Les cinq icônes carrées en haut à droite (réglages, thèmes, mode canapé, Super Boost, Latency) prennent le dégradé
+  du thème choisi, comme l'icône d'AstraHub : elles étaient presque noires et se lisaient mal.
+- Allumées, elles gardent leur halo lumineux (et la charge de l'éclair, le radar de Latency) : on voit toujours d'un
+  coup d'œil ce qui est actif. Les réglages ouverts s'allument aussi d'un halo.
 ### Version 1.62 — mode canapé enfin fluide
 - **Vraie cause des ralentissements trouvée** : une fenêtre qui couvre l'écran pixel pour pixel est prise par Windows et
   le pilote graphique pour un jeu en plein écran, et le rythme d'affichage d'AstraHub se dérègle. Mesuré sur un écran
