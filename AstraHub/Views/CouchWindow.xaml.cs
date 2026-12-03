@@ -38,7 +38,14 @@ public partial class CouchWindow : Window
     private readonly Gamepad _pad = new();
     private readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromSeconds(5) };
     /// <summary>Lecture de la manette à 60 Hz, sans forcer WPF à tout redessiner à chaque image de l'écran.</summary>
-    private readonly DispatcherTimer _input = new(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(16) };
+    /// <summary>Manette lue lentement quand le mode canapé n'est pas devant (une partie est en cours) : seulement pour suivre les boutons tenus.</summary>
+    private readonly DispatcherTimer _input = new(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(100) };
+    /// <summary>Images par seconde des animations du mode canapé, réglées sur l'écran (l'application en reste à 60 ailleurs).</summary>
+    private int _rate = 60;
+    private bool _fast;
+    private long _lastFrame;
+    /// <summary>Horloge invisible : tant que le mode canapé est devant, l'image est redessinée à la fréquence de l'écran.</summary>
+    private readonly FrameworkElement _beat = new();
     private List<Shelf> _shelves = new();
     private readonly Dictionary<string, int> _positions = new();   // dernier jeu regardé de chaque étagère
     private int _shelf;
@@ -68,8 +75,9 @@ public partial class CouchWindow : Window
         SourceInitialized += (_, _) => CoverScreen();
         Loaded += async (_, _) =>
         {
-            _input.Tick += OnFrame;
-            _input.Start();
+            _input.Tick += (_, _) => _pad.Poll(IsActive);
+            Fast(IsActive);
+            if (!_fast) _input.Start();
             _clock.Tick += (_, _) => Tick();
             _clock.Start();
             Tick();
@@ -79,6 +87,7 @@ public partial class CouchWindow : Window
         };
         Closed += (_, _) =>
         {
+            Fast(false);
             _input.Stop();
             _clock.Stop();
             App.Launcher.Status -= OnStatus;
@@ -88,8 +97,8 @@ public partial class CouchWindow : Window
             Mouse.OverrideCursor = null;
             App.UpdateMonitoring();
         };
-        Activated += (_, _) => { App.UpdateMonitoring(); if (_launching && _started) EndLaunch(); };
-        Deactivated += (_, _) => { App.UpdateMonitoring(); Mouse.OverrideCursor = null; };
+        Activated += (_, _) => { if (IsLoaded) Fast(true); App.UpdateMonitoring(); if (_launching && _started) EndLaunch(); };
+        Deactivated += (_, _) => { if (IsLoaded) Fast(false); App.UpdateMonitoring(); Mouse.OverrideCursor = null; };
         _pad.Pressed += p => { _padUsed = true; OnPad(p); };
         _pad.KindChanged += () => { PadIcon.Opacity = _pad.Kind.Length > 0 ? 0.95 : 0.35; ShowLegend(); };
         PadIcon.ToolTip = "Manette";
@@ -110,10 +119,16 @@ public partial class CouchWindow : Window
     {
         var main = App.Shell;
         IntPtr reference = main != null ? new WindowInteropHelper(main).Handle : new WindowInteropHelper(this).Handle;
-        var bounds = System.Windows.Forms.Screen.FromHandle(reference).Bounds;
+        var screen = System.Windows.Forms.Screen.FromHandle(reference);
+        var bounds = screen.Bounds;
+        _rate = Rate(Screens.CurrentHz(screen.DeviceName));
+        Box.MaxRate = _rate;
         SetWindowPos(new WindowInteropHelper(this).Handle, IntPtr.Zero, bounds.X, bounds.Y, bounds.Width, bounds.Height, 0x0004 | 0x0020);
         SetWindowPos(new WindowInteropHelper(this).Handle, IntPtr.Zero, bounds.X, bounds.Y, bounds.Width, bounds.Height, 0x0004 | 0x0020);
     }
+
+    /// <summary>Fréquence des animations : celle de l'écran (mesuré sur 280 Hz : une image toutes les 3,6 ms, sans à-coup ; la moitié, 140, donne une cadence irrégulière).</summary>
+    public static int Rate(int hz) => hz < 50 ? 60 : Math.Min(hz, 500);
 
     private void Front()
     {
@@ -130,12 +145,47 @@ public partial class CouchWindow : Window
         if (IsActive && ++_mouseIdle >= 1) Mouse.OverrideCursor = Cursors.None;
     }
 
+    /// <summary>
+    /// Devant : manette lue à chaque image affichée (un minuteur de 16 ms en met 26 en moyenne et jusqu'à 43 sous Windows),
+    /// et horloge des animations à la fréquence de l'écran. Derrière (partie en cours) : rien n'est redessiné, lecture lente.
+    /// </summary>
+    private void Fast(bool on)
+    {
+        if (on == _fast) return;
+        _fast = on;
+        if (on)
+        {
+            _input.Stop();
+            _lastFrame = 0;
+            CompositionTarget.Rendering += OnFrame;
+            _beat.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0, 1, TimeSpan.FromSeconds(1)) { RepeatBehavior = RepeatBehavior.Forever }));
+        }
+        else
+        {
+            CompositionTarget.Rendering -= OnFrame;
+            _beat.BeginAnimation(OpacityProperty, null);
+            if (IsLoaded) _input.Start();
+        }
+    }
+
+    private T F<T>(T timeline) where T : Timeline
+    {
+        Timeline.SetDesiredFrameRate(timeline, _rate);
+        return timeline;
+    }
+
     private void OnFrame(object? sender, EventArgs e)
     {
+        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+        double dt = _lastFrame == 0 ? 1 / 60.0 : (now - _lastFrame) / (double)System.Diagnostics.Stopwatch.Frequency;
+        if (dt < 0.5 / _rate) return;   // même image annoncée deux fois
+        _lastFrame = now;
         _pad.Poll(IsActive);
         if (!IsActive || MenuLayer.Visibility == Visibility.Visible) return;
-        if (_pad.RightX != 0) Box.SpinBy(_pad.RightX * 3.2);
-        if (_pad.RightY != 0) Box.PitchBy(_pad.RightY * 1.6);
+        // Vitesse réglée sur le temps écoulé : la boîte tourne aussi vite à 60 qu'à 280 images par seconde.
+        double f = Math.Min(dt * 60, 4);
+        if (_pad.RightX != 0) Box.SpinBy(_pad.RightX * 3.2 * f);
+        if (_pad.RightY != 0) Box.PitchBy(_pad.RightY * 1.6 * f);
     }
 
     // ───────────── Jeux ─────────────
@@ -219,9 +269,9 @@ public partial class CouchWindow : Window
             _visuals.Clear();
             StripShift.BeginAnimation(TranslateTransform.XProperty, null);
             StripShift.X = TargetShift();
-            Strip.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(260)));
+            Strip.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(260))));
         }
-        else StripShift.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(TargetShift(), TimeSpan.FromMilliseconds(260)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+        else StripShift.BeginAnimation(TranslateTransform.XProperty, F(new DoubleAnimation(TargetShift(), TimeSpan.FromMilliseconds(260)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } }));
         ShowStrip();
         ShowCurrent();
     }
@@ -251,7 +301,7 @@ public partial class CouchWindow : Window
         {
             double right = tab.TranslatePoint(new Point(tab.ActualWidth, 0), Tabs).X, width = Tabs.Children.OfType<FrameworkElement>().Sum(c => c.ActualWidth + 32);
             double shift = width <= TabClip.MaxWidth ? 0 : -Math.Max(0, Math.Min(width - TabClip.MaxWidth, right - TabClip.MaxWidth * 0.6));
-            TabShift.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(shift, TimeSpan.FromMilliseconds(240)));
+            TabShift.BeginAnimation(TranslateTransform.XProperty, F(new DoubleAnimation(shift, TimeSpan.FromMilliseconds(240))));
         }
     }
 
@@ -320,7 +370,7 @@ public partial class CouchWindow : Window
             var scale = (ScaleTransform)e.RenderTransform;
             scale.BeginAnimation(ScaleTransform.ScaleXProperty, Anim(0.2, to, at, length));
             scale.BeginAnimation(ScaleTransform.ScaleYProperty, Anim(0.2, to, at, length));
-            var fade = new DoubleAnimationUsingKeyFrames { BeginTime = TimeSpan.FromSeconds(at) };
+            var fade = F(new DoubleAnimationUsingKeyFrames { BeginTime = TimeSpan.FromSeconds(at) });
             fade.KeyFrames.Add(new LinearDoubleKeyFrame(1, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(0.08))));
             fade.KeyFrames.Add(new EasingDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(length)), ease));
             e.BeginAnimation(OpacityProperty, fade);
@@ -341,7 +391,7 @@ public partial class CouchWindow : Window
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
         void Slide(UIElement e, DependencyProperty property, double from, double to, double delay, double length)
         {
-            e.BeginAnimation(property, new DoubleAnimation(from, to, TimeSpan.FromSeconds(length)) { BeginTime = TimeSpan.FromSeconds(at + delay), EasingFunction = ease });
+            e.BeginAnimation(property, F(new DoubleAnimation(from, to, TimeSpan.FromSeconds(length)) { BeginTime = TimeSpan.FromSeconds(at + delay), EasingFunction = ease }));
             _revealed.Add((e, property));
         }
         void Enter(FrameworkElement e, double dx, double dy, double delay, double length = 0.55)
@@ -351,7 +401,7 @@ public partial class CouchWindow : Window
             if (shift == null && (e.RenderTransform == null || e.RenderTransform.Value.IsIdentity && e.RenderTransform is not TransformGroup)) e.RenderTransform = shift = new TranslateTransform();
             if (shift != null && shift.IsFrozen) e.RenderTransform = shift = new TranslateTransform();
             Slide(e, OpacityProperty, 0, 1, delay, length * 0.8);
-            if (shift != null) { shift.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(dx, 0, TimeSpan.FromSeconds(length)) { BeginTime = TimeSpan.FromSeconds(at + delay), EasingFunction = ease }); shift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(dy, 0, TimeSpan.FromSeconds(length)) { BeginTime = TimeSpan.FromSeconds(at + delay), EasingFunction = ease }); }
+            if (shift != null) { shift.BeginAnimation(TranslateTransform.XProperty, F(new DoubleAnimation(dx, 0, TimeSpan.FromSeconds(length)) { BeginTime = TimeSpan.FromSeconds(at + delay), EasingFunction = ease })); shift.BeginAnimation(TranslateTransform.YProperty, F(new DoubleAnimation(dy, 0, TimeSpan.FromSeconds(length)) { BeginTime = TimeSpan.FromSeconds(at + delay), EasingFunction = ease })); }
         }
         if (Modes.Parent is FrameworkElement header && header.Parent is FrameworkElement top) Enter(top, 0, -36, 0);
         Enter(TabRow, 0, -24, 0.08);
@@ -361,16 +411,16 @@ public partial class CouchWindow : Window
         Enter(BoxHost, 0, 0, 0.22, 0.7);
         var pop = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.3 };
         foreach (var p in new[] { ScaleTransform.ScaleXProperty, ScaleTransform.ScaleYProperty })
-            BoxZoom.BeginAnimation(p, new DoubleAnimation(0.78, 1, TimeSpan.FromSeconds(0.75)) { BeginTime = TimeSpan.FromSeconds(at + 0.22), EasingFunction = pop });
+            BoxZoom.BeginAnimation(p, F(new DoubleAnimation(0.78, 1, TimeSpan.FromSeconds(0.75)) { BeginTime = TimeSpan.FromSeconds(at + 0.22), EasingFunction = pop }));
         _ = Task.Delay(TimeSpan.FromSeconds(at + 0.6)).ContinueWith(_ => Dispatcher.BeginInvoke(() => Box.Shine(0)));
         // Les jaquettes montent une à une.
         foreach (var (index, v) in _visuals.OrderBy(x => x.Key))
         {
             double delay = 0.3 + Math.Max(0, index - _index + 1) * 0.05;
             double y0 = Canvas.GetTop(v);
-            v.BeginAnimation(Canvas.TopProperty, new DoubleAnimation(y0 + 120, y0, TimeSpan.FromSeconds(0.6)) { BeginTime = TimeSpan.FromSeconds(at + delay), EasingFunction = ease });
+            v.BeginAnimation(Canvas.TopProperty, F(new DoubleAnimation(y0 + 120, y0, TimeSpan.FromSeconds(0.6)) { BeginTime = TimeSpan.FromSeconds(at + delay), EasingFunction = ease }));
             var target = v.Opacity;
-            v.BeginAnimation(OpacityProperty, new DoubleAnimation(0, index == _index ? 1 : 0.62, TimeSpan.FromSeconds(0.45)) { BeginTime = TimeSpan.FromSeconds(at + delay) });
+            v.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0, index == _index ? 1 : 0.62, TimeSpan.FromSeconds(0.45)) { BeginTime = TimeSpan.FromSeconds(at + delay) }));
         }
     }
 
@@ -386,7 +436,7 @@ public partial class CouchWindow : Window
         ShowStrip();
         var intro = _intro;
         intro.IsHitTestVisible = false;
-        intro.BeginAnimation(OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(180)));
+        intro.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0, TimeSpan.FromMilliseconds(180))));
         EndIntro();
     }
 
@@ -424,7 +474,7 @@ public partial class CouchWindow : Window
         _shelf = 0;
         _index = 0;
         BuildShelves();
-        Stage.BeginAnimation(OpacityProperty, new DoubleAnimation(0.2, 1, TimeSpan.FromMilliseconds(300)));
+        Stage.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0.2, 1, TimeSpan.FromMilliseconds(300))));
     }
 
     // ───────────── Vue en grand ─────────────
@@ -435,17 +485,17 @@ public partial class CouchWindow : Window
         _sheet = true;
         Info.Visibility = Visibility.Collapsed;
         TabRow.Opacity = Strip.Opacity = Position.Opacity = 0;
-        Strip.BeginAnimation(OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(200)));
+        Strip.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0, TimeSpan.FromMilliseconds(200))));
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-        BoxZoom.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1.42, TimeSpan.FromMilliseconds(380)) { EasingFunction = ease });
-        BoxZoom.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1.42, TimeSpan.FromMilliseconds(380)) { EasingFunction = ease });
-        BoxMove.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(110, TimeSpan.FromMilliseconds(380)) { EasingFunction = ease });
+        BoxZoom.BeginAnimation(ScaleTransform.ScaleXProperty, F(new DoubleAnimation(1.42, TimeSpan.FromMilliseconds(380)) { EasingFunction = ease }));
+        BoxZoom.BeginAnimation(ScaleTransform.ScaleYProperty, F(new DoubleAnimation(1.42, TimeSpan.FromMilliseconds(380)) { EasingFunction = ease }));
+        BoxMove.BeginAnimation(TranslateTransform.YProperty, F(new DoubleAnimation(110, TimeSpan.FromMilliseconds(380)) { EasingFunction = ease }));
         SheetWhere.Text = emu.Console.Name.ToUpper();
         SheetTitle.Text = emu.Title;
         SheetText.Text = "Recherche de la fiche du jeu…";
         SheetFacts.Text = "";
         Sheet.Visibility = Visibility.Visible;
-        Sheet.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(300)));
+        Sheet.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(300))));
         ShowLegend();
         try
         {
@@ -469,9 +519,9 @@ public partial class CouchWindow : Window
         Sheet.Visibility = Visibility.Collapsed;
         Info.Visibility = Visibility.Visible;
         TabRow.Opacity = Position.Opacity = 1;
-        Strip.BeginAnimation(OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(240)));
-        foreach (var p in new[] { ScaleTransform.ScaleXProperty, ScaleTransform.ScaleYProperty }) BoxZoom.BeginAnimation(p, new DoubleAnimation(1, TimeSpan.FromMilliseconds(260)));
-        BoxMove.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(260)));
+        Strip.BeginAnimation(OpacityProperty, F(new DoubleAnimation(1, TimeSpan.FromMilliseconds(240))));
+        foreach (var p in new[] { ScaleTransform.ScaleXProperty, ScaleTransform.ScaleYProperty }) BoxZoom.BeginAnimation(p, F(new DoubleAnimation(1, TimeSpan.FromMilliseconds(260))));
+        BoxMove.BeginAnimation(TranslateTransform.YProperty, F(new DoubleAnimation(0, TimeSpan.FromMilliseconds(260))));
         Box.ResetView();
         ShowLegend();
     }
@@ -509,10 +559,10 @@ public partial class CouchWindow : Window
             bool on = i == _index;
             Panel.SetZIndex(v, on ? 2 : 1);
             var scale = (ScaleTransform)v.RenderTransform;
-            var anim = new DoubleAnimation(on ? 1.13 : 1, TimeSpan.FromMilliseconds(220)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
+            var anim = F(new DoubleAnimation(on ? 1.13 : 1, TimeSpan.FromMilliseconds(220)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
             scale.BeginAnimation(ScaleTransform.ScaleXProperty, anim);
             scale.BeginAnimation(ScaleTransform.ScaleYProperty, anim);
-            v.BeginAnimation(OpacityProperty, new DoubleAnimation(on ? 1 : 0.62, TimeSpan.FromMilliseconds(220)));
+            v.BeginAnimation(OpacityProperty, F(new DoubleAnimation(on ? 1 : 0.62, TimeSpan.FromMilliseconds(220))));
             ((Border)((Grid)v).Children[1]).Opacity = on ? 1 : 0;
         }
         Position.Text = $"{_index + 1} / {items.Count}";
@@ -582,9 +632,9 @@ public partial class CouchWindow : Window
         ShowLegend();
         ShowBox(item);
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-        Info.BeginAnimation(OpacityProperty, new DoubleAnimation(0.15, 1, TimeSpan.FromMilliseconds(300)));
-        InfoShift.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(22, 0, TimeSpan.FromMilliseconds(340)) { EasingFunction = ease });
-        BoxHost.BeginAnimation(OpacityProperty, new DoubleAnimation(0.1, 1, TimeSpan.FromMilliseconds(320)));
+        Info.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0.15, 1, TimeSpan.FromMilliseconds(300))));
+        InfoShift.BeginAnimation(TranslateTransform.XProperty, F(new DoubleAnimation(22, 0, TimeSpan.FromMilliseconds(340)) { EasingFunction = ease }));
+        BoxHost.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0.1, 1, TimeSpan.FromMilliseconds(320))));
         // Fond et état des sauvegardes : après un court arrêt sur le jeu, pas pendant un défilement rapide.
         _ = Task.Delay(220).ContinueWith(_ => Dispatcher.BeginInvoke(() =>
         {
@@ -602,8 +652,8 @@ public partial class CouchWindow : Window
     /// <summary>Couleur d'ambiance : celle de la console, ou celle du thème pour un jeu PC.</summary>
     private void Tint(Color c)
     {
-        GlowIn.BeginAnimation(GradientStop.ColorProperty, new ColorAnimation(Color.FromArgb(0x4C, c.R, c.G, c.B), TimeSpan.FromMilliseconds(450)));
-        GlowOut.BeginAnimation(GradientStop.ColorProperty, new ColorAnimation(Color.FromArgb(0, c.R, c.G, c.B), TimeSpan.FromMilliseconds(450)));
+        GlowIn.BeginAnimation(GradientStop.ColorProperty, F(new ColorAnimation(Color.FromArgb(0x4C, c.R, c.G, c.B), TimeSpan.FromMilliseconds(450))));
+        GlowOut.BeginAnimation(GradientStop.ColorProperty, F(new ColorAnimation(Color.FromArgb(0, c.R, c.G, c.B), TimeSpan.FromMilliseconds(450))));
     }
 
     /// <summary>Profils de lancement (jeux PC seulement).</summary>
@@ -703,8 +753,8 @@ public partial class CouchWindow : Window
         var (show, hide) = _backFlip ? (BackA, BackB) : (BackB, BackA);
         _backFlip = !_backFlip;
         show.Source = back;
-        show.BeginAnimation(OpacityProperty, new DoubleAnimation(back == null ? 0 : 0.95, TimeSpan.FromMilliseconds(600)));
-        hide.BeginAnimation(OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(600)));
+        show.BeginAnimation(OpacityProperty, F(new DoubleAnimation(back == null ? 0 : 0.95, TimeSpan.FromMilliseconds(600))));
+        hide.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0, TimeSpan.FromMilliseconds(600))));
     }
 
     /// <summary>Jaquette recadrée en 16:9 et floutée une seule fois, en petit : aucun effet à recalculer en 4K.</summary>
@@ -855,8 +905,8 @@ public partial class CouchWindow : Window
         MenuLayer.Visibility = Visibility.Visible;
         if (!wasOpen)
         {
-            MenuLayer.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(160)));
-            MenuShift.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(80, 0, TimeSpan.FromMilliseconds(240)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+            MenuLayer.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(160))));
+            MenuShift.BeginAnimation(TranslateTransform.XProperty, F(new DoubleAnimation(80, 0, TimeSpan.FromMilliseconds(240)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } }));
         }
     }
 
@@ -1053,8 +1103,8 @@ public partial class CouchWindow : Window
         CloseSheet();
         LaunchSub.Text = "Lancement…";
         LaunchLayer.Visibility = Visibility.Visible;
-        SpinnerTurn.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(0, 360, TimeSpan.FromSeconds(1.6)) { RepeatBehavior = RepeatBehavior.Forever });
-        LaunchLayer.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220)));
+        SpinnerTurn.BeginAnimation(RotateTransform.AngleProperty, F(new DoubleAnimation(0, 360, TimeSpan.FromSeconds(1.6)) { RepeatBehavior = RepeatBehavior.Forever }));
+        LaunchLayer.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220))));
         bool ok;
         try
         {
@@ -1105,7 +1155,7 @@ public partial class CouchWindow : Window
     private void Note(string message)
     {
         NoteText.Text = message;
-        var fade = new DoubleAnimationUsingKeyFrames();
+        var fade = F(new DoubleAnimationUsingKeyFrames());
         fade.KeyFrames.Add(new LinearDoubleKeyFrame(1, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(180))));
         fade.KeyFrames.Add(new LinearDoubleKeyFrame(1, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(4800))));
         fade.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(5200))));

@@ -79,6 +79,7 @@ public static class GameProfiles
         if (Redirect != null) place = Redirect(place);
         if (place.StartsWith("HKCU\\")) { var k = Registry.CurrentUser.OpenSubKey(place[5..], true); return k == null ? null : new RegDoc(k); }
         if (!File.Exists(place) || (File.GetAttributes(place) & FileAttributes.ReadOnly) != 0) return null;
+        if (place.EndsWith(".tldc", StringComparison.OrdinalIgnoreCase)) return NrbfDoc.Load(place);
         return new TextDoc(place);
     }
 
@@ -98,6 +99,124 @@ public static class GameProfiles
             return true;
         }
         public void Save() => _key.Dispose();
+    }
+
+    /// <summary>
+    /// Réglages enregistrés par un jeu .NET / Unity au format binaire de .NET (BinaryFormatter) : seules les valeurs simples
+    /// (nombres, cases à cocher) de l'objet principal sont lues et réécrites à leur place, tout le reste est gardé à l'octet près.
+    /// Un fichier d'une autre forme n'est pas touché.
+    /// </summary>
+    private sealed class NrbfDoc : IDoc
+    {
+        private readonly string _path;
+        private readonly byte[] _data;
+        private readonly Dictionary<string, (int Offset, byte Type)> _fields = new();
+        private bool _changed;
+        private NrbfDoc(string path, byte[] data) { _path = path; _data = data; }
+
+        public static NrbfDoc? Load(string path)
+        {
+            try
+            {
+                var doc = new NrbfDoc(path, File.ReadAllBytes(path));
+                return doc.Parse() ? doc : null;
+            }
+            catch (Exception e) { Log.Error("Lecture de " + Path.GetFileName(path), e); return null; }
+        }
+
+        private static readonly Dictionary<byte, int> Sizes = new() { [1] = 1, [2] = 1, [6] = 8, [7] = 2, [8] = 4, [9] = 8, [10] = 1, [11] = 4, [14] = 2, [15] = 4, [16] = 8 };
+
+        private bool Parse()
+        {
+            byte[] d = _data; int p = 0;
+            int I32() { int v = BitConverter.ToInt32(d, p); p += 4; return v; }
+            string Str()
+            {
+                int n = 0, shift = 0; byte b;
+                do { b = d[p++]; n |= (b & 0x7F) << shift; shift += 7; } while (b >= 0x80 && shift < 35);
+                string v = Encoding.UTF8.GetString(d, p, n); p += n; return v;
+            }
+            // En-tête, bibliothèques, puis le premier objet : la classe des réglages.
+            while (true)
+            {
+                byte t = d[p++];
+                if (t == 0x00) p += 16;
+                else if (t == 0x0C) { I32(); Str(); }
+                else if (t == 0x05) break;
+                else return false;
+            }
+            I32(); Str();
+            int count = I32();
+            if (count <= 0 || count > 4096) return false;
+            var names = new string[count];
+            for (int i = 0; i < count; i++) names[i] = Str();
+            var kinds = new byte[count]; var prim = new byte[count];
+            for (int i = 0; i < count; i++) kinds[i] = d[p++];
+            for (int i = 0; i < count; i++)
+                switch (kinds[i])
+                {
+                    case 0: case 7: prim[i] = d[p++]; break;
+                    case 3: Str(); break;
+                    case 4: Str(); I32(); break;
+                }
+            I32();
+            int nulls = 0;
+            for (int i = 0; i < count; i++)
+            {
+                if (nulls > 0) { nulls--; continue; }
+                if (kinds[i] == 0)
+                {
+                    if (!Sizes.TryGetValue(prim[i], out int size)) return _fields.Count > 0;   // type non géré : on s'arrête là
+                    _fields[names[i]] = (p, prim[i]);
+                    p += size;
+                    continue;
+                }
+                byte r = d[p++];
+                if (r == 0x06) { I32(); Str(); }
+                else if (r == 0x09) I32();
+                else if (r == 0x0A) { }
+                else if (r == 0x0D) nulls = d[p++] - 1;
+                else if (r == 0x0E) nulls = I32() - 1;
+                else return _fields.Count > 0;   // objet décrit en ligne : les valeurs déjà repérées restent sûres
+            }
+            return _fields.Count > 0;
+        }
+
+        public string? Get(string section, string key)
+        {
+            if (!_fields.TryGetValue(key, out var f)) return null;
+            return f.Type switch
+            {
+                1 => _data[f.Offset] != 0 ? "1" : "0",
+                11 => BitConverter.ToSingle(_data, f.Offset).ToString("R", CultureInfo.InvariantCulture),
+                6 => BitConverter.ToDouble(_data, f.Offset).ToString("R", CultureInfo.InvariantCulture),
+                8 => BitConverter.ToInt32(_data, f.Offset).ToString(CultureInfo.InvariantCulture),
+                15 => BitConverter.ToUInt32(_data, f.Offset).ToString(CultureInfo.InvariantCulture),
+                2 => _data[f.Offset].ToString(CultureInfo.InvariantCulture),
+                _ => null,
+            };
+        }
+
+        public bool Set(string section, string key, string? value)
+        {
+            if (value == null || !_fields.TryGetValue(key, out var f) || !double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out double v)) return false;
+            byte[] bytes = f.Type switch
+            {
+                1 => new[] { (byte)(v != 0 ? 1 : 0) },
+                11 => BitConverter.GetBytes((float)v),
+                6 => BitConverter.GetBytes(v),
+                8 => BitConverter.GetBytes((int)Math.Round(v)),
+                15 => BitConverter.GetBytes((uint)Math.Max(0, Math.Round(v))),
+                2 => new[] { (byte)Math.Clamp(Math.Round(v), 0, 255) },
+                _ => Array.Empty<byte>(),
+            };
+            if (bytes.Length == 0) return false;
+            bytes.CopyTo(_data, f.Offset);
+            _changed = true;
+            return true;
+        }
+
+        public void Save() { if (_changed) File.WriteAllBytes(_path, _data); }
     }
 
     /// <summary>
@@ -215,6 +334,7 @@ public static class GameProfiles
             if (g.SteamAppId == "1716740" || name == "starfield") return (Starfield(), "Starfield");
             if (name.StartsWith("assassinscreedshadows")) return (Shadows(), "Assassin's Creed Shadows");
             if (name.StartsWith("007firstlight")) return (FirstLight(), "007 First Light");
+            if (g.SteamAppId == "1017180" || name == "thelongdrive") return (LongDrive(), "The Long Drive");
             var unreal = Unreal(g);
             return unreal.Count > 0 ? (unreal, "moteur Unreal") : (new(), "");
         }
@@ -292,6 +412,21 @@ public static class GameProfiles
         }.Select(x => Part(k, "", x.Item1, x.Item2))).ToList();
     }
 
+    /// <summary>The Long Drive : Documents\TheLongDrive\settings.tldc (format binaire .NET).</summary>
+    private static List<GameTweak> LongDrive()
+    {
+        string f = Path.Combine(Documents, "TheLongDrive", "settings.tldc");
+        GameTweak On(string key, string label) => new(f, "", key, label, "0", "1", "1");
+        return Existing(f, new[]
+        {
+            new GameTweak(f, "", "FDrawDistance", "Distance d'affichage", "10000", "17500", "25000"),
+            new GameTweak(f, "", "FMirrorDrawDistance", "Distance dans les rétroviseurs", "2500", "5000", "10000"),
+            new GameTweak(f, "", "IAnisotropic", "Filtrage des textures", "1", "1", "2"),
+            On("BAntialiasing", "Anticrénelage"), On("BPostProcessing", "Post-traitement"), On("BReflection", "Reflets"), On("BGrass", "Herbe"),
+            On("BFarTerrain", "Terrain lointain"), On("BHeatHaze", "Brume de chaleur"), On("BCloudShadow", "Ombres des nuages"),
+        }).ToList();
+    }
+
     /// <summary>GameUserSettings.ini d'un jeu Unreal, d'après le nom de son projet.</summary>
     public static string? UnrealSettings(Game g)
     {
@@ -344,7 +479,7 @@ public static class GameProfiles
     }
 
     // ───────────── Appliquer / remettre ─────────────
-    public sealed record Report(int Written, int Total, string Message);
+    public sealed record Report(int Written, int Total, string Message, List<string>? Changed = null);
 
     /// <summary>Écrit les réglages du profil du jeu (ou remet ceux d'origine). Jeu fermé.</summary>
     public static Report Apply(Game g, LaunchProfile p)
@@ -360,6 +495,7 @@ public static class GameProfiles
             state.Game = g.Name;
             state.Custom.TryGetValue(p.ToString(), out var custom);
             int written = 0, failed = 0;
+            var changed = new List<string>();
             foreach (var group in tweaks.GroupBy(t => t.Place))
             {
                 try
@@ -374,6 +510,7 @@ public static class GameProfiles
                         string? original = state.Keys.TryGetValue(t.Id, out var saved) ? saved.Original : current;
                         string value = custom != null && custom.TryGetValue(t.Id, out string? mine) ? mine : Resolve(t, p, original);
                         if (value.Length == 0 || current != value && !doc.Set(t.Section, t.Key, value)) { failed++; continue; }
+                        if (current != value && !changed.Contains(t.Label)) changed.Add(t.Label);
                         done.Add((t, original, value));
                     }
                     // L'état d'origine est enregistré avant d'écrire : une coupure ne le fait pas perdre.
@@ -388,8 +525,8 @@ public static class GameProfiles
             state.Written = written;
             state.Kept = -1;
             Save();
-            Log.Info($"Profil {Name(p)} de {g.Name} : {written} réglage(s) écrits" + (failed > 0 ? $", {failed} refusé(s)" : "") + ".");
-            return new(written, tweaks.Count, failed == 0 ? "" : $"{failed} réglage(s) de {g.Name} n'ont pas pu être écrits.");
+            Log.Info($"Profil {Name(p)} de {g.Name} : " + (changed.Count > 0 ? $"{changed.Count} réglage(s) changé(s) ({string.Join(", ", changed)})" : "réglages déjà à ce niveau") + (failed > 0 ? $", {failed} refusé(s)" : "") + ".");
+            return new(written, tweaks.Count, failed == 0 ? "" : $"{failed} réglage(s) de {g.Name} n'ont pas pu être écrits.", changed);
         }
     }
 
@@ -514,7 +651,13 @@ public static class GameProfiles
         if (p == LaunchProfile.None) return "";
         int amd = tracked ? AmdProfile.Apply(g.Id, p) : 0;
         if (report.Message.Length > 0) return report.Message;
-        return $"Profil {Name(p)} : " + (report.Written > 0 ? $"{report.Written} réglages du jeu" : "réglages du jeu inchangés") + (amd > 0 ? $", pilote AMD réglé ({amd})" : "") + ".";
+        // Ce qui a vraiment changé, pour que l'effet du profil se voie.
+        string game = running.Length > 0 ? "jeu déjà ouvert, ses réglages ne changent qu'au prochain lancement"
+            : report.Total == 0 ? $"réglages de {g.Name} inconnus d'AstraHub"
+            : report.Changed is { Count: > 0 } c ? string.Join(", ", c.Take(4)) + (c.Count > 4 ? $" et {c.Count - 4} autre(s)" : "")
+            : "réglages du jeu déjà à ce niveau";
+        string driver = !tracked || !Amd.Available ? "" : AmdProfile.LastChanges.Count > 0 ? " · AMD : " + string.Join(", ", AmdProfile.LastChanges) : amd > 0 ? " · pilote AMD déjà réglé ainsi" : "";
+        return $"Profil {Name(p)} : {game}{driver}.";
     }
 
     public static void After(Game g)
@@ -562,7 +705,7 @@ public static class AmdProfile
         LaunchProfile.Performance => new()
         {
             (AmdSetting.AntiLag, 1, "Anti-Lag activé"), (AmdSetting.Chill, 0, "Chill désactivé"), (AmdSetting.VSyncMode, 0, "Synchro verticale toujours désactivée"), (AmdSetting.EnhancedSync, 0, "Enhanced Sync désactivé"),
-            (AmdSetting.ImageSharpening, 0, "Netteté Radeon désactivée"), (AmdSetting.AnisotropicOn, 0, "Filtrage laissé au jeu"), (AmdSetting.TessellationLevel, 8, "Tessellation limitée à 8×"), (AmdSetting.TessellationMode, 2, ""),
+            (AmdSetting.ImageSharpening, 0, "Netteté Radeon désactivée"), (AmdSetting.AnisotropicOn, 0, "Filtrage laissé au jeu"), (AmdSetting.TessellationMode, 2, "Tessellation limitée à 8×"), (AmdSetting.TessellationLevel, 8, ""),
         },
         LaunchProfile.Balanced => new()
         {
@@ -572,7 +715,7 @@ public static class AmdProfile
         LaunchProfile.Quality => new()
         {
             (AmdSetting.AntiLag, 1, "Anti-Lag activé"), (AmdSetting.Chill, 0, "Chill désactivé"), (AmdSetting.VSyncMode, 1, "Synchro verticale au choix du jeu"), (AmdSetting.EnhancedSync, 0, "Enhanced Sync désactivé"),
-            (AmdSetting.Sharpness, 30, "Netteté Radeon (30 % si elle était coupée)"), (AmdSetting.ImageSharpening, 1, ""), (AmdSetting.AnisotropicLevel, 16, "Filtrage anisotrope 16×"), (AmdSetting.AnisotropicOn, 1, ""), (AmdSetting.TessellationMode, 1, "Tessellation complète"),
+            (AmdSetting.ImageSharpening, 1, "Netteté Radeon (30 % si elle était coupée)"), (AmdSetting.Sharpness, 30, ""), (AmdSetting.AnisotropicOn, 1, "Filtrage anisotrope 16×"), (AmdSetting.AnisotropicLevel, 16, ""), (AmdSetting.TessellationMode, 1, "Tessellation complète"),
         },
         _ => new(),
     };
@@ -582,25 +725,36 @@ public static class AmdProfile
         lock (Gate)
         {
             RestoreCore();
+            LastChanges = new();
             if (!Amd.Available) return 0;
             var state = new State { Game = gameId };
             int done = 0;
-            foreach (var (setting, value, _) in Values(p))
+            // Netteté Radeon déjà activée par l'utilisateur (lue avant tout changement) : son intensité est gardée.
+            var risOn = Amd.Read(AmdSetting.ImageSharpening).Where(x => x.Value == 1).Select(x => x.Key).ToHashSet();
+            var changed = new List<string>();
+            foreach (var (setting, value, label) in Values(p))
             {
                 if (App.Latency.IsActive && LatencyOwned.Contains(setting)) continue;
                 foreach (var v in Amd.Read(setting))
                 {
-                    // Netteté Radeon déjà activée par l'utilisateur : son intensité est gardée.
-                    if (setting == AmdSetting.Sharpness && Amd.Read(AmdSetting.ImageSharpening).Any(x => x.Key == v.Key && x.Value == 1)) continue;
+                    if (setting == AmdSetting.Sharpness && risOn.Contains(v.Key)) continue;
                     if (v.Value == value) { done++; continue; }
-                    state.Values.Add(new AmdBackup { Setting = setting, Key = v.Key, Target = v.Target, Value = v.Value });
-                    Store.Save(StateFile, state);   // avant d'écrire : rien n'est perdu en cas de coupure
-                    if (Amd.Write(setting, value, v.Key) > 0) done++;
+                    var backup = new AmdBackup { Setting = setting, Key = v.Key, Target = v.Target, Value = v.Value };
+                    // Niveau illisible tant que la fonction était coupée : rien à remettre, l'interrupteur suffit.
+                    bool keep = !(setting is AmdSetting.AnisotropicLevel or AmdSetting.TessellationLevel && v.Value <= 0);
+                    if (keep) { state.Values.Add(backup); Store.Save(StateFile, state); }   // avant d'écrire : rien n'est perdu en cas de coupure
+                    if (Amd.Write(setting, value, v.Key) > 0) { done++; if (label.Length > 0 && !changed.Contains(label)) changed.Add(label); }
+                    else if (keep) { state.Values.Remove(backup); Store.Save(StateFile, state); }
                 }
             }
+            LastChanges = changed;
+            if (changed.Count > 0) Log.Info($"Profil {GameProfiles.Name(p)} : pilote AMD réglé pour la partie ({string.Join(", ", changed)}).");
             return done;
         }
     }
+
+    /// <summary>Réglages du pilote réellement changés au dernier lancement (affichés à l'utilisateur).</summary>
+    public static List<string> LastChanges { get; private set; } = new();
 
     public static void Restore(string gameId)
     {

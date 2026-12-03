@@ -378,6 +378,9 @@ public class TiltCover : FrameworkElement
     /// <summary>Rotation complète autour de l'axe vertical (degrés) : 0 = face, 180 = dos.</summary>
     public double Spin => _spinTarget;
 
+    /// <summary>Mises à jour de la scène 3D par seconde, au plus.</summary>
+    public double MaxRate { get; set; } = 60;
+
     /// <summary>Tourne la boîte jusqu'à l'angle demandé, en douceur (le chemin le plus court).</summary>
     public void SpinTo(double degrees)
     {
@@ -507,11 +510,11 @@ public class TiltCover : FrameworkElement
     /// <summary>Chaque image : on se rapproche des cibles en douceur (suivi amorti, sans à-coups).</summary>
     private void OnFrame(object? sender, EventArgs e)
     {
-        // 60 mises à jour par seconde au plus, et un mouvement réglé sur le temps écoulé : même vitesse sur un écran
-        // 60 Hz ou 280 Hz, sans recalculer la scène 3D à chaque image d'un écran très rapide.
+        // MaxRate mises à jour par seconde au plus (60 dans la fenêtre principale, réglé sur l'écran en mode canapé),
+        // et un mouvement réglé sur le temps écoulé : même vitesse sur un écran 60 Hz ou 280 Hz.
         long now = System.Diagnostics.Stopwatch.GetTimestamp();
         double dt = _lastFrame == 0 ? 1 / 60.0 : (now - _lastFrame) / (double)System.Diagnostics.Stopwatch.Frequency;
-        if (dt < 1 / 62.0) return;
+        if (dt < 1 / (MaxRate + 2.0)) return;
         _lastFrame = now;
         double frames = Math.Min(dt * 60, 6);
         bool idle = Idle && IsVisible && !_hovered && !Paused;

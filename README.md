@@ -180,6 +180,19 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 1.57 — mode canapé fluide, profils de lancement qui agissent
+- **Mode canapé fluide** : ses animations suivent maintenant la fréquence de l'écran (280 images/s sur un écran
+  280 Hz) au lieu des 60 images/s de la fenêtre principale ; mesuré sur 2560×1440 : une image toutes les 3,6 ms, sans
+  à-coup, contre des écarts de 7 à 18 ms avant. La manette est lue à chaque image affichée (avant : un minuteur de
+  16 ms qui en mettait 26 en moyenne et jusqu'à 43). La rotation de la boîte au stick droit va à la même vitesse quelle
+  que soit la fréquence. Quand une partie est en cours, le mode canapé ne redessine plus rien et lit la manette lentement.
+- **Profils de lancement (Performance, Équilibré, Qualité)** : les réglages du pilote AMD sont maintenant écrits dans le
+  bon ordre (l'interrupteur d'une fonction avant son niveau : le pilote refusait le filtrage anisotrope 16× et la
+  netteté quand la fonction était coupée), et un niveau à 0 n'est plus noté pour la remise en place.
+- **The Long Drive** pris en charge (fichier `settings.tldc`) : distance d'affichage, rétroviseurs, filtrage,
+  anticrénelage, post-traitement, reflets, herbe, terrain lointain, brume de chaleur, ombres des nuages.
+- Le message au lancement dit ce qui a vraiment changé (« 10 réglages changés : … », « pilote AMD déjà réglé ainsi »,
+  « réglages du jeu déjà à ce niveau », ou « réglages de X inconnus d'AstraHub »), et le journal les détaille.
 ### Version 1.56 — corrections
 - Fenêtre de mise à jour : les nouveautés tiennent dans leur cadre et se lisent en entier (retour à la ligne, défilement).
 - Réseau : l'interrupteur des économies d'énergie de la carte ne reste plus grisé après son activation (la page attend

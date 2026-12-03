@@ -219,6 +219,13 @@ public static class Screens
 
     private static DEVMODE NewMode() => new() { dmSize = (short)Marshal.SizeOf<DEVMODE>() };
 
+    /// <summary>Fréquence actuelle d'un écran (60 si Windows ne la donne pas).</summary>
+    public static int CurrentHz(string device)
+    {
+        var mode = NewMode();
+        return EnumDisplaySettingsW(device, -1 /*ENUM_CURRENT_SETTINGS*/, ref mode) && mode.dmDisplayFrequency > 1 ? mode.dmDisplayFrequency : 60;
+    }
+
     public static DisplayMode? GetMode(string device)
     {
         var current = NewMode();
