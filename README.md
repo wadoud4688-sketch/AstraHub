@@ -180,6 +180,13 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 1.59 — le mode canapé s'ouvre sur un coup de foudre
+- **Nouvelle ouverture du mode canapé** : deux lueurs lointaines dans le ciel, puis la foudre tombe du haut de l'écran
+  et frappe la pointe de l'éclair du logo. Son tracé, brisé et ramifié, est tiré au hasard : il change à chaque
+  ouverture. À l'impact, un éclat bref, l'éclair du logo s'allume chauffé à blanc puis refroidit, l'onde de lumière
+  s'étend, et la foudre scintille une seconde fois avant de s'éteindre, comme un vrai éclair. Puis « AstraHub — mode
+  canapé » et l'écran des jeux. Environ 1,8 s ; un bouton, une touche ou un clic passe directement aux jeux.
+- Les animations de l'ouverture suivent aussi la fréquence de l'écran (elles restaient à 60 images/s).
 ### Version 1.58 — mode canapé sans à-coup au changement de jeu
 - **Plus d'à-coup en passant d'un jeu à l'autre** : le fond flouté du jeu choisi était fabriqué sur le fil d'interface
   (9 à 14 ms, soit 3 à 5 images perdues en pleine animation sur un écran 280 Hz). Il est maintenant calculé en

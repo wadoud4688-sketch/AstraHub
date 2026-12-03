@@ -310,17 +310,25 @@ public partial class CouchWindow : Window
     // ───────────── Ouverture ─────────────
     private Grid? _intro;
     private readonly List<(UIElement Element, DependencyProperty Property)> _revealed = new();
-    private const double RevealAt = 1.35;
+    private const double RevealAt = 1.8;
 
     /// <summary>
-    /// Ouverture : l'éclair d'AstraHub apparaît dans un éclat de lumière, puis l'écran se dévoile (en-tête, jeu choisi,
+    /// Ouverture : un orage. Deux lueurs lointaines, puis la foudre (tracé brisé et ramifié, différent à chaque ouverture) frappe
+    /// la pointe de l'éclair du logo, qui s'allume chauffé à blanc puis refroidit ; ensuite l'écran se dévoile (en-tête, jeu choisi,
     /// boîte, jaquettes une à une). Un bouton, une touche ou un clic passe directement à la fin.
     /// </summary>
     private void PlayIntro()
     {
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
         DoubleAnimation Anim(double from, double to, double at, double length, IEasingFunction? e = null) =>
-            new(from, to, TimeSpan.FromSeconds(length)) { BeginTime = TimeSpan.FromSeconds(at), EasingFunction = e ?? ease, FillBehavior = FillBehavior.HoldEnd };
+            F(new DoubleAnimation(from, to, TimeSpan.FromSeconds(length)) { BeginTime = TimeSpan.FromSeconds(at), EasingFunction = e ?? ease, FillBehavior = FillBehavior.HoldEnd });
+        // Suite de valeurs (temps en secondes depuis le début de l'intro, valeur) : flashs et scintillements de l'orage.
+        DoubleAnimationUsingKeyFrames Keys(params (double At, double Value)[] keys)
+        {
+            var k = F(new DoubleAnimationUsingKeyFrames { FillBehavior = FillBehavior.HoldEnd });
+            foreach (var (t, v) in keys) k.KeyFrames.Add(new EasingDoubleKeyFrame(v, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(t)), ease));
+            return k;
+        }
         var accent = ((SolidColorBrush)FindResource("Accent")).Color;
         var accent2 = ((SolidColorBrush)FindResource("Accent2")).Color;
 
@@ -331,6 +339,15 @@ public partial class CouchWindow : Window
             stage.Children.Add(e);
             return e;
         }
+
+        // ── Le ciel : lueurs lointaines puis éclair de l'impact, venues d'en haut ──
+        var skyBrush = new RadialGradientBrush { Center = new Point(0.5, 0.0), GradientOrigin = new Point(0.5, 0.0), RadiusX = 0.85, RadiusY = 1.1 };
+        skyBrush.GradientStops.Add(new GradientStop(Color.FromArgb(0x70, 0xE8, 0xEC, 0xFF), 0));
+        skyBrush.GradientStops.Add(new GradientStop(Color.FromArgb(0x30, accent.R, accent.G, accent.B), 0.45));
+        skyBrush.GradientStops.Add(new GradientStop(Color.FromArgb(0, accent2.R, accent2.G, accent2.B), 1));
+        var sky = new System.Windows.Shapes.Rectangle { Fill = skyBrush, Opacity = 0, IsHitTestVisible = false };
+        stage.Children.Add(sky);
+
         var glow = new RadialGradientBrush();
         glow.GradientStops.Add(new GradientStop(Color.FromArgb(0xC0, accent.R, accent.G, accent.B), 0));
         glow.GradientStops.Add(new GradientStop(Color.FromArgb(0x50, accent2.R, accent2.G, accent2.B), 0.45));
@@ -339,17 +356,82 @@ public partial class CouchWindow : Window
         var ring = Round(300, null, (Brush)FindResource("AccentGradient"), 3);
         var ring2 = Round(300, null, new SolidColorBrush(Color.FromArgb(0x90, 0xFF, 0xFF, 0xFF)), 1.5);
 
-        var logo = new System.Windows.Shapes.Path
+        // ── Le logo : le carré, et son éclair dessiné à part pour pouvoir le chauffer à blanc ──
+        const double logoSize = 156;
+        var logoArt = new Canvas { Width = 100, Height = 100 };
+        logoArt.Children.Add(new System.Windows.Shapes.Path
         {
-            Width = 156, Height = 156, Stretch = Stretch.Fill, Opacity = 0, RenderTransformOrigin = new Point(0.5, 0.5),
             Data = Geometry.Parse("F0 M24,0 H76 A24,24 0 0 1 100,24 V76 A24,24 0 0 1 76,100 H24 A24,24 0 0 1 0,76 V24 A24,24 0 0 1 24,0 Z M58,14 L27,56 L47,56 L41,86 L73,43 L53,43 Z"),
             Fill = (Brush)FindResource("AccentGradient"),
+        });
+        var hotBolt = new System.Windows.Shapes.Path { Data = Geometry.Parse("M58,14 L27,56 L47,56 L41,86 L73,43 L53,43 Z"), Fill = Brushes.White, Opacity = 0 };
+        logoArt.Children.Add(hotBolt);
+        var logo = new Viewbox
+        {
+            Width = logoSize, Height = logoSize, Stretch = Stretch.Fill, Opacity = 0, RenderTransformOrigin = new Point(0.5, 0.5), Child = logoArt,
             Effect = new DropShadowEffect { Color = accent, BlurRadius = 60, ShadowDepth = 0, Opacity = 0.9 },
         };
-        var logoScale = new ScaleTransform(0.35, 0.35);
-        var logoTurn = new RotateTransform(-14);
-        logo.RenderTransform = new TransformGroup { Children = { logoScale, logoTurn } };
+        var logoScale = new ScaleTransform(1.1, 1.1);
+        logo.RenderTransform = logoScale;
         stage.Children.Add(logo);
+
+        // ── La foudre : un tracé brisé du haut de l'écran jusqu'à la pointe de l'éclair du logo, différent à chaque ouverture ──
+        var rnd = new Random();
+        var strike = new Point(960 - logoSize / 2 + 0.58 * logoSize, 540 - logoSize / 2 + 0.14 * logoSize);
+        var from = new Point(strike.X + rnd.Next(-260, 260), -30);
+        List<Point> Jag(Point a, Point b, double spread, int depth)
+        {
+            var points = new List<Point> { a, b };
+            for (int level = 0; level < depth; level++, spread *= 0.52)
+            {
+                var next = new List<Point> { points[0] };
+                for (int i = 1; i < points.Count; i++)
+                {
+                    var (p, q) = (points[i - 1], points[i]);
+                    double dx = q.X - p.X, dy = q.Y - p.Y, len = Math.Sqrt(dx * dx + dy * dy);
+                    double off = (rnd.NextDouble() * 2 - 1) * spread;   // décalage de travers : l'éclair zigzague sans remonter
+                    next.Add(new Point((p.X + q.X) / 2 - dy / len * off, (p.Y + q.Y) / 2 + dx / len * off));
+                    next.Add(q);
+                }
+                points = next;
+            }
+            return points;
+        }
+        PathFigure Line(List<Point> points) => new(points[0], points.Skip(1).Select(p => (PathSegment)new LineSegment(p, true)), false);
+        var main = Jag(from, strike, 120, 6);
+        var trunk = new PathGeometry { Figures = { Line(main) } };
+        var twigs = new PathGeometry();
+        foreach (double where in new[] { 0.15 + rnd.NextDouble() * 0.15, 0.4 + rnd.NextDouble() * 0.12 })
+        {
+            // Les branches s'arrêtent avant le logo : seule la foudre principale le touche.
+            var start = main[(int)(where * (main.Count - 1))];
+            double side = rnd.Next(2) == 0 ? -1 : 1, reach = 90 + rnd.Next(110);
+            double down = Math.Min(reach * (0.9 + rnd.NextDouble() * 0.6), strike.Y - 90 - start.Y);
+            if (down < 30) continue;
+            twigs.Figures.Add(Line(Jag(start, new Point(start.X + side * reach, start.Y + down), 38, 4)));
+        }
+        trunk.Freeze();
+        twigs.Freeze();
+        System.Windows.Shapes.Path Stroke(Geometry g, Brush brush, double thickness, double blur = 0) => new()
+        {
+            Data = g, Stroke = brush, StrokeThickness = thickness, StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+            Effect = blur > 0 ? new BlurEffect { Radius = blur } : null,
+        };
+        var halo = new SolidColorBrush(Color.FromArgb(0xB0, accent.R, accent.G, accent.B));
+        var bolt = new Canvas { Width = 1920, Height = 1080, IsHitTestVisible = false, Opacity = 0 };
+        bolt.Children.Add(Stroke(twigs, halo, 7, 10));
+        bolt.Children.Add(Stroke(twigs, new SolidColorBrush(Color.FromArgb(0xC8, 0xF4, 0xF6, 0xFF)), 1.3));
+        bolt.Children.Add(Stroke(trunk, halo, 16, 16));
+        bolt.Children.Add(Stroke(trunk, new SolidColorBrush(Color.FromArgb(0xF0, 0xE6, 0xEA, 0xFF)), 4.5, 3));
+        bolt.Children.Add(Stroke(trunk, Brushes.White, 2.2));
+        // La foudre descend en un éclair (80 ms) : elle se dévoile de haut en bas.
+        var reveal = new RectangleGeometry(new Rect(0, 0, 1920, 0));
+        bolt.Clip = reveal;
+        stage.Children.Add(bolt);
+
+        // Éclat blanc de l'impact, plein écran, très bref.
+        var flash = new System.Windows.Shapes.Rectangle { Fill = new SolidColorBrush(Color.FromRgb(0xDD, 0xE4, 0xFF)), Opacity = 0, IsHitTestVisible = false };
+        stage.Children.Add(flash);
 
         var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 300, 0, 0), Opacity = 0, RenderTransform = new TranslateTransform(0, 24) };
         words.Children.Add(new TextBlock { Text = "AstraHub", FontSize = 66, FontWeight = FontWeights.Bold, FontFamily = new FontFamily("Segoe UI Variable Display, Segoe UI"), HorizontalAlignment = HorizontalAlignment.Center, Foreground = Brushes.White });
@@ -361,30 +443,33 @@ public partial class CouchWindow : Window
         _intro.MouseLeftButtonDown += (_, _) => SkipIntro();
         Root.Children.Add(_intro);
 
-        // 1) L'éclair et la lumière
-        logo.BeginAnimation(OpacityProperty, Anim(0, 1, 0.1, 0.35));
-        var pop = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.45 };
-        logoScale.BeginAnimation(ScaleTransform.ScaleXProperty, Anim(0.35, 1, 0.1, 0.7, pop));
-        logoScale.BeginAnimation(ScaleTransform.ScaleYProperty, Anim(0.35, 1, 0.1, 0.7, pop));
-        logoTurn.BeginAnimation(RotateTransform.AngleProperty, Anim(-14, 0, 0.1, 0.7, pop));
-        foreach (var (e, at, to, length) in new[] { (burst, 0.3, 2.8, 1.0), (ring, 0.38, 2.4, 0.85), (ring2, 0.52, 3.2, 1.0) })
+        // 1) L'orage approche : deux lueurs lointaines dans le ciel.
+        const double hit = 0.5;
+        sky.BeginAnimation(OpacityProperty, Keys((0, 0), (0.12, 0), (0.15, 0.22), (0.21, 0.04), (0.25, 0.3), (0.34, 0), (hit - 0.06, 0), (hit, 0.85), (hit + 0.12, 0.3), (hit + 0.2, 0.6), (hit + 0.9, 0)));
+        // 2) La foudre tombe, frappe, scintille, revient une fois (comme un vrai éclair), puis s'éteint.
+        reveal.BeginAnimation(RectangleGeometry.RectProperty, F(new RectAnimation(new Rect(0, 0, 1920, 0), new Rect(0, 0, 1920, 1080), TimeSpan.FromSeconds(0.08)) { BeginTime = TimeSpan.FromSeconds(hit - 0.08), FillBehavior = FillBehavior.HoldEnd }));
+        bolt.BeginAnimation(OpacityProperty, Keys((0, 0), (hit - 0.081, 0), (hit - 0.08, 1), (hit + 0.07, 1), (hit + 0.1, 0.15), (hit + 0.16, 0.95), (hit + 0.21, 0.3), (hit + 0.5, 0)));
+        flash.BeginAnimation(OpacityProperty, Keys((0, 0), (hit - 0.001, 0), (hit, 0.22), (hit + 0.1, 0.03), (hit + 0.16, 0.1), (hit + 0.45, 0)));
+        // 3) L'éclair du logo s'allume : chauffé à blanc à l'impact, il refroidit en laissant le logo net.
+        logo.BeginAnimation(OpacityProperty, Keys((0, 0), (hit - 0.001, 0), (hit, 1)));
+        foreach (var p in new[] { ScaleTransform.ScaleXProperty, ScaleTransform.ScaleYProperty })
+            logoScale.BeginAnimation(p, Anim(1.1, 1, hit, 0.6, new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.6 }));
+        hotBolt.BeginAnimation(OpacityProperty, Keys((0, 0), (hit - 0.001, 0), (hit, 1), (hit + 0.12, 1), (hit + 0.16, 0.6), (hit + 0.2, 1), (hit + 0.95, 0)));
+        foreach (var (e, at, to, length) in new[] { (burst, hit, 2.8, 1.0), (ring, hit + 0.04, 2.4, 0.85), (ring2, hit + 0.18, 3.2, 1.0) })
         {
             var scale = (ScaleTransform)e.RenderTransform;
             scale.BeginAnimation(ScaleTransform.ScaleXProperty, Anim(0.2, to, at, length));
             scale.BeginAnimation(ScaleTransform.ScaleYProperty, Anim(0.2, to, at, length));
-            var fade = F(new DoubleAnimationUsingKeyFrames { BeginTime = TimeSpan.FromSeconds(at) });
-            fade.KeyFrames.Add(new LinearDoubleKeyFrame(1, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(0.08))));
-            fade.KeyFrames.Add(new EasingDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(length)), ease));
-            e.BeginAnimation(OpacityProperty, fade);
+            e.BeginAnimation(OpacityProperty, Keys((0, 0), (at - 0.001, 0), (at + 0.06, 1), (at + length, 0)));
         }
-        words.BeginAnimation(OpacityProperty, Anim(0, 1, 0.55, 0.45));
-        ((TranslateTransform)words.RenderTransform).BeginAnimation(TranslateTransform.YProperty, Anim(24, 0, 0.55, 0.55));
-        tagline.BeginAnimation(OpacityProperty, Anim(0, 1, 0.8, 0.45));
+        words.BeginAnimation(OpacityProperty, Anim(0, 1, hit + 0.4, 0.45));
+        ((TranslateTransform)words.RenderTransform).BeginAnimation(TranslateTransform.YProperty, Anim(24, 0, hit + 0.4, 0.55));
+        tagline.BeginAnimation(OpacityProperty, Anim(0, 1, hit + 0.65, 0.45));
         var out_ = Anim(1, 0, RevealAt - 0.05, 0.45);
         out_.Completed += (_, _) => EndIntro();
         _intro.BeginAnimation(OpacityProperty, out_);
 
-        // 2) L'écran se dévoile
+        // 4) L'écran se dévoile
         Reveal(RevealAt);
     }
 
