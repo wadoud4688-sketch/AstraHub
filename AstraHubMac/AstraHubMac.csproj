@@ -8,8 +8,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>AstraHub</AssemblyName>
     <RootNamespace>AstraHubMac</RootNamespace>
-    <Version>1.5.9</Version>
-    <InformationalVersion>1.59</InformationalVersion>
+    <Version>1.0.0</Version>
+    <InformationalVersion>1.0</InformationalVersion>
     <ApplicationIcon></ApplicationIcon>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <SatelliteResourceLanguages>fr</SatelliteResourceLanguages>

@@ -156,25 +156,31 @@ public static class MacUpdate
 
     public static string Arch => System.Runtime.InteropServices.RuntimeInformation.OSArchitecture == System.Runtime.InteropServices.Architecture.Arm64 ? "AppleSilicon" : "Intel";
 
+    /// <summary>
+    /// La version Mac a ses propres numéros : ses images disque (« AstraHub-Mac-AppleSilicon-1.0.dmg ») sont ajoutées à la
+    /// release Windows du moment. Toutes les releases récentes sont lues et la plus haute version Mac est retenue.
+    /// </summary>
     public static async Task<Info?> CheckAsync()
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, $"https://api.github.com/repos/{Repo}/releases/latest");
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"https://api.github.com/repos/{Repo}/releases?per_page=30");
         request.Headers.UserAgent.ParseAdd("AstraHub-Mac/" + Platform.Version);
         using var response = await Http.SendAsync(request);
         response.EnsureSuccessStatusCode();
         using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        var root = doc.RootElement;
-        var version = Parse(root.GetProperty("tag_name").GetString() ?? "");
-        if (version == null || version <= Current) return null;
-        foreach (var asset in root.GetProperty("assets").EnumerateArray())
+        Info? best = null;
+        foreach (var release in doc.RootElement.EnumerateArray())
         {
-            string name = asset.GetProperty("name").GetString() ?? "";
-            if (!name.StartsWith($"AstraHub-Mac-{Arch}-", StringComparison.OrdinalIgnoreCase) || !name.EndsWith(".dmg")) continue;
-            string? digest = asset.TryGetProperty("digest", out var d) && d.ValueKind == JsonValueKind.String && d.GetString()!.StartsWith("sha256:") ? d.GetString()![7..] : null;
-            return new Info(version, $"{version.Major}.{version.Minor:00}", root.TryGetProperty("body", out var b) ? b.GetString() ?? "" : "",
-                asset.GetProperty("browser_download_url").GetString() ?? "", asset.GetProperty("size").GetInt64(), digest);
+            if (release.TryGetProperty("draft", out var draft) && draft.GetBoolean()) continue;
+            foreach (var asset in release.GetProperty("assets").EnumerateArray())
+            {
+                string name = asset.GetProperty("name").GetString() ?? "";
+                var m = Regex.Match(name, $@"^AstraHub-Mac-{Arch}-(\d+\.\d+)\.dmg$", RegexOptions.IgnoreCase);
+                if (!m.Success || Parse(m.Groups[1].Value) is not { } version || version <= Current || (best != null && version <= best.Version)) continue;
+                string? digest = asset.TryGetProperty("digest", out var d) && d.ValueKind == JsonValueKind.String && d.GetString()!.StartsWith("sha256:") ? d.GetString()![7..] : null;
+                best = new Info(version, m.Groups[1].Value, "", asset.GetProperty("browser_download_url").GetString() ?? "", asset.GetProperty("size").GetInt64(), digest);
+            }
         }
-        return null;
+        return best;
     }
 
     public static async Task<string?> DownloadAsync(Info info, IProgress<double>? progress)

@@ -180,42 +180,6 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
-### Version 1.59 — Mac : thèmes et mode Latency
-- **Thèmes** (Mac) : icône palette en haut, les sept thèmes de Windows (Nébuleuse, Océan, Émeraude, Braise, Sakura,
-  Or noir, Graphite), appliqués tout de suite à toute l'interface.
-- **Logo aux couleurs du thème** (Mac) : l'icône du Dock et le logo de la barre latérale prennent les couleurs du thème
-  choisi tant qu'AstraHub est ouvert (macOS remet l'icône d'origine du Dock quand l'app est fermée).
-- **Latency** (Mac) : l'icône du haut ouvre bien la page Latency (elle ouvrait Super Boost) ; la souris sans
-  accélération s'applique tout de suite quand macOS l'accepte (sinon à la prochaine ouverture de session, et l'app le
-  dit) ; après un redémarrage du Mac, qui remet les réglages réseau, le mode est coupé proprement et signalé au lieu
-  de rester affiché actif.
-### Version 1.58 — Mac : Dolby Vision, Dolby Atmos et mods
-- **Image et son** (Mac) : le menu s'appelle comme sur Windows, avec deux onglets.
-- **Dolby Vision** (Mac) : mêmes profils que sur Windows (Défaut, Film, Shopping, Lecture, FPS) et un profil
-  **Personnalisé** à curseurs (luminosité, contraste, gamma, ombres, température de couleur), appliqué en direct sur
-  tous les écrans par la table de couleurs de macOS. Saturation et HDR restent hors d'atteinte sur Mac.
-- **Dolby Atmos** (Mac) : choix de la sortie audio, qualité (fréquence d'échantillonnage), volume, balance et sourdine,
-  par Core Audio. L'égaliseur et le son spatial du système ne sont pas ouverts aux applications sur macOS ; le son
-  spatial des AirPods se règle dans le Centre de contrôle.
-- **Mods** (Mac), dans Jeux : ajout d'un .zip ou d'un dossier, activation et désactivation par jeu ; chaque fichier
-  d'origine remplacé est gardé et remis. Avertissement si le jeu est une application signée (.app).
-- Super Boost et Latency étaient déjà dans la version Mac (menu Performances et icônes du haut).
-- Le test de démarrage sur Mac vérifie aussi les courbes d'image, la lecture des sorties audio et un essai complet
-  des mods dans un dossier jetable.
-### Version 1.57 — AstraHub pour Mac
-- **Première version Mac** (macOS 12 ou plus récent, puces Apple et Intel), même style et même menu que sur Windows.
-- **Tableau de bord** : processeur, mémoire (comme le Moniteur d'activité), carte graphique (utilisation lue dans le
-  pilote) et disque, en direct ; consommation processeur, carte graphique et moteur neuronal mesurée par macOS à la
-  demande (mot de passe demandé par macOS).
-- **Jeux** : bibliothèque Steam et applications classées « Jeux », lancement en un clic, jaquettes Steam ; journal
-  du temps de jeu.
-- **Performances** : Super Boost Mac (mode Économie d'énergie coupé, mode Haute puissance sur les Mac qui l'ont,
-  Spotlight en pause, mémoire inactive libérée, applications de synchronisation fermées puis rouvertes) ; Latency Mac
-  (accusés TCP immédiats, souris sans accélération, AWDL coupé en option). Tout est remis à la désactivation.
-- **Image** : profils de l'écran (FPS, Film, Lecture, Nuit). **Entretien** : nettoyage (caches, journaux, rapports,
-  Xcode, Corbeille) et Réseau (test, comparatif et choix des DNS). **Paramètres** : mises à jour depuis GitHub.
-- Pas d'équivalent sur Mac, par choix d'Apple : réglages du pilote graphique, égaliseur sonore du système, pilotes.
-  Émulateurs, sauvegardes, mods et mode canapé arrivent dans une prochaine version Mac.
 ### Version 1.56 — corrections
 - Fenêtre de mise à jour : les nouveautés tiennent dans leur cadre et se lisent en entier (retour à la ligne, défilement).
 - Réseau : l'interrupteur des économies d'énergie de la carte ne reste plus grisé après son activation (la page attend
@@ -1137,6 +1101,24 @@ publish/AstraHub.exe                   exécutable compilé
 
 ## Version Mac
 
-Le dossier `AstraHubMac/` contient AstraHub pour macOS (interface Avalonia). Elle est construite et testée sur un vrai Mac par
-GitHub à chaque version (`AstraHub --diagnostic` lit tous les services sans rien changer), puis publiée en image disque
-(Apple Silicon et Intel) dans la même release que la version Windows.
+Le dossier `AstraHubMac/` contient AstraHub pour macOS (interface Avalonia), avec ses propres numéros de version.
+Elle est construite et testée sur un vrai Mac par GitHub (`AstraHub --diagnostic` lit tous les services sans rien
+changer ; étiquette `mac-vX.Y`), puis son image disque (Apple Silicon et Intel) est ajoutée à la dernière release
+Windows. L'app Mac cherche ses mises à jour dans ces images, quelle que soit la release qui les porte.
+
+### Mac 1.0 — première version
+- macOS 12 ou plus récent, puces Apple et Intel ; même style et même menu que sur Windows, sept thèmes (le logo du
+  Dock prend les couleurs du thème tant qu'AstraHub est ouvert).
+- **Tableau de bord** : processeur, mémoire, carte graphique (utilisation lue dans le pilote) et disque en direct ;
+  consommation processeur, carte graphique et moteur neuronal mesurée par macOS à la demande.
+- **Jeux** : bibliothèque Steam et applications classées « Jeux », jaquettes, journal du temps de jeu, **mods**
+  (.zip ou dossier, activation par jeu, fichiers d'origine gardés et remis).
+- **Performances** : Super Boost (Économie d'énergie coupée, Haute puissance, Spotlight en pause, mémoire inactive
+  libérée, applications de synchronisation fermées puis rouvertes) ; Latency (accusés TCP immédiats, souris sans
+  accélération, AWDL coupé en option ; coupé proprement si un redémarrage du Mac remet les réglages réseau).
+- **Image et son** : Dolby Vision (Défaut, Film, Shopping, Lecture, FPS et Personnalisé à curseurs, par la table de
+  couleurs de macOS) ; Dolby Atmos (sortie audio, fréquence, volume, balance, sourdine, par Core Audio).
+- **Entretien** : nettoyage (caches, journaux, rapports, Xcode, Corbeille) et Réseau (test, comparatif et choix des
+  DNS). **Paramètres** : mises à jour depuis GitHub.
+- Pas d'équivalent sur Mac, par choix d'Apple : réglages du pilote graphique, saturation et HDR, égaliseur et son
+  spatial du système, pilotes. Émulateurs, sauvegardes et mode canapé arriveront dans une prochaine version Mac.
