@@ -180,6 +180,15 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 1.60 — mode canapé : chasse aux derniers ralentissements
+- **Mouchard d'à-coups** : tant que le mode canapé est devant, AstraHub repère chaque image affichée en retard et note
+  dans son journal, toutes les 5 s et seulement s'il y en a eu, combien, la pire, ce qui occupait AstraHub à ce
+  moment-là et les nettoyages de mémoire. De quoi trouver la cause exacte d'un ralentissement qui n'arrive que de
+  temps en temps.
+- Les jaquettes en grand sont préparées d'avance au format d'affichage, hors de l'écran : le rendu n'a plus à les
+  convertir juste après un changement de jeu. Les douze dernières restent prêtes pour un retour en arrière.
+- Le fond flouté réutilise sa mémoire de travail au lieu d'en demander à chaque jeu (moins de nettoyages de mémoire
+  pendant le défilement).
 ### Version 1.59 — le mode canapé s'ouvre sur un coup de foudre
 - **Nouvelle ouverture du mode canapé** : deux lueurs lointaines dans le ciel, puis la foudre tombe du haut de l'écran
   et frappe la pointe de l'éclair du logo. Son tracé, brisé et ramifié, est tiré au hasard : il change à chaque

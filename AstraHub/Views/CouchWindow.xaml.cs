@@ -141,9 +141,102 @@ public partial class CouchWindow : Window
         Focus();
     }
 
+    // ───────────── Surveillance des à-coups ─────────────
+    // Tant que le mode canapé est devant : une image en retard (plus de 25 ms et plus de 4 rafraîchissements) est comptée,
+    // avec ce qui occupait le fil d'interface (opérations de plus de 12 ms) et les nettoyages mémoire de .NET. Un résumé
+    // va dans le journal toutes les 5 s, seulement s'il y a eu un à-coup : de quoi trouver la cause exacte chez l'utilisateur.
+    private static readonly System.Reflection.FieldInfo? OpMethod = typeof(DispatcherOperation).GetField("_method", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+    private readonly Dictionary<DispatcherOperation, long> _ops = new();
+    private readonly Dictionary<string, (int Count, double Worst)> _slowOps = new();
+    private int _hitches, _reports, _gc2;
+    private double _worstGap;
+    private TimeSpan _gcPause;
+    private bool _watching;
+
+    private void Watch(bool on)
+    {
+        if (on == _watching) return;
+        _watching = on;
+        var hooks = Dispatcher.Hooks;
+        if (on)
+        {
+            hooks.OperationStarted += OpStarted;
+            hooks.OperationCompleted += OpEnded;
+            hooks.OperationAborted += OpEnded;
+            Reset();
+        }
+        else
+        {
+            hooks.OperationStarted -= OpStarted;
+            hooks.OperationCompleted -= OpEnded;
+            hooks.OperationAborted -= OpEnded;
+            Report();
+            _ops.Clear();
+        }
+    }
+
+    private void OpStarted(object? sender, DispatcherHookEventArgs e) => _ops[e.Operation] = System.Diagnostics.Stopwatch.GetTimestamp();
+
+    private void OpEnded(object? sender, DispatcherHookEventArgs e)
+    {
+        if (!_ops.Remove(e.Operation, out long start)) return;
+        double ms = (System.Diagnostics.Stopwatch.GetTimestamp() - start) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+        if (ms < 12) return;
+        string what = OpName(e.Operation);
+        _slowOps[what] = _slowOps.TryGetValue(what, out var seen) ? (seen.Count + 1, Math.Max(seen.Worst, ms)) : (1, ms);
+    }
+
+    /// <summary>Nom lisible d'une opération : la méthode du code d'AstraHub (« ShowCurrent », « LoadEmuAsync »…) ou le rendu de WPF.</summary>
+    private static string OpName(DispatcherOperation op)
+    {
+        try
+        {
+            if (OpMethod?.GetValue(op) is not Delegate d) return op.Priority.ToString();
+            string name = d.Method.Name;
+            // Tâche asynchrone : le nom est celui de la méthode async (type de sa machine à états).
+            if (d.Target != null && d.Target.GetType().IsGenericType && d.Target.GetType().GetGenericArguments().LastOrDefault() is { } machine) name = machine.Name;
+            else if (d.Method.DeclaringType != null && !d.Method.DeclaringType.Name.StartsWith("<")) name = d.Method.DeclaringType.Name + "." + name;
+            var inner = System.Text.RegularExpressions.Regex.Match(name, @"<(\w+)>");
+            return inner.Success ? inner.Groups[1].Value : name;
+        }
+        catch { return op.Priority.ToString(); }
+    }
+
+    private void Gap(double ms)
+    {
+        if (ms < 25 || ms < 4000.0 / _rate) return;
+        _hitches++;
+        _worstGap = Math.Max(_worstGap, ms);
+    }
+
+    private void Reset()
+    {
+        _hitches = 0;
+        _worstGap = 0;
+        _slowOps.Clear();
+        _gc2 = GC.CollectionCount(2);
+        _gcPause = GC.GetTotalPauseDuration();
+    }
+
+    private void Report()
+    {
+        if (!_watching && _hitches == 0) return;
+        if (_hitches > 0 && _reports < 40)
+        {
+            _reports++;
+            int gc = GC.CollectionCount(2) - _gc2;
+            double pause = (GC.GetTotalPauseDuration() - _gcPause).TotalMilliseconds;
+            string ops = _slowOps.Count == 0 ? "aucune opération longue sur le fil d'interface"
+                : "fil d'interface occupé par " + string.Join(", ", _slowOps.OrderByDescending(x => x.Value.Worst).Take(5).Select(x => $"{x.Key} ({x.Value.Count}×, jusqu'à {x.Value.Worst:0} ms)"));
+            Log.Info($"Mode canapé, à-coups : {_hitches} image(s) en retard (pire {_worstGap:0} ms, écran {_rate} Hz) ; {ops} ; nettoyage mémoire : {gc} complet(s), {pause:0} ms de pause au total.");
+        }
+        Reset();
+    }
+
     private void Tick()
     {
         Clock.Text = DateTime.Now.ToString("HH:mm");
+        Report();
         if (IsActive && ++_mouseIdle >= 1) Mouse.OverrideCursor = Cursors.None;
     }
 
@@ -160,11 +253,13 @@ public partial class CouchWindow : Window
             _input.Stop();
             _lastFrame = 0;
             CompositionTarget.Rendering += OnFrame;
+            Watch(true);
             _beat.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0, 1, TimeSpan.FromSeconds(1)) { RepeatBehavior = RepeatBehavior.Forever }));
         }
         else
         {
             CompositionTarget.Rendering -= OnFrame;
+            Watch(false);
             _beat.BeginAnimation(OpacityProperty, null);
             if (IsLoaded) _input.Start();
         }
@@ -181,6 +276,7 @@ public partial class CouchWindow : Window
         long now = System.Diagnostics.Stopwatch.GetTimestamp();
         double dt = _lastFrame == 0 ? 1 / 60.0 : (now - _lastFrame) / (double)System.Diagnostics.Stopwatch.Frequency;
         if (dt < 0.5 / _rate) return;   // même image annoncée deux fois
+        if (_lastFrame != 0) Gap(dt * 1000);
         _lastFrame = now;
         _pad.Poll(IsActive);
         if (!IsActive || MenuLayer.Visibility == Visibility.Visible) return;
@@ -819,11 +915,37 @@ public partial class CouchWindow : Window
         Sharpen(item, item.Game.CoverPath);
     }
 
-    /// <summary>Jaquette en grande taille, lue hors du fil d'interface : le défilement ne s'arrête jamais pour décoder une image.</summary>
+    private readonly Dictionary<string, BitmapSource> _sharp = new();
+
+    /// <summary>
+    /// Jaquette en grande taille, lue hors du fil d'interface : le défilement ne s'arrête jamais pour décoder une image.
+    /// Elle est aussi mise d'avance au format d'affichage de WPF : sinon le fil de rendu la convertissait en arrivant,
+    /// et sur un écran 280 Hz cela pouvait faire sauter quelques images juste après le changement de jeu.
+    /// </summary>
     private async void Sharpen(Item item, string path)
     {
-        var big = await Task.Run(() => CoverArt.Load(path, 900));
-        if (big != null && Current == item && !_sheet) Box.Source = big;
+        if (!_sharp.TryGetValue(path, out var big))
+        {
+            try { big = await Task.Run(() => Displayable(CoverArt.Load(path, 900))); }
+            catch (Exception ex) { Log.Error("Mode canapé : jaquette en grand", ex); return; }
+            if (big == null) return;
+            if (_sharp.Count >= 12) _sharp.Clear();   // une douzaine de jaquettes prêtes, une trentaine de Mo au plus
+            _sharp[path] = big;
+        }
+        if (Current == item && !_sheet) Box.Source = big;
+    }
+
+    /// <summary>Image copiée au format natif du rendu (Pbgra32), figée : prête à afficher sans travail sur le fil de rendu.</summary>
+    private static BitmapSource? Displayable(BitmapSource? source)
+    {
+        if (source == null || source.Format == PixelFormats.Pbgra32) return source;
+        var converted = new FormatConvertedBitmap(source, PixelFormats.Pbgra32, null, 0);
+        int w = converted.PixelWidth, h = converted.PixelHeight;
+        var pixels = new byte[w * h * 4];
+        converted.CopyPixels(pixels, w * 4, 0);
+        var ready = BitmapSource.Create(w, h, source.DpiX, source.DpiY, PixelFormats.Pbgra32, null, pixels, w * 4);
+        ready.Freeze();
+        return ready;
     }
 
     private bool _backFlip;
@@ -854,6 +976,10 @@ public partial class CouchWindow : Window
     /// Jaquette recadrée en 16:9 et floutée une seule fois, en petit (320×180) : aucun effet à recalculer en grand.
     /// Calcul direct sur les pixels (trois passes de flou en boîte, proches d'un flou gaussien), possible hors du fil d'interface.
     /// </summary>
+    [ThreadStatic] private static byte[]? _px;
+    [ThreadStatic] private static float[]? _blurA, _blurB;
+    [ThreadStatic] private static byte[]? _out;
+
     private static BitmapSource Blur(BitmapSource source)
     {
         const int w = 320, h = 180, margin = 40, r = 8;
@@ -862,18 +988,21 @@ public partial class CouchWindow : Window
         double scale = Math.Max((w + 2.0 * margin) / bgra.PixelWidth, (h + 2.0 * margin) / bgra.PixelHeight);
         var scaled = new TransformedBitmap(bgra, new ScaleTransform(scale, scale));
         int sw = scaled.PixelWidth, sh = scaled.PixelHeight;
-        var px = new byte[sw * sh * 4];
-        scaled.CopyPixels(px, sw * 4, 0);
-        var a = new float[sw * sh * 4];
-        for (int i = 0; i < px.Length; i++) a[i] = px[i];
-        var b = new float[a.Length];
+        // Tampons gardés d'un jeu à l'autre (un par fil) : pas 3 Mo de mémoire neuve à chaque jeu, donc pas de grand
+        // nettoyage mémoire de .NET qui figerait l'image de temps en temps.
+        int size = sw * sh * 4;
+        if (_px == null || _px.Length < size) { _px = new byte[size]; _blurA = new float[size]; _blurB = new float[size]; }
+        byte[] px = _px;
+        float[] a = _blurA!, b = _blurB!;
+        scaled.CopyPixels(new Int32Rect(0, 0, sw, sh), px, sw * 4, 0);
+        for (int i = 0; i < size; i++) a[i] = px[i];
         for (int pass = 0; pass < 3; pass++)
         {
             BoxBlur(a, b, sw, sh, r, true);
             BoxBlur(b, a, sw, sh, r, false);
         }
         int ox = (sw - w) / 2, oy = (sh - h) / 2;
-        var output = new byte[w * h * 4];
+        var output = _out ??= new byte[w * h * 4];   // recopié par BitmapSource.Create : réutilisable
         for (int y = 0; y < h; y++)
             for (int x = 0; x < w * 4; x++)
                 output[y * w * 4 + x] = (byte)Math.Clamp(a[((y + oy) * sw + ox) * 4 + x] + 0.5f, 0, 255);
