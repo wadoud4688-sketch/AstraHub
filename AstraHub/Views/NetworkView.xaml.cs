@@ -30,6 +30,8 @@ public partial class NetworkView : UserControl
         LinkFacts.Children.Clear();
         if (_link == null)
         {
+            // Carte en train de redémarrer, câble débranché… : les optimisations restent utilisables (pour tout remettre).
+            foreach (var toggle in Tweaks.Children.OfType<DockPanel>().SelectMany(r => r.Children.OfType<CheckBox>())) toggle.IsEnabled = Admin.IsElevated;
             LinkTitle.Text = "Pas de connexion à Internet";
             LinkSub.Text = "Aucune carte réseau n'a de passerelle.";
             TestButton.IsEnabled = BenchButton.IsEnabled = false;
@@ -214,7 +216,9 @@ public partial class NetworkView : UserControl
             toggle.IsEnabled = false;
             string result = await Task.Run(() => apply(want));
             App.Toast(result.TrimStart('✓', '✗', '•', ' '), result.StartsWith("✗"));
-            await Task.Delay(restarts ? 3000 : 0);
+            // La carte redémarre : on attend qu'elle soit revenue avant de relire son état (sinon la page la croit absente).
+            for (int i = 0; restarts && i < 20 && await Task.Run(NetworkService.Active) == null; i++) await Task.Delay(1000);
+            toggle.IsEnabled = true;
             await RefreshAsync();
         };
         var tile = new Border { Width = 36, Height = 36, CornerRadius = new CornerRadius(11), Margin = new Thickness(0, 0, 14, 0), VerticalAlignment = VerticalAlignment.Top,

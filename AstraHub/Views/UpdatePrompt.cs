@@ -46,7 +46,8 @@ public static class UpdatePrompt
     private static void Open(UpdateInfo info, bool auto)
     {
         if (_open != null) { _open.Activate(); return; }
-        var content = new StackPanel { Width = 520 };
+        // Largeur intérieure de la fenêtre : celle passée à Dialogs.Shell moins ses marges (48) ; le contenu s'y plie.
+        var content = new StackPanel();
 
         // En-tête : tuile allumée, version et taille
         var tile = new Border { Width = 52, Height = 52, CornerRadius = new CornerRadius(15), Background = Res<Brush>("AccentGradient"), Effect = Res<System.Windows.Media.Effects.Effect>("AccentGlow"), RenderTransformOrigin = new Point(0.5, 0.5),
@@ -65,15 +66,18 @@ public static class UpdatePrompt
 
         // Nouveautés (notes de la release, sans la mise en forme Markdown)
         string notes = Regex.Replace(info.Notes.Replace("\r", ""), @"\*\*(.+?)\*\*", "$1");
-        notes = Regex.Replace(notes, @"(?m)^\s*-\s+", "•  ");
-        notes = Regex.Replace(notes, @"(?m)^\s{2,}", "    ").Trim();
+        // Les lignes du README sont coupées à la main : une ligne qui continue la précédente lui est recollée.
+        notes = Regex.Replace(notes, @"\n[ \t]{2,}(?!-)", " ");
+        notes = Regex.Replace(notes, @"(?m)^\s*-\s+", "•  ").Trim();
+        notes = Regex.Replace(notes, @"\n(?=•)", "\n\n");
         if (notes.Length > 0)
         {
             content.Children.Add(new TextBlock { Text = "NOUVEAUTÉS", Style = Res<Style>("Label") });
             content.Children.Add(new Border
             {
                 Background = Res<Brush>("CardAlt"), CornerRadius = new CornerRadius(12), Padding = new Thickness(14, 10, 14, 10),
-                Child = new ScrollViewer { MaxHeight = 230, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = new TextBlock { Text = notes, TextWrapping = TextWrapping.Wrap, LineHeight = 19, FontSize = 12.5 } },
+                Child = new ScrollViewer { MaxHeight = 260, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Padding = new Thickness(0, 0, 6, 0),
+                    Content = new TextBlock { Text = notes, TextWrapping = TextWrapping.Wrap, LineHeight = 19, FontSize = 12.5 } },
             });
         }
 
@@ -83,7 +87,7 @@ public static class UpdatePrompt
         var progressBox = new StackPanel { Margin = new Thickness(0, 16, 0, 0), Visibility = Visibility.Collapsed, Children = { bar, percent } };
         content.Children.Add(progressBox);
 
-        var win = Dialogs.Shell("Mise à jour", content, 520, out var buttons);
+        var win = Dialogs.Shell("Mise à jour", content, 600, out var buttons);
         _open = win;
         var cancel = new CancellationTokenSource();
         win.Closed += (_, _) => { _open = null; cancel.Cancel(); };

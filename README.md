@@ -180,6 +180,10 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 1.56 — corrections
+- Fenêtre de mise à jour : les nouveautés tiennent dans leur cadre et se lisent en entier (retour à la ligne, défilement).
+- Réseau : l'interrupteur des économies d'énergie de la carte ne reste plus grisé après son activation (la page attend
+  que la carte ait redémarré avant de se relire), et peut toujours être coupé pour tout remettre.
 ### Version 1.55 — page Réseau (Entretien)
 - **Connexion** : Ethernet ou Wi-Fi (réseau, signal, bande 2,4 / 5 / 6 GHz, canal, norme, débits), adresse et box.
   **Tester la connexion** : latence, variation et pertes jusqu'à la box puis jusqu'à Internet, et ce qui coince.
