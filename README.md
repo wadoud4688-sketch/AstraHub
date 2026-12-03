@@ -180,6 +180,15 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 1.59 — Mac : thèmes et mode Latency
+- **Thèmes** (Mac) : icône palette en haut, les sept thèmes de Windows (Nébuleuse, Océan, Émeraude, Braise, Sakura,
+  Or noir, Graphite), appliqués tout de suite à toute l'interface.
+- **Logo aux couleurs du thème** (Mac) : l'icône du Dock et le logo de la barre latérale prennent les couleurs du thème
+  choisi tant qu'AstraHub est ouvert (macOS remet l'icône d'origine du Dock quand l'app est fermée).
+- **Latency** (Mac) : l'icône du haut ouvre bien la page Latency (elle ouvrait Super Boost) ; la souris sans
+  accélération s'applique tout de suite quand macOS l'accepte (sinon à la prochaine ouverture de session, et l'app le
+  dit) ; après un redémarrage du Mac, qui remet les réglages réseau, le mode est coupé proprement et signalé au lieu
+  de rester affiché actif.
 ### Version 1.58 — Mac : Dolby Vision, Dolby Atmos et mods
 - **Image et son** (Mac) : le menu s'appelle comme sur Windows, avec deux onglets.
 - **Dolby Vision** (Mac) : mêmes profils que sur Windows (Défaut, Film, Shopping, Lecture, FPS) et un profil

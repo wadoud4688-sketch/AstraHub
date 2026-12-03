@@ -1,5 +1,6 @@
 ﻿using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -11,19 +12,19 @@ namespace AstraHubMac.Ui;
 /// <summary>Fenêtre principale : menu en cinq familles (comme sur Windows), roue dentée des paramètres en haut.</summary>
 public class MainWindow : Window
 {
-    private readonly ContentControl _host = new();
-    private readonly StackPanel _nav = new() { Spacing = 6 };
+    private ContentControl _host = new();
+    private StackPanel _nav = new() { Spacing = 6 };
     private readonly Dictionary<string, Func<Control>> _pages;
     private readonly Dictionary<string, Control> _cache = new();
     private string _current = "";
-    private readonly TextBlock _cpu = new(), _ram = new(), _gpu = new();
-    private readonly Border _boostIcon, _latencyIcon, _gearIcon;
+    public string Current => _current;
+    private TextBlock _cpu = new(), _ram = new(), _gpu = new();
+    private Border _boostIcon = new(), _latencyIcon = new(), _gearIcon = new();
 
     public MainWindow()
     {
         Title = "AstraHub";
         Width = 1240; Height = 800; MinWidth = 1040; MinHeight = 680;
-        Background = B(Bg0);
         ExtendClientAreaToDecorationsHint = true;   // boutons de fenêtre de macOS posés sur l'interface
         _pages = new()
         {
@@ -35,6 +36,22 @@ public class MainWindow : Window
             ["settings"] = () => new SettingsPage(),
         };
 
+        Build();
+        App.Sys.Updated += s => Dispatcher.UIThread.Post(() =>
+        {
+            _cpu.Text = $"{s.Cpu:0} %"; _ram.Text = $"{s.RamPercent:0} %"; _gpu.Text = s.Gpu is double g ? $"{g:0} %" : "—";
+        });
+        MacModes.Changed += () => Dispatcher.UIThread.Post(UpdateIcons);
+        Show("home");
+    }
+
+    /// <summary>Construit toute l'interface aux couleurs du thème (rappelé quand le thème change).</summary>
+    public void Build()
+    {
+        Background = B(Bg0);
+        _cache.Clear();
+        _host = new ContentControl(); _nav = new StackPanel { Spacing = 6 };
+        _cpu = new TextBlock(); _ram = new TextBlock(); _gpu = new TextBlock();
         // ───── Barre latérale ─────
         var logo = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Margin = new Thickness(22, 48, 0, 26) };
         logo.Children.Add(new Border { Width = 36, Height = 36, CornerRadius = new CornerRadius(10), Background = AccentGradient, Child = Icon(Bolt, 20, Brushes.White) });
@@ -59,7 +76,7 @@ public class MainWindow : Window
             row.Children.Add(new TextBlock { Text = label, FontSize = 11, FontWeight = FontWeight.Bold, Foreground = B(Muted) });
             meters.Children.Add(row);
         }
-        var sidebar = new DockPanel { Background = B(Color.Parse("#E60E1119")), Width = 248 };
+        var sidebar = new DockPanel { Background = B(Sidebar), Width = 248 };
         var meterBox = new Border { Margin = new Thickness(14, 0, 14, 16), Padding = new Thickness(14, 12), CornerRadius = new CornerRadius(14), Background = B(Raise0), BorderBrush = B(Stroke), BorderThickness = new Thickness(1), Child = meters };
         DockPanel.SetDock(logo, Dock.Top);
         DockPanel.SetDock(meterBox, Dock.Bottom);
@@ -69,10 +86,12 @@ public class MainWindow : Window
 
         // ───── Barre du haut : paramètres, Super Boost, Latency ─────
         _gearIcon = SquareIcon(Gear, "Paramètres", () => Show("settings"));
-        _boostIcon = SquareIcon(Bolt, "Super Boost", () => Show("perf"));
-        _latencyIcon = SquareIcon(Target, "Latency", () => { Show("perf"); PerfPage.Open = "latency"; });
+        _boostIcon = SquareIcon(Bolt, "Super Boost", () => { PerfPage.Open = "boost"; Show("perf"); });
+        _latencyIcon = SquareIcon(Target, "Latency", () => { PerfPage.Open = "latency"; Show("perf"); });
+        Border? themeIcon = null;
+        themeIcon = SquareIcon(Palette, "Thèmes", () => ShowThemes(themeIcon!));
         var top = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(32, 14, 0, 0) };
-        top.Children.Add(_gearIcon); top.Children.Add(_boostIcon); top.Children.Add(_latencyIcon);
+        top.Children.Add(_gearIcon); top.Children.Add(themeIcon); top.Children.Add(_boostIcon); top.Children.Add(_latencyIcon);
 
         var content = new DockPanel();
         DockPanel.SetDock(top, Dock.Top);
@@ -85,19 +104,35 @@ public class MainWindow : Window
         root.Children.Add(sidebar);
         root.Children.Add(content);
         Content = root;
-
-        App.Sys.Updated += s => Dispatcher.UIThread.Post(() =>
-        {
-            _cpu.Text = $"{s.Cpu:0} %"; _ram.Text = $"{s.RamPercent:0} %"; _gpu.Text = s.Gpu is double g ? $"{g:0} %" : "—";
-        });
-        MacModes.Changed += () => Dispatcher.UIThread.Post(UpdateIcons);
         UpdateIcons();
-        Show("home");
+    }
+
+    /// <summary>Choix du thème : pastilles aux couleurs de chaque thème, comme sur Windows.</summary>
+    private void ShowThemes(Border anchor)
+    {
+        var panel = new WrapPanel { Width = 236 };
+        foreach (var t in Themes)
+        {
+            bool on = t.Id == CurrentTheme;
+            var dot = new Border { Width = 26, Height = 26, CornerRadius = new CornerRadius(13), Background = Gradient(Color.Parse(t.Accent), Color.Parse(t.Accent2)), BorderBrush = on ? Brushes.White : B(Color.Parse(t.Card)), BorderThickness = new Thickness(on ? 2 : 3) };
+            var cell = new StackPanel { Spacing = 5, Width = 56 };
+            dot.HorizontalAlignment = HorizontalAlignment.Center;
+            cell.Children.Add(dot);
+            cell.Children.Add(new TextBlock { Text = t.Name, FontSize = 10.5, Foreground = B(on ? Text : Muted), HorizontalAlignment = HorizontalAlignment.Center });
+            var item = Clickable(cell, () => { anchor.Tag = null; Avalonia.Controls.Primitives.FlyoutBase.GetAttachedFlyout(anchor)?.Hide(); App.SetTheme(t.Id); }, Brushes.Transparent, 10, new Thickness(2, 8));
+            panel.Children.Add(item);
+        }
+        var box = new StackPanel { Spacing = 8 };
+        box.Children.Add(Label("Thème"));
+        box.Children.Add(panel);
+        var flyout = new Flyout { Content = new Border { Padding = new Thickness(12), Child = box }, Placement = PlacementMode.BottomEdgeAlignedLeft };
+        Avalonia.Controls.Primitives.FlyoutBase.SetAttachedFlyout(anchor, flyout);
+        Avalonia.Controls.Primitives.FlyoutBase.ShowAttachedFlyout(anchor);
     }
 
     private Control NavItem(string key, string icon, string title, string sub)
     {
-        var tile = new Border { Width = 40, Height = 40, CornerRadius = new CornerRadius(13), Background = B(Color.Parse("#141826")), BorderBrush = B(Stroke), BorderThickness = new Thickness(1), Child = Icon(icon, 18, B(Muted)), Tag = "tile" };
+        var tile = new Border { Width = 40, Height = 40, CornerRadius = new CornerRadius(13), Background = B(TileBg), BorderBrush = B(Stroke), BorderThickness = new Thickness(1), Child = Icon(icon, 18, B(Muted)), Tag = "tile" };
         var texts = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(13, 0, 0, 0) };
         texts.Children.Add(new TextBlock { Text = title, FontSize = 14, FontWeight = FontWeight.SemiBold, Foreground = B(Muted) });
         texts.Children.Add(new TextBlock { Text = sub, FontSize = 10.5, Opacity = 0.62, Foreground = B(Muted) });
@@ -144,10 +179,10 @@ public class MainWindow : Window
         foreach (var item in _nav.Children.OfType<Border>())
         {
             bool on = item.Tag as string == key;
-            item.Background = on ? B(Color.Parse("#1F7C5CFF")) : Brushes.Transparent;
+            item.Background = on ? B(NavOn) : Brushes.Transparent;
             if (item.Child is StackPanel row && row.Children[0] is Border tile && row.Children[1] is StackPanel texts)
             {
-                tile.Background = on ? AccentGradient : B(Color.Parse("#141826"));
+                tile.Background = on ? AccentGradient : B(TileBg);
                 if (tile.Child is PathIcon p) p.Foreground = on ? Brushes.White : B(Muted);
                 foreach (var t in texts.Children.OfType<TextBlock>()) t.Foreground = on ? Brushes.White : B(Muted);
             }

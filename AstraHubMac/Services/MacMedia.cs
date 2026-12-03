@@ -103,7 +103,7 @@ public static class MacAudio
     [DllImport(CA)] private static extern int AudioObjectSetPropertyData(uint obj, ref Address a, uint qualifierSize, IntPtr qualifier, uint size, IntPtr data);
     [DllImport(AT)] private static extern int AudioHardwareServiceGetPropertyData(uint obj, ref Address a, uint qualifierSize, IntPtr qualifier, ref uint size, IntPtr data);
     [DllImport(AT)] private static extern int AudioHardwareServiceSetPropertyData(uint obj, ref Address a, uint qualifierSize, IntPtr qualifier, uint size, IntPtr data);
-    [DllImport(CF)] private static extern bool CFStringGetCString(IntPtr s, byte[] buffer, int size, uint encoding);
+    [DllImport(CF)] [return: MarshalAs(UnmanagedType.U1)] private static extern bool CFStringGetCString(IntPtr s, byte[] buffer, int size, uint encoding);
     [DllImport(CF)] private static extern void CFRelease(IntPtr p);
 
     private static uint Code(string s) => (uint)(s[0] << 24 | s[1] << 16 | s[2] << 8 | s[3]);

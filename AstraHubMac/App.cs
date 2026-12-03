@@ -49,8 +49,9 @@ public class App : Application
     public override void OnFrameworkInitializationCompleted()
     {
         Settings = Store.Load<AppSettings>(SettingsFile);
+        Kit.ApplyTheme(Settings.Theme);
         MacModes.Load();
-        MacModes.Resume();
+        string? resumed = MacModes.Resume();
         Sys.Start();
         Journal.Games = () => Games;
         Journal.Start();
@@ -64,8 +65,10 @@ public class App : Application
             // Fermer la fenêtre la cache : AstraHub reste dans la barre des menus (profil d'image, modes, journal).
             _window.Closing += (_, e) => { if (!_quitting) { e.Cancel = true; _window.Hide(); } };
             desktop.MainWindow = _window;
+            ApplyIcon();
             _window.Show();
             SetupTray(desktop);
+            if (resumed != null) DispatcherTimer.RunOnce(() => Toast(resumed), TimeSpan.FromSeconds(2));
             if (Settings.AutoUpdate) _ = AutoUpdateAsync();
             // Essais : « --capture dossier » enregistre chaque page en image puis quitte.
             int capture = Array.IndexOf(desktop.Args ?? Array.Empty<string>(), "--capture");
@@ -92,6 +95,27 @@ public class App : Application
         catch (Exception e) { Log.Error("Barre des menus", e); }
     }
 
+    /// <summary>Change le thème : couleurs de toute l'interface et logo du Dock, tout de suite.</summary>
+    public static void SetTheme(string id)
+    {
+        Kit.ApplyTheme(id);
+        Settings.Theme = Kit.CurrentTheme;
+        SaveSettings();
+        if (_toast?.Parent is Panel p) p.Children.Remove(_toast);
+        _toast = null;
+        _window?.Build();
+        _window?.Show(_window.Current.Length > 0 ? _window.Current : "home");
+        ApplyIcon();
+        Toast($"Thème {Kit.Themes.First(t => t.Id == Kit.CurrentTheme).Name} appliqué.");
+    }
+
+    /// <summary>Logo aux couleurs du thème dans le Dock et la fenêtre (le Dock reprend l'icône d'origine quand AstraHub est fermé).</summary>
+    private static void ApplyIcon()
+    {
+        try { if (_window != null) _window.Icon = new WindowIcon(Kit.Logo(512)); }
+        catch (Exception e) { Log.Error("Icône du thème", e); }
+    }
+
     private static async Task CaptureAsync(string dir, IClassicDesktopStyleApplicationLifetime desktop)
     {
         Directory.CreateDirectory(dir);
@@ -109,8 +133,25 @@ public class App : Application
             rtb.Save(Path.Combine(dir, page + ".png"));
         }
         catch (Exception e) { File.WriteAllText(Path.Combine(dir, page + ".txt"), e.ToString()); }
+        try
+        {
+            string before = Kit.CurrentTheme;
+            PerfPage.Open = "latency";
+            _window!.Show("perf"); await Task.Delay(800); Snap(Path.Combine(dir, "latency.png"));
+            SetTheme("braise"); _window.Show("home"); await Task.Delay(1500); Snap(Path.Combine(dir, "theme-braise.png"));
+            Kit.Logo(256).Save(Path.Combine(dir, "logo-braise.png"));
+            SetTheme(before);
+        }
+        catch (Exception e) { File.WriteAllText(Path.Combine(dir, "theme.txt"), e.ToString()); }
         _quitting = true;
         desktop.Shutdown();
+    }
+
+    private static void Snap(string file)
+    {
+        using var rtb = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)_window!.Bounds.Width, (int)_window.Bounds.Height), new Vector(96, 96));
+        rtb.Render(_window);
+        rtb.Save(file);
     }
 
     public static async Task ScanLibraryAsync()
@@ -153,7 +194,7 @@ public class App : Application
     public static void Toast(string text) => Dispatcher.UIThread.Post(() =>
     {
         if (_window == null) return;
-        _toast ??= new Border { Background = Kit.B(Color.Parse("#F01B2030")), BorderBrush = Kit.B(Kit.Stroke), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(18, 12), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 28), IsHitTestVisible = false };
+        _toast ??= new Border { Background = Kit.B(Kit.ToastBg), BorderBrush = Kit.B(Kit.Stroke), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(18, 12), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 28), IsHitTestVisible = false };
         _toast.Child = new TextBlock { Text = text.TrimStart('✓', '✗', '•', ' '), Foreground = Kit.B(Kit.Text), TextWrapping = TextWrapping.Wrap, MaxWidth = 600 };
         ShowToastLayer();
     });

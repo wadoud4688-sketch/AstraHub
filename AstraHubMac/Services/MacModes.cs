@@ -115,13 +115,14 @@ public static class MacModes
         State.MouseScalingWasSet = mouse.Ok;
         State.MouseScaling = mouse.Ok ? mouse.Output.Trim() : null;
         Shell.Exec("/usr/bin/defaults", "write", "-g", "com.apple.mouse.scaling", "-float", "-1");
+        bool mouseNow = MouseAccelerationNow(-1);
         State.DelayedAck = ack.Length > 0 ? ack : "3";
         State.AwdlDown = awdl;
         State.LatencyOn = true;
         State.LatencySince = DateTime.Now;
         Save();
         Changed?.Invoke();
-        return "✓ Mode Latency activé. L'accélération de la souris s'arrête à la prochaine ouverture de session.";
+        return "✓ Mode Latency activé." + (mouseNow ? " Souris sans accélération dès maintenant." : " L'accélération de la souris s'arrête à la prochaine ouverture de session (macOS n'a pas accepté le changement immédiat).");
     }
 
     public static string DisableLatency()
@@ -131,8 +132,7 @@ public static class MacModes
         if (State.AwdlDown) script.Add("/sbin/ifconfig awdl0 up");
         var r = Shell.Admin(string.Join("; ", script), "rétablir les réglages réseau d'origine");
         if (!r.Ok) return "✗ " + (r.Error.Contains("-128") ? "Annulé : le mode Latency reste actif." : "macOS a refusé : " + r.Error.Trim());
-        if (State.MouseScalingWasSet && State.MouseScaling != null) Shell.Exec("/usr/bin/defaults", "write", "-g", "com.apple.mouse.scaling", "-float", State.MouseScaling);
-        else Shell.Exec("/usr/bin/defaults", "delete", "-g", "com.apple.mouse.scaling");
+        RestoreMouse();
         State.LatencyOn = false;
         State.AwdlDown = false;
         Save();
@@ -140,12 +140,65 @@ public static class MacModes
         return "✓ Réglages d'origine rétablis.";
     }
 
-    /// <summary>Au démarrage : sysctl et awdl0 sont remis par macOS à chaque redémarrage ; le mode Latency les réapplique.</summary>
-    public static void Resume()
+    private static void RestoreMouse()
     {
-        if (!State.LatencyOn || !Platform.Mac) return;
+        if (State.MouseScalingWasSet && State.MouseScaling != null)
+        {
+            Shell.Exec("/usr/bin/defaults", "write", "-g", "com.apple.mouse.scaling", "-float", State.MouseScaling);
+            if (double.TryParse(State.MouseScaling, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double v)) MouseAccelerationNow(v);
+        }
+        else Shell.Exec("/usr/bin/defaults", "delete", "-g", "com.apple.mouse.scaling");   // réglage par défaut à la prochaine session
+    }
+
+    /// <summary>
+    /// Au démarrage : macOS remet les réglages réseau (sysctl, AWDL) à chaque redémarrage. Plutôt que d'afficher un mode
+    /// Latency actif qui ne l'est plus, AstraHub le coupe proprement (souris remise) et prévient : à réactiver d'un clic.
+    /// </summary>
+    public static string? Resume()
+    {
+        if (!State.LatencyOn || !Platform.Mac) return null;
         string ack = Shell.Exec("/usr/sbin/sysctl", "-n", "net.inet.tcp.delayed_ack").Output.Trim();
-        if (ack != "0") Log.Info("Latency : réglages réseau remis par macOS au redémarrage ; à réactiver depuis la page Latency.");
+        if (ack == "0") return null;
+        RestoreMouse();
+        State.LatencyOn = false;
+        State.AwdlDown = false;
+        Save();
+        Log.Info("Latency : réglages réseau remis par macOS au redémarrage ; mode coupé, à réactiver.");
+        return "Le redémarrage du Mac a remis les réglages réseau : mode Latency coupé, réactivez-le depuis Performances.";
+    }
+
+    // ───────────── Souris : changement immédiat (IOKit) ─────────────
+    private const string IOKit = "/System/Library/Frameworks/IOKit.framework/IOKit", CF = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation";
+    [DllImport(IOKit)] private static extern IntPtr IOHIDEventSystemClientCreateSimpleClient(IntPtr allocator);
+    [DllImport(IOKit)] [return: MarshalAs(UnmanagedType.U1)] private static extern bool IOHIDEventSystemClientSetProperty(IntPtr client, IntPtr key, IntPtr value);
+    [DllImport(IOKit)] private static extern IntPtr IOHIDEventSystemClientCopyProperty(IntPtr client, IntPtr key);
+    [DllImport(CF)] private static extern IntPtr CFStringCreateWithCString(IntPtr allocator, string text, uint encoding);
+    [DllImport(CF)] private static extern IntPtr CFNumberCreate(IntPtr allocator, int type, ref int value);
+    [DllImport(CF)] [return: MarshalAs(UnmanagedType.U1)] private static extern bool CFNumberGetValue(IntPtr number, int type, out int value);
+    [DllImport(CF)] private static extern void CFRelease(IntPtr p);
+
+    /// <summary>
+    /// Change l'accélération de la souris tout de suite, comme le font les utilitaires de souris pour Mac (service HID de
+    /// macOS ; -1 = coupée). Vrai seulement si macOS relit bien la nouvelle valeur ; sinon elle s'applique à la prochaine session.
+    /// </summary>
+    public static bool MouseAccelerationNow(double scale)
+    {
+        if (!Platform.Mac) return false;
+        try
+        {
+            IntPtr client = IOHIDEventSystemClientCreateSimpleClient(IntPtr.Zero);
+            if (client == IntPtr.Zero) return false;
+            IntPtr key = CFStringCreateWithCString(IntPtr.Zero, "HIDMouseAcceleration", 0x08000100);
+            int value = (int)Math.Round(scale * 65536);
+            IntPtr number = CFNumberCreate(IntPtr.Zero, 3, ref value);
+            bool ok = IOHIDEventSystemClientSetProperty(client, key, number);
+            IntPtr back = IOHIDEventSystemClientCopyProperty(client, key);
+            if (back == IntPtr.Zero) ok = false;
+            else { ok &= CFNumberGetValue(back, 3, out int read) && read == value; CFRelease(back); }
+            CFRelease(number); CFRelease(key); CFRelease(client);
+            return ok;
+        }
+        catch (Exception e) { Log.Error("Souris", e); return false; }
     }
 
     // ───────────── Image : profils Dolby Vision (MacPicture) ─────────────

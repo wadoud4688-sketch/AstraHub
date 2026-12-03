@@ -420,7 +420,7 @@ public class PerfPage : PageBase, IRefresh
         texts.Children.Add(Dim("Le Wi-Fi du Mac s'interrompt régulièrement pour AirDrop, AirPlay et Sidecar : des pics de latence en jeu. Coupé, ces trois services ne marchent plus jusqu'à la désactivation.", 12));
         awdl.Children.Add(texts);
         s.Children.Add(CardBox(awdl));
-        s.Children.Add(Steps("Ce que fait Latency", new[] { "Accusés de réception TCP envoyés tout de suite (jeux en ligne en TCP)", "Accélération de la souris coupée : mouvement 1:1 (à la prochaine ouverture de session)", "AWDL coupé si l'option est choisie" }));
+        s.Children.Add(Steps("Ce que fait Latency", new[] { "Accusés de réception TCP envoyés tout de suite (jeux en ligne en TCP)", "Accélération de la souris coupée : mouvement 1:1 (tout de suite si macOS l'accepte, sinon à la prochaine ouverture de session)", "AWDL coupé si l'option est choisie" }));
         return s;
     }
 }
