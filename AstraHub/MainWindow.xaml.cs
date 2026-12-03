@@ -85,7 +85,7 @@ public partial class MainWindow : Window
         "library" or "emulators" or "mods" or "sauvegardes" or "journal" => "games",
         "boost" or "latency" => "perf",
         "picture" or "audio" => "media",
-        "dyson" or "drivers" or "security" => "care",
+        "dyson" or "reseau" or "drivers" or "security" => "care",
         _ => page,
     };
 
@@ -126,6 +126,7 @@ public partial class MainWindow : Window
                     new HubTab("audio", "\uE767", "Dolby Atmos", () => new AudioView())),
                 "care" => Hub("care",
                     new HubTab("dyson", "", "Dyson", () => new DysonView(), "VacuumIcon"),
+                    new HubTab("reseau", "\uE701", "Réseau", () => new NetworkView()),
                     new HubTab("drivers", "\uE950", "Drivers", () => new DriversView()),
                     new HubTab("security", "\uEA18", "Sécurité", () => new SecurityView())),
                 _ => new SettingsView(),

@@ -180,6 +180,14 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 1.55 — page Réseau (Entretien)
+- **Connexion** : Ethernet ou Wi-Fi (réseau, signal, bande 2,4 / 5 / 6 GHz, canal, norme, débits), adresse et box.
+  **Tester la connexion** : latence, variation et pertes jusqu'à la box puis jusqu'à Internet, et ce qui coince.
+- **DNS** : comparatif mesuré depuis chez vous (Cloudflare, Google, Quad9, AdGuard, OpenDNS et ceux de la box), sur des
+  sites courants et sur des noms jamais demandés. « Utiliser » en un clic (IPv4 et IPv6) ; « Remettre mes DNS ».
+- **Optimisations réversibles** : économies d'énergie de la carte réseau (Ethernet vert, EEE, Giga Lite…), Wi-Fi à
+  pleine puissance sur secteur, réception TCP automatique remise sur « normal » si un optimiseur l'avait bridée,
+  partage des mises à jour Windows avec d'autres PC coupé. Vider le cache DNS.
 ### Version 1.54 — mises à jour automatiques
 - **Paramètres** : une roue dentée en haut à gauche (allumée sur la page Paramètres) remplace l'entrée du menu.
 - **Mises à jour** (Paramètres) : bouton « Rechercher une mise à jour », recherche au démarrage puis toutes les

@@ -208,7 +208,7 @@
                         <RadioButton x:Name="NavCare" Style="{StaticResource NavTile}" Tag="&#xE90F;" CommandParameter="care" Checked="Nav_Checked" AutomationProperties.Name="Entretien">
                             <StackPanel>
                                 <TextBlock Text="Entretien" FontSize="14" FontWeight="SemiBold"/>
-                                <TextBlock Text="Dyson, drivers, sécurité" FontSize="10.5" Opacity="0.62" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock Text="Dyson, réseau, drivers, sécurité" FontSize="10.5" Opacity="0.62" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
                             </StackPanel>
                         </RadioButton>
                     </StackPanel>
