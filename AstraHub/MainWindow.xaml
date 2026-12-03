@@ -51,6 +51,68 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <!-- Entrée du menu : icône dans une tuile (dégradé d'accent une fois choisie), nom et contenu de la famille -->
+        <Style x:Key="NavTile" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="{DynamicResource TextDim}"/>
+            <Setter Property="Height" Value="60"/>
+            <Setter Property="Margin" Value="12,3"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="GroupName" Value="Nav"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Grid Background="Transparent">
+                            <Border x:Name="Hover" CornerRadius="15" Background="White" Opacity="0"/>
+                            <Border x:Name="Sel" CornerRadius="15" Background="{DynamicResource AccentSoft}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" Opacity="0"/>
+                            <DockPanel Margin="10,0,8,0">
+                                <Grid DockPanel.Dock="Left" Width="40" Height="40" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
+                                    <Grid.RenderTransform><ScaleTransform x:Name="TileScale"/></Grid.RenderTransform>
+                                    <Border CornerRadius="13" Background="{DynamicResource Raise1}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1"/>
+                                    <Border x:Name="TileOn" CornerRadius="13" Background="{DynamicResource AccentGradient}" Opacity="0" Effect="{DynamicResource AccentGlow}"/>
+                                    <TextBlock x:Name="Ico" Text="{TemplateBinding Tag}" FontFamily="{StaticResource IconFont}" FontSize="17"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{TemplateBinding Foreground}"/>
+                                </Grid>
+                                <ContentPresenter Margin="13,0,0,0" VerticalAlignment="Center"/>
+                            </DockPanel>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard><Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity" To="0.045" Duration="0:0:0.12"/>
+                                        <DoubleAnimation Storyboard.TargetName="TileScale" Storyboard.TargetProperty="ScaleX" To="1.07" Duration="0:0:0.15"/>
+                                        <DoubleAnimation Storyboard.TargetName="TileScale" Storyboard.TargetProperty="ScaleY" To="1.07" Duration="0:0:0.15"/>
+                                    </Storyboard></BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard><Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.2"/>
+                                        <DoubleAnimation Storyboard.TargetName="TileScale" Storyboard.TargetProperty="ScaleX" To="1" Duration="0:0:0.2"/>
+                                        <DoubleAnimation Storyboard.TargetName="TileScale" Storyboard.TargetProperty="ScaleY" To="1" Duration="0:0:0.2"/>
+                                    </Storyboard></BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter Property="Foreground" Value="White"/>
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard><Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="Sel" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.22"/>
+                                        <DoubleAnimation Storyboard.TargetName="TileOn" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.22"/>
+                                    </Storyboard></BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard><Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="Sel" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.22"/>
+                                        <DoubleAnimation Storyboard.TargetName="TileOn" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.22"/>
+                                    </Storyboard></BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Window.Resources>
 
     <WindowChrome.WindowChrome>
@@ -60,7 +122,7 @@
     <Border x:Name="Frame" BorderBrush="{DynamicResource CardAlt}" BorderThickness="1">
         <Grid ClipToBounds="True">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="236"/>
+                <ColumnDefinition Width="248"/>
                 <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
 
@@ -115,30 +177,43 @@
                         </StackPanel>
                     </Border>
 
+                    <!-- Paramètres : en bas, au calme, juste au-dessus des jauges -->
+                    <RadioButton x:Name="NavSettings" DockPanel.Dock="Bottom" Style="{StaticResource NavButton}" Tag="&#xE713;" Content="Paramètres" CommandParameter="settings"
+                                 Checked="Nav_Checked" Height="40" FontSize="12.5" Margin="12,0,12,8"/>
+
                     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
                     <StackPanel>
-                        <RadioButton x:Name="NavHome" Style="{StaticResource NavButton}" Tag="&#xE80F;" Content="Tableau de bord" CommandParameter="home" Checked="Nav_Checked"/>
-                        <RadioButton x:Name="NavLibrary" Style="{StaticResource NavButton}" Tag="&#xE7FC;" Content="Bibliothèque" CommandParameter="library" Checked="Nav_Checked"/>
-                        <RadioButton x:Name="NavEmulators" Style="{StaticResource NavButton}" Tag="&#xE990;" Content="Émulateurs" CommandParameter="emulators" Checked="Nav_Checked"/>
-                        <RadioButton x:Name="NavMods" Style="{StaticResource NavButton}" Tag="&#xEA86;" Content="Mods" CommandParameter="mods" Checked="Nav_Checked"/>
-                        <RadioButton x:Name="NavSecurity" Style="{StaticResource NavButton}" Tag="&#xEA18;" Content="Sécurité" CommandParameter="security" Checked="Nav_Checked"/>
-                        <RadioButton x:Name="NavBoost" Style="{StaticResource NavButton}" Tag="&#xE945;" Content="Super Boost" CommandParameter="boost" Checked="Nav_Checked"/>
-                        <RadioButton x:Name="NavPicture" Style="{StaticResource NavButton}" Tag="&#xE7F4;" Content="Dolby Vision" CommandParameter="picture" Checked="Nav_Checked"/>
-                        <RadioButton x:Name="NavAudio" Style="{StaticResource NavButton}" Tag="&#xE767;" Content="Dolby Atmos" CommandParameter="audio" Checked="Nav_Checked"/>
-                        <RadioButton x:Name="NavLatency" Style="{StaticResource NavButton}" Tag="&#xEC4A;" Content="Latency" CommandParameter="latency" Checked="Nav_Checked"/>
-                        <RadioButton x:Name="NavDyson" Style="{StaticResource NavButton}" Tag="" CommandParameter="dyson" Checked="Nav_Checked" AutomationProperties.Name="Dyson">
-                            <StackPanel Orientation="Horizontal" Margin="-30,0,0,0">
-                                <Viewbox Width="18" Height="18" Margin="0,0,12,0" VerticalAlignment="Center">
-                                    <Canvas Width="24" Height="24">
-                                        <Path Data="{StaticResource VacuumIcon}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" StrokeThickness="1.6"
-                                              StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-                                    </Canvas>
-                                </Viewbox>
-                                <TextBlock Text="Dyson" VerticalAlignment="Center"/>
+                        <TextBlock Text="MENU" Style="{StaticResource Label}" Margin="26,0,0,10" Opacity="0.7"/>
+                        <RadioButton x:Name="NavHome" Style="{StaticResource NavTile}" Tag="&#xE80F;" CommandParameter="home" Checked="Nav_Checked" AutomationProperties.Name="Accueil">
+                            <StackPanel>
+                                <TextBlock Text="Accueil" FontSize="14" FontWeight="SemiBold"/>
+                                <TextBlock Text="Tableau de bord" FontSize="10.5" Opacity="0.62" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
                             </StackPanel>
                         </RadioButton>
-                        <RadioButton x:Name="NavDrivers" Style="{StaticResource NavButton}" Tag="&#xE950;" Content="Drivers" CommandParameter="drivers" Checked="Nav_Checked"/>
-                        <RadioButton x:Name="NavSettings" Style="{StaticResource NavButton}" Tag="&#xE713;" Content="Paramètres" CommandParameter="settings" Checked="Nav_Checked"/>
+                        <RadioButton x:Name="NavGames" Style="{StaticResource NavTile}" Tag="&#xE7FC;" CommandParameter="games" Checked="Nav_Checked" AutomationProperties.Name="Jeux">
+                            <StackPanel>
+                                <TextBlock Text="Jeux" FontSize="14" FontWeight="SemiBold"/>
+                                <TextBlock Text="Bibliothèque, émulation, mods" FontSize="10.5" Opacity="0.62" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
+                            </StackPanel>
+                        </RadioButton>
+                        <RadioButton x:Name="NavPerf" Style="{StaticResource NavTile}" Tag="&#xE945;" CommandParameter="perf" Checked="Nav_Checked" AutomationProperties.Name="Performances">
+                            <StackPanel>
+                                <TextBlock Text="Performances" FontSize="14" FontWeight="SemiBold"/>
+                                <TextBlock Text="Super Boost, Latency" FontSize="10.5" Opacity="0.62" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
+                            </StackPanel>
+                        </RadioButton>
+                        <RadioButton x:Name="NavMedia" Style="{StaticResource NavTile}" Tag="&#xE7F4;" CommandParameter="media" Checked="Nav_Checked" AutomationProperties.Name="Image et son">
+                            <StackPanel>
+                                <TextBlock Text="Image et son" FontSize="14" FontWeight="SemiBold"/>
+                                <TextBlock Text="Dolby Vision, Dolby Atmos" FontSize="10.5" Opacity="0.62" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
+                            </StackPanel>
+                        </RadioButton>
+                        <RadioButton x:Name="NavCare" Style="{StaticResource NavTile}" Tag="&#xE90F;" CommandParameter="care" Checked="Nav_Checked" AutomationProperties.Name="Entretien">
+                            <StackPanel>
+                                <TextBlock Text="Entretien" FontSize="14" FontWeight="SemiBold"/>
+                                <TextBlock Text="Dyson, drivers, sécurité" FontSize="10.5" Opacity="0.62" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
+                            </StackPanel>
+                        </RadioButton>
                     </StackPanel>
                     </ScrollViewer>
                 </DockPanel>

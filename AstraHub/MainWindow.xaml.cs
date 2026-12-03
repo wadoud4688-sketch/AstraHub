@@ -77,16 +77,29 @@ public partial class MainWindow : Window
         if (sender is RadioButton { CommandParameter: string key }) ShowPage(key);
     }
 
+    /// <summary>Famille de chaque page (anciens onglets) : jeux, performances, image et son, entretien.</summary>
+    private static string HubOf(string page) => page switch
+    {
+        "library" or "emulators" or "mods" or "sauvegardes" or "journal" => "games",
+        "boost" or "latency" => "perf",
+        "picture" or "audio" => "media",
+        "dyson" or "drivers" or "security" => "care",
+        _ => page,
+    };
+
     public void Navigate(string key, Game? game = null)
     {
-        var button = key switch
-        {
-            "home" => NavHome, "library" => NavLibrary, "emulators" => NavEmulators, "mods" => NavMods,
-            "security" => NavSecurity, "boost" => NavBoost, "picture" => NavPicture, "audio" => NavAudio, "latency" => NavLatency, "dyson" => NavDyson, "drivers" => NavDrivers, _ => NavSettings
-        };
+        string hub = HubOf(key);
+        var button = hub switch { "home" => NavHome, "games" => NavGames, "perf" => NavPerf, "media" => NavMedia, "care" => NavCare, _ => NavSettings };
         button.IsChecked = true;   // déclenche ShowPage
-        if (game != null && key == "mods" && _pages.TryGetValue("mods", out var page)) ((ModsView)page).SelectGame(game);
+        if (hub != key && _pages.TryGetValue(hub, out var page) && page is HubView hubView)
+        {
+            var view = hubView.Open(key == "library" ? "bibliotheque" : key);
+            if (game != null && view is ModsView mods) mods.SelectGame(game);
+        }
     }
+
+    private static HubView Hub(string key, params HubTab[] tabs) => new(key, tabs);
 
     private void ShowPage(string key)
     {
@@ -96,16 +109,22 @@ public partial class MainWindow : Window
             page = key switch
             {
                 "home" => new DashboardView(),
-                "library" => new LibraryHubView(),
-                "emulators" => new EmulatorsView(),
-                "mods" => new ModsView(),
-                "security" => new SecurityView(),
-                "boost" => new BoostView(),
-                "picture" => new PictureView(),
-                "latency" => new LatencyView(),
-                "audio" => new AudioView(),
-                "dyson" => new DysonView(),
-                "drivers" => new DriversView(),
+                "games" => Hub("games",
+                    new HubTab("bibliotheque", "\uE7FC", "Bibliothèque", () => new LibraryView()),
+                    new HubTab("emulators", "\uE990", "Émulateurs", () => new EmulatorsView()),
+                    new HubTab("mods", "\uEA86", "Mods", () => new ModsView()),
+                    new HubTab("sauvegardes", "\uE74E", "Sauvegardes", () => new SavesView()),
+                    new HubTab("journal", "\uE823", "Journal", () => new JournalView())),
+                "perf" => Hub("perf",
+                    new HubTab("boost", "\uE945", "Super Boost", () => new BoostView()),
+                    new HubTab("latency", "\uEC4A", "Latency", () => new LatencyView())),
+                "media" => Hub("media",
+                    new HubTab("picture", "\uE7F4", "Dolby Vision", () => new PictureView()),
+                    new HubTab("audio", "\uE767", "Dolby Atmos", () => new AudioView())),
+                "care" => Hub("care",
+                    new HubTab("dyson", "", "Dyson", () => new DysonView(), "VacuumIcon"),
+                    new HubTab("drivers", "\uE950", "Drivers", () => new DriversView()),
+                    new HubTab("security", "\uEA18", "Sécurité", () => new SecurityView())),
                 _ => new SettingsView(),
             };
             _pages[key] = page;

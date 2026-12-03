@@ -180,6 +180,12 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 1.51 — menu en cinq familles
+- Le menu de gauche passe de 12 onglets à 5 : **Accueil**, **Jeux** (Bibliothèque, Émulateurs, Mods, Sauvegardes,
+  Journal), **Performances** (Super Boost, Latency), **Image et son** (Dolby Vision, Dolby Atmos), **Entretien**
+  (Dyson, Drivers, Sécurité). Chaque famille a ses pages en haut ; la dernière vue de chacune est retenue.
+- Nouvelles entrées : icône dans une tuile (dégradé du thème une fois choisie), nom et contenu de la famille.
+- **Paramètres** passe en bas, au-dessus des jauges. Rien n'est retiré : toutes les pages restent les mêmes.
 ### Version 1.50 — mode canapé fluide et animation d'ouverture
 - **Plus fluide** : le mode canapé ne force plus un nouveau dessin de tout l'écran à chaque image (sur un écran 240 ou
   280 Hz, c'était 4 à 5 fois plus de travail que nécessaire). Manette lue 60 fois par seconde ; roue de chargement

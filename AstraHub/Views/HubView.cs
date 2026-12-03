@@ -1,0 +1,87 @@
+﻿using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using Path = System.Windows.Shapes.Path;
+
+namespace AstraHub.Views;
+
+/// <summary>Une page d'une famille : identifiant, icône (glyphe, ou dessin du thème), nom, et comment la créer.</summary>
+public sealed record HubTab(string Key, string Icon, string Text, Func<UserControl> Create, string? Geometry = null);
+
+/// <summary>
+/// Famille de pages sous une seule entrée du menu (Jeux, Performances, Image et son, Entretien) : un sélecteur en haut,
+/// la page en dessous. Chaque page est créée à la première visite puis gardée ; la dernière vue de chaque famille est
+/// retenue. Une nouvelle fonction s'ajoute comme une page de plus, sans allonger le menu.
+/// </summary>
+public sealed class HubView : UserControl
+{
+    private static readonly Dictionary<string, string> LastTab = new();
+    private readonly string _hub;
+    private readonly Dictionary<string, UserControl> _views = new();
+    private readonly Dictionary<string, RadioButton> _tabs = new();
+    private readonly List<HubTab> _defs;
+    private readonly ContentControl _host = new() { Focusable = false };
+    private readonly TranslateTransform _shift = new();
+
+    public HubView(string hub, params HubTab[] tabs)
+    {
+        _hub = hub;
+        _defs = tabs.ToList();
+        var bar = new StackPanel { Orientation = Orientation.Horizontal };
+        foreach (var tab in tabs)
+        {
+            var content = new StackPanel { Orientation = Orientation.Horizontal };
+            content.Children.Add(Glyph(tab));
+            content.Children.Add(new TextBlock { Text = tab.Text, VerticalAlignment = VerticalAlignment.Center });
+            var chip = new RadioButton { Style = (Style)FindResource("Chip"), GroupName = "Hub_" + hub, Content = content, Margin = new Thickness(_tabs.Count == 0 ? 0 : 3, 0, 0, 0), Padding = new Thickness(15, 7, 16, 7) };
+            System.Windows.Automation.AutomationProperties.SetName(chip, tab.Text);
+            chip.Checked += (_, _) => Show(tab.Key);
+            _tabs[tab.Key] = chip;
+            bar.Children.Add(chip);
+        }
+        var box = new Border { CornerRadius = new CornerRadius(13), Padding = new Thickness(4), BorderThickness = new Thickness(1), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 18), Child = bar };
+        box.SetResourceReference(Border.BackgroundProperty, "Raise0");
+        box.SetResourceReference(Border.BorderBrushProperty, "Stroke");
+        _host.RenderTransform = _shift;
+        var root = new DockPanel();
+        DockPanel.SetDock(box, Dock.Top);
+        root.Children.Add(box);
+        root.Children.Add(_host);
+        Content = root;
+        Open(LastTab.GetValueOrDefault(hub, tabs[0].Key));
+    }
+
+    /// <summary>Icône du sélecteur : glyphe de la police d'icônes, ou dessin au trait (aspirateur de Dyson).</summary>
+    private FrameworkElement Glyph(HubTab tab)
+    {
+        if (tab.Geometry == null) return new TextBlock { Text = tab.Icon, Style = (Style)FindResource("Icon"), FontSize = 12.5, Margin = new Thickness(0, 0, 8, 0) };
+        var path = new Path { StrokeThickness = 1.7, StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
+        path.SetResourceReference(Path.DataProperty, tab.Geometry);
+        path.SetBinding(System.Windows.Shapes.Shape.StrokeProperty, new System.Windows.Data.Binding("Foreground") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.FindAncestor, typeof(RadioButton), 1) });
+        return new Viewbox { Width = 14, Height = 14, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center, Child = new Canvas { Width = 24, Height = 24, Children = { path } } };
+    }
+
+    public bool Has(string key) => _tabs.ContainsKey(key);
+
+    /// <summary>Affiche une page de la famille et la rend (pour agir dessus, par exemple choisir un jeu dans Mods).</summary>
+    public UserControl Open(string key)
+    {
+        if (!_tabs.ContainsKey(key)) key = _defs[0].Key;
+        if (_tabs[key].IsChecked == true) return Show(key);
+        _tabs[key].IsChecked = true;   // déclenche Show
+        return _views[key];
+    }
+
+    private UserControl Show(string key)
+    {
+        LastTab[_hub] = key;
+        if (!_views.TryGetValue(key, out var view)) _views[key] = view = _defs.First(d => d.Key == key).Create();
+        if (_host.Content == view) return view;
+        _host.Content = view;
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        _host.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220)));
+        _shift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(10, 0, TimeSpan.FromMilliseconds(300)) { EasingFunction = ease });
+        return view;
+    }
+}
