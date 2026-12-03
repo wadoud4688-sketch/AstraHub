@@ -12,7 +12,6 @@ jobs:
     # (Apple Silicon et Intel) y sont construites ; le test de démarrage s'y fait sur la version Intel.
     runs-on: macos-15-intel
     timeout-minutes: 45
-    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
