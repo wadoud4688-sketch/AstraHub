@@ -232,7 +232,7 @@
                     <!-- Bouton thème, à gauche des indicateurs : mêmes couleurs que les indicateurs Super Boost et Latency,
                          t-shirt découpé, donc transparent, au lieu d'être blanc -->
                     <Button x:Name="ThemeButton" Click="ThemeButton_Click" ToolTip="Thèmes" Cursor="Hand" FocusVisualStyle="{x:Null}"
-                            Width="{Binding ActualHeight, ElementName=BoostBar}" Height="{Binding ActualHeight, ElementName=BoostBar}" Margin="0,0,10,0">
+                            Width="30" Height="30" Margin="0,0,10,0">
                         <Button.Template>
                             <ControlTemplate TargetType="Button">
                                 <Grid x:Name="Root" Background="Transparent" RenderTransformOrigin="0.5,0.5">
@@ -255,7 +255,7 @@
                     </Button>
                     <!-- Mode canapé : même bouton carré, manette découpée -->
                     <Button x:Name="CouchButton" Click="Couch_Click" ToolTip="Mode canapé : tous vos jeux en plein écran, à la manette (F11)" AutomationProperties.Name="Mode canapé" Cursor="Hand" FocusVisualStyle="{x:Null}"
-                            Width="{Binding ActualHeight, ElementName=BoostBar}" Height="{Binding ActualHeight, ElementName=BoostBar}" Margin="0,0,10,0">
+                            Width="30" Height="30" Margin="0,0,10,0">
                         <Button.Template>
                             <ControlTemplate TargetType="Button">
                                 <Grid x:Name="Root" Background="Transparent" RenderTransformOrigin="0.5,0.5">
@@ -276,17 +276,37 @@
                             </ControlTemplate>
                         </Button.Template>
                     </Button>
-                    <Button x:Name="BoostBar" Style="{StaticResource ModeBar}" Click="BoostBar_Click" ToolTip="Ouvrir l'onglet Super Boost">
-                        <StackPanel Orientation="Horizontal">
-                            <Ellipse x:Name="BoostBarDot" Width="8" Height="8" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                            <TextBlock x:Name="BoostBarText" FontSize="11.5" FontWeight="SemiBold" Text="Super Boost"/>
-                        </StackPanel>
-                    </Button>
-                    <Button x:Name="LatencyBar" Style="{StaticResource ModeBar}" Click="LatencyBar_Click" ToolTip="Ouvrir l'onglet Latency">
-                        <StackPanel Orientation="Horizontal">
-                            <Ellipse x:Name="LatencyBarDot" Width="8" Height="8" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                            <TextBlock x:Name="LatencyBarText" FontSize="11.5" FontWeight="SemiBold" Text="Latency"/>
-                        </StackPanel>
+                    <!-- Super Boost et Latency : une seule icône, éteinte au repos, allumée et animée quand l'un des deux est actif -->
+                    <Button x:Name="ModeButton" Click="ModeButton_Click" Cursor="Hand" FocusVisualStyle="{x:Null}" Width="30" Height="30" Margin="0,0,10,0"
+                            AutomationProperties.Name="Super Boost et Latency">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Grid x:Name="Root" Background="Transparent" RenderTransformOrigin="0.5,0.5"><ContentPresenter/></Grid>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="Root" Property="Opacity" Value="0.85"/>
+                                    </Trigger>
+                                    <Trigger Property="IsPressed" Value="True">
+                                        <Setter TargetName="Root" Property="RenderTransform">
+                                            <Setter.Value><ScaleTransform ScaleX="0.94" ScaleY="0.94"/></Setter.Value>
+                                        </Setter>
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                        <Grid RenderTransformOrigin="0.5,0.5">
+                            <Grid.RenderTransform><ScaleTransform x:Name="ModePop"/></Grid.RenderTransform>
+                            <!-- Ondes : une pour un mode actif, deux quand les deux le sont -->
+                            <Border x:Name="ModeWave" CornerRadius="10" BorderThickness="2" BorderBrush="{DynamicResource Accent2}" Opacity="0" IsHitTestVisible="False" RenderTransformOrigin="0.5,0.5">
+                                <Border.RenderTransform><ScaleTransform x:Name="ModeWaveScale"/></Border.RenderTransform>
+                            </Border>
+                            <Border x:Name="ModeWave2" CornerRadius="10" BorderThickness="2" BorderBrush="{DynamicResource Accent}" Opacity="0" IsHitTestVisible="False" RenderTransformOrigin="0.5,0.5">
+                                <Border.RenderTransform><ScaleTransform x:Name="ModeWaveScale2"/></Border.RenderTransform>
+                            </Border>
+                            <Path x:Name="ModeOff" Fill="{DynamicResource Raise0}" Stretch="Uniform" Data="F0 M30,0 H70 A30,30 0 0 1 100,30 V70 A30,30 0 0 1 70,100 H30 A30,30 0 0 1 0,70 V30 A30,30 0 0 1 30,0 Z M58,14 L27,56 L47,56 L41,86 L73,43 L53,43 Z"/>
+                            <Path x:Name="ModeOn" Fill="{DynamicResource AccentGradient}" Stretch="Uniform" Opacity="0" Effect="{DynamicResource AccentGlow}" Data="F0 M30,0 H70 A30,30 0 0 1 100,30 V70 A30,30 0 0 1 70,100 H30 A30,30 0 0 1 0,70 V30 A30,30 0 0 1 30,0 Z M58,14 L27,56 L47,56 L41,86 L73,43 L53,43 Z"/>
+                            <Border x:Name="ModeOutline" CornerRadius="9" BorderThickness="1" BorderBrush="{DynamicResource Stroke}" Background="{x:Null}"/>
+                        </Grid>
                     </Button>
                     <!-- Raccourcis carrés (pas des onglets) : les prochains s'ajoutent ici -->
                         <Popup x:Name="ThemePopup" PlacementTarget="{Binding ElementName=ThemeButton}" Placement="Bottom" VerticalOffset="2" HorizontalOffset="-12"

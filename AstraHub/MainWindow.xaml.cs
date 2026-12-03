@@ -35,8 +35,10 @@ public partial class MainWindow : Window
             App.Tray.HintOnce();
         };
         // Mesures du système au rythme de ce qui est vu : fenêtre active, en arrière-plan (jeu devant), ou cachée.
-        Activated += (_, _) => App.UpdateMonitoring();
-        Deactivated += (_, _) => App.UpdateMonitoring();
+        // L'icône des modes ne s'anime que fenêtre au premier plan : rien ne tourne derrière un jeu.
+        Activated += (_, _) => { App.UpdateMonitoring(); UpdateModeBars(); };
+        Deactivated += (_, _) => { App.UpdateMonitoring(); UpdateModeBars(); };
+        IsVisibleChanged += (_, _) => UpdateModeBars();
         IsVisibleChanged += (_, _) => App.UpdateMonitoring();
         StateChanged += (_, _) =>
         {
@@ -173,23 +175,55 @@ public partial class MainWindow : Window
     }
 
     // ───────────── Barres d'état des modes ─────────────
-    private void SetModeBar(Button bar, System.Windows.Shapes.Ellipse dot, TextBlock text, bool active, string label)
-    {
-        var accent = ((SolidColorBrush)FindResource("Good")).Color;
-        bar.Background = active ? new SolidColorBrush(accent) { Opacity = 0.16 } : (Brush)FindResource("Raise0");
-        bar.BorderBrush = active ? new SolidColorBrush(accent) { Opacity = 0.55 } : (Brush)FindResource("Stroke");
-        dot.Fill = active ? new SolidColorBrush(accent) : (Brush)FindResource("TextDim");
-        text.Foreground = active ? new SolidColorBrush(accent) : (Brush)FindResource("TextDim");
-        text.Text = label;
-    }
+    private int _waves = -1;
+    private bool _wasOn;
 
-    /// <summary>Indique en permanence, en haut de la fenêtre, si le Super Boost et le mode latence sont actifs.</summary>
+    /// <summary>
+    /// Une icône pour Super Boost et Latency : éteinte au repos ; allumée (dégradé du thème, halo) quand l'un est actif,
+    /// avec une onde qui part de l'icône (deux ondes quand les deux le sont). Les ondes s'arrêtent fenêtre en arrière-plan.
+    /// </summary>
     private void UpdateModeBars()
     {
-        bool boost = App.Boost.IsActive, latency = App.Latency.IsActive;
-        SetModeBar(BoostBar, BoostBarDot, BoostBarText, boost, boost ? $"Super Boost actif depuis {App.Boost.ActiveSince:HH:mm}" : "Super Boost inactif");
-        SetModeBar(LatencyBar, LatencyBarDot, LatencyBarText, latency, latency ? $"Latency actif depuis le {App.Latency.ActiveSince:dd/MM à HH:mm}" : "Latency inactif");
+        if (ModeButton == null) return;
+        bool boost = App.Boost.IsActive, latency = App.Latency.IsActive, on = boost || latency;
+        ModeButton.ToolTip = (boost ? $"Super Boost actif depuis {App.Boost.ActiveSince:HH:mm}" : "Super Boost inactif") + "\n"
+            + (latency ? $"Latency actif depuis le {App.Latency.ActiveSince:dd/MM à HH:mm}" : "Latency inactif") + "\nCliquer pour les régler";
+        System.Windows.Automation.AutomationProperties.SetHelpText(ModeButton, ModeButton.ToolTip.ToString());
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        ModeOn.BeginAnimation(OpacityProperty, new DoubleAnimation(on ? 1 : 0, TimeSpan.FromMilliseconds(350)));
+        ModeOutline.BeginAnimation(OpacityProperty, new DoubleAnimation(on ? 0 : 1, TimeSpan.FromMilliseconds(350)));
+        if (on && !_wasOn)
+        {
+            // Allumage : petit rebond de l'icône.
+            var pop = new DoubleAnimationUsingKeyFrames();
+            pop.KeyFrames.Add(new EasingDoubleKeyFrame(1.22, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(160)), ease));
+            pop.KeyFrames.Add(new EasingDoubleKeyFrame(1, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(520)), new ElasticEase { Oscillations = 1, Springiness = 4 }));
+            ModePop.BeginAnimation(ScaleTransform.ScaleXProperty, pop);
+            ModePop.BeginAnimation(ScaleTransform.ScaleYProperty, pop);
+        }
+        _wasOn = on;
+        int waves = !on || !IsActive || !IsVisible || WindowState == WindowState.Minimized ? 0 : boost && latency ? 2 : 1;
+        if (waves == _waves) return;
+        _waves = waves;
+        void Wave(Border ring, ScaleTransform scale, bool run, double delay)
+        {
+            if (!run)
+            {
+                foreach (var p in new[] { ScaleTransform.ScaleXProperty, ScaleTransform.ScaleYProperty }) scale.BeginAnimation(p, null);
+                ring.BeginAnimation(OpacityProperty, null);
+                ring.Opacity = 0;
+                return;
+            }
+            var grow = new DoubleAnimation(1, 1.75, TimeSpan.FromSeconds(1.9)) { BeginTime = TimeSpan.FromSeconds(delay), RepeatBehavior = RepeatBehavior.Forever, EasingFunction = ease };
+            scale.BeginAnimation(ScaleTransform.ScaleXProperty, grow);
+            scale.BeginAnimation(ScaleTransform.ScaleYProperty, grow);
+            ring.BeginAnimation(OpacityProperty, new DoubleAnimation(0.85, 0, TimeSpan.FromSeconds(1.9)) { BeginTime = TimeSpan.FromSeconds(delay), RepeatBehavior = RepeatBehavior.Forever, EasingFunction = ease });
+        }
+        Wave(ModeWave, ModeWaveScale, waves >= 1, 0);
+        Wave(ModeWave2, ModeWaveScale2, waves >= 2, 0.95);
     }
+
+    private void ModeButton_Click(object sender, RoutedEventArgs e) => Navigate(App.Latency.IsActive && !App.Boost.IsActive ? "latency" : "boost");
 
     // ───────────── Mode canapé (bouton carré « manette », F11) ─────────────
     private void Couch_Click(object sender, RoutedEventArgs e) => CouchWindow.Open();
@@ -199,9 +233,6 @@ public partial class MainWindow : Window
         if (e.Key == System.Windows.Input.Key.F11) { CouchWindow.Open(); e.Handled = true; }
         base.OnPreviewKeyDown(e);
     }
-
-    private void BoostBar_Click(object sender, RoutedEventArgs e) => Navigate("boost");
-    private void LatencyBar_Click(object sender, RoutedEventArgs e) => Navigate("latency");
 
     // ───────────── Indicateurs ─────────────
     private void UpdateSidebar(SystemMonitor.Snapshot s)

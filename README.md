@@ -180,6 +180,11 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 1.52 — une icône pour Super Boost et Latency
+- Les deux pastilles du haut sont remplacées par une seule icône carrée, à côté du thème et du mode canapé : éteinte au
+  repos ; allumée aux couleurs du thème, avec un halo et une onde, quand Super Boost ou Latency est actif ; deux ondes
+  quand les deux le sont. Petit rebond à l'allumage. L'info-bulle donne l'état de chacun ; un clic ouvre leurs réglages.
+- Les ondes s'arrêtent quand AstraHub n'est pas au premier plan (rien ne tourne derrière un jeu).
 ### Version 1.51 — menu en cinq familles
 - Le menu de gauche passe de 12 onglets à 5 : **Accueil**, **Jeux** (Bibliothèque, Émulateurs, Mods, Sauvegardes,
   Journal), **Performances** (Super Boost, Latency), **Image et son** (Dolby Vision, Dolby Atmos), **Entretien**
