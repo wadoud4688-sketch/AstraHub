@@ -4,7 +4,46 @@
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
         <StackPanel Margin="0,0,10,0">
             <TextBlock Text="Paramètres" Style="{StaticResource H1}"/>
-            <TextBlock Style="{StaticResource Dim}" Margin="0,4,0,20" Text="Emplacements des jeux, droits administrateur, mémoire et données de l'application."/>
+            <TextBlock Style="{StaticResource Dim}" Margin="0,4,0,20" Text="Mises à jour, emplacements des jeux, droits administrateur, mémoire et données de l'application."/>
+
+            <!-- ═════════ Mises à jour ═════════ -->
+            <Border Style="{StaticResource CardBorder}" Margin="0,0,0,16">
+                <StackPanel>
+                    <DockPanel>
+                        <Button x:Name="UpdateButton" DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" VerticalAlignment="Center" Click="UpdateCheck_Click">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock x:Name="UpdateButtonIcon" Text="&#xE72C;" Style="{StaticResource Icon}" FontSize="13" Margin="0,0,8,0" RenderTransformOrigin="0.5,0.5">
+                                    <TextBlock.RenderTransform><RotateTransform x:Name="UpdateSpin"/></TextBlock.RenderTransform>
+                                </TextBlock>
+                                <TextBlock x:Name="UpdateButtonText" Text="Rechercher une mise à jour"/>
+                            </StackPanel>
+                        </Button>
+                        <Border DockPanel.Dock="Left" Width="44" Height="44" CornerRadius="13" Background="{DynamicResource AccentGradient}" Margin="0,0,14,0">
+                            <TextBlock Text="&#xE896;" Style="{StaticResource Icon}" FontSize="19" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Mises à jour" Style="{StaticResource H2}"/>
+                            <TextBlock x:Name="UpdateState" Style="{StaticResource Dim}" Margin="0,3,0,0"/>
+                        </StackPanel>
+                    </DockPanel>
+                    <DockPanel Margin="0,18,0,8">
+                        <CheckBox x:Name="UpdateAutoToggle" DockPanel.Dock="Right" Style="{StaticResource Switch}" Click="UpdateAuto_Click"/>
+                        <StackPanel>
+                            <TextBlock Text="Installer les mises à jour automatiquement" FontWeight="SemiBold"/>
+                            <TextBlock Style="{StaticResource Dim}" Margin="0,0,16,0" TextWrapping="Wrap"
+                                       Text="AstraHub annonce qu'il se met à jour, puis se ferme et se rouvre tout seul, jamais pendant une partie. Désactivé : chaque nouvelle version vous est proposée et vous choisissez quand l'installer."/>
+                        </StackPanel>
+                    </DockPanel>
+                    <DockPanel Margin="0,8,0,0">
+                        <CheckBox x:Name="UpdateCheckToggle" DockPanel.Dock="Right" Style="{StaticResource Switch}" Click="UpdateCheckAuto_Click"/>
+                        <StackPanel>
+                            <TextBlock Text="Rechercher au démarrage et toutes les 6 heures" FontWeight="SemiBold"/>
+                            <TextBlock Style="{StaticResource Dim}" Margin="0,0,16,0" TextWrapping="Wrap"
+                                       Text="Lit la dernière version publiée dans les releases GitHub d'AstraHub. Rien sur vous n'est envoyé. Le setup téléchargé est vérifié par son empreinte SHA-256 avant d'être lancé."/>
+                        </StackPanel>
+                    </DockPanel>
+                </StackPanel>
+            </Border>
 
             <!-- ═════════ Emplacements des jeux ═════════ -->
             <Border Style="{StaticResource CardBorder}">

@@ -8,14 +8,14 @@
 [Setup]
 AppId={{6F0B7C1E-5B7A-4E0E-9B1B-A57A4B0C2D11}
 AppName=AstraHub
-AppVersion=1.53
+AppVersion=1.54
 AppPublisher=AstraHub
 DefaultDirName={autopf}\AstraHub
 DefaultGroupName=AstraHub
 DisableProgramGroupPage=yes
 OutputDir=Output
 OutputBaseFilename=AstraHub-Setup-{#SetupSetting("AppVersion")}
-VersionInfoVersion=1.5.3
+VersionInfoVersion=1.5.4
 UninstallDisplayName=AstraHub
 SetupIconFile=..\AstraHub\Assets\app.ico
 UninstallDisplayIcon={app}\AstraHub.exe
@@ -43,3 +43,5 @@ Name: "{autodesktop}\AstraHub"; Filename: "{app}\AstraHub.exe"; Tasks: desktopic
 
 [Run]
 Filename: "{app}\AstraHub.exe"; Description: "{cm:LaunchProgram,AstraHub}"; Flags: nowait postinstall skipifsilent shellexec
+; Mise à jour depuis AstraHub (installation silencieuse) : AstraHub se rouvre de lui-même.
+Filename: "{app}\AstraHub.exe"; Flags: nowait runasoriginaluser; Check: WizardSilent

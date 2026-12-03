@@ -18,13 +18,44 @@ public partial class SettingsView : UserControl
         DataPath.Text = AppPaths.Root;
         VersionText.Text = $"AstraHub {App.VersionLabel} · .NET {Environment.Version} · {Environment.OSVersion.VersionString}";
         IsVisibleChanged += (_, _) => { if (IsVisible) Refresh(); };
+        this.Bind<Action>(h => App.Updates.Changed += h, h => App.Updates.Changed -= h, () => Dispatcher.BeginInvoke(RefreshUpdates));
         this.Bind<Action>(h => App.Library.Changed += h, h => App.Library.Changed -= h, () => Dispatcher.BeginInvoke(() => RescanButton.IsEnabled = !App.Library.IsScanning));
         Refresh();
     }
 
+    // ───────────── Mises à jour ─────────────
+    private void RefreshUpdates()
+    {
+        var u = App.Settings.Updates;
+        UpdateAutoToggle.IsChecked = u.Auto;
+        UpdateCheckToggle.IsChecked = u.Check;
+        bool busy = App.Updates.Busy;
+        UpdateButton.IsEnabled = !busy;
+        if (busy) UpdateSpin.BeginAnimation(RotateTransform.AngleProperty, new System.Windows.Media.Animation.DoubleAnimation(0, 360, TimeSpan.FromSeconds(0.9)) { RepeatBehavior = System.Windows.Media.Animation.RepeatBehavior.Forever });
+        else UpdateSpin.BeginAnimation(RotateTransform.AngleProperty, null);
+        var available = App.Updates.Available;
+        UpdateButtonText.Text = busy ? "Recherche…" : available != null ? $"Installer la {available.Label}" : "Rechercher une mise à jour";
+        UpdateButtonIcon.Text = available != null && !busy ? "\uE896" : "\uE72C";
+        string last = u.LastCheck == default ? "jamais vérifié" : "vérifié " + Services.SaveBackup.Ago(u.LastCheck);
+        UpdateState.Text = $"Version {App.VersionLabel} · " + (App.Updates.Status.Length > 0 && App.Updates.Status != "Recherche…" ? App.Updates.Status : last);
+        UpdateState.Foreground = (Brush)FindResource(available != null ? "Accent2" : "TextDim");
+    }
+
+    private async void UpdateCheck_Click(object sender, RoutedEventArgs e)
+    {
+        if (App.Updates.Available is { } ready) { UpdatePrompt.Show(ready, false); return; }
+        var found = await App.Updates.CheckAsync(manual: true);
+        App.SaveSettings();
+        if (found == null) App.Toast(App.Updates.Status, App.Updates.Status.StartsWith("Recherche impossible"));
+    }
+
+    private void UpdateAuto_Click(object sender, RoutedEventArgs e) { App.Settings.Updates.Auto = UpdateAutoToggle.IsChecked == true; App.SaveSettings(); }
+    private void UpdateCheckAuto_Click(object sender, RoutedEventArgs e) { App.Settings.Updates.Check = UpdateCheckToggle.IsChecked == true; App.SaveSettings(); }
+
     private void Refresh()
     {
         var s = App.Settings;
+        RefreshUpdates();
         SteamToggle.IsChecked = s.ScanSteam;
         SteamPathBox.Text = SteamScanner.FindSteamPath(s.SteamPath);
         RefreshSteamInfo();

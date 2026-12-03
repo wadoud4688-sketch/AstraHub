@@ -38,7 +38,7 @@ public partial class MainWindow : Window
         // L'icône des modes ne s'anime que fenêtre au premier plan : rien ne tourne derrière un jeu.
         Activated += (_, _) => { App.UpdateMonitoring(); UpdateModeBars(); };
         Deactivated += (_, _) => { App.UpdateMonitoring(); UpdateModeBars(); };
-        IsVisibleChanged += (_, _) => UpdateModeBars();
+        IsVisibleChanged += (_, _) => { UpdateModeBars(); if (IsVisible) UpdatePrompt.ShowPending(); };
         IsVisibleChanged += (_, _) => App.UpdateMonitoring();
         StateChanged += (_, _) =>
         {
@@ -92,7 +92,8 @@ public partial class MainWindow : Window
     public void Navigate(string key, Game? game = null)
     {
         string hub = HubOf(key);
-        var button = hub switch { "home" => NavHome, "games" => NavGames, "perf" => NavPerf, "media" => NavMedia, "care" => NavCare, _ => NavSettings };
+        RadioButton? button = hub switch { "home" => NavHome, "games" => NavGames, "perf" => NavPerf, "media" => NavMedia, "care" => NavCare, _ => null };
+        if (button == null) { OpenSettings(); return; }
         button.IsChecked = true;   // déclenche ShowPage
         if (hub != key && _pages.TryGetValue(hub, out var page) && page is HubView hubView)
         {
@@ -132,6 +133,9 @@ public partial class MainWindow : Window
             _pages[key] = page;
         }
         _current = key;
+        bool settings = key == "settings";
+        SettingsOn.BeginAnimation(OpacityProperty, new DoubleAnimation(settings ? 1 : 0, TimeSpan.FromMilliseconds(250)));
+        SettingsOutline.BeginAnimation(OpacityProperty, new DoubleAnimation(settings ? 0 : 1, TimeSpan.FromMilliseconds(250)));
         PageHost.Content = page;
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
         PageHost.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(240)));
@@ -248,6 +252,15 @@ public partial class MainWindow : Window
         }
         was = active;
     }
+
+    /// <summary>Paramètres : hors du menu ; les entrées du menu se désélectionnent (un clic dessus y ramène).</summary>
+    private void OpenSettings()
+    {
+        foreach (var nav in new[] { NavHome, NavGames, NavPerf, NavMedia, NavCare }) nav.IsChecked = false;
+        ShowPage("settings");
+    }
+
+    private void SettingsIcon_Click(object sender, RoutedEventArgs e) => OpenSettings();
 
     private void BoostIcon_Click(object sender, RoutedEventArgs e) => Navigate("boost");
     private void LatencyIcon_Click(object sender, RoutedEventArgs e) => Navigate("latency");

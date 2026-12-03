@@ -177,9 +177,6 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- Paramètres : en bas, au calme, juste au-dessus des jauges -->
-                    <RadioButton x:Name="NavSettings" DockPanel.Dock="Bottom" Style="{StaticResource NavButton}" Tag="&#xE713;" Content="Paramètres" CommandParameter="settings"
-                                 Checked="Nav_Checked" Height="40" FontSize="12.5" Margin="12,0,12,8"/>
 
                     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
                     <StackPanel>
@@ -231,6 +228,29 @@
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="32,9,0,0" WindowChrome.IsHitTestVisibleInChrome="True">
                     <!-- Bouton thème, à gauche des indicateurs : mêmes couleurs que les indicateurs Super Boost et Latency,
                          t-shirt découpé, donc transparent, au lieu d'être blanc -->
+                    <!-- Paramètres : roue dentée, à gauche, comme dans la plupart des applications ; allumée sur la page Paramètres -->
+                    <Button x:Name="SettingsIcon" Click="SettingsIcon_Click" ToolTip="Paramètres" AutomationProperties.Name="Paramètres" Cursor="Hand" FocusVisualStyle="{x:Null}" Width="30" Height="30" Margin="0,0,10,0">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Grid x:Name="Root" Background="Transparent" RenderTransformOrigin="0.5,0.5"><ContentPresenter/></Grid>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="Root" Property="Opacity" Value="0.85"/>
+                                    </Trigger>
+                                    <Trigger Property="IsPressed" Value="True">
+                                        <Setter TargetName="Root" Property="RenderTransform">
+                                            <Setter.Value><ScaleTransform ScaleX="0.94" ScaleY="0.94"/></Setter.Value>
+                                        </Setter>
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                        <Grid>
+                            <Path Fill="{DynamicResource Raise0}" Stretch="Uniform" Data="F0 M30,0 H70 A30,30 0 0 1 100,30 V70 A30,30 0 0 1 70,100 H30 A30,30 0 0 1 0,70 V30 A30,30 0 0 1 30,0 Z M43.5,25.9 L44.5,15.4 L55.5,15.4 L56.5,25.9 L62.5,28.3 L70.6,21.7 L78.3,29.4 L71.7,37.5 L74.1,43.5 L84.6,44.5 L84.6,55.5 L74.1,56.5 L71.7,62.5 L78.3,70.6 L70.6,78.3 L62.5,71.7 L56.5,74.1 L55.5,84.6 L44.5,84.6 L43.5,74.1 L37.5,71.7 L29.4,78.3 L21.7,70.6 L28.3,62.5 L25.9,56.5 L15.4,55.5 L15.4,44.5 L25.9,43.5 L28.3,37.5 L21.7,29.4 L29.4,21.7 L37.5,28.3 Z M50,39 A11,11 0 1 1 49.99,39 Z"/>
+                            <Path x:Name="SettingsOn" Fill="{DynamicResource AccentGradient}" Stretch="Uniform" Opacity="0" Data="F0 M30,0 H70 A30,30 0 0 1 100,30 V70 A30,30 0 0 1 70,100 H30 A30,30 0 0 1 0,70 V30 A30,30 0 0 1 30,0 Z M43.5,25.9 L44.5,15.4 L55.5,15.4 L56.5,25.9 L62.5,28.3 L70.6,21.7 L78.3,29.4 L71.7,37.5 L74.1,43.5 L84.6,44.5 L84.6,55.5 L74.1,56.5 L71.7,62.5 L78.3,70.6 L70.6,78.3 L62.5,71.7 L56.5,74.1 L55.5,84.6 L44.5,84.6 L43.5,74.1 L37.5,71.7 L29.4,78.3 L21.7,70.6 L28.3,62.5 L25.9,56.5 L15.4,55.5 L15.4,44.5 L25.9,43.5 L28.3,37.5 L21.7,29.4 L29.4,21.7 L37.5,28.3 Z M50,39 A11,11 0 1 1 49.99,39 Z"/>
+                            <Border x:Name="SettingsOutline" CornerRadius="9" BorderThickness="1" BorderBrush="{DynamicResource Stroke}" Background="{x:Null}"/>
+                        </Grid>
+                    </Button>
                     <Button x:Name="ThemeButton" Click="ThemeButton_Click" ToolTip="Thèmes" Cursor="Hand" FocusVisualStyle="{x:Null}"
                             Width="30" Height="30" Margin="0,0,10,0">
                         <Button.Template>

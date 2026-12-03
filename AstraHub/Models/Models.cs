@@ -173,6 +173,18 @@ public class PowerOptions
     public double PricePerKwh { get; set; } = 0.20;
 }
 
+/// <summary>Mises à jour d'AstraHub (releases GitHub).</summary>
+public class UpdateOptions
+{
+    /// <summary>Recherche au démarrage puis toutes les 6 heures.</summary>
+    public bool Check { get; set; } = true;
+    /// <summary>Installation sans demander (jamais pendant une partie).</summary>
+    public bool Auto { get; set; }
+    /// <summary>Version que l'utilisateur a choisi d'ignorer.</summary>
+    public string Skipped { get; set; } = "";
+    public DateTime LastCheck { get; set; }
+}
+
 /// <summary>Sauvegardes des jeux : copie automatique, dossier des archives, choix par jeu.</summary>
 public class SavesOptions
 {
@@ -351,6 +363,7 @@ public class AppSettings
     public DysonOptions Dyson { get; set; } = new();
     public PowerOptions Power { get; set; } = new();
     public SavesOptions Saves { get; set; } = new();
+    public UpdateOptions Updates { get; set; } = new();
     /// <summary>Journal de jeu : parties notées sur ce PC.</summary>
     public bool Journal { get; set; } = true;
     public LatencyOptions Latency { get; set; } = new();

@@ -14,6 +14,8 @@ public partial class App : Application
     public static PowerMonitor Power { get; } = new();
     /// <summary>Journal de jeu.</summary>
     public static PlayTracker Play { get; } = new();
+    /// <summary>Mises à jour d'AstraHub.</summary>
+    public static UpdateService Updates { get; } = new();
     public static AudioService Audio { get; } = new();
     public static DriverService Drivers { get; } = new();
     public static BoostService Boost { get; } = new();
@@ -25,7 +27,7 @@ public partial class App : Application
     public static PictureService Picture { get; } = new();
     public static LatencyService Latency { get; } = new();
     public static bool RecoveredBoost { get; private set; }
-    public const string VersionLabel = "1.53";
+    public const string VersionLabel = "1.54";
     /// <summary>Sous le logo de la barre latérale : suit toujours le numéro de version.</summary>
     public const string SidebarVersion = "CENTRE DE JEU · V" + VersionLabel;
 
@@ -223,6 +225,8 @@ public partial class App : Application
         if (Settings.Security.GuardEnabled) Guard.Start();
 
         _ = Library.RescanAsync(Settings);
+        Updates.Found += AstraHub.Views.UpdatePrompt.OnFound;
+        Updates.Start();
         _driverTimer = new Timer(_ => _ = RunDriverAutoUpdateAsync(), null, TimeSpan.FromSeconds(20), TimeSpan.FromHours(6));
     }
 
@@ -280,7 +284,7 @@ public partial class App : Application
             Step("gardien d'image", () =>
             {
                 var p = Settings.Picture;
-                if (!_sessionEnding && p.KeepAfterExit && p.KeepApplied && p.Active != "defaut" && File.Exists(AppPaths.PictureState))
+                if (!_sessionEnding && !UpdateService.Installing && p.KeepAfterExit && p.KeepApplied && p.Active != "defaut" && File.Exists(AppPaths.PictureState))
                     Admin.StartUnelevated(Environment.ProcessPath!, "--gardien-image", Path.GetDirectoryName(Environment.ProcessPath));
             });
             Step("gardien", Guard.Dispose);

@@ -180,6 +180,15 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 1.54 — mises à jour automatiques
+- **Paramètres** : une roue dentée en haut à gauche (allumée sur la page Paramètres) remplace l'entrée du menu.
+- **Mises à jour** (Paramètres) : bouton « Rechercher une mise à jour », recherche au démarrage puis toutes les
+  6 heures, depuis les releases GitHub d'AstraHub (rien sur l'utilisateur n'est envoyé).
+- Nouvelle version trouvée : une fenêtre la présente avec ses nouveautés, « Mettre à jour », « Plus tard » ou « Ignorer
+  cette version ». Avec la **mise à jour automatique**, AstraHub annonce qu'il se met à jour, jamais pendant une partie.
+- Le setup téléchargé est vérifié par son empreinte SHA-256 publiée par GitHub, puis installé en silence dans le dossier
+  d'AstraHub ; AstraHub se ferme et se rouvre tout seul. AstraHub caché dans la zone de notification : une notification
+  prévient, la fenêtre s'ouvre au retour.
 ### Version 1.53 — une icône pour Super Boost, une pour Latency
 - **Super Boost** : un éclair. Actif : tuile allumée aux couleurs du thème, une charge de lumière remonte l'éclair.
 - **Latency** : une cible. Actif : tuile allumée en cyan, un radar tourne autour.

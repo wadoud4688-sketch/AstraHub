@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -12,6 +12,9 @@ public static class Dialogs
     private static T Res<T>(string key) => (T)Application.Current.FindResource(key);
 
     /// <summary>Crée une fenêtre modale au style de l'application.</summary>
+    /// <summary>Essais : placer la fenêtre hors de l'écran avant son affichage.</summary>
+    public static Action<Window>? Created { get; set; }
+
     public static Window Shell(string title, UIElement content, double width, out StackPanel buttons)
     {
         var win = new Window
@@ -57,6 +60,7 @@ public static class Dialogs
         border.MouseLeftButtonDown += (_, e) => { if (e.OriginalSource is Border or TextBlock or DockPanel) { try { win.DragMove(); } catch { } } };
         win.Content = border;
         win.KeyDown += (_, e) => { if (e.Key == Key.Escape) win.Close(); };
+        Created?.Invoke(win);
         return win;
     }
 
