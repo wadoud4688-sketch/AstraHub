@@ -122,7 +122,7 @@ public class GamesPage : PageBase, IRefresh
     private readonly TextBox _search = new() { Watermark = "Rechercher un jeu…", Width = 260 };
     private readonly TextBlock _count = Dim("", 12);
 
-    public GamesPage() : base("Jeux", "Steam, les jeux de vos dossiers Applications, et votre temps de jeu.")
+    public GamesPage() : base("Jeux", "Steam, les jeux de vos dossiers Applications, votre temps de jeu et vos mods.")
     {
         Body.Children.Add(_segHost);
         Body.Children.Add(_tabHost);
@@ -131,10 +131,12 @@ public class GamesPage : PageBase, IRefresh
         Refresh();
     }
 
+    public void ShowTab(string tab) { _tab = tab; Refresh(); }
+
     public void Refresh()
     {
-        _segHost.Content = Segments(new[] { ("library", GridIcon, "Bibliothèque"), ("journal", Clock, "Journal") }, _tab, t => { _tab = t; Refresh(); });
-        _tabHost.Content = _tab == "library" ? Library() : Journal();
+        _segHost.Content = Segments(new[] { ("library", GridIcon, "Bibliothèque"), ("journal", Clock, "Journal"), ("mods", Puzzle, "Mods") }, _tab, t => { _tab = t; Refresh(); });
+        _tabHost.Content = _tab == "library" ? Library() : _tab == "mods" ? Mods() : Journal();
     }
 
     private Control? _libraryView;
@@ -209,6 +211,86 @@ public class GamesPage : PageBase, IRefresh
         App.SaveSettings();
         await App.ScanLibraryAsync();
         Toast($"{g.Name} ajouté à la bibliothèque.");
+    }
+
+    // ───── Mods ─────
+    private string _modGame = "";
+
+    private Control Mods()
+    {
+        var stack = new StackPanel { Spacing = 16 };
+        var games = App.Games.OrderBy(g => g.Name).ToList();
+        if (games.Count == 0) { stack.Children.Add(CardBox(Dim("Aucun jeu dans la bibliothèque pour l'instant."))); return stack; }
+        var game = games.FirstOrDefault(g => g.Id == _modGame) ?? games[0];
+        _modGame = game.Id;
+        var mods = new MacMods(game);
+
+        var pick = new ComboBox { ItemsSource = games.Select(g => g.Name).ToList(), SelectedIndex = games.IndexOf(game), Width = 300 };
+        pick.SelectionChanged += (_, _) => { if (pick.SelectedIndex >= 0 && games[pick.SelectedIndex].Id != _modGame) { _modGame = games[pick.SelectedIndex].Id; Refresh(); } };
+        var target = new TextBox { Watermark = "Sous-dossier du jeu (vide : dossier du jeu)", Width = 300, Text = game.InstallDir.EndsWith(".app") ? "Contents/Resources" : "" };
+        var head = new StackPanel { Spacing = 10 };
+        var top = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
+        top.Children.Add(pick);
+        top.Children.Add(Ghost("Ouvrir le dossier du jeu", () => Launcher.Start(Launcher.RevealFolder(game.InstallDir))));
+        head.Children.Add(top);
+        head.Children.Add(Dim(game.InstallDir, 11.5));
+        var add = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
+        add.Children.Add(target);
+        add.Children.Add(Primary("Ajouter un .zip", () => AddMod(mods, target.Text ?? "", true)));
+        add.Children.Add(Ghost("Ajouter un dossier", () => AddMod(mods, target.Text ?? "", false)));
+        head.Children.Add(add);
+        stack.Children.Add(CardBox(head));
+
+        var list = new StackPanel { Spacing = 12 };
+        list.Children.Add(H2($"Mods de {game.Name}"));
+        if (mods.State.Mods.Count == 0) list.Children.Add(Dim("Aucun mod. Ajoutez une archive .zip ou un dossier : AstraHub le range à part et ne touche au jeu qu'à l'activation."));
+        foreach (var m in mods.State.Mods.ToList())
+        {
+            var row = new DockPanel();
+            var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
+            right.Children.Add(Switch(m.Enabled, on =>
+            {
+                try { if (on) mods.Enable(m); else mods.Disable(m); Toast(on ? $"{m.Name} activé." : $"{m.Name} désactivé : fichiers d'origine remis."); }
+                catch (Exception e) { Log.Error("Mods", e); Toast("Mod non appliqué : " + e.Message); }
+                Refresh();
+            }));
+            right.Children.Add(Ghost("Retirer", () => { mods.Remove(m); Toast($"{m.Name} retiré."); Refresh(); }));
+            DockPanel.SetDock(right, Dock.Right);
+            row.Children.Add(right);
+            var left = new StackPanel();
+            left.Children.Add(T(m.Name, 13.5, FontWeight.SemiBold));
+            left.Children.Add(Dim($"{m.Files} fichier(s) · {Fmt.Bytes(m.Bytes)} · vers {(m.Target.Length > 0 ? m.Target : "dossier du jeu")}", 11.5));
+            row.Children.Add(left);
+            list.Children.Add(row);
+        }
+        stack.Children.Add(CardBox(list));
+        stack.Children.Add(Dim("Chaque fichier d'origine remplacé est gardé et remis à la désactivation. Sur Mac, modifier l'intérieur d'une application (.app) peut casser sa signature : si le jeu refuse de s'ouvrir, désactivez le mod pour le remettre exactement comme avant. Une mise à jour Steam peut aussi écraser un mod actif.", 12));
+        return stack;
+    }
+
+    private async void AddMod(MacMods mods, string target, bool zip)
+    {
+        if (TopLevel.GetTopLevel(this) is not { } top) return;
+        string? path;
+        if (zip)
+        {
+            var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "Choisir l'archive du mod", FileTypeFilter = new[] { new FilePickerFileType("Archive zip") { Patterns = new[] { "*.zip" } } } });
+            path = files.FirstOrDefault()?.TryGetLocalPath();
+        }
+        else
+        {
+            var dirs = await top.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "Choisir le dossier du mod" });
+            path = dirs.FirstOrDefault()?.TryGetLocalPath();
+        }
+        if (path == null) return;
+        try
+        {
+            string name = Path.GetFileNameWithoutExtension(path.TrimEnd('/'));
+            var m = zip ? await Task.Run(() => mods.AddZip(path, name, target)) : await Task.Run(() => mods.AddFolder(path, name, target));
+            Toast($"{m.Name} ajouté ({m.Files} fichier(s)). Activez-le pour l'installer dans le jeu.");
+        }
+        catch (Exception e) { Log.Error("Mods", e); Toast("Mod non ajouté : " + e.Message); }
+        Refresh();
     }
 
     private Control Journal()
@@ -344,30 +426,154 @@ public class PerfPage : PageBase, IRefresh
 }
 
 // ═════════════════ Image ═════════════════
-public class PicturePage : PageBase, IRefresh
+/// <summary>« Image et son » : Dolby Vision (profils d'écran) et Dolby Atmos (sortie audio), comme sur Windows.</summary>
+public class MediaPage : PageBase, IRefresh
 {
-    private readonly WrapPanel _cards = new();
-    public PicturePage() : base("Image", "Profils de l'écran (courbes de couleur de macOS). Ils restent actifs tant qu'AstraHub est ouvert, même fenêtre fermée (icône dans la barre des menus).")
+    public static string Open = "vision";
+    private readonly ContentControl _seg = new(), _host = new();
+    public MediaPage() : base("Image et son", "Dolby Vision règle l'image de vos écrans, Dolby Atmos la sortie audio du Mac.")
     {
-        Body.Children.Add(_cards);
-        Body.Children.Add(Dim("Non disponible sur Mac : saturation et HDR (pas d'accès au pilote), égaliseur sonore du système (macOS n'en a pas sans pilote audio tiers).", 12));
+        Body.Children.Add(_seg);
+        Body.Children.Add(_host);
         Refresh();
     }
 
     public void Refresh()
     {
-        _cards.Children.Clear();
-        foreach (var p in MacModes.Profiles)
+        _seg.Content = Segments(new[] { ("vision", Screen, "Dolby Vision"), ("atmos", Speaker, "Dolby Atmos") }, Open, k => { Open = k; Refresh(); });
+        _host.Content = Open == "vision" ? Vision() : Atmos();
+    }
+
+    // ───── Dolby Vision ─────
+    private static IBrush Preview(PictureValues v)
+    {
+        var t = MacPicture.Table(v);
+        Color At(double x) { int i = (int)(x * 255); return Color.FromRgb((byte)(t[0][i] * 255), (byte)(t[1][i] * 255), (byte)(t[2][i] * 255)); }
+        return new LinearGradientBrush
+        {
+            StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative), EndPoint = new RelativePoint(1, 0, RelativeUnit.Relative),
+            GradientStops = { new GradientStop(At(0.02), 0), new GradientStop(At(0.2), 0.3), new GradientStop(At(0.55), 0.65), new GradientStop(At(0.97), 1) },
+        };
+    }
+
+    private Control Vision()
+    {
+        var stack = new StackPanel { Spacing = 16 };
+        var cards = new WrapPanel();
+        foreach (var p in MacPicture.Profiles)
         {
             bool on = MacModes.State.Picture == p.Id;
-            var preview = new Border { Height = 70, CornerRadius = new CornerRadius(10), Background = Gradient(Color.FromRgb((byte)(30 * p.R), (byte)(34 * p.G), (byte)(60 * p.B)), Color.FromRgb((byte)(250 * p.R), (byte)(250 * p.G), (byte)(250 * p.B))) };
             var s = new StackPanel { Spacing = 8, Width = 190 };
-            s.Children.Add(preview); s.Children.Add(H2(p.Name)); s.Children.Add(Dim(p.Description, 12));
+            s.Children.Add(new Border { Height = 60, CornerRadius = new CornerRadius(10), Background = Preview(MacModes.Values(p.Id)) });
+            s.Children.Add(H2(p.Name)); s.Children.Add(Dim(p.Description, 12));
             var card = Clickable(CardBox(s, 16), () => { Toast(MacModes.ApplyPicture(p.Id) ? $"Profil {p.Name} appliqué." : "Profil non appliqué (macOS uniquement)."); Refresh(); });
             if (on && card.Child is Border b) { b.BorderBrush = B(Accent); b.BorderThickness = new Thickness(2); }
             card.Margin = new Thickness(0, 0, 14, 14);
-            _cards.Children.Add(card);
+            cards.Children.Add(card);
         }
+        stack.Children.Add(cards);
+
+        // Réglage personnalisé : appliqué en direct sur l'écran.
+        var custom = MacModes.State.Custom.Clone();
+        var sliders = new StackPanel { Spacing = 10 };
+        sliders.Children.Add(H2("Personnalisé"));
+        sliders.Children.Add(Dim("Bougez les curseurs : l'écran change en direct et le profil Personnalisé est choisi.", 12));
+        void Row(string name, int min, int max, Func<int> get, Action<int> set, Func<int, string> show)
+        {
+            var value = T(show(get()), 12.5, FontWeight.SemiBold);
+            var slider = new Slider { Minimum = min, Maximum = max, Value = get(), Width = 420, Margin = new Thickness(16, 0) };
+            slider.ValueChanged += (_, e) =>
+            {
+                set((int)Math.Round(e.NewValue));
+                value.Text = show(get());
+                MacModes.SaveCustom(custom);
+                MacModes.ApplyPicture("perso");
+            };
+            var row = new DockPanel();
+            var label = T(name, 13); label.Width = 120; label.VerticalAlignment = VerticalAlignment.Center;
+            value.VerticalAlignment = VerticalAlignment.Center;
+            row.Children.Add(label); row.Children.Add(slider); row.Children.Add(value);
+            sliders.Children.Add(row);
+        }
+        Row("Luminosité", -30, 30, () => custom.Brightness, v => custom.Brightness = v, v => (v > 0 ? "+" : "") + v);
+        Row("Contraste", 70, 130, () => custom.Contrast, v => custom.Contrast = v, v => v + " %");
+        Row("Gamma", 70, 140, () => custom.Gamma, v => custom.Gamma = v, v => (v / 100.0).ToString("0.00"));
+        Row("Ombres", 0, 60, () => custom.Shadows, v => custom.Shadows = v, v => "+" + v);
+        Row("Température", 4000, 9000, () => custom.Temperature, v => custom.Temperature = v / 100 * 100, v => v + " K");
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 6, 0, 0) };
+        buttons.Children.Add(Ghost("Remettre à zéro", () => { MacModes.SaveCustom(new PictureValues()); if (MacModes.State.Picture == "perso") MacModes.ApplyPicture("perso"); Refresh(); }));
+        sliders.Children.Add(buttons);
+        stack.Children.Add(CardBox(sliders));
+        stack.Children.Add(Dim("Les profils restent actifs tant qu'AstraHub est ouvert, même fenêtre fermée (icône dans la barre des menus) ; macOS remet l'image d'origine quand AstraHub quitte. Non disponible sur Mac : saturation et HDR (le pilote graphique n'est pas ouvert aux applications).", 12));
+        return stack;
+    }
+
+    // ───── Dolby Atmos ─────
+    private Control Atmos()
+    {
+        var stack = new StackPanel { Spacing = 16 };
+        var outs = MacAudio.Outputs();
+        if (outs.Count == 0) { stack.Children.Add(CardBox(Dim("Aucune sortie audio trouvée."))); return stack; }
+        uint current = MacAudio.DefaultOutput();
+        var dev = outs.FirstOrDefault(o => o.Id == current) ?? outs[0];
+
+        var list = new WrapPanel();
+        foreach (var o in outs)
+        {
+            bool on = o.Id == current;
+            var s = new StackPanel { Spacing = 6, Width = 210 };
+            var head = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
+            head.Children.Add(Tile(Speaker, 34));
+            head.Children.Add(new TextBlock { Text = o.Name, FontSize = 14, FontWeight = FontWeight.SemiBold, Foreground = B(Text), TextWrapping = TextWrapping.Wrap, Width = 160, VerticalAlignment = VerticalAlignment.Center });
+            s.Children.Add(head);
+            s.Children.Add(Dim($"{(o.Transport.Length > 0 ? o.Transport + " · " : "")}{o.Rate / 1000:0.#} kHz{(on ? " · active" : "")}", 12));
+            var card = Clickable(CardBox(s, 14), () => { Toast(MacAudio.SetDefaultOutput(o.Id) ? $"Son envoyé vers {o.Name}." : "Sortie non changée."); Refresh(); });
+            if (on && card.Child is Border b) { b.BorderBrush = B(Accent); b.BorderThickness = new Thickness(2); }
+            card.Margin = new Thickness(0, 0, 14, 14);
+            list.Children.Add(card);
+        }
+        var outBox = new StackPanel { Spacing = 10 };
+        outBox.Children.Add(H2("Sortie audio"));
+        outBox.Children.Add(list);
+        stack.Children.Add(outBox);
+
+        var settings = new StackPanel { Spacing = 14 };
+        settings.Children.Add(H2(dev.Name));
+        if (dev.Rates.Length > 1)
+        {
+            settings.Children.Add(Label("Qualité (fréquence d'échantillonnage)"));
+            settings.Children.Add(Segments(dev.Rates.Select(r => (r.ToString(), Speaker, $"{r / 1000:0.#} kHz")).ToList(), dev.Rate.ToString(), k =>
+            {
+                Toast(MacAudio.SetRate(dev.Id, double.Parse(k)) ? $"{dev.Name} : {double.Parse(k) / 1000:0.#} kHz." : "Fréquence refusée par l'appareil.");
+                Refresh();
+            }));
+            settings.Children.Add(Dim("48 kHz convient aux jeux et films ; plus haut sert surtout à la musique haute résolution, sans rien changer pour un jeu.", 11.5));
+        }
+        void SliderRow(string name, float? value, Action<float> set, Func<float, string> show)
+        {
+            if (value is not float v) return;
+            var text = T(show(v), 12.5, FontWeight.SemiBold);
+            var slider = new Slider { Minimum = 0, Maximum = 100, Value = v * 100, Width = 420, Margin = new Thickness(16, 0) };
+            slider.ValueChanged += (_, e) => { float x = (float)(e.NewValue / 100); set(x); text.Text = show(x); };
+            var row = new DockPanel();
+            var label = T(name, 13); label.Width = 120; label.VerticalAlignment = VerticalAlignment.Center; text.VerticalAlignment = VerticalAlignment.Center;
+            row.Children.Add(label); row.Children.Add(slider); row.Children.Add(text);
+            settings.Children.Add(row);
+        }
+        SliderRow("Volume", MacAudio.Volume(dev.Id), x => MacAudio.SetVolume(dev.Id, x), x => $"{x * 100:0} %");
+        SliderRow("Balance", MacAudio.Balance(dev.Id), x => MacAudio.SetBalance(dev.Id, x), x => Math.Abs(x - 0.5) < 0.02 ? "centre" : x < 0.5 ? $"gauche {(0.5 - x) * 200:0} %" : $"droite {(x - 0.5) * 200:0} %");
+        if (MacAudio.Muted(dev.Id) is bool muted)
+        {
+            var row = new DockPanel();
+            var sw = Switch(muted, on => MacAudio.SetMuted(dev.Id, on));
+            DockPanel.SetDock(sw, Dock.Right);
+            row.Children.Add(sw);
+            row.Children.Add(T("Sourdine", 13));
+            settings.Children.Add(row);
+        }
+        stack.Children.Add(CardBox(settings));
+        stack.Children.Add(Dim("Sur Mac, l'égaliseur et le son spatial du système ne sont pas ouverts aux applications (il faudrait installer un pilote audio). Le son spatial des AirPods et des Mac récents se règle dans le Centre de contrôle › Son.", 12));
+        return stack;
     }
 }
 

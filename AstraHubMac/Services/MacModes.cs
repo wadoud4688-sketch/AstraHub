@@ -21,6 +21,7 @@ public class ModeState
     public bool AwdlDown { get; set; }
 
     public string Picture { get; set; } = "defaut";
+    public PictureValues Custom { get; set; } = new();
 }
 
 /// <summary>
@@ -147,38 +148,20 @@ public static class MacModes
         if (ack != "0") Log.Info("Latency : réglages réseau remis par macOS au redémarrage ; à réactiver depuis la page Latency.");
     }
 
-    // ───────────── Image (courbes de l'écran, CoreGraphics) ─────────────
-    private const string CG = "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics";
-    [DllImport(CG)] private static extern int CGGetActiveDisplayList(uint max, uint[] displays, out uint count);
-    [DllImport(CG)] private static extern int CGSetDisplayTransferByFormula(uint display, float redMin, float redMax, float redGamma, float greenMin, float greenMax, float greenGamma, float blueMin, float blueMax, float blueGamma);
-    [DllImport(CG)] private static extern void CGDisplayRestoreColorSyncSettings();
-
-    public record PictureProfile(string Id, string Name, string Description, float R, float G, float B, float Gamma, float Black);
-
-    public static readonly PictureProfile[] Profiles =
-    {
-        new("defaut", "Défaut", "L'image d'origine de l'écran.", 1, 1, 1, 1, 0),
-        new("fps", "FPS", "Ombres éclaircies pour repérer les adversaires, blanc neutre.", 1, 1, 1, 0.78f, 0.015f),
-        new("film", "Film", "Tons chauds et noirs profonds.", 1, 0.95f, 0.86f, 1.08f, 0),
-        new("lecture", "Lecture", "Moins de lumière bleue, plus doux pour les yeux.", 1, 0.9f, 0.74f, 1, 0),
-        new("nuit", "Nuit", "Très peu de bleu, pour jouer tard.", 1, 0.78f, 0.52f, 1.05f, 0),
-    };
+    // ───────────── Image : profils Dolby Vision (MacPicture) ─────────────
+    public static PictureValues Values(string id) => id == "perso" ? State.Custom : (MacPicture.Profiles.FirstOrDefault(x => x.Id == id) ?? MacPicture.Profiles[0]).Values;
 
     /// <summary>Applique un profil à tous les écrans. macOS le retire quand AstraHub se ferme : il reste actif tant qu'AstraHub est ouvert (barre des menus).</summary>
     public static bool ApplyPicture(string id)
     {
         if (!Platform.Mac) return false;
-        var p = Profiles.FirstOrDefault(x => x.Id == id) ?? Profiles[0];
-        State.Picture = p.Id;
+        State.Picture = MacPicture.Profiles.Any(x => x.Id == id) ? id : "defaut";
         Save();
-        if (p.Id == "defaut") { CGDisplayRestoreColorSyncSettings(); return true; }
-        var displays = new uint[16];
-        if (CGGetActiveDisplayList(16, displays, out uint count) != 0) return false;
-        bool ok = true;
-        for (int i = 0; i < count; i++)
-            ok &= CGSetDisplayTransferByFormula(displays[i], p.Black, p.R, p.Gamma, p.Black, p.G, p.Gamma, p.Black, p.B, p.Gamma) == 0;
-        return ok;
+        if (State.Picture == "defaut") { MacPicture.Restore(); return true; }
+        return MacPicture.Apply(Values(State.Picture));
     }
+
+    public static void SaveCustom(PictureValues v) { State.Custom = v.Clone(); Save(); }
 
     /// <summary>macOS peut remettre la courbe d'origine (veille, écran rebranché) : réappliquée régulièrement.</summary>
     public static void KeepPicture() { if (State.Picture != "defaut") ApplyPicture(State.Picture); }

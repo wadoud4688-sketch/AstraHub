@@ -33,6 +33,8 @@ public static class Kit
     public const string Wifi = "M12,18 A1.8,1.8 0 1 0 12,21.6 A1.8,1.8 0 1 0 12,18 Z M5.6,12.6 C9.2,9.2 14.8,9.2 18.4,12.6 L16.8,14.2 C14.1,11.7 9.9,11.7 7.2,14.2 Z M2,9 C7.6,3.7 16.4,3.7 22,9 L20.4,10.6 C15.7,6.2 8.3,6.2 3.6,10.6 Z";
     public const string Download = "M11,3 H13 V13.2 L16.6,9.6 L18,11 L12,17 L6,11 L7.4,9.6 L11,13.2 Z M4,19 H20 V21 H4 Z";
     public const string Clock = "M12,2 A10,10 0 1 0 12,22 A10,10 0 1 0 12,2 Z M12,4.2 A7.8,7.8 0 1 1 12,19.8 A7.8,7.8 0 1 1 12,4.2 Z M11,6.5 H13 V11.6 L16.2,14.8 L14.8,16.2 L11,12.4 Z";
+    public const string Speaker = "M3,9 H7 L12,4.5 V19.5 L7,15 H3 Z M15,8.5 C16.5,9.6 17.3,10.8 17.3,12 C17.3,13.2 16.5,14.4 15,15.5 L14,14.2 C15,13.4 15.5,12.7 15.5,12 C15.5,11.3 15,10.6 14,9.8 Z M17.4,5.6 C19.7,7.3 21,9.6 21,12 C21,14.4 19.7,16.7 17.4,18.4 L16.4,17 C18.2,15.6 19.2,13.9 19.2,12 C19.2,10.1 18.2,8.4 16.4,7 Z";
+    public const string Puzzle = "M9,3 A2,2 0 0 1 13,3 V5 H18 V10 H20 A2,2 0 0 1 20,14 H18 V20 H13 V18 A2,2 0 0 0 9,18 V20 H4 V14 H6 A2,2 0 0 0 6,10 H4 V5 H9 Z";
     public const string GridIcon = "M3,3 H10.5 V10.5 H3 Z M13.5,3 H21 V10.5 H13.5 Z M3,13.5 H10.5 V21 H3 Z M13.5,13.5 H21 V21 H13.5 Z";
 
     public static Control Icon(string data, double size = 18, IBrush? brush = null) =>

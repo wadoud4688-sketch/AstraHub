@@ -96,10 +96,12 @@ public class App : Application
     {
         Directory.CreateDirectory(dir);
         await Task.Delay(4000);
-        foreach (string page in new[] { "home", "games", "perf", "media", "care", "settings" })
+        foreach (string page in new[] { "home", "games", "mods", "perf", "media", "atmos", "care", "settings" })
         try
         {
-            _window!.Show(page);
+            if (page == "atmos") MediaPage.Open = "atmos";
+            _window!.Show(page == "mods" ? "games" : page == "atmos" ? "media" : page);
+            if (page == "mods" && _window.Page("games") is GamesPage gp) gp.ShowTab("mods");
             await Task.Delay(1500);
             var size = new PixelSize((int)_window.Bounds.Width, (int)_window.Bounds.Height);
             using var rtb = new Avalonia.Media.Imaging.RenderTargetBitmap(size, new Vector(96, 96));

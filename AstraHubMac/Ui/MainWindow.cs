@@ -30,7 +30,7 @@ public class MainWindow : Window
             ["home"] = () => new HomePage(),
             ["games"] = () => new GamesPage(),
             ["perf"] = () => new PerfPage(),
-            ["media"] = () => new PicturePage(),
+            ["media"] = () => new MediaPage(),
             ["care"] = () => new CarePage(),
             ["settings"] = () => new SettingsPage(),
         };
@@ -45,8 +45,8 @@ public class MainWindow : Window
         _nav.Children.Add(new TextBlock { Text = "MENU", FontSize = 11, FontWeight = FontWeight.Bold, Foreground = B(Muted), Margin = new Thickness(26, 0, 0, 6), Opacity = 0.7 });
         foreach (var (key, icon, title, sub) in new[]
         {
-            ("home", Home, "Accueil", "Tableau de bord"), ("games", Pad, "Jeux", "Bibliothèque, journal"), ("perf", Bolt, "Performances", "Super Boost, Latency"),
-            ("media", Screen, "Image", "Profils de l'écran"), ("care", Broom, "Entretien", "Nettoyage, réseau"),
+            ("home", Home, "Accueil", "Tableau de bord"), ("games", Pad, "Jeux", "Bibliothèque, journal, mods"), ("perf", Bolt, "Performances", "Super Boost, Latency"),
+            ("media", Screen, "Image et son", "Dolby Vision, Dolby Atmos"), ("care", Broom, "Entretien", "Nettoyage, réseau"),
         }) _nav.Children.Add(NavItem(key, icon, title, sub));
 
         var meters = new StackPanel { Spacing = 4 };

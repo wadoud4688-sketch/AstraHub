@@ -180,6 +180,19 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 1.58 — Mac : Dolby Vision, Dolby Atmos et mods
+- **Image et son** (Mac) : le menu s'appelle comme sur Windows, avec deux onglets.
+- **Dolby Vision** (Mac) : mêmes profils que sur Windows (Défaut, Film, Shopping, Lecture, FPS) et un profil
+  **Personnalisé** à curseurs (luminosité, contraste, gamma, ombres, température de couleur), appliqué en direct sur
+  tous les écrans par la table de couleurs de macOS. Saturation et HDR restent hors d'atteinte sur Mac.
+- **Dolby Atmos** (Mac) : choix de la sortie audio, qualité (fréquence d'échantillonnage), volume, balance et sourdine,
+  par Core Audio. L'égaliseur et le son spatial du système ne sont pas ouverts aux applications sur macOS ; le son
+  spatial des AirPods se règle dans le Centre de contrôle.
+- **Mods** (Mac), dans Jeux : ajout d'un .zip ou d'un dossier, activation et désactivation par jeu ; chaque fichier
+  d'origine remplacé est gardé et remis. Avertissement si le jeu est une application signée (.app).
+- Super Boost et Latency étaient déjà dans la version Mac (menu Performances et icônes du haut).
+- Le test de démarrage sur Mac vérifie aussi les courbes d'image, la lecture des sorties audio et un essai complet
+  des mods dans un dossier jetable.
 ### Version 1.57 — AstraHub pour Mac
 - **Première version Mac** (macOS 12 ou plus récent, puces Apple et Intel), même style et même menu que sur Windows.
 - **Tableau de bord** : processeur, mémoire (comme le Moniteur d'activité), carte graphique (utilisation lue dans le
