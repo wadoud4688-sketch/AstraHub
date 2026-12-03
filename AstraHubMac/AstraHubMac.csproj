@@ -8,12 +8,17 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>AstraHub</AssemblyName>
     <RootNamespace>AstraHubMac</RootNamespace>
-    <Version>1.0.0</Version>
-    <InformationalVersion>Mac 1.0</InformationalVersion>
+    <Version>1.5.7</Version>
+    <InformationalVersion>1.57</InformationalVersion>
+    <ApplicationIcon></ApplicationIcon>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <SatelliteResourceLanguages>fr</SatelliteResourceLanguages>
     <NoWarn>$(NoWarn);CA1416</NoWarn>
   </PropertyGroup>
+
+  <ItemGroup>
+    <AvaloniaResource Include="Assets\tray.png" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Avalonia" Version="11.3.*" />

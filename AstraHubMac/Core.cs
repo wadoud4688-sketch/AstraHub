@@ -13,7 +13,8 @@ public static class Platform
     public static bool Mac { get; set; } = OperatingSystem.IsMacOS();
     public static bool Windows => OperatingSystem.IsWindows();
     public static string Home => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-    public const string Version = "Mac 1.0";
+    /// <summary>Même numéro que la version Windows (releases GitHub communes).</summary>
+    public static string Version => typeof(Platform).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false).OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion ?? "0";
 }
 
 /// <summary>Données de l'application : ~/Library/Application Support/AstraHub sur Mac.</summary>
@@ -159,4 +160,5 @@ public class AppSettings
     public List<Game> ManualGames { get; set; } = new();
     public List<Emulator> Emulators { get; set; } = new();
     public bool EmulatorsScanned { get; set; }
+    public bool AutoUpdate { get; set; }
 }

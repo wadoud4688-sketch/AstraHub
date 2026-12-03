@@ -50,7 +50,77 @@ jobs:
           $readme = Get-Content README.md -Raw -Encoding utf8
           $m = [regex]::Match($readme, "(?ms)^### Version $([regex]::Escape($env:VERSION)) .*?\r?\n(.*?)(?=^#{1,3} |\z)")
           $notes = if ($m.Success) { $m.Groups[1].Value.Trim() } else { "AstraHub $env:VERSION" }
-          $notes += "`n`n**Setup** : installation classique. **Zip** : AstraHub.exe à lancer directement, sans installation. Windows 10 / 11 64 bits, aucun prérequis."
+          $notes += "`n`n**Windows** : Setup (installation classique) ou Zip (AstraHub.exe à lancer directement). Windows 10 / 11 64 bits, aucun prérequis.`n`n**Mac** : AstraHub-Mac-AppleSilicon (puces M1 à M4) ou AstraHub-Mac-Intel. Ouvrir l'image disque et glisser AstraHub dans Applications. macOS 12 ou plus récent. Premier lancement : si macOS refuse de l'ouvrir, Réglages Système › Confidentialité et sécurité › « Ouvrir quand même » (app non notariée par Apple)."
           [IO.File]::WriteAllText("$PWD/notes.md", $notes)
           gh release create $env:GITHUB_REF_NAME "installer/Output/AstraHub-Setup-$env:VERSION.exe" "AstraHub-$env:VERSION-portable.zip" --title "AstraHub $env:VERSION" --notes-file notes.md --latest
           if ($LASTEXITCODE -ne 0) { throw 'release' }
+
+  mac:
+    # Version Mac : construite et testée sur un vrai Mac (Apple Silicon), puis ajoutée à la même release.
+    needs: release
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Version
+        run: |
+          set -e
+          VERSION="${GITHUB_REF_NAME#v}"
+          grep -q "<InformationalVersion>${VERSION}</InformationalVersion>" AstraHubMac/AstraHubMac.csproj || { echo "AstraHubMac.csproj n'est pas en version $VERSION"; exit 1; }
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+      - name: Applications (Apple Silicon et Intel)
+        run: |
+          set -e
+          mkdir -p AstraHub.iconset
+          for s in 16 32 128 256 512; do
+            sips -z $s $s AstraHubMac/Assets/icon.png --out AstraHub.iconset/icon_${s}x${s}.png >/dev/null
+            sips -z $((s*2)) $((s*2)) AstraHubMac/Assets/icon.png --out AstraHub.iconset/icon_${s}x${s}@2x.png >/dev/null
+          done
+          iconutil -c icns AstraHub.iconset -o AstraHub.icns
+          for arch in arm64 x64; do
+            dotnet publish AstraHubMac/AstraHubMac.csproj -c Release -r osx-$arch --self-contained true -p:DebugType=none -o out/$arch -nologo
+            app="build/$arch/AstraHub.app"
+            mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+            cp -R out/$arch/. "$app/Contents/MacOS/"
+            cp AstraHub.icns "$app/Contents/Resources/AstraHub.icns"
+            cat > "$app/Contents/Info.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>CFBundleName</key><string>AstraHub</string>
+            <key>CFBundleDisplayName</key><string>AstraHub</string>
+            <key>CFBundleIdentifier</key><string>io.github.astrahub</string>
+            <key>CFBundleExecutable</key><string>AstraHub</string>
+            <key>CFBundleIconFile</key><string>AstraHub</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>${VERSION}</string>
+            <key>CFBundleVersion</key><string>${VERSION}</string>
+            <key>LSMinimumSystemVersion</key><string>12.0</string>
+            <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
+            <key>NSHighResolutionCapable</key><true/>
+            <key>NSPrincipalClass</key><string>NSApplication</string>
+          </dict></plist>
+          EOF
+            sed -i '' 's/^          //' "$app/Contents/Info.plist"
+            plutil -lint "$app/Contents/Info.plist"
+            codesign --force --deep --sign - "$app"
+          done
+      - name: Test de démarrage sur macOS
+        run: build/arm64/AstraHub.app/Contents/MacOS/AstraHub --diagnostic
+      - name: Images disque
+        run: |
+          set -e
+          for pair in "arm64 AppleSilicon" "x64 Intel"; do
+            set -- $pair
+            mkdir -p "dmg/$1"
+            cp -R "build/$1/AstraHub.app" "dmg/$1/"
+            ln -s /Applications "dmg/$1/Applications"
+            hdiutil create -volname "AstraHub" -srcfolder "dmg/$1" -ov -format UDZO "AstraHub-Mac-$2-${VERSION}.dmg"
+          done
+      - name: Ajout à la release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" AstraHub-Mac-*.dmg --clobber

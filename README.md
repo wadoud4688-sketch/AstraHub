@@ -180,6 +180,20 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 1.57 — AstraHub pour Mac
+- **Première version Mac** (macOS 12 ou plus récent, puces Apple et Intel), même style et même menu que sur Windows.
+- **Tableau de bord** : processeur, mémoire (comme le Moniteur d'activité), carte graphique (utilisation lue dans le
+  pilote) et disque, en direct ; consommation processeur, carte graphique et moteur neuronal mesurée par macOS à la
+  demande (mot de passe demandé par macOS).
+- **Jeux** : bibliothèque Steam et applications classées « Jeux », lancement en un clic, jaquettes Steam ; journal
+  du temps de jeu.
+- **Performances** : Super Boost Mac (mode Économie d'énergie coupé, mode Haute puissance sur les Mac qui l'ont,
+  Spotlight en pause, mémoire inactive libérée, applications de synchronisation fermées puis rouvertes) ; Latency Mac
+  (accusés TCP immédiats, souris sans accélération, AWDL coupé en option). Tout est remis à la désactivation.
+- **Image** : profils de l'écran (FPS, Film, Lecture, Nuit). **Entretien** : nettoyage (caches, journaux, rapports,
+  Xcode, Corbeille) et Réseau (test, comparatif et choix des DNS). **Paramètres** : mises à jour depuis GitHub.
+- Pas d'équivalent sur Mac, par choix d'Apple : réglages du pilote graphique, égaliseur sonore du système, pilotes.
+  Émulateurs, sauvegardes, mods et mode canapé arrivent dans une prochaine version Mac.
 ### Version 1.56 — corrections
 - Fenêtre de mise à jour : les nouveautés tiennent dans leur cadre et se lisent en entier (retour à la ligne, défilement).
 - Réseau : l'interrupteur des économies d'énergie de la carte ne reste plus grisé après son activation (la page attend
@@ -1099,8 +1113,8 @@ tools/make-icon.ps1                    génération de l'icône
 publish/AstraHub.exe                   exécutable compilé
 ```
 
-## Version Mac (en pause)
+## Version Mac
 
-Le dossier `AstraHubMac/` contient le début d'une version pour macOS (interface Avalonia, compilable depuis
-Windows). Elle n'est **pas terminée** : seuls le socle et la lecture de la bibliothèque Steam sont écrits, rien
-n'est livrable.
+Le dossier `AstraHubMac/` contient AstraHub pour macOS (interface Avalonia). Elle est construite et testée sur un vrai Mac par
+GitHub à chaque version (`AstraHub --diagnostic` lit tous les services sans rien changer), puis publiée en image disque
+(Apple Silicon et Intel) dans la même release que la version Windows.
