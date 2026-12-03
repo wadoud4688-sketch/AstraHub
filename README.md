@@ -180,6 +180,16 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 1.58 — mode canapé sans à-coup au changement de jeu
+- **Plus d'à-coup en passant d'un jeu à l'autre** : le fond flouté du jeu choisi était fabriqué sur le fil d'interface
+  (9 à 14 ms, soit 3 à 5 images perdues en pleine animation sur un écran 280 Hz). Il est maintenant calculé en
+  arrière-plan, directement sur les pixels ; mesuré sur 12 changements de jeu : plus aucune image en retard (pire
+  écart 8 ms, contre 30 ms avant), y compris en défilement rapide bouton tenu.
+- **Mode canapé au repos aussi à la fréquence de l'écran** (balancement de la boîte compris) : l'horloge qui le
+  cadence n'était pas prise en compte par Windows et l'image retombait à 64 images/s entre deux mouvements.
+  Coût mesuré : environ 10 % d'un cœur du processeur tant que le mode canapé est devant, rien pendant une partie.
+- **Notes de mise à jour** : les lignes coupées du README sont recollées dans la release GitHub, la fenêtre de mise
+  à jour ne coupe plus les phrases en plein milieu (y compris depuis une ancienne version d'AstraHub).
 ### Version 1.57 — mode canapé fluide, profils de lancement qui agissent
 - **Mode canapé fluide** : ses animations suivent maintenant la fréquence de l'écran (280 images/s sur un écran
   280 Hz) au lieu des 60 images/s de la fenêtre principale ; mesuré sur 2560×1440 : une image toutes les 3,6 ms, sans

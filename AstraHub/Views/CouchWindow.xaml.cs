@@ -44,8 +44,9 @@ public partial class CouchWindow : Window
     private int _rate = 60;
     private bool _fast;
     private long _lastFrame;
-    /// <summary>Horloge invisible : tant que le mode canapé est devant, l'image est redessinée à la fréquence de l'écran.</summary>
-    private readonly FrameworkElement _beat = new();
+    /// <summary>Horloge invisible (dans la fenêtre : hors de l'arbre visuel, WPF n'en tient pas compte) : tant que le mode canapé
+    /// est devant, l'image est redessinée à la fréquence de l'écran, y compris le balancement de la boîte au repos.</summary>
+    private readonly System.Windows.Shapes.Rectangle _beat = new() { Width = 1, Height = 1, Fill = Brushes.Transparent, IsHitTestVisible = false, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
     private List<Shelf> _shelves = new();
     private readonly Dictionary<string, int> _positions = new();   // dernier jeu regardé de chaque étagère
     private int _shelf;
@@ -72,6 +73,7 @@ public partial class CouchWindow : Window
     public CouchWindow()
     {
         InitializeComponent();
+        Root.Children.Add(_beat);
         SourceInitialized += (_, _) => CoverScreen();
         Loaded += async (_, _) =>
         {
@@ -639,7 +641,7 @@ public partial class CouchWindow : Window
         _ = Task.Delay(220).ContinueWith(_ => Dispatcher.BeginInvoke(() =>
         {
             if (token != _shown || Current != item) return;
-            ShowBackdrop(item);
+            ShowBackdrop(item, token);
             if (item.App != null) return;
             var target = item.Target;
             Task.Run(() => SaveBackup.Versions(target).FirstOrDefault()).ContinueWith(t => Dispatcher.BeginInvoke(() =>
@@ -742,13 +744,19 @@ public partial class CouchWindow : Window
     private bool _backFlip;
     private readonly Dictionary<string, BitmapSource> _blurred = new();
 
-    private void ShowBackdrop(Item item)
+    /// <summary>Fond flouté du jeu choisi. Il est préparé hors du fil d'interface : le fabriquer ici coûtait 9 à 14 ms, soit
+    /// 3 à 5 images perdues en plein défilement sur un écran 280 Hz.</summary>
+    private async void ShowBackdrop(Item item, int token)
     {
         if (!_blurred.TryGetValue(item.Key, out var back))
         {
-            var source = item.Emu?.Cover ?? (item.Game == null || item.Game.CoverIsIcon ? null : CoverArt.Load(item.Game.CoverPath, 220));
-            back = source == null ? null : Blur(source);
+            var emu = item.Emu?.Cover as BitmapSource;
+            if (emu is { IsFrozen: false }) emu = emu.CanFreeze ? (BitmapSource)emu.GetAsFrozen() : null;
+            string? path = item.Emu == null && item.Game is { CoverIsIcon: false } g ? g.CoverPath : null;
+            try { back = await Task.Run(() => (emu ?? CoverArt.Load(path, 220)) is { } source ? Blur(source) : null); }
+            catch (Exception ex) { Log.Error("Mode canapé : fond flouté", ex); back = null; }
             if (back != null) { if (_blurred.Count > 60) _blurred.Clear(); _blurred[item.Key] = back; }
+            if (token != _shown || Instance != this) return;
         }
         var (show, hide) = _backFlip ? (BackA, BackB) : (BackB, BackA);
         _backFlip = !_backFlip;
@@ -757,21 +765,55 @@ public partial class CouchWindow : Window
         hide.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0, TimeSpan.FromMilliseconds(600))));
     }
 
-    /// <summary>Jaquette recadrée en 16:9 et floutée une seule fois, en petit : aucun effet à recalculer en 4K.</summary>
-    private static BitmapSource Blur(ImageSource source)
+    /// <summary>
+    /// Jaquette recadrée en 16:9 et floutée une seule fois, en petit (320×180) : aucun effet à recalculer en grand.
+    /// Calcul direct sur les pixels (trois passes de flou en boîte, proches d'un flou gaussien), possible hors du fil d'interface.
+    /// </summary>
+    private static BitmapSource Blur(BitmapSource source)
     {
-        const int w = 320, h = 180;
-        var fill = new System.Windows.Shapes.Rectangle { Width = w + 80, Height = h + 80, Fill = new ImageBrush(source) { Stretch = Stretch.UniformToFill }, Effect = new BlurEffect { Radius = 26, KernelType = KernelType.Gaussian } };
-        var holder = new Canvas { Width = w, Height = h, ClipToBounds = true };
-        Canvas.SetLeft(fill, -40);
-        Canvas.SetTop(fill, -40);
-        holder.Children.Add(fill);
-        holder.Measure(new Size(w, h));
-        holder.Arrange(new Rect(0, 0, w, h));
-        var bmp = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
-        bmp.Render(holder);
+        const int w = 320, h = 180, margin = 40, r = 8;
+        BitmapSource bgra = source.Format == PixelFormats.Pbgra32 ? source : new FormatConvertedBitmap(source, PixelFormats.Pbgra32, null, 0);   // format natif du rendu WPF : rien à convertir à l'affichage
+        // Remplissage d'une zone un peu plus grande que l'image finale (les bords flous restent pleins), puis recadrage au centre.
+        double scale = Math.Max((w + 2.0 * margin) / bgra.PixelWidth, (h + 2.0 * margin) / bgra.PixelHeight);
+        var scaled = new TransformedBitmap(bgra, new ScaleTransform(scale, scale));
+        int sw = scaled.PixelWidth, sh = scaled.PixelHeight;
+        var px = new byte[sw * sh * 4];
+        scaled.CopyPixels(px, sw * 4, 0);
+        var a = new float[sw * sh * 4];
+        for (int i = 0; i < px.Length; i++) a[i] = px[i];
+        var b = new float[a.Length];
+        for (int pass = 0; pass < 3; pass++)
+        {
+            BoxBlur(a, b, sw, sh, r, true);
+            BoxBlur(b, a, sw, sh, r, false);
+        }
+        int ox = (sw - w) / 2, oy = (sh - h) / 2;
+        var output = new byte[w * h * 4];
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w * 4; x++)
+                output[y * w * 4 + x] = (byte)Math.Clamp(a[((y + oy) * sw + ox) * 4 + x] + 0.5f, 0, 255);
+        var bmp = BitmapSource.Create(w, h, 96, 96, bgra.Format, null, output, w * 4);
         bmp.Freeze();
         return bmp;
+    }
+
+    /// <summary>Moyenne glissante sur 2r+1 pixels, dans un sens (bords prolongés).</summary>
+    private static void BoxBlur(float[] from, float[] to, int width, int height, int r, bool horizontal)
+    {
+        int lines = horizontal ? height : width, length = horizontal ? width : height;
+        float k = 1f / (2 * r + 1);
+        for (int line = 0; line < lines; line++)
+            for (int c = 0; c < 4; c++)
+            {
+                int At(int i) => (horizontal ? line * width + Math.Clamp(i, 0, length - 1) : Math.Clamp(i, 0, length - 1) * width + line) * 4 + c;
+                float sum = 0;
+                for (int i = -r; i <= r; i++) sum += from[At(i)];
+                for (int i = 0; i < length; i++)
+                {
+                    to[At(i)] = sum * k;
+                    sum += from[At(i + r + 1)] - from[At(i - r)];
+                }
+            }
     }
 
     // ───────────── Commandes ─────────────
