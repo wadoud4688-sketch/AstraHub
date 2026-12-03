@@ -58,8 +58,7 @@ public static class CouchBoost
 
 /// <summary>
 /// Vidéos et musiques en cours (Chrome, Edge, Spotify, lecteurs qui se déclarent à Windows) mises en pause à l'ouverture du
-/// mode canapé, puis relancées à sa fermeture — seulement celles qu'AstraHub a lui-même mises en pause. Une vidéo qui tourne
-/// change le rythme auquel Windows compose l'écran : le défilement du mode canapé en perdait des images.
+/// mode canapé, puis relancées à sa fermeture — seulement celles qu'AstraHub a lui-même mises en pause.
 /// Un lecteur qui ne se déclare pas à Windows (certains lecteurs IPTV) n'est pas vu et continue.
 /// </summary>
 public static class MediaPause

@@ -118,6 +118,53 @@ public partial class CouchWindow : Window
     // ───────────── Fenêtre ─────────────
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int ht, uint flags);
 
+    [System.Runtime.InteropServices.ComImport, System.Runtime.InteropServices.Guid("602D4995-B13A-429b-A66E-1935E44F4317"), System.Runtime.InteropServices.InterfaceType(System.Runtime.InteropServices.ComInterfaceType.InterfaceIsIUnknown)]
+    private interface ITaskbarList2
+    {
+        void HrInit(); void AddTab(IntPtr h); void DeleteTab(IntPtr h); void ActivateTab(IntPtr h); void SetActiveAlt(IntPtr h);
+        void MarkFullscreenWindow(IntPtr h, [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)] bool fullscreen);
+    }
+    [System.Runtime.InteropServices.ComImport, System.Runtime.InteropServices.Guid("56FDF344-FD6D-11d0-958A-006097C9A090")]
+    private class TaskbarList { }
+
+    /// <summary>
+    /// Place la fenêtre sur tout l'écran, moins la dernière ligne de pixels, bouchée par une bande d'un pixel de la couleur du
+    /// fond. Une fenêtre qui couvre l'écran exactement (ou le dépasse) est prise par Windows et le pilote graphique pour un jeu
+    /// en plein écran : la cadence de WPF s'y dérègle (mesuré sur un écran 280 Hz : 115 à 140 images en retard toutes les 5 s,
+    /// contre aucune ainsi). La barre des tâches est prévenue que la fenêtre est en plein écran : elle reste cachée.
+    /// </summary>
+    public static Window Cover(Window owner, IntPtr hwnd, System.Drawing.Rectangle bounds)
+    {
+        for (int i = 0; i < 2; i++) SetWindowPos(hwnd, IntPtr.Zero, bounds.X, bounds.Y, bounds.Width, bounds.Height - 1, 0x0004 | 0x0020);
+        // Bande du bas : fenêtre rattachée au mode canapé (passe devant ou derrière avec lui, se ferme avec lui), jamais active.
+        var strip = new Window
+        {
+            WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false, ShowActivated = false, Focusable = false,
+            Background = new SolidColorBrush(Color.FromRgb(0x06, 0x08, 0x0D)), Owner = owner, Width = 1, Height = 1, Left = -32000, Top = -32000,
+        };
+        strip.SourceInitialized += (_, _) =>
+        {
+            var h = new WindowInteropHelper(strip).Handle;
+            SetWindowLong(h, -20, GetWindowLong(h, -20) | 0x08000000 | 0x00000080);   // WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW
+        };
+        strip.Show();
+        SetWindowPos(new WindowInteropHelper(strip).Handle, IntPtr.Zero, bounds.X, bounds.Bottom - 1, bounds.Width, 1, 0x0010 | 0x0020);   // SWP_NOACTIVATE
+        try
+        {
+            var bar = (ITaskbarList2)new TaskbarList();
+            bar.HrInit();
+            bar.MarkFullscreenWindow(hwnd, true);
+        }
+        catch (Exception ex) { Log.Error("Mode canapé : barre des tâches", ex); }
+        return strip;
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern IntPtr GetWindowLongPtr(IntPtr h, int i);
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] private static extern IntPtr SetWindowLongPtr(IntPtr h, int i, IntPtr v);
+    private static int GetWindowLong(IntPtr h, int i) => (int)GetWindowLongPtr(h, i);
+    private static void SetWindowLong(IntPtr h, int i, int v) => SetWindowLongPtr(h, i, v);
+    private Window? _strip;
+
     /// <summary>Tout l'écran qui contient la fenêtre principale (pixels réels, quelle que soit l'échelle de chaque écran).</summary>
     private void CoverScreen()
     {
@@ -127,8 +174,8 @@ public partial class CouchWindow : Window
         var bounds = screen.Bounds;
         _rate = Rate(Screens.CurrentHz(screen.DeviceName));
         Box.MaxRate = _rate;
-        SetWindowPos(new WindowInteropHelper(this).Handle, IntPtr.Zero, bounds.X, bounds.Y, bounds.Width, bounds.Height, 0x0004 | 0x0020);
-        SetWindowPos(new WindowInteropHelper(this).Handle, IntPtr.Zero, bounds.X, bounds.Y, bounds.Width, bounds.Height, 0x0004 | 0x0020);
+        _strip?.Close();
+        _strip = Cover(this, new WindowInteropHelper(this).Handle, bounds);
     }
 
     /// <summary>Fréquence des animations : celle de l'écran (mesuré sur 280 Hz : une image toutes les 3,6 ms, sans à-coup ; la moitié, 140, donne une cadence irrégulière).</summary>
@@ -1279,7 +1326,7 @@ public partial class CouchWindow : Window
     private void OpenCouchSettings()
     {
         var o = App.Settings.Couch;
-        OpenMenu("Fluidité du mode canapé", "Une vidéo qui tourne (YouTube, Netflix…) fait perdre des images au défilement : Windows compose alors l'écran à son rythme.", OpenQuickMenu,
+        OpenMenu("Fluidité du mode canapé", "Vidéos et musiques en pause pendant le mode canapé, priorité processeur et carte graphique tant qu'il est devant.", OpenQuickMenu,
             ("\uE714", "Vidéos en pause à l'ouverture : " + (o.PauseMedia ? "oui" : "non"), () => { o.PauseMedia = !o.PauseMedia; App.SaveSettings(); OpenCouchSettings(); }),
             ("\uE945", "Priorité au mode canapé : " + (o.Priority ? "oui" : "non"), () => { o.Priority = !o.Priority; App.SaveSettings(); CouchBoost.Set(o.Priority && IsActive); OpenCouchSettings(); }),
             ("\uE72B", "Retour", OpenQuickMenu));

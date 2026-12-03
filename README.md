@@ -180,6 +180,15 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 1.62 — mode canapé enfin fluide
+- **Vraie cause des ralentissements trouvée** : une fenêtre qui couvre l'écran pixel pour pixel est prise par Windows et
+  le pilote graphique pour un jeu en plein écran, et le rythme d'affichage d'AstraHub se dérègle. Mesuré sur un écran
+  280 Hz : 115 à 140 images en retard toutes les 5 s, contre 0 avec une fenêtre plus courte d'un seul pixel. Les vidéos
+  n'y étaient pour rien, contrairement à ce qu'annonçait la 1.61 (leur mise en pause reste proposée, désactivable).
+- Le mode canapé fait donc 1 pixel de moins en hauteur ; la dernière ligne est couverte par une fine bande noire, et la
+  barre des tâches reste cachée comme en plein écran. Rien ne change à l'œil.
+- **Jaquettes tassées corrigées** : après un boîtier plus large (PS3, PS4…), la jaquette suivante pouvait s'afficher
+  écrasée sur la gauche, le plastique du boîtier dépassant à droite.
 ### Version 1.61 — mode canapé : les vidéos en pause, la priorité au défilement
 - **Cause des ralentissements trouvée** grâce au mouchard de la 1.60 : une vidéo qui tourne en même temps (YouTube,
   Netflix, lecteur IPTV…) change le rythme auquel Windows compose l'écran. Mesuré : 50 à 100 images en retard toutes

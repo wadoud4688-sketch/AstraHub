@@ -205,6 +205,7 @@ public class TiltCover : FrameworkElement
                 surface.Measure(size);
                 surface.Arrange(new Rect(size));
             }
+            FrameSurfaces();
             UpdateFace();
         }
         return size;
@@ -339,8 +340,30 @@ public class TiltCover : FrameworkElement
     /// jointure sombre au milieu, là où les deux coques se rejoignent.
     /// </summary>
     /// <summary>Surface dessinée (face ou dos) en texture, coordonnées 0–1 absolues pour tous les maillages qui la portent.</summary>
-    private static VisualBrush SurfaceBrush(Visual surface) =>
-        new(surface) { ViewportUnits = BrushMappingMode.Absolute, Viewport = new Rect(0, 0, 1, 1) };
+    /// <remarks>Cadrage fixe sur la surface elle-même (et non sur ce qu'elle contient) : une couche masquée garde l'étendue de
+    /// son dernier affichage, et un boîtier plus large vu juste avant tassait la jaquette suivante sur la gauche.</remarks>
+    private static VisualBrush SurfaceBrush(FrameworkElement surface)
+    {
+        var brush = new VisualBrush(surface) { ViewportUnits = BrushMappingMode.Absolute, Viewport = new Rect(0, 0, 1, 1) };
+        Frame(brush);
+        return brush;
+    }
+
+    private static void Frame(VisualBrush brush)
+    {
+        if (brush.Visual is FrameworkElement { Width: > 0 and var w, Height: > 0 and var h })
+        {
+            brush.ViewboxUnits = BrushMappingMode.Absolute;
+            brush.Viewbox = new Rect(0, 0, w, h);
+        }
+    }
+
+    /// <summary>Recadre les textures de la face et du dos sur la taille de la carte.</summary>
+    private void FrameSurfaces()
+    {
+        foreach (var model in new[] { _front, _back, _caps, _backWrap })
+            if (model?.Material is DiffuseMaterial { Brush: VisualBrush brush }) Frame(brush);
+    }
 
     private const double EdgeFeather = 1.5;
 
