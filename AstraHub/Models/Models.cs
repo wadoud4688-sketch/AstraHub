@@ -273,6 +273,15 @@ public class Emulator : Observable
     public void Refresh() { Raise(nameof(Name)); Raise(nameof(Summary)); Raise(nameof(IconPath)); }
 }
 
+/// <summary>Mode canapé : ce qu'AstraHub fait pour qu'il reste fluide.</summary>
+public class CouchOptions
+{
+    /// <summary>Vidéos et musiques en cours mises en pause à l'ouverture, relancées à la fermeture.</summary>
+    public bool PauseMedia { get; set; } = true;
+    /// <summary>Priorité processeur et carte graphique au mode canapé tant qu'il est devant.</summary>
+    public bool Priority { get; set; } = true;
+}
+
 /// <summary>Bibliothèque des émulateurs : choix automatique de l'émulateur, réglages optimisés, résultats des parties.</summary>
 public class EmuOptions
 {
@@ -359,6 +368,7 @@ public class AppSettings
     /// <summary>Dernière partie de chaque jeu d'émulateur (clé du jeu → émulateur utilisé, date).</summary>
     public Dictionary<string, RomPlay> RomPlays { get; set; } = new();
     public EmuOptions Emu { get; set; } = new();
+    public CouchOptions Couch { get; set; } = new();
     public PictureOptions Picture { get; set; } = new();
     public DysonOptions Dyson { get; set; } = new();
     public PowerOptions Power { get; set; } = new();

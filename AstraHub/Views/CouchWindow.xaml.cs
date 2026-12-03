@@ -85,11 +85,13 @@ public partial class CouchWindow : Window
             Tick();
             BuildShelves();
             PlayIntro();
+            if (App.Settings.Couch.PauseMedia) _ = PauseMedia();
             await LoadEmuAsync();
         };
         Closed += (_, _) =>
         {
             Fast(false);
+            _ = MediaPause.ResumeAsync();
             _input.Stop();
             _clock.Stop();
             App.Launcher.Status -= OnStatus;
@@ -254,12 +256,14 @@ public partial class CouchWindow : Window
             _lastFrame = 0;
             CompositionTarget.Rendering += OnFrame;
             Watch(true);
+            if (App.Settings.Couch.Priority) CouchBoost.Set(true);
             _beat.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0, 1, TimeSpan.FromSeconds(1)) { RepeatBehavior = RepeatBehavior.Forever }));
         }
         else
         {
             CompositionTarget.Rendering -= OnFrame;
             Watch(false);
+            CouchBoost.Set(false);
             _beat.BeginAnimation(OpacityProperty, null);
             if (IsLoaded) _input.Start();
         }
@@ -1252,6 +1256,7 @@ public partial class CouchWindow : Window
                 AudioService.Themes.Select(t => ("\uE767", t.Name + (t.Id == App.Settings.Audio.Active ? "  ✓" : ""), (Action)(() => _ = Run("Son " + t.Name, () => App.Audio.Apply(t.Id))))).ToArray())),
             ("\uE9D9", "Libérer la mémoire", () => _ = Run("Mémoire libérée", () => { App.CleanRam(); return new List<string>(); })),
             ("\uE990", "Réglages des émulateurs", OpenEmuSettings),
+            ("\uE714", "Fluidité du mode canapé", OpenCouchSettings),
             ("\uE7E8", "Quitter ou mettre en veille", OpenExitMenu));
     }
 
@@ -1269,6 +1274,26 @@ public partial class CouchWindow : Window
             Note(report.FirstOrDefault(l => l.StartsWith("✗")) is string bad ? bad[2..] : done + ".");
         }
         catch (Exception ex) { Log.Error("Mode canapé : " + done, ex); Note(ex.Message); }
+    }
+
+    private void OpenCouchSettings()
+    {
+        var o = App.Settings.Couch;
+        OpenMenu("Fluidité du mode canapé", "Une vidéo qui tourne (YouTube, Netflix…) fait perdre des images au défilement : Windows compose alors l'écran à son rythme.", OpenQuickMenu,
+            ("\uE714", "Vidéos en pause à l'ouverture : " + (o.PauseMedia ? "oui" : "non"), () => { o.PauseMedia = !o.PauseMedia; App.SaveSettings(); OpenCouchSettings(); }),
+            ("\uE945", "Priorité au mode canapé : " + (o.Priority ? "oui" : "non"), () => { o.Priority = !o.Priority; App.SaveSettings(); CouchBoost.Set(o.Priority && IsActive); OpenCouchSettings(); }),
+            ("\uE72B", "Retour", OpenQuickMenu));
+    }
+
+    /// <summary>Met en pause ce qui joue (vidéo, musique) : relancé à la fermeture du mode canapé.</summary>
+    private async Task PauseMedia()
+    {
+        try
+        {
+            var names = await MediaPause.PauseAsync();
+            if (names.Count > 0) Note("Lecture en pause (" + string.Join(", ", names) + ") : reprise en quittant le mode canapé.");
+        }
+        catch (Exception ex) { Log.Error("Mode canapé : pause des vidéos", ex); }
     }
 
     private void OpenEmuSettings()

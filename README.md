@@ -180,6 +180,17 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 1.61 — mode canapé : les vidéos en pause, la priorité au défilement
+- **Cause des ralentissements trouvée** grâce au mouchard de la 1.60 : une vidéo qui tourne en même temps (YouTube,
+  Netflix, lecteur IPTV…) change le rythme auquel Windows compose l'écran. Mesuré : 50 à 100 images en retard toutes
+  les 5 s avec une vidéo, 1 à 4 sans.
+- **Vidéos en pause à l'ouverture** : ce qui joue (Chrome, Edge, Spotify, et tout lecteur qui se déclare à Windows) est
+  mis en pause à l'ouverture du mode canapé, puis relancé à sa fermeture — seulement ce qu'AstraHub a mis en pause.
+  Un lecteur qui ne se déclare pas à Windows n'est pas vu et continue : à mettre en pause soi-même.
+- **Priorité au mode canapé** tant qu'il est devant : processeur au-dessus des applications ordinaires, sans économie
+  d'énergie de Windows, et priorité haute sur la carte graphique. Tout est rendu dès qu'une partie passe devant ou que
+  le mode canapé se ferme ; seule la priorité d'AstraHub change, rien n'est écrit dans le système.
+- Les deux se règlent dans le menu rapide du mode canapé (bouton Start) › Fluidité du mode canapé.
 ### Version 1.60 — mode canapé : chasse aux derniers ralentissements
 - **Mouchard d'à-coups** : tant que le mode canapé est devant, AstraHub repère chaque image affichée en retard et note
   dans son journal, toutes les 5 s et seulement s'il y en a eu, combien, la pire, ce qui occupait AstraHub à ce
