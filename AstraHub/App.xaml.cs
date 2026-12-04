@@ -27,7 +27,7 @@ public partial class App : Application
     public static PictureService Picture { get; } = new();
     public static LatencyService Latency { get; } = new();
     public static bool RecoveredBoost { get; private set; }
-    public const string VersionLabel = "1.63";
+    public const string VersionLabel = "1.64";
     /// <summary>Sous le logo de la barre latérale : suit toujours le numéro de version.</summary>
     public const string SidebarVersion = "CENTRE DE JEU · V" + VersionLabel;
 
@@ -218,6 +218,19 @@ public partial class App : Application
         MainWindow = window;
         window.Show();
         try { Tray.Start(); } catch (Exception ex) { Log.Error("Icône de la zone de notification", ex); }
+        try
+        {
+            // Batterie de la manette : alerte une fois quand elle passe sous 15 % (dans le mode canapé, il l'affiche lui-même).
+            PadBattery.WentLow += pad =>
+            {
+                string text = $"{pad.Name} : batterie {pad.Text}. Pensez à la recharger.";
+                Log.Info(text);
+                if (AstraHub.Views.CouchWindow.Instance is { IsActive: true }) return;
+                if (window.IsActive) Toast(text, true); else Tray.Notify("Batterie de la manette", text, error: true);
+            };
+            PadBattery.Start();
+        }
+        catch (Exception ex) { Log.Error("Batterie de la manette", ex); }
         AppIcon.Refresh();   // logo aux couleurs du thème : fenêtre, zone de notification, raccourcis
         try { EmuWatch.Start(); } catch (Exception ex) { Log.Error("Gestion automatique des émulateurs", ex); }
 

@@ -1,5 +1,6 @@
 ﻿using System.Windows;
 using AstraHub.Core;
+using AstraHub.Models;
 using Drawing = System.Drawing;
 using Forms = System.Windows.Forms;
 
@@ -7,12 +8,13 @@ namespace AstraHub.Services;
 
 /// <summary>
 /// Icône d'AstraHub dans la zone de notification : double-clic pour ouvrir, clic droit pour le menu
-/// (ouvrir, Super Boost, Latency, quitter). Fermer la fenêtre la réduit ici au lieu de quitter l'application.
+/// (ouvrir, reprendre le dernier jeu, Super Boost, Latency, quitter). Fermer la fenêtre la réduit ici au lieu de quitter l'application.
 /// </summary>
 public sealed class TrayService : IDisposable
 {
     private Forms.NotifyIcon? _icon;
-    private Forms.ToolStripMenuItem? _boost, _latency;
+    private Forms.ToolStripMenuItem? _boost, _latency, _resume;
+    private Game? _last;
     private bool _hintShown;
 
     public void Start()
@@ -27,13 +29,21 @@ public sealed class TrayService : IDisposable
         };
         var open = new Forms.ToolStripMenuItem("Ouvrir AstraHub") { Font = new Drawing.Font(font, Drawing.FontStyle.Bold) };
         open.Click += (_, _) => App.ShowMain();
+        // Reprendre : relance le dernier jeu PC joué, sans ouvrir AstraHub (profil et réglages du jeu appliqués comme d'habitude).
+        _resume = new Forms.ToolStripMenuItem("Reprendre") { Visible = false };
+        _resume.Click += async (_, _) =>
+        {
+            if (_last is not { } game) return;
+            try { await App.Launcher.LaunchAsync(game); }
+            catch (Exception ex) { Log.Error("Reprendre depuis la zone de notification", ex); Notify(game.Name, "Lancement impossible : " + ex.Message, error: true); }
+        };
         _boost = new Forms.ToolStripMenuItem("Super Boost");
         _boost.Click += async (_, _) => await Toggle("Super Boost", () => App.Boost.IsActive, () => App.Boost.Apply(), () => App.Boost.Restore());
         _latency = new Forms.ToolStripMenuItem("Latency");
         _latency.Click += async (_, _) => await Toggle("Mode Latency", () => App.Latency.IsActive, () => App.Latency.Apply(), () => App.Latency.Restore());
         var quit = new Forms.ToolStripMenuItem("Quitter AstraHub");
         quit.Click += (_, _) => App.Quit();
-        menu.Items.AddRange(new Forms.ToolStripItem[] { open, new Forms.ToolStripSeparator(), _boost, _latency, new Forms.ToolStripSeparator(), quit });
+        menu.Items.AddRange(new Forms.ToolStripItem[] { open, _resume, new Forms.ToolStripSeparator(), _boost, _latency, new Forms.ToolStripSeparator(), quit });
         foreach (Forms.ToolStripItem item in menu.Items) item.ForeColor = menu.ForeColor;
         menu.Opening += (_, _) => Refresh();
 
@@ -66,6 +76,16 @@ public sealed class TrayService : IDisposable
         _latency!.Checked = latency;
         _boost.Text = boost ? "Super Boost (actif)" : "Super Boost";
         _latency.Text = latency ? "Latency (actif)" : "Latency";
+        _last = App.Library.Games.Where(g => !g.Hidden)
+            .Select(g => (Game: g, Last: App.Play.LastPlayed("pc:" + g.Id) ?? default))
+            .Where(x => x.Last != default).OrderByDescending(x => x.Last).Select(x => x.Game).FirstOrDefault();
+        _resume!.Visible = _last != null;
+        if (_last != null)
+        {
+            string name = _last.Name.Replace("&", "&&");
+            _resume.Text = "▶  Reprendre : " + (name.Length > 40 ? name[..39] + "…" : name) + (_last.IsRunning ? " (en cours)" : "");
+            _resume.Enabled = !_last.IsRunning;
+        }
         string text = "AstraHub" + (boost || latency ? " — " + string.Join(" · ", new[] { boost ? "Super Boost" : "", latency ? "Latency" : "" }.Where(s => s.Length > 0)) + " actif" : "");
         _icon.Text = text.Length > 127 ? text[..127] : text;
     }

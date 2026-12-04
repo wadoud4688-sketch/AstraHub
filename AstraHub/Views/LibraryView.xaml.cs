@@ -113,6 +113,11 @@ public partial class LibraryView : UserControl
         UpdateCount();
     }
 
+    private void News_Click(object sender, RoutedEventArgs e)
+    {
+        if (GameOf(sender) is { HasNews: true } g) NewsWindow.Show(g);
+    }
+
     private void Mods_Click(object sender, RoutedEventArgs e)
     {
         if (GameOf(sender) is Game g) App.Shell?.Navigate("mods", g);

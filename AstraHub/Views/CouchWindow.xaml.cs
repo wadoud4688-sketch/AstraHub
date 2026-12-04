@@ -95,6 +95,8 @@ public partial class CouchWindow : Window
             _input.Stop();
             _clock.Stop();
             App.Launcher.Status -= OnStatus;
+            PadBattery.Changed -= ShowPadPower;
+            PadBattery.WentLow -= OnPadLow;
             App.Launcher.GameStarted -= OnGameStarted;
             App.Launcher.Finished -= OnGameFinished;
             if (Instance == this) Instance = null;
@@ -106,6 +108,9 @@ public partial class CouchWindow : Window
         _pad.Pressed += p => { _padUsed = true; OnPad(p); };
         _pad.KindChanged += () => { PadIcon.Opacity = _pad.Kind.Length > 0 ? 0.95 : 0.35; ShowLegend(); };
         PadIcon.ToolTip = "Manette";
+        PadBattery.Changed += ShowPadPower;
+        PadBattery.WentLow += OnPadLow;
+        ShowPadPower();
         App.Launcher.Status += OnStatus;
         App.Launcher.GameStarted += OnGameStarted;
         App.Launcher.Finished += OnGameFinished;
@@ -880,7 +885,57 @@ public partial class CouchWindow : Window
             {
                 if (token == _shown && t.Status == TaskStatus.RanToCompletion && t.Result is { } v) AddFact("\uE74E", "Sauvegardé " + SaveBackup.Ago(v.Created));
             }));
+            if (item.Game is { HasNews: true } steam) ShowLastPatch(steam, token);
         }));
+    }
+
+    /// <summary>Dernière mise à jour annoncée sur Steam (après un arrêt de 0,6 s sur le jeu ; gardée 30 min).</summary>
+    private async void ShowLastPatch(Game game, int token)
+    {
+        try
+        {
+            var news = SteamNews.Cached(game.SteamAppId);
+            if (news == null)
+            {
+                await Task.Delay(400);
+                if (token != _shown) return;
+                news = await SteamNews.GetAsync(game.SteamAppId);
+            }
+            if (token == _shown && news.FirstOrDefault(n => n.Patch) is { } patch && (DateTime.Now - patch.Date).TotalDays < 60)
+                AddFact("\uE895", "Mis à jour " + patch.When);
+        }
+        catch { }   // hors ligne : rien d'affiché
+    }
+
+    /// <summary>Actualités d'un jeu Steam dans le menu : la liste, puis une annonce en entier.</summary>
+    private async Task OpenNews(Item item, Game game)
+    {
+        void Back() => OpenGameMenu();
+        OpenMenu("Actualités", "Lecture des annonces sur Steam…", Back, ("\uE72B", "Retour", Back));
+        List<NewsItem> news;
+        try { news = await SteamNews.GetAsync(game.SteamAppId, 6); }
+        catch (Exception ex)
+        {
+            Log.Error("Actualités Steam : " + game.Name, ex);
+            if (MenuTitle.Text == "Actualités") OpenMenu("Actualités", "Steam ne répond pas pour l'instant (connexion ?).", Back, ("\uE72B", "Retour", Back));
+            return;
+        }
+        if (MenuLayer.Visibility != Visibility.Visible || MenuTitle.Text != "Actualités" || Current != item) return;
+        void List() => OpenMenu("Actualités", news.Count == 0 ? "Aucune annonce officielle des développeurs sur Steam." : game.Name + " — annonces officielles sur Steam", Back,
+            news.Take(6).Select(n => (n.Patch ? "\uE895" : "\uE8A5", $"{n.Title}\n{(n.Patch ? "Mise à jour · " : "")}{n.When}", (Action)(() => Detail(n))))
+                .Append(("\uE72B", "Retour", (Action)Back)).ToArray());
+        void Detail(NewsItem n) => OpenMenu(n.Title, (n.Patch ? "Mise à jour · " : "") + n.When + (n.Text.Length > 0 ? "\n\n" + (n.Text.Length > 520 ? n.Text[..520].TrimEnd() + "…" : n.Text) : ""), List,
+            ("\uE8A7", "Lire en entier dans Steam", () => { CloseMenu(); OpenInSteam(n.Url); }),
+            ("\uE72B", "Retour aux actualités", List));
+        List();
+    }
+
+    /// <summary>Ouvre une page dans le navigateur de Steam (utilisable à la manette, Big Picture compris).</summary>
+    private void OpenInSteam(string url)
+    {
+        if (!url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return;
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("steam://openurl/" + url) { UseShellExecute = true }); }
+        catch (Exception ex) { Log.Error("Ouverture d'une actualité dans Steam", ex); Note("Steam n'a pas pu ouvrir la page."); }
     }
 
     /// <summary>Couleur d'ambiance : celle de la console, ou celle du thème pour un jeu PC.</summary>
@@ -1262,6 +1317,7 @@ public partial class CouchWindow : Window
             }));
         }
         if (item.Game is { } pcGame && GameProfiles.Allowed(pcGame)) items.Add((GameProfiles.Icon(pcGame.Settings.Profile), "Profil : " + GameProfiles.Name(pcGame.Settings.Profile), () => OpenProfileMenu(item, pcGame)));
+        if (item.Game is { HasNews: true } news) items.Add(("\uE8A5", "Actualités du jeu", () => _ = OpenNews(item, news)));
         items.Add(("\uE74E", "Sauvegarder maintenant", () => { CloseMenu(); _ = BackupAsync(item); }));
         items.Add(("\uE81C", "Remettre une sauvegarde", () => OpenVersions(item)));
         items.Add(("\uE8BB", "Fermer ce menu", CloseMenu));
@@ -1479,6 +1535,19 @@ public partial class CouchWindow : Window
     });
 
     private void Play_Click(object sender, RoutedEventArgs e) => _ = PlayAsync(null);
+
+    /// <summary>Batterie de la manette à côté de son icône : pourcentage (ou niveau), en rouge quand elle est faible.</summary>
+    private void ShowPadPower()
+    {
+        var pad = PadBattery.Current;
+        PadPower.Visibility = pad == null || pad.Wired ? Visibility.Collapsed : Visibility.Visible;
+        if (pad == null) return;
+        PadPower.Text = (pad.Charging ? "⚡ " : "") + pad.Text;
+        PadPower.Foreground = pad.Low ? (Brush)FindResource("Bad") : new SolidColorBrush(Color.FromArgb(0xD0, 0xFF, 0xFF, 0xFF));
+        PadIcon.ToolTip = pad.Describe();
+    }
+
+    private void OnPadLow(PadPower pad) { if (IsActive) Note($"{pad.Name} : batterie {pad.Text}. Pensez à la recharger."); }
 
     private void Note(string message)
     {

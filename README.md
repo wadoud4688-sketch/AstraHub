@@ -180,6 +180,18 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 1.64 — batterie de la manette, actualités des jeux, reprendre en un clic
+- **Batterie de la manette** : une tuile apparaît en haut à droite dès qu'une manette est connectée, la pile se
+  remplit selon la charge et passe au rouge sous 15 %. Dans le mode canapé, le pourcentage s'affiche à côté de l'icône
+  de la manette. Sous 15 %, une alerte (dans AstraHub, en notification Windows si un jeu est devant, ou dans le mode
+  canapé). Manette Xbox en Bluetooth : le même pourcentage que les Paramètres de Windows ; avec l'adaptateur sans fil
+  ou d'autres manettes, ce que Windows en donne. Une manette qui ne donne rien à Windows n'affiche rien.
+- **Actualités des jeux Steam** : nouvelle icône sur les jeux Steam de la bibliothèque (au survol) avec les annonces
+  officielles des développeurs (mises à jour signalées), et « Actualités du jeu » dans le menu du jeu du mode canapé
+  (bouton Y), lisibles à la manette et ouvrables dans Steam. La fiche du jeu indique « Mis à jour il y a … » après un
+  patch récent. Seul le numéro du jeu est envoyé à Steam ; les annonces sont le plus souvent en anglais.
+- **Reprendre** : clic droit sur l'icône AstraHub près de l'horloge › « Reprendre : dernier jeu », qui le relance sans
+  ouvrir AstraHub (profil et réglages du jeu appliqués). Le mode canapé s'ouvre toujours sur l'étagère « Reprendre ».
 ### Version 1.63 — icônes du haut aux couleurs du thème
 - Les cinq icônes carrées en haut à droite (réglages, thèmes, mode canapé, Super Boost, Latency) prennent le dégradé
   du thème choisi, comme l'icône d'AstraHub : elles étaient presque noires et se lisaient mal.

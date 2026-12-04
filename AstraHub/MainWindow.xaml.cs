@@ -40,6 +40,8 @@ public partial class MainWindow : Window
         Deactivated += (_, _) => { App.UpdateMonitoring(); UpdateModeBars(); };
         IsVisibleChanged += (_, _) => { UpdateModeBars(); if (IsVisible) UpdatePrompt.ShowPending(); };
         IsVisibleChanged += (_, _) => App.UpdateMonitoring();
+        PadBattery.Changed += ShowPadBattery;
+        ShowPadBattery();
         StateChanged += (_, _) =>
         {
             App.UpdateMonitoring();
@@ -181,6 +183,19 @@ public partial class MainWindow : Window
 
     // ───────────── Barres d'état des modes ─────────────
     private bool _boostOn, _latencyOn, _boostMoving, _latencyMoving;
+
+    /// <summary>Tuile de la batterie de la manette : niveau dessiné dans la pile, rouge quand elle est faible.</summary>
+    private void ShowPadBattery()
+    {
+        var pad = PadBattery.Current;
+        PadBatteryIcon.Visibility = pad == null ? Visibility.Collapsed : Visibility.Visible;
+        if (pad == null) return;
+        PadBatteryFill.Width = Math.Max(1.5, 14.5 * pad.Fill);
+        if (pad.Low) PadBatteryTile.Fill = (Brush)FindResource("Bad");
+        else PadBatteryTile.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "AccentGradient");
+        PadBatteryIcon.ToolTip = pad.Describe() + (pad.Low ? "\nPensez à la recharger." : "");
+        System.Windows.Automation.AutomationProperties.SetHelpText(PadBatteryIcon, pad.Describe());
+    }
 
     /// <summary>
     /// Deux icônes, une par mode, chacune avec son animation : Super Boost (éclair aux couleurs du thème, une charge de

@@ -365,6 +365,16 @@
                             </Canvas>
                         </Grid>
                     </Button>
+                    <!-- Batterie de la manette : visible seulement avec une manette qui donne son niveau à Windows ; rouge quand elle est faible -->
+                    <Grid x:Name="PadBatteryIcon" Width="30" Height="30" Margin="0,0,10,0" Visibility="Collapsed" Background="Transparent" AutomationProperties.Name="Batterie de la manette">
+                        <Path x:Name="PadBatteryTile" Fill="{DynamicResource AccentGradient}" Stretch="Uniform" Data="F0 M30,0 H70 A30,30 0 0 1 100,30 V70 A30,30 0 0 1 70,100 H30 A30,30 0 0 1 0,70 V30 A30,30 0 0 1 30,0 Z"/>
+                        <Canvas Width="30" Height="30" IsHitTestVisible="False">
+                            <Border Canvas.Left="3.5" Canvas.Top="9" Width="20.5" Height="12" CornerRadius="2.6" BorderThickness="2" BorderBrush="{DynamicResource Bg0}"/>
+                            <Border Canvas.Left="24.5" Canvas.Top="12.4" Width="2.2" Height="5.2" CornerRadius="0,1.2,1.2,0" Background="{DynamicResource Bg0}"/>
+                            <Border x:Name="PadBatteryFill" Canvas.Left="6.5" Canvas.Top="12" Width="14.5" Height="6" CornerRadius="1" Background="{DynamicResource Bg0}"/>
+                        </Canvas>
+                        <Border CornerRadius="9" BorderThickness="1" BorderBrush="{DynamicResource Stroke}" Background="{x:Null}"/>
+                    </Grid>
                     <!-- Raccourcis carrés (pas des onglets) : les prochains s'ajoutent ici -->
                         <Popup x:Name="ThemePopup" PlacementTarget="{Binding ElementName=ThemeButton}" Placement="Bottom" VerticalOffset="2" HorizontalOffset="-12"
                                StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade">

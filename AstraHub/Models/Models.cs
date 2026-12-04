@@ -67,6 +67,8 @@ public class Game : Observable
     [JsonIgnore] public string RomPath { get; set; } = "";
 
     [JsonIgnore] public bool IsRunning { get => _isRunning; set { if (Set(ref _isRunning, value)) Raise(nameof(StatusText)); } }
+    /// <summary>Jeu Steam dont les actualités peuvent être lues.</summary>
+    [JsonIgnore] public bool HasNews => Source == GameSource.Steam && SteamAppId.Length > 0;
     [JsonIgnore] public string SourceLabel => Source switch { GameSource.Steam => "STEAM", GameSource.Dossier => "DOSSIER", _ => "MANUEL" };
     [JsonIgnore] public bool HasProfiles => Services.GameProfiles.Allowed(this);
     [JsonIgnore] public string ProfileText => Settings.Profile == LaunchProfile.None ? "Profil" : Services.GameProfiles.Name(Settings.Profile);
