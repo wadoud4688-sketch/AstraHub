@@ -60,7 +60,8 @@
                     <Border x:Name="GlyphRB" Margin="10,0,0,0" VerticalAlignment="Center"/>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,54,96,0">
-                    <TextBlock x:Name="PadIcon" Text="&#xE7FC;" FontFamily="{StaticResource IconFont}" FontSize="28" VerticalAlignment="Center" Margin="0,0,26,0" Opacity="0.35"/>
+                    <!-- Manette-jauge : liquide selon la batterie, éclair et bulles en charge ; toujours là, estompée sans manette -->
+                    <c:PadGauge x:Name="PadIcon" VerticalAlignment="Center" Margin="0,0,26,0" Opacity="0.35"/>
                     <!-- Batterie de la manette (quand Windows la donne) -->
                     <TextBlock x:Name="PadPower" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center" Margin="-16,0,28,0" Visibility="Collapsed"/>
                     <TextBlock x:Name="Clock" FontSize="38" FontWeight="SemiBold" FontFamily="Segoe UI Variable Display, Segoe UI"/>

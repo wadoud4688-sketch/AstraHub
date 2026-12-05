@@ -180,6 +180,12 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 1.65 — la manette du mode canapé devient une jauge de batterie
+- **Manette-jauge** : dans le mode canapé, l'icône de la manette se remplit d'un liquide vert qui ondule selon la
+  batterie (rouge sous 15 %). En charge, un petit éclair apparaît, le liquide bout (bulles) et monte au fil de la
+  charge. L'icône reste toujours affichée : estompée et vide sans manette, pleine dès qu'une manette est connectée ;
+  contour seul si Windows ne donne pas la batterie. L'animation ne tourne que quand le mode canapé est devant.
+- Hors du mode canapé, la tuile batterie du haut n'apparaît toujours que lorsqu'une manette est détectée.
 ### Version 1.64 — batterie de la manette, actualités des jeux, reprendre en un clic
 - **Batterie de la manette** : une tuile apparaît en haut à droite dès qu'une manette est connectée, la pile se
   remplit selon la charge et passe au rouge sous 15 %. Dans le mode canapé, le pourcentage s'affiche à côté de l'icône

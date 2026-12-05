@@ -106,7 +106,8 @@ public partial class CouchWindow : Window
         Activated += (_, _) => { if (IsLoaded) Fast(true); App.UpdateMonitoring(); if (_launching && _started) EndLaunch(); };
         Deactivated += (_, _) => { if (IsLoaded) Fast(false); App.UpdateMonitoring(); Mouse.OverrideCursor = null; };
         _pad.Pressed += p => { _padUsed = true; OnPad(p); };
-        _pad.KindChanged += () => { PadIcon.Opacity = _pad.Kind.Length > 0 ? 0.95 : 0.35; ShowLegend(); };
+        // Manette-jauge toujours affichée : estompée sans manette, pleine quand une manette est connectée.
+        _pad.KindChanged += () => { PadIcon.Opacity = _pad.Kind.Length > 0 ? 1 : 0.35; ShowLegend(); };
         PadIcon.ToolTip = "Manette";
         PadBattery.Changed += ShowPadPower;
         PadBattery.WentLow += OnPadLow;
@@ -335,6 +336,7 @@ public partial class CouchWindow : Window
         if (_lastFrame != 0) Gap(dt * 1000);
         _lastFrame = now;
         _pad.Poll(IsActive);
+        if (PadIcon.IsVisible) PadIcon.Tick(dt);
         if (!IsActive || MenuLayer.Visibility == Visibility.Visible) return;
         // Vitesse réglée sur le temps écoulé : la boîte tourne aussi vite à 60 qu'à 280 images par seconde.
         double f = Math.Min(dt * 60, 4);
@@ -1540,8 +1542,9 @@ public partial class CouchWindow : Window
     private void ShowPadPower()
     {
         var pad = PadBattery.Current;
+        PadIcon.Show(pad);
         PadPower.Visibility = pad == null || pad.Wired ? Visibility.Collapsed : Visibility.Visible;
-        if (pad == null) return;
+        if (pad == null) { PadIcon.ToolTip = "Manette"; return; }
         PadPower.Text = (pad.Charging ? "⚡ " : "") + pad.Text;
         PadPower.Foreground = pad.Low ? (Brush)FindResource("Bad") : new SolidColorBrush(Color.FromArgb(0xD0, 0xFF, 0xFF, 0xFF));
         PadIcon.ToolTip = pad.Describe();

@@ -27,7 +27,7 @@ public partial class App : Application
     public static PictureService Picture { get; } = new();
     public static LatencyService Latency { get; } = new();
     public static bool RecoveredBoost { get; private set; }
-    public const string VersionLabel = "1.64";
+    public const string VersionLabel = "1.65";
     /// <summary>Sous le logo de la barre latérale : suit toujours le numéro de version.</summary>
     public const string SidebarVersion = "CENTRE DE JEU · V" + VersionLabel;
 
