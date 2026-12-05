@@ -180,6 +180,13 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 1.70 — un mode canapé plus vivant
+- **Écran de veille** : après quelques minutes sans rien toucher, les grandes images de vos jeux défilent lentement, avec l'heure et la date. Un bouton, une touche ou la souris ramène où vous étiez.
+- **Lancement en grand** : l'image du jeu remplit l'écran et se resserre doucement, puis son logo Steam (ou sa jaquette) apparaît avant que le jeu prenne l'écran.
+- **Les couleurs du jeu** : boutons, soulignement, menu et lueur du fond prennent les couleurs de la jaquette du jeu choisi. Dans la bibliothèque, un halo de la même couleur apparaît au survol d'une carte.
+- **Sons de l'interface** : de petits sons fabriqués par AstraHub lui-même (aucun fichier, aucun outil extérieur), au volume de Windows.
+- Menu « Réglages du mode canapé » : délai de l'écran de veille (3, 5, 10 min ou jamais), sons et couleurs du jeu activables ou non.
+
 ### Version 1.69 — un mode canapé plus épuré
 - **Une seule rangée d'étagères** à côté du logo, parcourue avec LB / RB : Reprendre, Jeux PC, Steam, puis une étagère par console, puis Émulateurs. Plus de bascule Jeux PC / Émulateurs (LT / RT).
 - **La grande image du jeu en fond** : pour un jeu Steam, celle de sa page dans la bibliothèque Steam, lue dans le cache local de Steam (rien n'est téléchargé) ; sinon la jaquette floutée, comme avant. La boîte 3D et le bandeau de jaquettes restent.

@@ -55,6 +55,11 @@ public partial class CouchWindow : Window
     private List<EmuGame> _emu = new();
     /// <summary>Détails du jeu choisi (sauvegarde, mise à jour, émulateur choisi…), montrés dans son menu (Y) plutôt qu'à l'écran.</summary>
     private readonly List<string> _details = new();
+    /// <summary>Couleurs d'accent du mode canapé : celles du thème, ou celles de la jaquette du jeu choisi.</summary>
+    private (Color, Color) _accent;
+    private readonly Dictionary<string, (Color, Color)?> _tints = new();
+    /// <summary>Dernière action (manette, clavier, souris), pour l'écran de veille.</summary>
+    private long _lastInput = Environment.TickCount64;
     private bool _emuLoaded, _sheet;
     private Item? Current => _shelf < _shelves.Count && _index < _shelves[_shelf].Items.Count ? _shelves[_shelf].Items[_index] : null;
     private bool _launching, _padUsed;
@@ -73,6 +78,7 @@ public partial class CouchWindow : Window
     public CouchWindow()
     {
         InitializeComponent();
+        SetAccent(ThemeAccent());
         Root.Children.Add(_beat);
         SourceInitialized += (_, _) => CoverScreen();
         Loaded += async (_, _) =>
@@ -85,6 +91,7 @@ public partial class CouchWindow : Window
             Tick();
             BuildShelves();
             PlayIntro();
+            UiSounds.Warm();
             if (App.Settings.Couch.PauseMedia) _ = PauseMedia();
             await LoadEmuAsync();
         };
@@ -104,7 +111,7 @@ public partial class CouchWindow : Window
             App.UpdateMonitoring();
         };
         Activated += (_, _) => { if (IsLoaded) Fast(true); App.UpdateMonitoring(); if (_launching && _started) EndLaunch(); };
-        Deactivated += (_, _) => { if (IsLoaded) Fast(false); App.UpdateMonitoring(); Mouse.OverrideCursor = null; };
+        Deactivated += (_, _) => { StopSaver(); if (IsLoaded) Fast(false); App.UpdateMonitoring(); Mouse.OverrideCursor = null; };
         _pad.Pressed += p => { _padUsed = true; OnPad(p); };
         // Manette-jauge toujours affichée : estompée sans manette, pleine quand une manette est connectée.
         _pad.KindChanged += () => { PadIcon.Opacity = _pad.Kind.Length > 0 ? 1 : 0.35; ShowLegend(); };
@@ -116,8 +123,9 @@ public partial class CouchWindow : Window
         App.Launcher.GameStarted += OnGameStarted;
         App.Launcher.Finished += OnGameFinished;
         PreviewKeyDown += OnKey;
-        MouseWheel += (_, e) => { if (MenuLayer.Visibility != Visibility.Visible) Move(e.Delta < 0 ? 1 : -1); };
-        MouseMove += (_, e) => { var p = e.GetPosition(this); if ((p - _mouse).Length > 4) { _mouse = p; _mouseIdle = 0; Mouse.OverrideCursor = null; } };
+        MouseWheel += (_, e) => { if (Woke()) return; if (MenuLayer.Visibility != Visibility.Visible) Move(e.Delta < 0 ? 1 : -1); };
+        MouseMove += (_, e) => { var p = e.GetPosition(this); if ((p - _mouse).Length > 4) { _mouse = p; _mouseIdle = 0; Mouse.OverrideCursor = null; Woke(); } };
+        PreviewMouseDown += (_, e) => { if (Woke()) e.Handled = true; };
         ShowLegend();
     }
 
@@ -291,7 +299,11 @@ public partial class CouchWindow : Window
     private void Tick()
     {
         Clock.Text = DateTime.Now.ToString("HH:mm");
+        if (_saverClock != null) _saverClock.Text = Clock.Text;
         Report();
+        int idle = App.Settings.Couch.SaverMinutes;
+        if (idle > 0 && _saver == null && IsActive && !_launching && _intro == null && !_sheet && MenuLayer.Visibility != Visibility.Visible
+            && Environment.TickCount64 - _lastInput > idle * 60_000L) StartSaver();
         if (IsActive && ++_mouseIdle >= 1) Mouse.OverrideCursor = Cursors.None;
     }
 
@@ -678,6 +690,7 @@ public partial class CouchWindow : Window
     private async void OpenSheet(Item item)
     {
         if (item.Emu is not { } emu) return;
+        UiSounds.Play(UiSounds.Kind.Select);
         _sheet = true;
         Info.Visibility = Visibility.Collapsed;
         TabRow.Opacity = Strip.Opacity = Position.Opacity = 0;
@@ -711,6 +724,7 @@ public partial class CouchWindow : Window
     private void CloseSheet()
     {
         if (!_sheet) return;
+        UiSounds.Play(UiSounds.Kind.Back);
         _sheet = false;
         Sheet.Visibility = Visibility.Collapsed;
         Info.Visibility = Visibility.Visible;
@@ -727,6 +741,7 @@ public partial class CouchWindow : Window
         if (_shelves.Count == 0) return;
         shelf = (shelf + _shelves.Count) % _shelves.Count;
         if (shelf == _shelf) return;
+        UiSounds.Play(UiSounds.Kind.Shelf);
         GoTo(shelf, _positions.GetValueOrDefault(_shelves[shelf].Name), true);
     }
 
@@ -734,7 +749,7 @@ public partial class CouchWindow : Window
     {
         if (_launching || _sheet || _shelves.Count == 0) return;
         int target = Math.Clamp(_index + delta, 0, _shelves[_shelf].Items.Count - 1);
-        if (target != _index) GoTo(_shelf, target, false);
+        if (target != _index) { UiSounds.Play(UiSounds.Kind.Move); GoTo(_shelf, target, false); }
     }
 
     // ───────────── Bandeau ─────────────
@@ -803,7 +818,6 @@ public partial class CouchWindow : Window
         int token = ++_shown;
         Where.Text = (item.Emu?.Console.Name ?? (item.App != null ? item.App.Platform : item.Game!.Source == GameSource.Steam ? "Steam" : "PC")).ToUpper();
         Dot.Fill = item.Emu?.AccentBrush ?? (Brush)FindResource("Accent");
-        Tint(((SolidColorBrush)Dot.Fill).Color);
         GameTitle.Text = item.Name;
         GameTitle.FontSize = item.Name.Length > 34 ? 58 : 74;
         GameTitle.LineHeight = item.Name.Length > 34 ? 67 : 84;
@@ -839,6 +853,7 @@ public partial class CouchWindow : Window
         {
             if (token != _shown || Current != item) return;
             ShowBackdrop(item, token);
+            ShowColors(item, token);
             if (item.App != null) return;
             var target = item.Target;
             Task.Run(() => SaveBackup.Versions(target).FirstOrDefault()).ContinueWith(t => Dispatcher.BeginInvoke(() =>
@@ -898,7 +913,224 @@ public partial class CouchWindow : Window
         catch (Exception ex) { Log.Error("Ouverture d'une actualité dans Steam", ex); Note("Steam n'a pas pu ouvrir la page."); }
     }
 
-    /// <summary>Couleur d'ambiance : celle de la console, ou celle du thème pour un jeu PC.</summary>
+    // ───────────── Couleurs du jeu ─────────────
+
+    /// <summary>Les deux couleurs d'accent du thème choisi dans AstraHub.</summary>
+    private static (Color A, Color B) ThemeAccent()
+    {
+        if (Application.Current?.TryFindResource("AccentGradient") is GradientBrush { GradientStops.Count: >= 2 } g)
+            return (g.GradientStops[0].Color, g.GradientStops[g.GradientStops.Count - 1].Color);
+        return (Color.FromRgb(0x7C, 0x5C, 0xFF), Color.FromRgb(0x22, 0xD3, 0xEE));
+    }
+
+    /// <summary>L'accent du mode canapé prend les couleurs de la jaquette du jeu choisi (calculées hors du fil d'interface),
+    /// sinon celles du thème ; la lueur du fond suit.</summary>
+    private async void ShowColors(Item item, int token)
+    {
+        (Color, Color)? tint = null;
+        if (App.Settings.Couch.GameColors && item.App == null)
+        {
+            if (!_tints.TryGetValue(item.Key, out tint))
+            {
+                var emu = item.Emu?.Cover as BitmapSource;
+                if (emu is { IsFrozen: false }) emu = emu.CanFreeze ? (BitmapSource)emu.GetAsFrozen() : null;
+                string? path = item.Emu == null && item.Game is { CoverIsIcon: false } g ? g.CoverPath : null;
+                try { tint = await Task.Run(() => emu != null ? CoverArt.TintOf(emu) : CoverArt.TintOf(path)); }
+                catch (Exception ex) { Log.Error("Mode canapé : couleurs du jeu", ex); tint = null; }
+                if (_tints.Count > 300) _tints.Clear();
+                _tints[item.Key] = tint;
+            }
+            if (token != _shown || Instance != this) return;
+        }
+        var (a, b) = tint ?? ThemeAccent();
+        if (tint != null && item.Emu == null) Dot.Fill = new SolidColorBrush(a);
+        Tint(tint != null ? a : ((SolidColorBrush)Dot.Fill).Color);
+        SetAccent((a, b));
+    }
+
+    /// <summary>Remplace l'accent de la fenêtre (boutons, soulignement, sélection du menu) : un pinceau figé, partagé sans risque.</summary>
+    private void SetAccent((Color A, Color B) c)
+    {
+        if (_accent == c && Resources.Contains("AccentGradient")) return;
+        _accent = c;
+        var brush = new LinearGradientBrush(c.A, c.B, new Point(0, 0), new Point(1, 1));
+        brush.Freeze();
+        Resources["AccentGradient"] = brush;
+    }
+
+    // ───────────── Lancement ─────────────
+
+    private int _launchArt;
+
+    /// <summary>Jaquette nette d'un jeu (hors du fil d'interface), ou null.</summary>
+    private static async Task<BitmapSource?> CoverOf(Item item)
+    {
+        var emu = item.Emu?.Cover as BitmapSource;
+        if (emu != null) return emu.IsFrozen ? emu : emu.CanFreeze ? (BitmapSource)emu.GetAsFrozen() : null;
+        if (item.Game is not { CoverIsIcon: false } g || g.CoverPath.Length == 0) return null;
+        string path = g.CoverPath;
+        try { return await Task.Run(() => CoverArt.Load(path, 900)); }
+        catch (Exception ex) { Log.Error("Mode canapé : jaquette", ex); return null; }
+    }
+
+    private static async Task<BitmapSource?> LogoOf(Item item)
+    {
+        if (item.Game is not { Source: GameSource.Steam, SteamAppId.Length: > 0 } steam) return null;
+        string app = steam.SteamAppId;
+        try { return await Task.Run(() => SteamArt(app, "logo.png", 330)); }
+        catch (Exception ex) { Log.Error("Mode canapé : logo Steam", ex); return null; }
+    }
+
+    /// <summary>Écran de lancement : la grande image du jeu qui se resserre lentement, son logo (ou sa jaquette) qui apparaît.</summary>
+    private async void ShowLaunchArt(Item item)
+    {
+        int token = ++_launchArt;
+        LaunchBack.Source = LaunchCover.Source = LaunchLogo.Source = null;
+        LaunchBack.Opacity = LaunchCover.Opacity = LaunchLogo.Opacity = 0;
+        LaunchText.Visibility = Visibility.Visible;
+        var (back, sharp) = await Backdrop(item);
+        var logo = await LogoOf(item);
+        var cover = !sharp && logo == null ? await CoverOf(item) : null;
+        if (token != _launchArt || !_launching) return;
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        if (back != null)
+        {
+            LaunchBack.Source = back;
+            LaunchBack.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0, sharp ? 0.85 : 0.9, TimeSpan.FromMilliseconds(900))));
+            var zoom = F(new DoubleAnimation(1.14, 1, TimeSpan.FromSeconds(2.4)) { EasingFunction = ease });
+            LaunchZoom.BeginAnimation(ScaleTransform.ScaleXProperty, zoom);
+            LaunchZoom.BeginAnimation(ScaleTransform.ScaleYProperty, zoom);
+        }
+        var (show, scale) = logo != null ? (LaunchLogo, LaunchLogoZoom) : cover != null ? (LaunchCover, LaunchCoverZoom) : (null, null);
+        if (show == null || scale == null) return;
+        show.Source = logo ?? cover;
+        if (logo != null) LaunchText.Visibility = Visibility.Collapsed;   // le logo dit déjà le nom du jeu
+        show.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(650)) { BeginTime = TimeSpan.FromMilliseconds(180) }));
+        var pop = F(new DoubleAnimation(0.86, 1, TimeSpan.FromMilliseconds(950)) { EasingFunction = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.35 }, BeginTime = TimeSpan.FromMilliseconds(180) });
+        scale.BeginAnimation(ScaleTransform.ScaleXProperty, pop);
+        scale.BeginAnimation(ScaleTransform.ScaleYProperty, pop);
+    }
+
+    // ───────────── Écran de veille ─────────────
+
+    private Grid? _saver;
+    private Image[] _saverImages = Array.Empty<Image>();
+    private Image? _saverCover;
+    private TextBlock? _saverName, _saverSub, _saverClock;
+    private StackPanel? _saverText;
+    private readonly List<Item> _slides = new();
+    private int _slide, _saverFlip;
+    private readonly DispatcherTimer _saverTimer = new() { Interval = TimeSpan.FromSeconds(9) };
+
+    /// <summary>Une action de l'utilisateur : retient l'heure, et ferme l'écran de veille s'il était ouvert (l'action ne sert alors qu'à revenir).</summary>
+    private bool Woke()
+    {
+        _lastInput = Environment.TickCount64;
+        if (_saver == null) return false;
+        StopSaver();
+        return true;
+    }
+
+    /// <summary>Écran de veille : après quelques minutes sans rien toucher, les images des jeux défilent lentement avec l'heure.</summary>
+    private void StartSaver()
+    {
+        _slides.Clear();
+        _slides.AddRange(_shelves.SelectMany(s => s.Items).Where(i => i.App == null).GroupBy(i => i.Key).Select(g => g.First())
+            .OrderByDescending(i => i.Last).Take(16));
+        if (Current is { App: null } now && _slides.Remove(now)) _slides.Insert(0, now);
+        _slide = -1;
+
+        Image Layer() => new() { Stretch = Stretch.UniformToFill, Opacity = 0, RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = new ScaleTransform(), IsHitTestVisible = false };
+        _saverImages = new[] { Layer(), Layer() };
+        var shade = new System.Windows.Shapes.Rectangle
+        {
+            IsHitTestVisible = false,
+            Fill = new LinearGradientBrush(new GradientStopCollection
+            {
+                new GradientStop(Color.FromArgb(0x80, 6, 8, 13), 0), new GradientStop(Color.FromArgb(0x10, 6, 8, 13), 0.35),
+                new GradientStop(Color.FromArgb(0x30, 6, 8, 13), 0.6), new GradientStop(Color.FromArgb(0xE6, 6, 8, 13), 1),
+            }, new Point(0, 0), new Point(0, 1)),
+        };
+        _saverClock = new TextBlock { Text = DateTime.Now.ToString("HH:mm"), FontSize = 120, FontWeight = FontWeights.Light, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 60, 96, 0), FontFamily = new FontFamily("Segoe UI Variable Display, Segoe UI") };
+        var date = new TextBlock { Text = DateTime.Now.ToString("dddd d MMMM"), FontSize = 28, Foreground = new SolidColorBrush(Color.FromRgb(0xC9, 0xCF, 0xDB)), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 214, 100, 0) };
+        _saverName = new TextBlock { FontSize = 64, FontWeight = FontWeights.Bold, Foreground = Brushes.White, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 1200, FontFamily = new FontFamily("Segoe UI Variable Display, Segoe UI") };
+        _saverSub = new TextBlock { FontSize = 26, Foreground = new SolidColorBrush(Color.FromRgb(0xC9, 0xCF, 0xDB)), Margin = new Thickness(0, 10, 0, 0) };
+        _saverText = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(96, 0, 0, 110), Children = { _saverName, _saverSub } };
+        var hint = new TextBlock { Text = "Appuyez sur un bouton pour revenir", FontSize = 20, Foreground = new SolidColorBrush(Color.FromArgb(0x99, 0xFF, 0xFF, 0xFF)), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 100, 60) };
+        _saverCover = new Image { Height = 560, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 40, 220, 0), Opacity = 0, RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = new ScaleTransform() };
+        RenderOptions.SetBitmapScalingMode(_saverCover, BitmapScalingMode.HighQuality);
+        var stage = new Grid { Width = 1920, Height = 1080, Children = { _saverCover, _saverClock, date, _saverText, hint } };
+        // Voile sombre derrière l'heure : lisible même sur une image claire.
+        var corner = new System.Windows.Shapes.Rectangle { IsHitTestVisible = false, Fill = new RadialGradientBrush(Color.FromArgb(0xA0, 6, 8, 13), Color.FromArgb(0, 6, 8, 13)) { Center = new Point(0.9, 0.1), GradientOrigin = new Point(0.9, 0.1), RadiusX = 0.32, RadiusY = 0.42 } };
+        _saver = new Grid { Background = new SolidColorBrush(Color.FromRgb(6, 8, 13)), Opacity = 0, Children = { _saverImages[0], _saverImages[1], shade, corner, new Viewbox { Stretch = Stretch.Uniform, Child = stage } } };
+        Root.Children.Add(_saver);
+        _saver.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0, 1, TimeSpan.FromSeconds(1.2))));
+        Mouse.OverrideCursor = Cursors.None;
+        Log.Info($"Mode canapé : écran de veille ({_slides.Count} jeu(x)).");
+        _saverTimer.Tick -= SaverTick;
+        _saverTimer.Tick += SaverTick;
+        _saverTimer.Start();
+        NextSlide();
+    }
+
+    private void SaverTick(object? sender, EventArgs e) => NextSlide();
+
+    private async void NextSlide()
+    {
+        if (_saver == null || _slides.Count == 0 || _saverName == null || _saverSub == null || _saverCover == null || _saverText == null) return;
+        var saver = _saver;
+        _slide = (_slide + 1) % _slides.Count;
+        var item = _slides[_slide];
+        var (back, sharp) = await Backdrop(item);
+        var cover = sharp ? null : await CoverOf(item);
+        if (_saver != saver) return;
+        var show = _saverImages[_saverFlip];
+        var hide = _saverImages[1 - _saverFlip];
+        _saverFlip = 1 - _saverFlip;
+        var fade = TimeSpan.FromSeconds(1.6);
+        show.Source = back;
+        show.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0, back == null ? 0 : sharp ? 0.92 : 0.8, fade)));
+        hide.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0, fade)));
+        // Lent zoom avant (effet « Ken Burns ») pendant toute la durée de l'image.
+        var drift = F(new DoubleAnimation(1, 1.09, TimeSpan.FromSeconds(11)));
+        var scale = (ScaleTransform)show.RenderTransform;
+        scale.BeginAnimation(ScaleTransform.ScaleXProperty, drift);
+        scale.BeginAnimation(ScaleTransform.ScaleYProperty, drift);
+        // Sans grande image : la jaquette nette, à droite, sur le fond flouté.
+        _saverCover.BeginAnimation(OpacityProperty, null);
+        _saverCover.Source = cover;
+        _saverCover.Opacity = 0;
+        if (cover != null)
+        {
+            _saverCover.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0, 1, fade)));
+            var lift = F(new DoubleAnimation(0.96, 1.02, TimeSpan.FromSeconds(10)));
+            ((ScaleTransform)_saverCover.RenderTransform).BeginAnimation(ScaleTransform.ScaleXProperty, lift);
+            ((ScaleTransform)_saverCover.RenderTransform).BeginAnimation(ScaleTransform.ScaleYProperty, lift);
+        }
+        _saverName.Text = item.Name;
+        var where = item.Emu?.Console.Name ?? (item.Game!.Source == GameSource.Steam ? "Steam" : "PC");
+        _saverSub.Text = where + "  ·  " + (item.Last == default ? "jamais lancé" : EmuGame.Ago(item.Last));
+        _saverText.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0, 1, fade)));
+    }
+
+    private void StopSaver()
+    {
+        if (_saver == null) return;
+        _saverTimer.Stop();
+        var saver = _saver;
+        _saver = null;
+        _saverClock = _saverName = _saverSub = null;
+        _saverCover = null;
+        _saverText = null;
+        _saverImages = Array.Empty<Image>();
+        _lastInput = Environment.TickCount64;
+        var out_ = F(new DoubleAnimation(0, TimeSpan.FromMilliseconds(280)));
+        out_.Completed += (_, _) => { Root.Children.Remove(saver); foreach (var i in saver.Children.OfType<Image>()) i.Source = null; };
+        saver.IsHitTestVisible = false;
+        saver.BeginAnimation(OpacityProperty, out_);
+    }
+
+    /// <summary>Couleur d'ambiance : celle de la jaquette, de la console, ou celle du thème.</summary>
     private void Tint(Color c)
     {
         GlowIn.BeginAnimation(GradientStop.ColorProperty, F(new ColorAnimation(Color.FromArgb(0x4C, c.R, c.G, c.B), TimeSpan.FromMilliseconds(450))));
@@ -998,20 +1230,23 @@ public partial class CouchWindow : Window
     /// Grande image d'ambiance du jeu, celle que Steam affiche en haut de sa page dans la bibliothèque (library_hero),
     /// lue dans le cache local de Steam : rien n'est téléchargé. Décodée hors du fil d'interface, au format d'affichage.
     /// </summary>
-    private static BitmapSource? Hero(string appId)
+    private static BitmapSource? Hero(string appId) => SteamArt(appId, "library_hero.jpg", 760);
+
+    /// <summary>Une image de la bibliothèque Steam (héros, logo, jaquette) lue dans son cache local, ou null.</summary>
+    private static BitmapSource? SteamArt(string appId, string name, int height)
     {
         string steam = SteamScanner.FindSteamPath(App.Settings.SteamPath);
         if (steam.Length == 0) return null;
         string cache = Path.Combine(steam, "appcache", "librarycache");
-        string? file = new[] { Path.Combine(cache, appId + "_library_hero.jpg"), Path.Combine(cache, appId, "library_hero.jpg") }.FirstOrDefault(File.Exists);
+        string? file = new[] { Path.Combine(cache, appId + "_" + name), Path.Combine(cache, appId, name) }.FirstOrDefault(File.Exists);
         if (file == null && Directory.Exists(Path.Combine(cache, appId)))
-            file = Directory.EnumerateFiles(Path.Combine(cache, appId), "library_hero.jpg", SearchOption.AllDirectories).FirstOrDefault();
+            file = Directory.EnumerateFiles(Path.Combine(cache, appId), name, SearchOption.AllDirectories).FirstOrDefault();
         if (file == null) return null;
         var bmp = new BitmapImage();
         bmp.BeginInit();
         bmp.CacheOption = BitmapCacheOption.OnLoad;
         bmp.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
-        bmp.DecodePixelHeight = 760;
+        bmp.DecodePixelHeight = height;
         bmp.UriSource = new Uri(file);
         bmp.EndInit();
         bmp.Freeze();
@@ -1026,6 +1261,20 @@ public partial class CouchWindow : Window
     /// 3 à 5 images perdues en plein défilement sur un écran 280 Hz.</summary>
     private async void ShowBackdrop(Item item, int token)
     {
+        var back = await BackdropOf(item);
+        if (token != _shown || Instance != this) return;
+        var (show, hide) = _backFlip ? (BackA, BackB) : (BackB, BackA);
+        _backFlip = !_backFlip;
+        show.Source = back;
+        show.BeginAnimation(OpacityProperty, F(new DoubleAnimation(back == null ? 0 : 0.95, TimeSpan.FromMilliseconds(600))));
+        hide.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0, TimeSpan.FromMilliseconds(600))));
+    }
+
+    /// <summary>Image d'ambiance d'un jeu : la grande image Steam si elle existe (Sharp = true), sinon la jaquette floutée.</summary>
+    private async Task<BitmapSource?> BackdropOf(Item item) => (await Backdrop(item)).Image;
+
+    private async Task<(BitmapSource? Image, bool Sharp)> Backdrop(Item item)
+    {
         BitmapSource? back = null;
         if (item.Game is { Source: GameSource.Steam, SteamAppId.Length: > 0 } steam && !_heroes.TryGetValue(steam.SteamAppId, out back))
         {
@@ -1034,8 +1283,8 @@ public partial class CouchWindow : Window
             catch (Exception ex) { Log.Error("Mode canapé : image Steam", ex); back = null; }
             if (_heroes.Count >= 6) _heroes.Remove(_heroes.Keys.First());
             _heroes[app] = back;
-            if (token != _shown || Instance != this) return;
         }
+        if (back != null) return (back, true);
         if (back == null && !_blurred.TryGetValue(item.Key, out back))
         {
             var emu = item.Emu?.Cover as BitmapSource;
@@ -1044,13 +1293,8 @@ public partial class CouchWindow : Window
             try { back = await Task.Run(() => (emu ?? CoverArt.Load(path, 220)) is { } source ? Blur(source) : null); }
             catch (Exception ex) { Log.Error("Mode canapé : fond flouté", ex); back = null; }
             if (back != null) { if (_blurred.Count > 60) _blurred.Clear(); _blurred[item.Key] = back; }
-            if (token != _shown || Instance != this) return;
         }
-        var (show, hide) = _backFlip ? (BackA, BackB) : (BackB, BackA);
-        _backFlip = !_backFlip;
-        show.Source = back;
-        show.BeginAnimation(OpacityProperty, F(new DoubleAnimation(back == null ? 0 : 0.95, TimeSpan.FromMilliseconds(600))));
-        hide.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0, TimeSpan.FromMilliseconds(600))));
+        return (back, false);
     }
 
     /// <summary>
@@ -1114,6 +1358,7 @@ public partial class CouchWindow : Window
     // ───────────── Commandes ─────────────
     private void OnPad(Pad p)
     {
+        if (Woke()) return;
         if (_intro != null) { SkipIntro(); return; }
         Mouse.OverrideCursor = Cursors.None;
         if (_launching) { if (p == Pad.B) EndLaunch(); return; }
@@ -1158,6 +1403,7 @@ public partial class CouchWindow : Window
 
     private void OnKey(object sender, KeyEventArgs e)
     {
+        if (Woke()) { e.Handled = true; return; }
         if (_intro != null) { SkipIntro(); e.Handled = true; return; }
         Pad? p = e.Key switch
         {
@@ -1213,6 +1459,7 @@ public partial class CouchWindow : Window
     private void OpenMenu(string title, string text, Action? back, params (string, string, Action)[] items)
     {
         bool wasOpen = MenuLayer.Visibility == Visibility.Visible;
+        UiSounds.Play(UiSounds.Kind.Select);
         _menu.Clear();
         _menu.AddRange(items);
         _menuBack = back;
@@ -1248,9 +1495,9 @@ public partial class CouchWindow : Window
                 if (i == _menuIndex) b.SetResourceReference(Border.BackgroundProperty, "AccentGradient"); else b.Background = Brushes.Transparent;
     }
 
-    private void MenuMove(int delta) { if (_menu.Count == 0) return; _menuIndex = (_menuIndex + delta + _menu.Count) % _menu.Count; PaintMenu(); }
+    private void MenuMove(int delta) { if (_menu.Count == 0) return; UiSounds.Play(UiSounds.Kind.Move); _menuIndex = (_menuIndex + delta + _menu.Count) % _menu.Count; PaintMenu(); }
     private void MenuRun() { if (_menuIndex < _menu.Count) _menu[_menuIndex].Run(); }
-    private void CloseMenu() => MenuLayer.Visibility = Visibility.Collapsed;
+    private void CloseMenu() { if (MenuLayer.Visibility == Visibility.Visible) UiSounds.Play(UiSounds.Kind.Back); MenuLayer.Visibility = Visibility.Collapsed; }
     private void MenuBack() { if (_menuBack != null) _menuBack(); else CloseMenu(); }
     private void MenuLayer_MouseDown(object sender, MouseButtonEventArgs e) { if (e.OriginalSource == MenuLayer) CloseMenu(); }
 
@@ -1333,7 +1580,7 @@ public partial class CouchWindow : Window
                 AudioService.Themes.Select(t => ("\uE767", t.Name + (t.Id == App.Settings.Audio.Active ? "  ✓" : ""), (Action)(() => _ = Run("Son " + t.Name, () => App.Audio.Apply(t.Id))))).ToArray())),
             ("\uE9D9", "Libérer la mémoire", () => _ = Run("Mémoire libérée", () => { App.CleanRam(); return new List<string>(); })),
             ("\uE990", "Réglages des émulateurs", OpenEmuSettings),
-            ("\uE714", "Fluidité du mode canapé", OpenCouchSettings),
+            ("\uE714", "Réglages du mode canapé", OpenCouchSettings),
             ("\uE7E8", "Quitter ou mettre en veille", OpenExitMenu));
     }
 
@@ -1356,7 +1603,11 @@ public partial class CouchWindow : Window
     private void OpenCouchSettings()
     {
         var o = App.Settings.Couch;
-        OpenMenu("Fluidité du mode canapé", "Vidéos et musiques en pause pendant le mode canapé, priorité processeur et carte graphique tant qu'il est devant.", OpenQuickMenu,
+        string saver = o.SaverMinutes > 0 ? $"après {o.SaverMinutes} min" : "jamais";
+        OpenMenu("Réglages du mode canapé", "Écran de veille : les images de vos jeux défilent quand personne ne touche à rien. Un bouton pour revenir.", OpenQuickMenu,
+            ("\uE708", "Écran de veille : " + saver, () => { o.SaverMinutes = o.SaverMinutes switch { 3 => 5, 5 => 10, 10 => 0, _ => 3 }; App.SaveSettings(); OpenCouchSettings(); }),
+            ("\uE767", "Sons de l'interface : " + (o.Sounds ? "oui" : "non"), () => { o.Sounds = !o.Sounds; App.SaveSettings(); OpenCouchSettings(); }),
+            ("\uE790", "Couleurs du jeu : " + (o.GameColors ? "oui" : "non"), () => { o.GameColors = !o.GameColors; App.SaveSettings(); if (Current is { } c) ShowColors(c, _shown); OpenCouchSettings(); }),
             ("\uE714", "Vidéos en pause à l'ouverture : " + (o.PauseMedia ? "oui" : "non"), () => { o.PauseMedia = !o.PauseMedia; App.SaveSettings(); OpenCouchSettings(); }),
             ("\uE945", "Priorité au mode canapé : " + (o.Priority ? "oui" : "non"), () => { o.Priority = !o.Priority; App.SaveSettings(); CouchBoost.Set(o.Priority && IsActive); OpenCouchSettings(); }),
             ("\uE72B", "Retour", OpenQuickMenu));
@@ -1462,8 +1713,10 @@ public partial class CouchWindow : Window
         CloseSheet();
         LaunchSub.Text = "Lancement…";
         LaunchLayer.Visibility = Visibility.Visible;
+        UiSounds.Play(UiSounds.Kind.Launch);
         SpinnerTurn.BeginAnimation(RotateTransform.AngleProperty, F(new DoubleAnimation(0, 360, TimeSpan.FromSeconds(1.6)) { RepeatBehavior = RepeatBehavior.Forever }));
-        LaunchLayer.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220))));
+        LaunchLayer.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(260))));
+        ShowLaunchArt(item);
         bool ok;
         try
         {
@@ -1495,7 +1748,8 @@ public partial class CouchWindow : Window
     {
         _launching = false;
         LaunchLayer.Visibility = Visibility.Collapsed;
-        SpinnerTurn.BeginAnimation(RotateTransform.AngleProperty, null);   // une animation sans fin, même cachée, ferait tout redessiner sans arrêt
+        SpinnerTurn.BeginAnimation(RotateTransform.AngleProperty, null);
+        LaunchBack.Source = LaunchCover.Source = LaunchLogo.Source = null;   // une animation sans fin, même cachée, ferait tout redessiner sans arrêt
         if (Current != null) ShowCurrent();
     }
 

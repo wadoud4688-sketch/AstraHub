@@ -5,11 +5,14 @@
     <UserControl.Resources>
         <!-- Carte de jeu -->
         <DataTemplate x:Key="GameCard">
-            <Grid x:Name="CardRoot" Width="176" Margin="0,0,18,20" Background="Transparent">
+            <Grid x:Name="CardRoot" Width="176" Margin="0,0,18,20" Background="Transparent" MouseEnter="Card_Enter" MouseLeave="Card_Leave">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="264"/>
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
+
+                <!-- Halo aux couleurs de la jaquette, au survol -->
+                <Border x:Name="Glow" Margin="-16" CornerRadius="30" Opacity="0" IsHitTestVisible="False"/>
 
                 <Border CornerRadius="14" BorderBrush="{StaticResource Stroke}" BorderThickness="1" Visibility="{Binding CoverIsIcon, Converter={StaticResource BoolVis}}">
                     <Border.Background><StaticResource ResourceKey="CoverGradient"/></Border.Background>

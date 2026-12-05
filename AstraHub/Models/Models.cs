@@ -308,6 +308,12 @@ public class CouchOptions
     public bool PauseMedia { get; set; } = true;
     /// <summary>Priorité processeur et carte graphique au mode canapé tant qu'il est devant.</summary>
     public bool Priority { get; set; } = true;
+    /// <summary>Écran de veille du mode canapé : minutes sans toucher à rien avant le diaporama des jeux (0 : jamais).</summary>
+    public int SaverMinutes { get; set; } = 5;
+    /// <summary>Petits sons quand on navigue dans le mode canapé.</summary>
+    public bool Sounds { get; set; } = true;
+    /// <summary>Le mode canapé (et la lueur des jaquettes de la bibliothèque) prend les couleurs de la jaquette du jeu choisi.</summary>
+    public bool GameColors { get; set; } = true;
 }
 
 /// <summary>Bibliothèque des émulateurs : choix automatique de l'émulateur, réglages optimisés, résultats des parties.</summary>

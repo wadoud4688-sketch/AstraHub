@@ -141,15 +141,36 @@
         </Grid>
 
         <!-- Lancement -->
-        <Grid x:Name="LaunchLayer" Visibility="Collapsed" Background="#D906080D">
+        <!-- Lancement : l'image du jeu en grand, son logo (ou sa jaquette), puis le jeu prend l'écran -->
+        <Grid x:Name="LaunchLayer" Visibility="Collapsed" Background="#06080D">
+            <Image x:Name="LaunchBack" Stretch="UniformToFill" Opacity="0" RenderTransformOrigin="0.5,0.5">
+                <Image.RenderTransform><ScaleTransform x:Name="LaunchZoom"/></Image.RenderTransform>
+            </Image>
+            <Rectangle IsHitTestVisible="False">
+                <Rectangle.Fill>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                        <GradientStop Color="#7006080D" Offset="0"/>
+                        <GradientStop Color="#3006080D" Offset="0.4"/>
+                        <GradientStop Color="#F206080D" Offset="1"/>
+                    </LinearGradientBrush>
+                </Rectangle.Fill>
+            </Rectangle>
             <Viewbox Stretch="Uniform">
                 <Grid Width="1920" Height="1080">
-                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                        <Ellipse x:Name="Spinner" Width="64" Height="64" StrokeThickness="6" StrokeDashArray="18 14" StrokeDashCap="Round" Stroke="{DynamicResource AccentGradient}" RenderTransformOrigin="0.5,0.5">
-                            <Ellipse.RenderTransform><RotateTransform x:Name="SpinnerTurn"/></Ellipse.RenderTransform>
-                        </Ellipse>
-                        <TextBlock x:Name="LaunchText" FontSize="36" FontWeight="SemiBold" Margin="0,34,0,0" TextAlignment="Center"/>
-                        <TextBlock x:Name="LaunchSub" FontSize="21" Foreground="#B6BDCC" Margin="0,10,0,0" TextAlignment="Center"/>
+                    <Image x:Name="LaunchCover" Height="600" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,-150,0,0" RenderTransformOrigin="0.5,0.5" Opacity="0" RenderOptions.BitmapScalingMode="HighQuality">
+                        <Image.RenderTransform><ScaleTransform x:Name="LaunchCoverZoom"/></Image.RenderTransform>
+                    </Image>
+                    <Image x:Name="LaunchLogo" MaxWidth="980" MaxHeight="330" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,-110,0,0" RenderTransformOrigin="0.5,0.5" Opacity="0" RenderOptions.BitmapScalingMode="HighQuality">
+                        <Image.RenderTransform><ScaleTransform x:Name="LaunchLogoZoom"/></Image.RenderTransform>
+                    </Image>
+                    <StackPanel VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,120">
+                        <TextBlock x:Name="LaunchText" FontSize="44" FontWeight="Bold" FontFamily="Segoe UI Variable Display, Segoe UI" TextAlignment="Center" Margin="0,0,0,22"/>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                            <Ellipse x:Name="Spinner" Width="34" Height="34" StrokeThickness="4" StrokeDashArray="14 10" StrokeDashCap="Round" Stroke="{DynamicResource AccentGradient}" RenderTransformOrigin="0.5,0.5" VerticalAlignment="Center">
+                                <Ellipse.RenderTransform><RotateTransform x:Name="SpinnerTurn"/></Ellipse.RenderTransform>
+                            </Ellipse>
+                            <TextBlock x:Name="LaunchSub" FontSize="22" Foreground="#C9CFDB" Margin="18,0,0,2" VerticalAlignment="Center"/>
+                        </StackPanel>
                     </StackPanel>
                 </Grid>
             </Viewbox>

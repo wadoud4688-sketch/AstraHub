@@ -39,6 +39,64 @@ public static class CoverArt
 
     public static Color ColorOf(string hex) => (Color)ColorConverter.ConvertFromString(hex);
 
+    private static readonly Dictionary<string, (Color, Color)?> Tints = new();
+
+    /// <summary>Couleurs d'une jaquette (fichier), gardées en mémoire. À appeler hors du fil d'interface.</summary>
+    public static (Color Main, Color Second)? TintOf(string? path)
+    {
+        if (string.IsNullOrEmpty(path)) return null;
+        lock (Tints) if (Tints.TryGetValue(path, out var known)) return known;
+        var tint = Load(path, 48) is { } small ? TintOf(small) : null;
+        lock (Tints) { if (Tints.Count > 500) Tints.Clear(); Tints[path] = tint; }
+        return tint;
+    }
+
+    /// <summary>
+    /// Couleurs dominantes et vives d'une jaquette, pour l'ambiance : la teinte la plus présente parmi les pixels colorés
+    /// (les gris, noirs et blancs ne comptent pas), rendue lumineuse ; la seconde est une teinte voisine, pour un dégradé.
+    /// Null si la jaquette est presque sans couleur (le thème garde alors ses couleurs).
+    /// </summary>
+    public static (Color Main, Color Second)? TintOf(BitmapSource source)
+    {
+        BitmapSource small = source.PixelHeight > 64 ? new TransformedBitmap(source, new ScaleTransform(48.0 / source.PixelHeight, 48.0 / source.PixelHeight)) : source;
+        var bgra = new FormatConvertedBitmap(small, PixelFormats.Bgra32, null, 0);
+        int w = bgra.PixelWidth, h = bgra.PixelHeight;
+        var px = new byte[w * h * 4];
+        bgra.CopyPixels(px, w * 4, 0);
+        var weight = new double[36];
+        var sum = new (double H, double S, double V)[36];
+        double total = 0;
+        for (int i = 0; i < px.Length; i += 4)
+        {
+            double b = px[i] / 255.0, g = px[i + 1] / 255.0, r = px[i + 2] / 255.0;
+            double max = Math.Max(r, Math.Max(g, b)), min = Math.Min(r, Math.Min(g, b)), d = max - min;
+            double s = max == 0 ? 0 : d / max;
+            if (s < 0.28 || max < 0.22) continue;
+            double hue = d == 0 ? 0 : max == r ? 60 * (((g - b) / d + 6) % 6) : max == g ? 60 * ((b - r) / d + 2) : 60 * ((r - g) / d + 4);
+            double wgt = s * s * max;
+            int bin = (int)(hue / 10) % 36;
+            weight[bin] += wgt;
+            sum[bin] = (sum[bin].H + hue * wgt, sum[bin].S + s * wgt, sum[bin].V + max * wgt);
+            total += wgt;
+        }
+        if (total < w * h * 0.02) return null;
+        // Teinte gagnante, lissée avec ses deux voisines.
+        int best = Enumerable.Range(0, 36).OrderByDescending(k => weight[k] + 0.5 * (weight[(k + 35) % 36] + weight[(k + 1) % 36])).First();
+        double hMain = sum[best].H / weight[best], sMain = sum[best].S / weight[best];
+        // Jaunes et verts clairs assombris : le texte blanc des boutons reste lisible dessus.
+        double Dim(double h) => h is >= 40 and <= 150 ? 0.80 : 0.92;
+        Color main = FromHsv(hMain, Math.Clamp(sMain, 0.55, 0.85), Dim(hMain));
+        Color second = FromHsv((hMain + 32) % 360, Math.Clamp(sMain, 0.5, 0.8), Dim((hMain + 32) % 360));
+        return (main, second);
+    }
+
+    private static Color FromHsv(double h, double s, double v)
+    {
+        double c = v * s, x = c * (1 - Math.Abs(h / 60 % 2 - 1)), m = v - c;
+        var (r, g, b) = h switch { < 60 => (c, x, 0.0), < 120 => (x, c, 0.0), < 180 => (0.0, c, x), < 240 => (0.0, x, c), < 300 => (x, 0.0, c), _ => (c, 0.0, x) };
+        return Color.FromRgb((byte)((r + m) * 255), (byte)((g + m) * 255), (byte)((b + m) * 255));
+    }
+
     private static bool IsLight(Color c) => 0.299 * c.R + 0.587 * c.G + 0.114 * c.B > 165;
 
     /// <summary>

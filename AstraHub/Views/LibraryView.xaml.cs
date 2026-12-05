@@ -92,6 +92,28 @@ public partial class LibraryView : UserControl
 
     private static Game? GameOf(object sender) => (sender as FrameworkElement)?.DataContext as Game;
 
+    /// <summary>Survol d'une carte : un halo doux aux couleurs de la jaquette (calculées hors du fil d'interface, gardées en cache).</summary>
+    private async void Card_Enter(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        if (!App.Settings.Couch.GameColors || sender is not Grid root || root.DataContext is not Game { CoverIsIcon: false } g) return;
+        if (root.Children.OfType<Border>().FirstOrDefault(b => b.Name == "Glow") is not { } glow) return;
+        string path = g.CoverPath;
+        (System.Windows.Media.Color Main, System.Windows.Media.Color Second)? tint;
+        try { tint = await System.Threading.Tasks.Task.Run(() => CoverArt.TintOf(path)); }
+        catch { return; }
+        if (tint is not { } t || !root.IsMouseOver) return;
+        var brush = new System.Windows.Media.RadialGradientBrush(System.Windows.Media.Color.FromArgb(0x66, t.Main.R, t.Main.G, t.Main.B), System.Windows.Media.Color.FromArgb(0, t.Second.R, t.Second.G, t.Second.B));
+        brush.Freeze();
+        glow.Background = brush;
+        glow.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(1, TimeSpan.FromMilliseconds(220)));
+    }
+
+    private void Card_Leave(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        if (sender is Grid root && root.Children.OfType<Border>().FirstOrDefault(b => b.Name == "Glow") is { } glow)
+            glow.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(0, TimeSpan.FromMilliseconds(260)));
+    }
+
     private async void Play_Click(object sender, RoutedEventArgs e)
     {
         if (GameOf(sender) is Game g) await App.Launcher.LaunchAsync(g);
