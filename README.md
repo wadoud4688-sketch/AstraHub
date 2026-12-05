@@ -180,6 +180,13 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 1.66 — batterie des manettes PlayStation
+- **DualSense, DualSense Edge et DualShock 4** : leur batterie s'affiche maintenant comme celle d'une manette Xbox
+  (jauge du mode canapé, éclair en charge, tuile du haut, alerte sous 15 %). AstraHub lit la charge dans ce que la
+  manette envoie, sans rien lui envoyer ni la bloquer. En USB : toujours. En Bluetooth : quand la manette est déjà en
+  mode complet (Steam ouvert, ou un jeu qui la gère) ; sinon rien n'est affiché, pour ne pas la rendre inutilisable
+  ailleurs. Paliers de 10 % donnés par la manette. Une manette réservée par DS4Windows ou DSX en mode exclusif
+  n'est pas lisible.
 ### Version 1.65 — la manette du mode canapé devient une jauge de batterie
 - **Manette-jauge** : dans le mode canapé, l'icône de la manette se remplit d'un liquide vert qui ondule selon la
   batterie (rouge sous 15 %). En charge, un petit éclair apparaît, le liquide bout (bulles) et monte au fil de la
