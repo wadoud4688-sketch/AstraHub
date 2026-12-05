@@ -180,6 +180,11 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 1.72 — le fondu des couleurs, pour de vrai
+- **Les couleurs du jeu glissent enfin** d'un jeu à l'autre : WPF figeait la couleur d'accent dès qu'elle était dessinée, ce qui empêchait l'animation de la 1.71. Corrigé.
+- **Son du défilement sans retard** : la sortie audio est ouverte une fois, dès l'arrivée dans le mode canapé (Windows mettait environ 0,3 s à l'ouvrir à chaque son).
+- **Un « toc » plus crémeux** : même note qu'avant, attaque plus douce, sans le petit clic aigu.
+
 ### Version 1.71 — sons et couleurs plus doux
 - **Nouveau son de lancement** : un arpège clair qui monte, à la place du souffle.
 - **Son du défilement** entre les jeux plus présent (un « toc » doux), aussi quand on clique une jaquette du bandeau.

@@ -955,27 +955,21 @@ public partial class CouchWindow : Window
 
     /// <summary>
     /// Accent de la fenêtre (boutons, soulignement, sélection du menu) : ses deux couleurs glissent vers celles du jeu.
-    /// Si WPF a figé le pinceau entre-temps (partagé), il est remplacé par une copie modifiable ; à défaut, changement direct.
+    /// WPF fige un pinceau de ressource dès qu'il est dessiné (on ne peut plus l'animer) ; un pinceau dont les couleurs
+    /// sont tenues par une animation ne peut pas être figé : chaque couleur est donc toujours posée par une animation.
     /// </summary>
     private void SetAccent((Color A, Color B) c, bool animate)
     {
-        if (_accent == c && _accentBrush != null) return;
+        if (_accent == c && _accentBrush is { IsFrozen: false }) return;
         _accent = c;
-        if (_accentBrush == null || _accentBrush.IsFrozen)
+        if (_accentBrush is not { IsFrozen: false })
         {
             var from = _accentBrush?.GradientStops is { Count: >= 2 } s ? (s[0].Color, s[1].Color) : (c.A, c.B);
             _accentBrush = new LinearGradientBrush(from.Item1, from.Item2, new Point(0, 0), new Point(1, 1));
             Resources["AccentGradient"] = _accentBrush;
         }
         var stops = _accentBrush.GradientStops;
-        if (!animate || _accentBrush.IsFrozen || stops.IsFrozen)
-        {
-            if (_accentBrush.IsFrozen) { _accentBrush = new LinearGradientBrush(c.A, c.B, new Point(0, 0), new Point(1, 1)); Resources["AccentGradient"] = _accentBrush; return; }
-            stops[0].BeginAnimation(GradientStop.ColorProperty, null); stops[0].Color = c.A;
-            stops[1].BeginAnimation(GradientStop.ColorProperty, null); stops[1].Color = c.B;
-            return;
-        }
-        var glide = TimeSpan.FromMilliseconds(650);
+        var glide = animate ? TimeSpan.FromMilliseconds(650) : TimeSpan.FromMilliseconds(1);
         var ease = new SineEase { EasingMode = EasingMode.EaseInOut };
         stops[0].BeginAnimation(GradientStop.ColorProperty, F(new ColorAnimation(c.A, glide) { EasingFunction = ease }));
         stops[1].BeginAnimation(GradientStop.ColorProperty, F(new ColorAnimation(c.B, glide) { EasingFunction = ease }));
@@ -1629,7 +1623,7 @@ public partial class CouchWindow : Window
         string saver = o.SaverMinutes > 0 ? $"après {o.SaverMinutes} min" : "jamais";
         OpenMenu("Réglages du mode canapé", "Écran de veille : les images de vos jeux défilent quand personne ne touche à rien. Un bouton pour revenir.", OpenQuickMenu,
             ("\uE708", "Écran de veille : " + saver, () => { o.SaverMinutes = o.SaverMinutes switch { 3 => 5, 5 => 10, 10 => 0, _ => 3 }; App.SaveSettings(); OpenCouchSettings(); }),
-            ("\uE767", "Sons de l'interface : " + (o.Sounds ? "oui" : "non"), () => { o.Sounds = !o.Sounds; App.SaveSettings(); OpenCouchSettings(); }),
+            ("\uE767", "Sons de l'interface : " + (o.Sounds ? "oui" : "non"), () => { o.Sounds = !o.Sounds; App.SaveSettings(); UiSounds.Warm(); OpenCouchSettings(); }),
             ("\uE790", "Couleurs du jeu : " + (o.GameColors ? "oui" : "non"), () => { o.GameColors = !o.GameColors; App.SaveSettings(); if (Current is { } c) ShowColors(c, _shown); OpenCouchSettings(); }),
             ("\uE714", "Vidéos en pause à l'ouverture : " + (o.PauseMedia ? "oui" : "non"), () => { o.PauseMedia = !o.PauseMedia; App.SaveSettings(); OpenCouchSettings(); }),
             ("\uE945", "Priorité au mode canapé : " + (o.Priority ? "oui" : "non"), () => { o.Priority = !o.Priority; App.SaveSettings(); CouchBoost.Set(o.Priority && IsActive); OpenCouchSettings(); }),

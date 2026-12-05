@@ -5,8 +5,9 @@ namespace AstraHub.Core;
 
 /// <summary>
 /// Sons d'interface du mode canapé, fabriqués par AstraHub lui-même (aucun fichier, aucun outil extérieur) :
-/// de courtes notes synthétisées en mémoire au format WAV, jouées par Windows (PlaySound) sur la sortie audio par défaut,
-/// au volume de Windows. Joués depuis un fil à part : l'interface n'attend jamais le son.
+/// de courtes notes synthétisées en mémoire, jouées sur la sortie audio par défaut au volume de Windows.
+/// La sortie (waveOut) est ouverte une fois et ses sons préparés à l'avance : un son part tout de suite, sans le délai
+/// d'ouverture de PlaySound (gardé en secours). Joués depuis un fil à part : l'interface n'attend jamais le son.
 /// </summary>
 public static class UiSounds
 {
@@ -16,15 +17,31 @@ public static class UiSounds
     private const uint SND_ASYNC = 0x0001, SND_NODEFAULT = 0x0002, SND_MEMORY = 0x0004;
     private const int Rate = 44100;
 
+    [StructLayout(LayoutKind.Sequential, Pack = 2)]
+    private struct WaveFormat { public ushort Tag, Channels; public uint SamplesPerSec, AvgBytesPerSec; public ushort BlockAlign, BitsPerSample, Size; }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WaveHdr { public IntPtr Data; public uint BufferLength, BytesRecorded; public IntPtr User; public uint Flags, Loops; public IntPtr Next, Reserved; }
+    [DllImport("winmm.dll")] private static extern int waveOutOpen(out IntPtr handle, uint device, ref WaveFormat format, IntPtr callback, IntPtr instance, uint flags);
+    [DllImport("winmm.dll")] private static extern int waveOutPrepareHeader(IntPtr handle, IntPtr header, int size);
+    [DllImport("winmm.dll")] private static extern int waveOutUnprepareHeader(IntPtr handle, IntPtr header, int size);
+    [DllImport("winmm.dll")] private static extern int waveOutWrite(IntPtr handle, IntPtr header, int size);
+    [DllImport("winmm.dll")] private static extern int waveOutReset(IntPtr handle);
+    [DllImport("winmm.dll")] private static extern int waveOutClose(IntPtr handle);
+    private const uint WAVE_MAPPER = 0xFFFFFFFF;
+    private static readonly int HdrSize = Marshal.SizeOf<WaveHdr>();
+    /// <summary>Sortie audio ouverte (suit la sortie par défaut de Windows), et un en-tête préparé par son.</summary>
+    private static IntPtr _out;
+    private static readonly Dictionary<Kind, IntPtr> Headers = new();
+    private static bool _outFailed;
+
     /// <summary>Sons prêts à jouer, gardés en mémoire fixe pendant toute la vie de l'application (Windows les lit pendant qu'ils jouent).</summary>
     private static readonly Dictionary<Kind, IntPtr> Ready = new();
-    private static readonly BlockingCollection<Kind> Queue = new(8);
+    private static readonly BlockingCollection<Kind?> Queue = new(8);   // null : ouvrir la sortie à l'avance
     private static long _lastMove;
 
     static UiSounds()
     {
-        // Défilement : un « toc » doux et bien audible (une note ronde et son harmonique, très courte).
-        Ready[Kind.Move] = Pin(Tone((740, 0, 0.075, 0.22), (1480, 0, 0.045, 0.07), (2960, 0, 0.015, 0.02)));
+        Ready[Kind.Move] = Pin(Creamy());
         Ready[Kind.Shelf] = Pin(Tone((988, 0, 0.060, 0.09), (1319, 0.045, 0.080, 0.09)));
         Ready[Kind.Select] = Pin(Tone((880, 0, 0.200, 0.10), (1319, 0.010, 0.220, 0.07), (1760, 0.020, 0.160, 0.03)));
         Ready[Kind.Back] = Pin(Tone((1319, 0, 0.060, 0.08), (880, 0.045, 0.110, 0.08)));
@@ -32,7 +49,12 @@ public static class UiSounds
         var worker = new Thread(() =>
         {
             foreach (var k in Queue.GetConsumingEnumerable())
-                try { PlaySound(Ready[k], IntPtr.Zero, SND_ASYNC | SND_MEMORY | SND_NODEFAULT); } catch { }
+                try
+                {
+                    if (k is not { } kind) { if (_out == IntPtr.Zero) Open(); }
+                    else if (!Write(kind)) PlaySound(Ready[kind], IntPtr.Zero, SND_ASYNC | SND_MEMORY | SND_NODEFAULT);
+                }
+                catch { }
         }) { IsBackground = true, Name = "Sons de l'interface" };
         worker.Start();
     }
@@ -46,10 +68,71 @@ public static class UiSounds
         Queue.TryAdd(kind);
     }
 
-    /// <summary>Prépare les sons à l'avance (première lecture sans délai).</summary>
-    public static void Warm() { _ = Ready.Count; }
+    /// <summary>Ouvre la sortie audio à l'avance (elle met environ 0,3 s à s'ouvrir) : le premier son part sans délai.</summary>
+    public static void Warm() { if (App.Settings.Couch.Sounds) Queue.TryAdd(null); }
+
+    /// <summary>Joue un son sur la sortie gardée ouverte (coupe le son précédent). Faux si la sortie n'est pas utilisable.</summary>
+    private static bool Write(Kind kind)
+    {
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            if (_out == IntPtr.Zero && !Open()) return false;
+            waveOutReset(_out);
+            if (waveOutWrite(_out, Headers[kind], HdrSize) == 0) return true;
+            Close();   // sortie perdue (casque débranché…) : rouverte une fois
+        }
+        return false;
+    }
+
+    private static bool Open()
+    {
+        if (_outFailed) return false;
+        var format = new WaveFormat { Tag = 1, Channels = 1, SamplesPerSec = Rate, AvgBytesPerSec = Rate * 2, BlockAlign = 2, BitsPerSample = 16 };
+        if (waveOutOpen(out var h, WAVE_MAPPER, ref format, IntPtr.Zero, IntPtr.Zero, 0) != 0) { _outFailed = true; return false; }
+        foreach (var (kind, wav) in Ready)
+        {
+            var hdr = Marshal.AllocHGlobal(HdrSize);
+            Marshal.StructureToPtr(new WaveHdr { Data = wav + 44, BufferLength = (uint)Marshal.ReadInt32(wav, 40) }, hdr, false);
+            if (waveOutPrepareHeader(h, hdr, HdrSize) != 0) { Marshal.FreeHGlobal(hdr); waveOutClose(h); _outFailed = true; return false; }
+            Headers[kind] = hdr;
+        }
+        _out = h;
+        return true;
+    }
+
+    private static void Close()
+    {
+        if (_out == IntPtr.Zero) return;
+        waveOutReset(_out);
+        foreach (var hdr in Headers.Values) { waveOutUnprepareHeader(_out, hdr, HdrSize); Marshal.FreeHGlobal(hdr); }
+        Headers.Clear();
+        waveOutClose(_out);
+        _out = IntPtr.Zero;
+    }
 
     // ───────────── Synthèse ─────────────
+
+    /// <summary>
+    /// Défilement : le « toc » d'avant (même note, 740 Hz), en plus crémeux : attaque adoucie, plus de clic aigu,
+    /// une sous-note qui l'arrondit, et un filtre qui retire le brillant.
+    /// </summary>
+    private static short[] Creamy()
+    {
+        const double length = 0.10;
+        var mix = new double[(int)(length * Rate)];
+        double low = 0;
+        for (int i = 0; i < mix.Length; i++)
+        {
+            double t = (double)i / Rate;
+            double attack = Math.Min(1, t / 0.005);
+            double v = Math.Sin(2 * Math.PI * 740 * t) * Math.Exp(-t / 0.021) * 0.22
+                     + Math.Sin(2 * Math.PI * 1480 * t) * Math.Exp(-t / 0.008) * 0.035
+                     + Math.Sin(2 * Math.PI * 370 * t) * Math.Exp(-t / 0.016) * 0.07;
+            low += 0.35 * (v * attack - low);   // filtre doux (environ 3 kHz) : le son est rond, pas brillant
+            mix[i] = low;
+        }
+        return Pcm(mix);
+    }
 
     /// <summary>Notes douces : (fréquence, départ s, durée s, volume). Attaque de 3 ms, extinction exponentielle.</summary>
     private static short[] Tone(params (double Freq, double Start, double Length, double Gain)[] notes)
