@@ -180,6 +180,11 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 1.71 — sons et couleurs plus doux
+- **Nouveau son de lancement** : un arpège clair qui monte, à la place du souffle.
+- **Son du défilement** entre les jeux plus présent (un « toc » doux), aussi quand on clique une jaquette du bandeau.
+- **Les couleurs du jeu glissent** en douceur d'un jeu à l'autre (boutons, soulignement, menu, pastille, lueur du fond) au lieu de changer d'un coup.
+
 ### Version 1.70 — un mode canapé plus vivant
 - **Écran de veille** : après quelques minutes sans rien toucher, les grandes images de vos jeux défilent lentement, avec l'heure et la date. Un bouton, une touche ou la souris ramène où vous étiez.
 - **Lancement en grand** : l'image du jeu remplit l'écran et se resserre doucement, puis son logo Steam (ou sa jaquette) apparaît avant que le jeu prenne l'écran.

@@ -23,7 +23,8 @@ public static class UiSounds
 
     static UiSounds()
     {
-        Ready[Kind.Move] = Pin(Tone((1760, 0, 0.034, 0.10), (3520, 0, 0.020, 0.025)));
+        // Défilement : un « toc » doux et bien audible (une note ronde et son harmonique, très courte).
+        Ready[Kind.Move] = Pin(Tone((740, 0, 0.075, 0.22), (1480, 0, 0.045, 0.07), (2960, 0, 0.015, 0.02)));
         Ready[Kind.Shelf] = Pin(Tone((988, 0, 0.060, 0.09), (1319, 0.045, 0.080, 0.09)));
         Ready[Kind.Select] = Pin(Tone((880, 0, 0.200, 0.10), (1319, 0.010, 0.220, 0.07), (1760, 0.020, 0.160, 0.03)));
         Ready[Kind.Back] = Pin(Tone((1319, 0, 0.060, 0.08), (880, 0.045, 0.110, 0.08)));
@@ -68,32 +69,11 @@ public static class UiSounds
         return Pcm(mix);
     }
 
-    /// <summary>Lancement : un souffle qui monte (bruit filtré qui s'éclaircit) et une note claire qui s'ouvre au sommet.</summary>
-    private static short[] Launch()
-    {
-        const double length = 0.75;
-        var mix = new double[(int)(length * Rate)];
-        var rnd = new Random(7);
-        double low = 0;
-        for (int i = 0; i < mix.Length; i++)
-        {
-            double t = (double)i / Rate, p = t / length;
-            double cut = 0.02 + 0.25 * p;                       // filtre qui s'ouvre : le souffle monte
-            low += cut * ((rnd.NextDouble() * 2 - 1) - low);
-            double swell = Math.Sin(Math.PI * Math.Min(1, p / 0.75)) * (p < 0.75 ? 1 : Math.Exp(-(p - 0.75) * 12));
-            mix[i] = low * swell * 0.22;
-            double f = 440 * Math.Pow(2, p * 1.2);              // glissé vers le haut, une octave et un peu plus
-            mix[i] += Math.Sin(2 * Math.PI * f * t) * 0.035 * swell;
-        }
-        // Note d'arrivée (accord clair) à 0,45 s.
-        foreach (var (f, g) in new[] { (1047.0, 0.08), (1568.0, 0.05), (2093.0, 0.025) })
-            for (int i = 0, from = (int)(0.45 * Rate); from + i < mix.Length; i++)
-            {
-                double t = (double)i / Rate;
-                mix[from + i] += Math.Sin(2 * Math.PI * f * t) * Math.Min(1, t / 0.004) * Math.Exp(-t / 0.09) * g;
-            }
-        return Pcm(mix);
-    }
+    /// <summary>Lancement : un arpège clair qui monte (do, mi, sol, do), posé sur une note grave qui résonne. Aucun bruit de souffle.</summary>
+    private static short[] Launch() => Tone(
+        (523.25, 0.00, 0.50, 0.09), (659.25, 0.08, 0.50, 0.09), (783.99, 0.16, 0.55, 0.09), (1046.50, 0.24, 0.90, 0.11),
+        (1567.98, 0.24, 0.60, 0.03), (2093.00, 0.24, 0.40, 0.02),
+        (261.63, 0.00, 1.10, 0.06), (392.00, 0.12, 1.00, 0.04));
 
     private static short[] Pcm(double[] mix)
     {

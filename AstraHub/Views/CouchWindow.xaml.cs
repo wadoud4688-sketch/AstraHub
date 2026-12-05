@@ -57,6 +57,9 @@ public partial class CouchWindow : Window
     private readonly List<string> _details = new();
     /// <summary>Couleurs d'accent du mode canapé : celles du thème, ou celles de la jaquette du jeu choisi.</summary>
     private (Color, Color) _accent;
+    private LinearGradientBrush? _accentBrush;
+    /// <summary>Pastille de la plateforme d'un jeu PC : sa couleur glisse vers celle du jeu.</summary>
+    private readonly SolidColorBrush _dot = new();
     private readonly Dictionary<string, (Color, Color)?> _tints = new();
     /// <summary>Dernière action (manette, clavier, souris), pour l'écran de veille.</summary>
     private long _lastInput = Environment.TickCount64;
@@ -78,7 +81,8 @@ public partial class CouchWindow : Window
     public CouchWindow()
     {
         InitializeComponent();
-        SetAccent(ThemeAccent());
+        SetAccent(ThemeAccent(), false);
+        _dot.Color = _accent.Item1;
         Root.Children.Add(_beat);
         SourceInitialized += (_, _) => CoverScreen();
         Loaded += async (_, _) =>
@@ -802,7 +806,7 @@ public partial class CouchWindow : Window
         grid.MouseLeftButtonDown += (_, e) =>
         {
             if (index == _index) { if (e.ClickCount >= 2) _ = PlayAsync(null); }
-            else GoTo(_shelf, index, false);
+            else { UiSounds.Play(UiSounds.Kind.Move); GoTo(_shelf, index, false); }
         };
         Canvas.SetLeft(grid, Left + index * Slot + (Slot - 24 - width) / 2);
         Canvas.SetTop(grid, 34 + CoverHeight - height);
@@ -817,7 +821,7 @@ public partial class CouchWindow : Window
         if (Current is not { } item) return;
         int token = ++_shown;
         Where.Text = (item.Emu?.Console.Name ?? (item.App != null ? item.App.Platform : item.Game!.Source == GameSource.Steam ? "Steam" : "PC")).ToUpper();
-        Dot.Fill = item.Emu?.AccentBrush ?? (Brush)FindResource("Accent");
+        Dot.Fill = item.Emu?.AccentBrush ?? _dot;
         GameTitle.Text = item.Name;
         GameTitle.FontSize = item.Name.Length > 34 ? 58 : 74;
         GameTitle.LineHeight = item.Name.Length > 34 ? 67 : 84;
@@ -943,19 +947,38 @@ public partial class CouchWindow : Window
             if (token != _shown || Instance != this) return;
         }
         var (a, b) = tint ?? ThemeAccent();
-        if (tint != null && item.Emu == null) Dot.Fill = new SolidColorBrush(a);
-        Tint(tint != null ? a : ((SolidColorBrush)Dot.Fill).Color);
-        SetAccent((a, b));
+        var glide = TimeSpan.FromMilliseconds(650);
+        if (item.Emu == null) _dot.BeginAnimation(SolidColorBrush.ColorProperty, F(new ColorAnimation(a, glide) { EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } }));
+        Tint(item.Emu?.AccentBrush is SolidColorBrush console && tint == null ? console.Color : a);
+        SetAccent((a, b), true);
     }
 
-    /// <summary>Remplace l'accent de la fenêtre (boutons, soulignement, sélection du menu) : un pinceau figé, partagé sans risque.</summary>
-    private void SetAccent((Color A, Color B) c)
+    /// <summary>
+    /// Accent de la fenêtre (boutons, soulignement, sélection du menu) : ses deux couleurs glissent vers celles du jeu.
+    /// Si WPF a figé le pinceau entre-temps (partagé), il est remplacé par une copie modifiable ; à défaut, changement direct.
+    /// </summary>
+    private void SetAccent((Color A, Color B) c, bool animate)
     {
-        if (_accent == c && Resources.Contains("AccentGradient")) return;
+        if (_accent == c && _accentBrush != null) return;
         _accent = c;
-        var brush = new LinearGradientBrush(c.A, c.B, new Point(0, 0), new Point(1, 1));
-        brush.Freeze();
-        Resources["AccentGradient"] = brush;
+        if (_accentBrush == null || _accentBrush.IsFrozen)
+        {
+            var from = _accentBrush?.GradientStops is { Count: >= 2 } s ? (s[0].Color, s[1].Color) : (c.A, c.B);
+            _accentBrush = new LinearGradientBrush(from.Item1, from.Item2, new Point(0, 0), new Point(1, 1));
+            Resources["AccentGradient"] = _accentBrush;
+        }
+        var stops = _accentBrush.GradientStops;
+        if (!animate || _accentBrush.IsFrozen || stops.IsFrozen)
+        {
+            if (_accentBrush.IsFrozen) { _accentBrush = new LinearGradientBrush(c.A, c.B, new Point(0, 0), new Point(1, 1)); Resources["AccentGradient"] = _accentBrush; return; }
+            stops[0].BeginAnimation(GradientStop.ColorProperty, null); stops[0].Color = c.A;
+            stops[1].BeginAnimation(GradientStop.ColorProperty, null); stops[1].Color = c.B;
+            return;
+        }
+        var glide = TimeSpan.FromMilliseconds(650);
+        var ease = new SineEase { EasingMode = EasingMode.EaseInOut };
+        stops[0].BeginAnimation(GradientStop.ColorProperty, F(new ColorAnimation(c.A, glide) { EasingFunction = ease }));
+        stops[1].BeginAnimation(GradientStop.ColorProperty, F(new ColorAnimation(c.B, glide) { EasingFunction = ease }));
     }
 
     // ───────────── Lancement ─────────────
@@ -1133,8 +1156,8 @@ public partial class CouchWindow : Window
     /// <summary>Couleur d'ambiance : celle de la jaquette, de la console, ou celle du thème.</summary>
     private void Tint(Color c)
     {
-        GlowIn.BeginAnimation(GradientStop.ColorProperty, F(new ColorAnimation(Color.FromArgb(0x4C, c.R, c.G, c.B), TimeSpan.FromMilliseconds(450))));
-        GlowOut.BeginAnimation(GradientStop.ColorProperty, F(new ColorAnimation(Color.FromArgb(0, c.R, c.G, c.B), TimeSpan.FromMilliseconds(450))));
+        GlowIn.BeginAnimation(GradientStop.ColorProperty, F(new ColorAnimation(Color.FromArgb(0x4C, c.R, c.G, c.B), TimeSpan.FromMilliseconds(650))));
+        GlowOut.BeginAnimation(GradientStop.ColorProperty, F(new ColorAnimation(Color.FromArgb(0, c.R, c.G, c.B), TimeSpan.FromMilliseconds(650))));
     }
 
     private void SetProfile(Item item, LaunchProfile p)
