@@ -122,6 +122,8 @@
                                         <StackPanel VerticalAlignment="Center">
                                             <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
                                             <TextBlock Text="{Binding When}" Style="{StaticResource Dim}" FontSize="11.5" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text="{Binding PerfText}" Visibility="{Binding PerfVisible}" Foreground="{DynamicResource Accent2}" FontSize="11.5" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"
+                                                       ToolTip="Mesuré pendant la partie : FPS moyens, 1 % low, latence d'affichage, températures maximales"/>
                                         </StackPanel>
                                     </DockPanel>
                                 </DataTemplate>

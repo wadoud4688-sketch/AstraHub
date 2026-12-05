@@ -25,6 +25,7 @@ public partial class MainWindow : Window
             int round = 2;
             Native.DwmSetWindowAttribute(new WindowInteropHelper(this).Handle, 33, ref round, sizeof(int));
             InstanceSignal.Listen(this, App.ShowMain, App.Quit);
+            RegisterStatsHotkey();
         };
         // La croix réduit AstraHub dans la zone de notification (option) ; « Quitter » le ferme vraiment.
         Closing += (_, e) =>
@@ -279,6 +280,98 @@ public partial class MainWindow : Window
     private void SettingsIcon_Click(object sender, RoutedEventArgs e) => OpenSettings();
 
     private void BoostIcon_Click(object sender, RoutedEventArgs e) => Navigate("boost");
+
+    // ───────────── Mesures en jeu (bouton carré « compteur », Ctrl+Maj+F) ─────────────
+    private const int StatsHotkeyId = 0xA570;
+    private System.Windows.Threading.DispatcherTimer? _statsLive;
+
+    private void RegisterStatsHotkey()
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        // Ctrl+Maj+F, sans répétition : fonctionne même quand le jeu est au premier plan.
+        if (!RegisterHotKey(hwnd, StatsHotkeyId, 0x0002 | 0x0004 | 0x4000, 0x46)) Log.Info("Raccourci Ctrl+Maj+F déjà pris par une autre application.");
+        HwndSource.FromHwnd(hwnd)?.AddHook((IntPtr h, int msg, IntPtr w, IntPtr l, ref bool handled) =>
+        {
+            if (msg == 0x0312 && (int)w == StatsHotkeyId) { StatsOverlay.Toggle(); handled = true; }
+            return IntPtr.Zero;
+        });
+        StatsOverlay.Changed += () => Dispatcher.BeginInvoke(UpdateStatsIcon);
+        StatsOverlay.Apply();
+        UpdateStatsIcon();
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool RegisterHotKey(IntPtr hwnd, int id, uint modifiers, uint vk);
+
+    private void UpdateStatsIcon()
+    {
+        bool on = App.Settings.Stats.Overlay;
+        StatsOn.BeginAnimation(OpacityProperty, new DoubleAnimation(on ? 1 : 0, TimeSpan.FromMilliseconds(220)));
+        System.Windows.Automation.AutomationProperties.SetHelpText(StatsIcon, on ? "affichage en jeu actif" : "affichage en jeu inactif");
+    }
+
+    private void StatsIcon_Click(object sender, RoutedEventArgs e)
+    {
+        StatsOverlayToggle.IsChecked = App.Settings.Stats.Overlay;
+        StatsReportToggle.IsChecked = App.Settings.Stats.Report;
+        StatsCorners.Children.Clear();
+        foreach (var (key, glyph, name) in new[] { ("haut-gauche", "↖", "En haut à gauche"), ("haut-droite", "↗", "En haut à droite"), ("bas-gauche", "↙", "En bas à gauche"), ("bas-droite", "↘", "En bas à droite") })
+        {
+            var b = new System.Windows.Controls.Primitives.ToggleButton
+            {
+                Content = glyph, ToolTip = name, Width = 40, Height = 30, Margin = new Thickness(0, 0, 6, 0), FontSize = 15,
+                Style = (Style)FindResource("GhostButton"), IsChecked = App.Settings.Stats.Corner == key,
+            };
+            if (b.IsChecked == true) { b.BorderBrush = (Brush)FindResource("Accent2"); b.Foreground = (Brush)FindResource("Accent2"); }
+            b.Click += (_, _) => { App.Settings.Stats.Corner = key; App.SaveSettings(); StatsIcon_Click(sender, e); };
+            StatsCorners.Children.Add(b);
+        }
+        RefreshStatsLive();
+        StatsPopup.IsOpen = true;
+        if (_statsLive == null)
+        {
+            _statsLive = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            _statsLive.Tick += (_, _) => { if (StatsPopup.IsOpen) RefreshStatsLive(); else { _statsLive.Stop(); App.Perf.Release(); } };
+        }
+        if (!_statsLive.IsEnabled) { App.Perf.Want(); _statsLive.Start(); }
+    }
+
+    private void RefreshStatsLive()
+    {
+        var live = App.Perf.Last;
+        if (App.Perf.Problem.Length > 0) StatsLive.Text = App.Perf.Problem;
+        else if (live is { Pid: > 0, Frames: { } f })
+        {
+            string name = "";
+            try { name = System.Diagnostics.Process.GetProcessById(live.Pid).ProcessName; } catch { }
+            StatsLive.Text = $"{name} : {f.Fps:0} FPS · 1 % low {f.Low1Fps:0}" + (double.IsNaN(f.LatencyMs) ? "" : $" · {f.LatencyMs:0.0} ms") + (f.Mode.Length > 0 ? "\n" + f.Mode : "");
+        }
+        else StatsLive.Text = "Aucun jeu en cours : lancez un jeu pour voir ses mesures ici.";
+        string cpu = CpuTemp.Value is double t ? $"Processeur {t:0} °C" : CpuTemp.Status.Length > 0 ? "Température du processeur : " + CpuTemp.Status.ToLowerInvariant() : "";
+        if (live?.GpuTemp is double g) cpu += (cpu.Length > 0 ? " · " : "") + $"carte graphique {g:0} °C";
+        StatsCpuNote.Text = cpu;
+        StatsCpuNote.Visibility = cpu.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        StatsLicense.Visibility = CpuTemp.IsAmd && !App.Settings.Stats.AmdLicense ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void StatsOverlay_Click(object sender, RoutedEventArgs e)
+    {
+        App.Settings.Stats.Overlay = StatsOverlayToggle.IsChecked == true;
+        App.SaveSettings();
+        StatsOverlay.Apply();
+        UpdateStatsIcon();
+    }
+
+    private void StatsReport_Click(object sender, RoutedEventArgs e)
+    {
+        App.Settings.Stats.Report = StatsReportToggle.IsChecked == true;
+        App.SaveSettings();
+    }
+
+    private void StatsLicense_Click(object sender, RoutedEventArgs e)
+    {
+        StatsPopup.IsOpen = false;
+        if (StatsOverlay.AskAmdLicense()) ShowToast("Température du processeur activée.", false);
+    }
     private void LatencyIcon_Click(object sender, RoutedEventArgs e) => Navigate("latency");
 
     // ───────────── Mode canapé (bouton carré « manette », F11) ─────────────

@@ -106,6 +106,9 @@ public static class Log
 {
     private static readonly object Gate = new();
 
+    /// <summary>Essais : journal écrit ailleurs que dans celui de l'utilisateur.</summary>
+    public static string? Redirect { get; set; }
+
     public static void Info(string message) => Write("INFO", message);
     public static void Error(string context, Exception e) => Write("ERREUR", $"{context} : {e.GetType().Name} - {e.Message}");
 
@@ -115,6 +118,7 @@ public static class Log
         {
             lock (Gate)
             {
+                if (Redirect != null) { File.AppendAllText(Redirect, $"{DateTime.Now:HH:mm:ss} [{level}] {message}{Environment.NewLine}"); return; }
                 Directory.CreateDirectory(AppPaths.Root);
                 var fi = new FileInfo(AppPaths.LogFile);
                 // Au-delà de 1 Mo, l'ancien journal est gardé à côté (astrahub.old.log) au lieu d'être perdu.

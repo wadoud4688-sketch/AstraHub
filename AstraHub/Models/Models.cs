@@ -276,6 +276,32 @@ public class Emulator : Observable
 }
 
 /// <summary>Mode canapé : ce qu'AstraHub fait pour qu'il reste fluide.</summary>
+/// <summary>Mesures en jeu : affichage par-dessus le jeu et rapports de partie.</summary>
+public class StatsOptions
+{
+    /// <summary>Affichage en jeu (FPS, 1 % low, latence, processeur, carte graphique).</summary>
+    public bool Overlay { get; set; }
+    /// <summary>Coin de l'écran : « haut-gauche », « haut-droite », « bas-gauche », « bas-droite ».</summary>
+    public string Corner { get; set; } = "haut-gauche";
+    /// <summary>Licence du module de mesure AMD (température du processeur) acceptée.</summary>
+    public bool AmdLicense { get; set; }
+    /// <summary>Rapport affiché à la fin d'une partie d'au moins 5 minutes.</summary>
+    public bool Report { get; set; } = true;
+    /// <summary>Derniers tests comparatifs (Super Boost, Latency).</summary>
+    public List<PerfTest> Tests { get; set; } = new();
+}
+
+/// <summary>Test comparatif : même jeu, même scène, sans puis avec le mode.</summary>
+public class PerfTest
+{
+    /// <summary>« boost » ou « latency ».</summary>
+    public string What { get; set; } = "";
+    public string Game { get; set; } = "";
+    public DateTime Date { get; set; }
+    public AstraHub.Services.PerfReport? Off { get; set; }
+    public AstraHub.Services.PerfReport? On { get; set; }
+}
+
 public class CouchOptions
 {
     /// <summary>Vidéos et musiques en cours mises en pause à l'ouverture, relancées à la fermeture.</summary>
@@ -371,6 +397,7 @@ public class AppSettings
     public Dictionary<string, RomPlay> RomPlays { get; set; } = new();
     public EmuOptions Emu { get; set; } = new();
     public CouchOptions Couch { get; set; } = new();
+    public StatsOptions Stats { get; set; } = new();
     public PictureOptions Picture { get; set; } = new();
     public DysonOptions Dyson { get; set; } = new();
     public PowerOptions Power { get; set; } = new();

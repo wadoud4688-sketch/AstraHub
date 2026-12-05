@@ -23,6 +23,9 @@
                 </DockPanel>
             </Border>
 
+            <!-- Effet mesuré : FPS, 1 % low et latence avec / sans le mode (parties du journal, test précis) -->
+            <ContentControl x:Name="CompareHost" Focusable="False"/>
+
             <Grid Margin="-8,16,-8,0">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>

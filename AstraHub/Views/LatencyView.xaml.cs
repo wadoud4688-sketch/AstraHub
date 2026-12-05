@@ -15,6 +15,8 @@ public partial class LatencyView : UserControl
     public LatencyView()
     {
         InitializeComponent();
+        CompareHost.Content = new PerfCompare("latency", "mode Latency", p => p.Latency, () => App.Latency.IsActive,
+            on => Task.Run(() => { if (on) App.Latency.Apply(); else App.Latency.Restore(); }));
 
         Add(AmdPanel, "FreeSyncOff", "Désactiver FreeSync / VRR", "Fréquence fixe : l'écran n'attend plus l'image suivante. L'écran clignote une seconde au changement.",
             () => Opt.FreeSyncOff, v => Opt.FreeSyncOff = v);

@@ -365,6 +365,65 @@
                             </Canvas>
                         </Grid>
                     </Button>
+                    <!-- Mesures en jeu : compteur. Allumé quand l'affichage en jeu est actif ; un clic ouvre ses réglages -->
+                    <Button x:Name="StatsIcon" Click="StatsIcon_Click" Cursor="Hand" FocusVisualStyle="{x:Null}" Width="30" Height="30" Margin="0,0,10,0" AutomationProperties.Name="Mesures en jeu"
+                            ToolTip="Mesures en jeu : FPS, latence, températures (Ctrl+Maj+F)">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Grid x:Name="Root" Background="Transparent" RenderTransformOrigin="0.5,0.5"><ContentPresenter/></Grid>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="Root" Property="Opacity" Value="0.85"/>
+                                    </Trigger>
+                                    <Trigger Property="IsPressed" Value="True">
+                                        <Setter TargetName="Root" Property="RenderTransform">
+                                            <Setter.Value><ScaleTransform ScaleX="0.94" ScaleY="0.94"/></Setter.Value>
+                                        </Setter>
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                        <Grid>
+                            <Path Fill="{DynamicResource AccentGradient}" Stretch="Uniform" Data="F0 M30,0 H70 A30,30 0 0 1 100,30 V70 A30,30 0 0 1 70,100 H30 A30,30 0 0 1 0,70 V30 A30,30 0 0 1 30,0 Z M17,66 A33,33 0 0 1 83,66 H74 A24,24 0 0 0 26,66 Z M45.5,68 L61.5,44 L66,47.5 L51,71 Z M43,78 H57 V83 H43 Z"/>
+                            <Path x:Name="StatsOn" Fill="{DynamicResource AccentGradient}" Stretch="Uniform" Opacity="0" Effect="{DynamicResource AccentGlow}" Data="F0 M30,0 H70 A30,30 0 0 1 100,30 V70 A30,30 0 0 1 70,100 H30 A30,30 0 0 1 0,70 V30 A30,30 0 0 1 30,0 Z M17,66 A33,33 0 0 1 83,66 H74 A24,24 0 0 0 26,66 Z M45.5,68 L61.5,44 L66,47.5 L51,71 Z M43,78 H57 V83 H43 Z"/>
+                            <Border CornerRadius="9" BorderThickness="1" BorderBrush="{DynamicResource Stroke}" Background="{x:Null}"/>
+                        </Grid>
+                    </Button>
+                    <Popup x:Name="StatsPopup" PlacementTarget="{Binding ElementName=StatsIcon}" Placement="Bottom" VerticalOffset="2" HorizontalOffset="-12"
+                           StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade">
+                        <Border Background="{DynamicResource Card}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" CornerRadius="14" Padding="16,14,16,14" Margin="12"
+                                TextElement.Foreground="{DynamicResource Text}">
+                            <Border.Effect><DropShadowEffect BlurRadius="24" ShadowDepth="4" Opacity="0.55" Color="Black"/></Border.Effect>
+                            <StackPanel Width="330">
+                                <TextBlock Text="Mesures en jeu" Style="{StaticResource H2}"/>
+                                <TextBlock Style="{StaticResource Dim}" FontSize="11.5" Margin="0,2,0,12" TextWrapping="Wrap"
+                                           Text="FPS, 1 % low, latence d'affichage, processeur et carte graphique. Mesuré par Windows lui-même : rien n'est injecté dans le jeu."/>
+                                <DockPanel Margin="0,0,0,10">
+                                    <CheckBox x:Name="StatsOverlayToggle" DockPanel.Dock="Right" Style="{StaticResource Switch}" Click="StatsOverlay_Click" VerticalAlignment="Center"/>
+                                    <StackPanel>
+                                        <TextBlock Text="Afficher par-dessus le jeu" FontWeight="SemiBold"/>
+                                        <TextBlock Style="{StaticResource Dim}" FontSize="11.5" Text="Ctrl + Maj + F, même en pleine partie"/>
+                                    </StackPanel>
+                                </DockPanel>
+                                <TextBlock Text="Coin de l'écran" Style="{StaticResource Dim}" FontSize="11.5" Margin="0,0,0,6"/>
+                                <StackPanel x:Name="StatsCorners" Orientation="Horizontal" Margin="0,0,0,12"/>
+                                <DockPanel Margin="0,0,0,12">
+                                    <CheckBox x:Name="StatsReportToggle" DockPanel.Dock="Right" Style="{StaticResource Switch}" Click="StatsReport_Click" VerticalAlignment="Center"/>
+                                    <StackPanel>
+                                        <TextBlock Text="Rapport de fin de partie" FontWeight="SemiBold"/>
+                                        <TextBlock Style="{StaticResource Dim}" FontSize="11.5" TextWrapping="Wrap" Text="Après 5 minutes de jeu ; l'historique est dans le Journal."/>
+                                    </StackPanel>
+                                </DockPanel>
+                                <Border Background="{DynamicResource CardAlt}" CornerRadius="10" Padding="12,10">
+                                    <StackPanel>
+                                        <TextBlock x:Name="StatsLive" TextWrapping="Wrap" FontSize="12"/>
+                                        <TextBlock x:Name="StatsCpuNote" TextWrapping="Wrap" FontSize="11.5" Style="{StaticResource Dim}" Margin="0,4,0,0"/>
+                                        <Button x:Name="StatsLicense" Content="Activer la température du processeur" Style="{StaticResource GhostButton}" Margin="0,8,0,0" HorizontalAlignment="Left" Click="StatsLicense_Click"/>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </Border>
+                    </Popup>
                     <!-- Batterie de la manette : visible seulement avec une manette qui donne son niveau à Windows ; rouge quand elle est faible -->
                     <Grid x:Name="PadBatteryIcon" Width="30" Height="30" Margin="0,0,10,0" Visibility="Collapsed" Background="Transparent" AutomationProperties.Name="Batterie de la manette">
                         <Path x:Name="PadBatteryTile" Fill="{DynamicResource AccentGradient}" Stretch="Uniform" Data="F0 M30,0 H70 A30,30 0 0 1 100,30 V70 A30,30 0 0 1 70,100 H30 A30,30 0 0 1 0,70 V30 A30,30 0 0 1 30,0 Z"/>

@@ -16,6 +16,8 @@ public partial class BoostView : UserControl
     public BoostView()
     {
         InitializeComponent();
+        CompareHost.Content = new PerfCompare("boost", "Super Boost", p => p.Boost, () => App.Boost.IsActive,
+            on => Task.Run(() => { if (on) App.Boost.Apply(); else App.Boost.Restore(); }));
         AddOption("Jeu prioritaire", "Pendant la partie, le jeu passe en priorité haute et Windows ne bride jamais ses threads (même en Alt+Tab). Rendu à la fin de la partie.",
             () => Opt.GameFocus, v => Opt.GameFocus = v);
         AddOption("Applications de fond en retrait", "Pendant la partie, navigateur, launchers et utilitaires passent en priorité basse et en mode efficacité : ils ne volent plus de temps processeur au jeu (meilleurs 1 % low). Jamais touchés : système, audio, voix (Discord…), streaming (OBS), anti-triche, Steam.",

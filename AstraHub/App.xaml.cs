@@ -26,8 +26,10 @@ public partial class App : Application
     public static PopupGuard Guard { get; } = new();
     public static PictureService Picture { get; } = new();
     public static LatencyService Latency { get; } = new();
+    /// <summary>Mesures en jeu : images, processeur, carte graphique.</summary>
+    public static GameStats Perf { get; } = new();
     public static bool RecoveredBoost { get; private set; }
-    public const string VersionLabel = "1.66";
+    public const string VersionLabel = "1.67";
     /// <summary>Sous le logo de la barre latérale : suit toujours le numéro de version.</summary>
     public const string SidebarVersion = "CENTRE DE JEU · V" + VersionLabel;
 
@@ -156,6 +158,7 @@ public partial class App : Application
         };
 
         if (e.Args.Contains("--gardien-image")) { RunImageKeeper(); return; }
+        if (e.Args.Contains(CpuTemp.HelperArg)) { Environment.Exit(CpuTemp.RunHelper(e.Args)); return; }
         if (e.Args.Contains("--quitter")) { if (InstanceSignal.MainRunning()) InstanceSignal.AskToQuit(); Shutdown(); return; }
 
         Settings = Store.Load<AppSettings>(AppPaths.Settings);
@@ -212,6 +215,8 @@ public partial class App : Application
         Power.Start();
         Play.Start();
         Play.Ended += (key, name) => _ = SaveBackup.AfterPlayAsync(key, name);
+        Play.Reported += AstraHub.Views.PerfReportCard.OnReport;
+        Perf.Start();
         UpdateMonitoring();   // démarrage dans la zone de notification : mesures en pause tout de suite
 
         var window = new MainWindow();
@@ -285,6 +290,7 @@ public partial class App : Application
             // Jeu et applications de fond rendus à leur priorité d'origine : sans AstraHub, personne ne les rétablirait.
             Step("super boost en jeu", GameBoost.Stop);
             Step("restauration", RestoreEverything);
+            Step("mesures en jeu", Perf.Dispose);
             Step("journal", Play.Dispose);
             Step("profil AMD", AmdProfile.RestoreAny);
             Step("bibliothèque", () => Library.Save());

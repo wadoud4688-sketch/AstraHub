@@ -9,7 +9,7 @@ namespace AstraHub.Views;
 public partial class JournalView : UserControl
 {
     public record TopRow(string Name, string WhereText, string CoverPath, Thickness CoverMargin, string TimeText, double Percent, string Tip);
-    public record SessionRow(PlaySession Session, string Name, string When, string TimeText, string EnergyText);
+    public record SessionRow(PlaySession Session, string Name, string When, string TimeText, string EnergyText, string PerfText, Visibility PerfVisible);
 
     public JournalView()
     {
@@ -94,7 +94,9 @@ public partial class JournalView : UserControl
 
         SessionList.ItemsSource = sessions.OrderByDescending(s => s.Start).Take(14)
             .Select(s => new SessionRow(s, s.Name, $"{DayName(s.Start)} à {s.Start:HH:mm} · {s.Where}", PlayTracker.Duration(s.Minutes),
-                s.Wh >= 1 ? $"≈ {s.Wh / Math.Max(1, s.Minutes) * 60:0} W" : "")).ToList();
+                s.Wh >= 1 ? $"≈ {s.Wh / Math.Max(1, s.Minutes) * 60:0} W" : "",
+                s.Perf is { } p ? PerfReportCard.Summary(p) + (p.Boost ? " · Super Boost" : "") + (p.Latency ? " · Latency" : "") : "",
+                s.Perf != null ? Visibility.Visible : Visibility.Collapsed)).ToList();
         SessionEmpty.Visibility = sessions.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 

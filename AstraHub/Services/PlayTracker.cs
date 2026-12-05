@@ -16,6 +16,8 @@ public class PlaySession
     public double Minutes { get; set; }
     /// <summary>Énergie de la partie (Wh), estimée d'après les mesures ; 0 : non mesurée.</summary>
     public double Wh { get; set; }
+    /// <summary>Rapport de performances (FPS, latence, températures) ; null : non mesurée.</summary>
+    public PerfReport? Perf { get; set; }
 }
 
 public class JournalData { public List<PlaySession> Sessions { get; set; } = new(); }
@@ -160,8 +162,23 @@ public sealed class PlayTracker : IDisposable
         if (changed) Changed?.Invoke();
     }
 
+    /// <summary>Fournit le rapport de performances d'une partie qui se termine (service de mesures).</summary>
+    public Func<PlaySession, PerfReport?>? PerfAtEnd;
+    /// <summary>Rapport de fin de partie prêt (partie d'au moins 5 minutes mesurée).</summary>
+    public event Action<PlaySession>? Reported;
+
+    /// <summary>Parties en cours : clé, nom et processus connus du jeu.</summary>
+    public List<(string Key, string Name, List<int> Pids)> Running()
+    {
+        lock (_gate)
+            return _active.Select(a => (a.Session.Key, a.Session.Name,
+                a.Pid > 0 ? new List<int> { a.Pid } : a.Launched is { } g ? App.Launcher.RunningPids.Where(kv => kv.Value == g.Id).Select(kv => kv.Key).ToList() : new List<int>())).ToList();
+    }
+
     private void Finish(Active a)
     {
+        try { if (PerfAtEnd?.Invoke(a.Session) is { } perf) a.Session.Perf = PerfReport.Merge(a.Session.Perf, perf); }
+        catch (Exception e) { Log.Error("Rapport de partie", e); }
         lock (_gate)
         {
             if (!a.Listed) { if (a.Session.Minutes < 1) { Ended?.Invoke(a.Session.Key, a.Session.Name); return; } _data.Sessions.Add(a.Session); }
@@ -169,6 +186,7 @@ public sealed class PlayTracker : IDisposable
             if (_active.Count == 0) _power = null;
         }
         Log.Info($"Journal : {a.Session.Name}, {a.Session.Minutes:0} min.");
+        if (a.Session.Perf is { Minutes: >= 5 }) Reported?.Invoke(a.Session);
         Ended?.Invoke(a.Session.Key, a.Session.Name);
         Changed?.Invoke();
     }
@@ -216,6 +234,8 @@ public sealed class PlayTracker : IDisposable
         _timer?.Dispose();
         lock (_gate)
         {
+            foreach (var a in _active)
+                try { if (PerfAtEnd?.Invoke(a.Session) is { } perf) a.Session.Perf = PerfReport.Merge(a.Session.Perf, perf); } catch { }
             foreach (var a in _active.Where(a => !a.Listed && a.Session.Minutes >= 1)) _data.Sessions.Add(a.Session);
             if (_active.Count > 0) Save();
         }

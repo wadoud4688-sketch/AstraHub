@@ -249,6 +249,45 @@ public static unsafe class Amd
         }
     }
 
+    // IADLXGPUMetrics : GPUUsage (4), GPUTemperature (7), GPUHotspotTemperature (8).
+    private const int MetricUsage = 4, MetricTemp = 7, MetricHotspot = 8;
+
+    /// <summary>Charge (%) et température (°C) de la carte dédiée AMD la plus chargée ; null si aucune n'est lisible.</summary>
+    public static (double Usage, double? Temp, double? Hotspot)? ReadGpuSensors()
+    {
+        lock (Gate)
+        {
+            Init();
+            if (_system == IntPtr.Zero) return null;
+            IntPtr services = IntPtr.Zero, list = IntPtr.Zero;
+            (double Usage, double? Temp, double? Hotspot)? best = null;
+            try
+            {
+                if (GetObj(_system, SysGetPerformance, out services) != 0 || services == IntPtr.Zero) return null;
+                if (GetObj(_system, SysGetGpus, out list) != 0 || list == IntPtr.Zero) return null;
+                uint count = ((delegate* unmanaged[Stdcall]<IntPtr, uint>)Slot(list, ListSize))(list);
+                for (uint i = 0; i < count && i < 16; i++)
+                {
+                    IntPtr gpu = IntPtr.Zero, metrics = IntPtr.Zero;
+                    try
+                    {
+                        if (((delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr*, int>)Slot(list, ListAt))(list, i, &gpu) != 0 || gpu == IntPtr.Zero) continue;
+                        if (!GetInt(gpu, GpuType, out int type) || type == 1 /*GPUTYPE_INTEGRATED*/) continue;
+                        if (GetObj(services, PmCurrentGpu, gpu, out metrics) != 0 || metrics == IntPtr.Zero) continue;
+                        double? temp = GetDouble(metrics, MetricTemp);
+                        double usage = Math.Clamp(GetDouble(metrics, MetricUsage) ?? 0, 0, 100);
+                        if (temp == null && usage == 0) continue;
+                        if (best == null || usage > best.Value.Usage) best = (usage, temp, GetDouble(metrics, MetricHotspot));
+                    }
+                    finally { Release(metrics); Release(gpu); }
+                }
+            }
+            catch (Exception e) { Log.Error("ADLX / capteurs", e); }
+            finally { Release(list); Release(services); }
+            return best;
+        }
+    }
+
     /// <summary>Diagnostic : écrans et cartes vus par ADLX, avec les codes de retour bruts.</summary>
     public static List<string> Diagnose()
     {

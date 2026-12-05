@@ -25,6 +25,7 @@ public partial class GameSettingsWindow : Window
         var s = game.Settings;
 
         GameName.Text = game.Name;
+        ShowPerf("pc:" + game.Id);
         GameInfo.Text = $"{game.SourceLabel}  ·  {game.InstallDir}";
         GameInfo.ToolTip = game.InstallDir;
         ShowCover(game.CoverPath, game.CoverIsIcon);
@@ -226,4 +227,22 @@ public partial class GameSettingsWindow : Window
     }
 
     private void Cancel_Click(object sender, RoutedEventArgs e) => Close();
+
+    /// <summary>Historique des rapports de partie de ce jeu (5 dernières parties mesurées).</summary>
+    private void ShowPerf(string key)
+    {
+        var list = App.Play.Sessions.Where(x => x.Key == key && x.Perf != null).TakeLast(5).Reverse().ToList();
+        if (list.Count == 0) return;
+        PerfBox.Visibility = Visibility.Visible;
+        foreach (var x in list)
+        {
+            var p = x.Perf!;
+            var line = new TextBlock { FontSize = 12, Margin = new Thickness(0, 0, 0, 5), TextTrimming = TextTrimming.CharacterEllipsis };
+            line.Inlines.Add(new System.Windows.Documents.Run($"{x.Start:d MMM}  ") { Foreground = (Brush)FindResource("TextDim") });
+            line.Inlines.Add(new System.Windows.Documents.Run(AstraHub.Views.PerfReportCard.Summary(p)) { FontWeight = FontWeights.SemiBold });
+            string tags = (p.Boost ? " · Super Boost" : "") + (p.Latency ? " · Latency" : "");
+            if (tags.Length > 0) line.Inlines.Add(new System.Windows.Documents.Run(tags) { Foreground = (Brush)FindResource("Accent2") });
+            PerfList.Children.Add(line);
+        }
+    }
 }

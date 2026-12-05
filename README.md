@@ -180,6 +180,26 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 1.67 — mesures en jeu : FPS, latence, températures
+- **Moteur de mesure maison** : AstraHub lit les événements d'affichage que Windows publie déjà (DXGI, Direct3D 9,
+  noyau graphique) et suit chaque image du jeu jusqu'à l'écran. Rien n'est injecté dans le jeu, aucun outil externe.
+  Mesuré : FPS, 1 % low, et **latence d'affichage** (début du travail de l'image → image à l'écran), en plein écran
+  comme en fenêtré (image composée par Windows). DirectX 9 à 12, Vulkan et OpenGL. Nécessite le mode administrateur.
+- **Affichage en jeu** : nouvelle icône carrée « compteur » en haut (Ctrl + Maj + F, même en pleine partie). Une
+  pastille aux couleurs du thème dans le coin choisi : FPS, 1 % low, latence, processeur et carte graphique (charge et
+  température, orange puis rouge quand ça chauffe). Transparente aux clics, elle ne prend jamais le clavier au jeu et
+  ne change pas son mode d'affichage.
+- **Température du processeur** (Ryzen) : lue par le module de mesure officiel d'AMD, en lecture seule, après
+  acceptation de sa licence (une fois). Il tourne dans un petit processus à part : un souci du module ne peut pas
+  fermer AstraHub. Il s'appuie sur le pilote installé avec AMD Software. Processeurs Intel : non disponible (Windows
+  ne la donne pas sans pilote tiers).
+- **Carte graphique** : charge et température par le pilote AMD (ADLX) ou NVIDIA (NVML).
+- **Rapport de fin de partie** : après 5 minutes de jeu, une carte résume FPS moyens, 1 % low, latence et
+  températures maximales, avec l'écart par rapport à la partie précédente. L'historique s'affiche dans le Journal
+  et sur la fiche du jeu.
+- **Effet mesuré** dans Super Boost et Latency : FPS, 1 % low et latence (ms) avec et sans le mode, comparés
+  automatiquement sur vos parties du même jeu ; et un **test précis** (40 s sans, 40 s avec, puis tout est remis
+  comme avant).
 ### Version 1.66 — batterie des manettes PlayStation
 - **DualSense, DualSense Edge et DualShock 4** : leur batterie s'affiche maintenant comme celle d'une manette Xbox
   (jauge du mode canapé, éclair en charge, tuile du haut, alerte sous 15 %). AstraHub lit la charge dans ce que la
