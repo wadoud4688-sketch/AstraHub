@@ -316,12 +316,12 @@ public partial class MainWindow : Window
         StatsCorners.Children.Clear();
         foreach (var (key, glyph, name) in new[] { ("haut-gauche", "↖", "En haut à gauche"), ("haut-droite", "↗", "En haut à droite"), ("bas-gauche", "↙", "En bas à gauche"), ("bas-droite", "↘", "En bas à droite") })
         {
-            var b = new System.Windows.Controls.Primitives.ToggleButton
+            var b = new Button
             {
                 Content = glyph, ToolTip = name, Width = 40, Height = 30, Margin = new Thickness(0, 0, 6, 0), FontSize = 15,
-                Style = (Style)FindResource("GhostButton"), IsChecked = App.Settings.Stats.Corner == key,
+                Style = (Style)FindResource("GhostButton"),
             };
-            if (b.IsChecked == true) { b.BorderBrush = (Brush)FindResource("Accent2"); b.Foreground = (Brush)FindResource("Accent2"); }
+            if (App.Settings.Stats.Corner == key) { b.BorderBrush = (Brush)FindResource("Accent2"); b.Foreground = (Brush)FindResource("Accent2"); }
             b.Click += (_, _) => { App.Settings.Stats.Corner = key; App.SaveSettings(); StatsIcon_Click(sender, e); };
             StatsCorners.Children.Add(b);
         }

@@ -180,6 +180,9 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 1.68 — correctif du panneau Mesures
+- Le bouton **Mesures** (jauge en haut) ouvrait une erreur « TargetType 'Button' » au lieu du panneau : les boutons de choix du coin de la pastille utilisaient un style incompatible. Corrigé.
+
 ### Version 1.67 — mesures en jeu : FPS, latence, températures
 - **Moteur de mesure maison** : AstraHub lit les événements d'affichage que Windows publie déjà (DXGI, Direct3D 9,
   noyau graphique) et suit chaque image du jeu jusqu'à l'écran. Rien n'est injecté dans le jeu, aucun outil externe.
