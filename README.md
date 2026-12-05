@@ -180,6 +180,13 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 1.69 — un mode canapé plus épuré
+- **Une seule rangée d'étagères** à côté du logo, parcourue avec LB / RB : Reprendre, Jeux PC, Steam, puis une étagère par console, puis Émulateurs. Plus de bascule Jeux PC / Émulateurs (LT / RT).
+- **La grande image du jeu en fond** : pour un jeu Steam, celle de sa page dans la bibliothèque Steam, lue dans le cache local de Steam (rien n'est téléchargé) ; sinon la jaquette floutée, comme avant. La boîte 3D et le bandeau de jaquettes restent.
+- **Une seule ligne d'infos** sous le titre (temps de jeu, dernière partie, profil ou émulateur). Sauvegarde, mise à jour, émulateur choisi et menu rapide passent dans le menu du jeu (Y).
+- **Trois aides au lieu de six** : Jouer, Options, Quitter. X (profil ou boîte) et Start (menu rapide) marchent toujours.
+- Les grandes images sont décodées hors du fil d'interface et gardées en mémoire native : le défilement reste fluide.
+
 ### Version 1.68 — correctif du panneau Mesures
 - Le bouton **Mesures** (jauge en haut) ouvrait une erreur « TargetType 'Button' » au lieu du panneau : les boutons de choix du coin de la pastille utilisaient un style incompatible. Corrigé.
 

@@ -38,26 +38,21 @@
                         </RadialGradientBrush>
                     </Ellipse.Fill>
                 </Ellipse>
-                <!-- En-tête -->
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="96,50,0,0">
-                    <Path Width="44" Height="44" Stretch="Fill"
+                <!-- En-tête : le logo, puis une seule rangée d'étagères (LB / RB) -->
+                <StackPanel x:Name="Header" Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="96,50,0,0">
+                    <Path Width="44" Height="44" Stretch="Fill" VerticalAlignment="Center"
                           Data="F0 M24,0 H76 A24,24 0 0 1 100,24 V76 A24,24 0 0 1 76,100 H24 A24,24 0 0 1 0,76 V24 A24,24 0 0 1 24,0 Z M58,14 L27,56 L47,56 L41,86 L73,43 L53,43 Z">
                         <Path.Fill><DynamicResource ResourceKey="AccentGradient"/></Path.Fill>
                     </Path>
-                    <Border x:Name="GlyphLT" Margin="40,0,14,0" VerticalAlignment="Center"/>
-                    <Border CornerRadius="20" Padding="5" Background="#24FFFFFF" VerticalAlignment="Center">
-                        <StackPanel x:Name="Modes" Orientation="Horizontal"/>
-                    </Border>
-                    <Border x:Name="GlyphRT" Margin="14,0,0,0" VerticalAlignment="Center"/>
-                </StackPanel>
-                <StackPanel x:Name="TabRow" Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="96,132,0,0">
-                    <Border x:Name="GlyphLB" Margin="0,0,10,0" VerticalAlignment="Center"/>
-                    <Border x:Name="TabClip" MaxWidth="1560" ClipToBounds="True">
+                <StackPanel x:Name="TabRow" Orientation="Horizontal" VerticalAlignment="Center" Margin="34,-8,0,0">
+                    <Border x:Name="GlyphLB" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                    <Border x:Name="TabClip" MaxWidth="1180" ClipToBounds="True">
                         <StackPanel x:Name="Tabs" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left">
                             <StackPanel.RenderTransform><TranslateTransform x:Name="TabShift"/></StackPanel.RenderTransform>
                         </StackPanel>
                     </Border>
-                    <Border x:Name="GlyphRB" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                    <Border x:Name="GlyphRB" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                </StackPanel>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,54,96,0">
                     <!-- Manette-jauge : liquide selon la batterie, éclair et bulles en charge ; toujours là, estompée sans manette -->
@@ -68,7 +63,7 @@
                 </StackPanel>
 
                 <!-- Jeu choisi -->
-                <StackPanel x:Name="Info" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="96,232,0,0" Width="1010">
+                <StackPanel x:Name="Info" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="96,206,0,0" Width="1010">
                     <StackPanel.RenderTransform><TranslateTransform x:Name="InfoShift"/></StackPanel.RenderTransform>
                     <StackPanel Orientation="Horizontal">
                         <Ellipse x:Name="Dot" Width="13" Height="13" VerticalAlignment="Center" Margin="0,2,14,0"/>
@@ -76,9 +71,9 @@
                     </StackPanel>
                     <TextBlock x:Name="GameTitle" FontSize="74" FontWeight="Bold" FontFamily="Segoe UI Variable Display, Segoe UI" TextWrapping="Wrap" MaxHeight="205"
                                TextTrimming="WordEllipsis" LineHeight="84" LineStackingStrategy="BlockLineHeight" Margin="0,14,0,0"/>
-                    <WrapPanel x:Name="Facts" Margin="0,22,0,0"/>
-                    <StackPanel x:Name="Profiles" Orientation="Horizontal" Margin="0,14,0,0"/>
-                    <StackPanel Orientation="Horizontal" Margin="0,30,0,0">
+                    <!-- Une seule ligne d'infos ; le reste est dans le menu du jeu (Y) -->
+                    <TextBlock x:Name="Meta" FontSize="24" Foreground="#C9CFDB" TextTrimming="CharacterEllipsis" Margin="0,18,0,0"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,36,0,0">
                         <Button x:Name="PlayButton" Click="Play_Click" Focusable="False" Cursor="Hand">
                             <Button.Template>
                                 <ControlTemplate TargetType="Button">
@@ -91,7 +86,6 @@
                                 </ControlTemplate>
                             </Button.Template>
                         </Button>
-                        <TextBlock x:Name="With" FontSize="21" Foreground="#B6BDCC" VerticalAlignment="Center" Margin="30,0,0,0"/>
                     </StackPanel>
                 </StackPanel>
 

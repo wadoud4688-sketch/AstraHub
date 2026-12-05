@@ -53,8 +53,8 @@ public partial class CouchWindow : Window
     private int _index;
     private readonly Dictionary<int, FrameworkElement> _visuals = new();
     private List<EmuGame> _emu = new();
-    /// <summary>« jeux » : jeux PC et reprises ; « emulateurs » : consoles et émulateurs.</summary>
-    private string _mode = "jeux";
+    /// <summary>Détails du jeu choisi (sauvegarde, mise à jour, émulateur choisi…), montrés dans son menu (Y) plutôt qu'à l'écran.</summary>
+    private readonly List<string> _details = new();
     private bool _emuLoaded, _sheet;
     private Item? Current => _shelf < _shelves.Count && _index < _shelves[_shelf].Items.Count ? _shelves[_shelf].Items[_index] : null;
     private bool _launching, _padUsed;
@@ -370,34 +370,19 @@ public partial class CouchWindow : Window
         var consoles = EmuLibrary.Shelves(_emu).Select(s => new Shelf(s.Console.Name, s.Games.Select(g => new Item { Emu = g, Last = App.Play.LastPlayed("emu:" + g.Key) ?? default }).ToList())).ToList();
         var emuItems = consoles.SelectMany(c => c.Items).ToList();
         List<Item> Recent(IEnumerable<Item> items) => items.Where(i => i.Last != default).OrderByDescending(i => i.Last).Take(14).ToList();
-        if (_mode == "jeux")
-        {
-            var recent = Recent(pc.Concat(emuItems));
-            if (recent.Count > 0) shelves.Add(new Shelf("Reprendre", recent));
-            if (pc.Count > 0) shelves.Add(new Shelf("Tous les jeux PC", pc));
-            var steam = pc.Where(i => i.Game!.Source == GameSource.Steam).ToList();
-            if (steam.Count > 0 && steam.Count < pc.Count)
-            {
-                shelves.Add(new Shelf("Steam", steam));
-                shelves.Add(new Shelf("Hors Steam", pc.Except(steam).ToList()));
-            }
-            var tuned = pc.Where(i => i.Game!.Settings.Profile != LaunchProfile.None).ToList();
-            if (tuned.Count > 0) shelves.Add(new Shelf("Avec un profil", tuned));
-        }
-        else
-        {
-            var recent = Recent(emuItems);
-            if (recent.Count > 0) shelves.Add(new Shelf("Reprendre", recent));
-            shelves.AddRange(consoles);
-            if (emuItems.Count > 0 && consoles.Count > 1) shelves.Add(new Shelf("Tous les jeux", emuItems.OrderBy(i => i.Name, StringComparer.CurrentCultureIgnoreCase).ToList()));
-            var apps = App.Settings.Emulators.Where(x => x.Exists).Select(x => new Item { App = x, Last = App.Play.LastPlayed("app:emu_" + x.Id) ?? default }).ToList();
-            if (apps.Count > 0) shelves.Add(new Shelf("Mes émulateurs", apps));
-        }
+        // Une seule rangée d'étagères, parcourue avec LB / RB : les reprises, les jeux PC, une étagère par console, puis les émulateurs.
+        var recent = Recent(pc.Concat(emuItems));
+        if (recent.Count > 0) shelves.Add(new Shelf("Reprendre", recent));
+        if (pc.Count > 0) shelves.Add(new Shelf("Jeux PC", pc));
+        var steam = pc.Where(i => i.Game!.Source == GameSource.Steam).ToList();
+        if (steam.Count > 0 && steam.Count < pc.Count) shelves.Add(new Shelf("Steam", steam));
+        shelves.AddRange(consoles);
+        var apps = App.Settings.Emulators.Where(x => x.Exists).Select(x => new Item { App = x, Last = App.Play.LastPlayed("app:emu_" + x.Id) ?? default }).ToList();
+        if (apps.Count > 0) shelves.Add(new Shelf("Émulateurs", apps));
         _shelves = shelves;
-        ShowModes();
         Empty.Visibility = shelves.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        Empty.Text = _mode == "jeux" ? "Aucun jeu dans la bibliothèque pour l'instant."
-            : !_emuLoaded ? "Lecture de vos jeux d'émulateurs…" : "Aucun émulateur pour l'instant.\nOuvrez le menu rapide (Start, ou Tab au clavier) pour les chercher sur ce PC.";
+        Empty.Text = !_emuLoaded ? "Lecture de vos jeux…"
+            : "Aucun jeu pour l'instant.\nOuvrez le menu rapide (Start, ou Tab au clavier) pour chercher vos émulateurs sur ce PC.";
         int shelf = Math.Max(0, shelves.FindIndex(s => s.Name == name));
         int index = keep == null || shelves.Count == 0 ? 0 : Math.Max(0, shelves[shelf].Items.FindIndex(i => i.Key == keep));
         GoTo(shelf, index, true);
@@ -417,7 +402,7 @@ public partial class CouchWindow : Window
         Info.Visibility = BoxHost.Visibility = TabRow.Visibility = Visibility.Visible;
         _shelf = Math.Clamp(shelf, 0, _shelves.Count - 1);
         _index = Math.Clamp(index, 0, _shelves[_shelf].Items.Count - 1);
-        _positions[_mode + _shelves[_shelf].Name] = _index;
+        _positions[_shelves[_shelf].Name] = _index;
         if (rebuild)
         {
             ShowTabs();
@@ -644,8 +629,7 @@ public partial class CouchWindow : Window
             Slide(e, OpacityProperty, 0, 1, delay, length * 0.8);
             if (shift != null) { shift.BeginAnimation(TranslateTransform.XProperty, F(new DoubleAnimation(dx, 0, TimeSpan.FromSeconds(length)) { BeginTime = TimeSpan.FromSeconds(at + delay), EasingFunction = ease })); shift.BeginAnimation(TranslateTransform.YProperty, F(new DoubleAnimation(dy, 0, TimeSpan.FromSeconds(length)) { BeginTime = TimeSpan.FromSeconds(at + delay), EasingFunction = ease })); }
         }
-        if (Modes.Parent is FrameworkElement header && header.Parent is FrameworkElement top) Enter(top, 0, -36, 0);
-        Enter(TabRow, 0, -24, 0.08);
+        Enter(Header, 0, -36, 0);
         Enter(Info, -70, 0, 0.16, 0.7);
         Enter(Legend, 0, 30, 0.5);
         Enter(Position, 0, 30, 0.5);
@@ -670,8 +654,7 @@ public partial class CouchWindow : Window
     {
         if (_intro == null) return;
         foreach (var (e, p) in _revealed) e.BeginAnimation(p, null);
-        foreach (var e in new UIElement[] { TabRow, Info, Legend, Position }) if (e is FrameworkElement f && f.RenderTransform is TranslateTransform t) { t.BeginAnimation(TranslateTransform.XProperty, null); t.BeginAnimation(TranslateTransform.YProperty, null); }
-        if (Modes.Parent is FrameworkElement h && h.Parent is FrameworkElement top && top.RenderTransform is TranslateTransform tt) { tt.BeginAnimation(TranslateTransform.XProperty, null); tt.BeginAnimation(TranslateTransform.YProperty, null); }
+        foreach (var e in new UIElement[] { Header, Info, Legend, Position }) if (e is FrameworkElement f && f.RenderTransform is TranslateTransform t) { t.BeginAnimation(TranslateTransform.XProperty, null); t.BeginAnimation(TranslateTransform.YProperty, null); }
         foreach (var p in new[] { ScaleTransform.ScaleXProperty, ScaleTransform.ScaleYProperty }) BoxZoom.BeginAnimation(p, null);
         foreach (var v in _visuals.Values) v.BeginAnimation(Canvas.TopProperty, null);
         ShowStrip();
@@ -688,34 +671,6 @@ public partial class CouchWindow : Window
         _intro = null;
         _revealed.Clear();
         _ = Task.Delay(250).ContinueWith(_ => Dispatcher.BeginInvoke(() => Root.Children.Remove(intro)));
-    }
-
-    // ───────────── Modes ─────────────
-    private void ShowModes()
-    {
-        Modes.Children.Clear();
-        foreach (var (key, icon, text) in new[] { ("jeux", "\uE7FC", "Jeux PC"), ("emulateurs", "\uE990", "Émulateurs") })
-        {
-            bool on = key == _mode;
-            var row = new StackPanel { Orientation = Orientation.Horizontal };
-            row.Children.Add(new TextBlock { Text = icon, FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 21, Margin = new Thickness(0, 2, 12, 0), VerticalAlignment = VerticalAlignment.Center });
-            row.Children.Add(new TextBlock { Text = text, FontSize = 23, FontWeight = FontWeights.SemiBold });
-            var pill = new Border { CornerRadius = new CornerRadius(16), Padding = new Thickness(24, 8, 26, 10), Child = row, Cursor = Cursors.Hand, Background = Brushes.Transparent, Opacity = on ? 1 : 0.62 };
-            if (on) pill.SetResourceReference(Border.BackgroundProperty, "AccentGradient");
-            pill.MouseLeftButtonDown += (_, _) => SetMode(key);
-            Modes.Children.Add(pill);
-        }
-    }
-
-    private void SetMode(string mode)
-    {
-        if (mode == _mode || _launching) return;
-        CloseSheet();
-        _mode = mode;
-        _shelf = 0;
-        _index = 0;
-        BuildShelves();
-        Stage.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0.2, 1, TimeSpan.FromMilliseconds(300))));
     }
 
     // ───────────── Vue en grand ─────────────
@@ -772,7 +727,7 @@ public partial class CouchWindow : Window
         if (_shelves.Count == 0) return;
         shelf = (shelf + _shelves.Count) % _shelves.Count;
         if (shelf == _shelf) return;
-        GoTo(shelf, _positions.GetValueOrDefault(_mode + _shelves[shelf].Name), true);
+        GoTo(shelf, _positions.GetValueOrDefault(_shelves[shelf].Name), true);
     }
 
     private void Move(int delta)
@@ -853,23 +808,26 @@ public partial class CouchWindow : Window
         GameTitle.FontSize = item.Name.Length > 34 ? 58 : 74;
         GameTitle.LineHeight = item.Name.Length > 34 ? 67 : 84;
         var copy = item.Emu?.PlayCopy();
-        With.Text = copy == null ? "" : "avec " + copy.Emulator.Name;
         PlayButton.Content = item.App != null ? "Ouvrir" : item.Game?.IsRunning == true ? "En cours" : item.Last == default ? "Jouer" : "Reprendre";
         PlayButton.IsEnabled = item.Game != null || item.App != null || copy != null;
-        Facts.Children.Clear();
+        // Une seule ligne sous le titre : temps de jeu, dernière partie, profil ou émulateur. Le reste va dans le menu du jeu (Y).
+        var meta = new List<string>();
+        _details.Clear();
         double total = App.Play.TotalMinutes(item.Key);
-        if (total >= 1) AddFact("\uE823", PlayTracker.Duration(total));
+        if (total >= 1) meta.Add(PlayTracker.Duration(total));
         if (item.App is { } app)
         {
             int count = _emu.Count(g => g.Copies.Any(c => c.Emulator.Id == app.Id));
-            AddFact("\uE7FC", count == 1 ? "1 jeu" : $"{count} jeux");
+            meta.Add(count == 1 ? "1 jeu" : $"{count} jeux");
             var built = EmuLibrary.BuildDate(app.ExePath);
-            if (built != DateTime.MinValue) AddFact("\uE787", "Version du " + built.ToString("d MMM yyyy"));
-            if (EmuTuning.Supports(app) && App.Settings.Emu.Optimize) AddFact("\uE9F5", "Réglages optimisés");
+            if (built != DateTime.MinValue) _details.Add("Version du " + built.ToString("d MMM yyyy"));
+            if (EmuTuning.Supports(app) && App.Settings.Emu.Optimize) _details.Add("Réglages optimisés");
         }
-        else AddFact("\uE81C", item.Last == default ? "Jamais lancé" : EmuGame.Ago(item.Last));
-        if (item.Emu != null && App.Settings.Emu.AutoBest && item.Emu.Copies.Where(c => c.Emulator.Exists).Select(c => c.Emulator.Id).Distinct().Count() > 1) AddFact("\uE735", item.Emu.Best().Reason);
-        ShowProfiles(item);
+        else meta.Add(item.Last == default ? "jamais lancé" : EmuGame.Ago(item.Last));
+        if (item.Game is { } pc && GameProfiles.Allowed(pc) && pc.Settings.Profile != LaunchProfile.None) meta.Add("profil " + GameProfiles.Name(pc.Settings.Profile));
+        if (copy != null) meta.Add("avec " + copy.Emulator.Name);
+        if (item.Emu != null && App.Settings.Emu.AutoBest && item.Emu.Copies.Where(c => c.Emulator.Exists).Select(c => c.Emulator.Id).Distinct().Count() > 1) _details.Add(item.Emu.Best().Reason);
+        Meta.Text = string.Join("  ·  ", meta);
         ShowLegend();
         ShowBox(item);
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
@@ -885,7 +843,7 @@ public partial class CouchWindow : Window
             var target = item.Target;
             Task.Run(() => SaveBackup.Versions(target).FirstOrDefault()).ContinueWith(t => Dispatcher.BeginInvoke(() =>
             {
-                if (token == _shown && t.Status == TaskStatus.RanToCompletion && t.Result is { } v) AddFact("\uE74E", "Sauvegardé " + SaveBackup.Ago(v.Created));
+                if (token == _shown && t.Status == TaskStatus.RanToCompletion && t.Result is { } v) AddDetail("Sauvegardé " + SaveBackup.Ago(v.Created));
             }));
             if (item.Game is { HasNews: true } steam) ShowLastPatch(steam, token);
         }));
@@ -904,7 +862,7 @@ public partial class CouchWindow : Window
                 news = await SteamNews.GetAsync(game.SteamAppId);
             }
             if (token == _shown && news.FirstOrDefault(n => n.Patch) is { } patch && (DateTime.Now - patch.Date).TotalDays < 60)
-                AddFact("\uE895", "Mis à jour " + patch.When);
+                AddDetail("Mis à jour " + patch.When);
         }
         catch { }   // hors ligne : rien d'affiché
     }
@@ -947,40 +905,16 @@ public partial class CouchWindow : Window
         GlowOut.BeginAnimation(GradientStop.ColorProperty, F(new ColorAnimation(Color.FromArgb(0, c.R, c.G, c.B), TimeSpan.FromMilliseconds(450))));
     }
 
-    /// <summary>Profils de lancement (jeux PC seulement).</summary>
-    private void ShowProfiles(Item item)
-    {
-        Profiles.Children.Clear();
-        if (item.Game is not { } game || !GameProfiles.Allowed(game)) return;
-        foreach (var p in GameProfiles.All)
-        {
-            bool on = game.Settings.Profile == p;
-            var row = new StackPanel { Orientation = Orientation.Horizontal };
-            row.Children.Add(new TextBlock { Text = GameProfiles.Icon(p), FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 18, Margin = new Thickness(0, 2, 10, 0), VerticalAlignment = VerticalAlignment.Center });
-            row.Children.Add(new TextBlock { Text = GameProfiles.Name(p), FontSize = 20, FontWeight = on ? FontWeights.SemiBold : FontWeights.Normal });
-            var pill = new Border { CornerRadius = new CornerRadius(14), Padding = new Thickness(16, 8, 18, 9), Margin = new Thickness(0, 0, 10, 0), BorderThickness = new Thickness(2), Child = row, Cursor = Cursors.Hand,
-                Background = new SolidColorBrush(Color.FromArgb(on ? (byte)0x30 : (byte)0x10, 0xFF, 0xFF, 0xFF)), BorderBrush = Brushes.Transparent, Opacity = on ? 1 : 0.6 };
-            if (on) pill.SetResourceReference(Border.BorderBrushProperty, "AccentGradient");
-            pill.MouseLeftButtonDown += (_, _) => SetProfile(item, p);
-            Profiles.Children.Add(pill);
-        }
-    }
-
     private void SetProfile(Item item, LaunchProfile p)
     {
         if (item.Game is not { } game || !GameProfiles.Allowed(game)) return;
         GameProfiles.Select(game, p);
-        ShowProfiles(item);
+        if (Current == item) ShowCurrent();
         Note($"{GameProfiles.Name(p)} : {GameProfiles.Hint(p)}");
     }
 
-    private void AddFact(string icon, string text)
-    {
-        var row = new StackPanel { Orientation = Orientation.Horizontal };
-        row.Children.Add(new TextBlock { Text = icon, FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 19, Margin = new Thickness(0, 2, 12, 0), VerticalAlignment = VerticalAlignment.Center, Foreground = (Brush)FindResource("Accent2") });
-        row.Children.Add(new TextBlock { Text = text, FontSize = 21, Foreground = new SolidColorBrush(Color.FromRgb(0xDD, 0xE1, 0xEA)) });
-        Facts.Children.Add(new Border { Child = row, CornerRadius = new CornerRadius(14), Padding = new Thickness(18, 9, 20, 10), Margin = new Thickness(0, 0, 14, 10), Background = new SolidColorBrush(Color.FromArgb(0x1E, 0xFF, 0xFF, 0xFF)) });
-    }
+    /// <summary>Détail du jeu choisi, lu en arrière-plan : affiché dans son menu (Y).</summary>
+    private void AddDetail(string text) { if (!_details.Contains(text)) _details.Add(text); }
 
     private void ShowBox(Item item)
     {
@@ -1057,13 +991,52 @@ public partial class CouchWindow : Window
     }
 
     private bool _backFlip;
+    /// <summary>Grandes images Steam déjà lues (les 6 dernières ; null : le jeu n'en a pas).</summary>
+    private readonly Dictionary<string, BitmapSource?> _heroes = new();
+
+    /// <summary>
+    /// Grande image d'ambiance du jeu, celle que Steam affiche en haut de sa page dans la bibliothèque (library_hero),
+    /// lue dans le cache local de Steam : rien n'est téléchargé. Décodée hors du fil d'interface, au format d'affichage.
+    /// </summary>
+    private static BitmapSource? Hero(string appId)
+    {
+        string steam = SteamScanner.FindSteamPath(App.Settings.SteamPath);
+        if (steam.Length == 0) return null;
+        string cache = Path.Combine(steam, "appcache", "librarycache");
+        string? file = new[] { Path.Combine(cache, appId + "_library_hero.jpg"), Path.Combine(cache, appId, "library_hero.jpg") }.FirstOrDefault(File.Exists);
+        if (file == null && Directory.Exists(Path.Combine(cache, appId)))
+            file = Directory.EnumerateFiles(Path.Combine(cache, appId), "library_hero.jpg", SearchOption.AllDirectories).FirstOrDefault();
+        if (file == null) return null;
+        var bmp = new BitmapImage();
+        bmp.BeginInit();
+        bmp.CacheOption = BitmapCacheOption.OnLoad;
+        bmp.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
+        bmp.DecodePixelHeight = 760;
+        bmp.UriSource = new Uri(file);
+        bmp.EndInit();
+        bmp.Freeze();
+        // Converti au format d'affichage en mémoire native (pas de grand tableau .NET : pas de grand nettoyage mémoire qui figerait l'image).
+        var ready = new CachedBitmap(new FormatConvertedBitmap(bmp, PixelFormats.Pbgra32, null, 0), BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+        ready.Freeze();
+        return ready;
+    }
     private readonly Dictionary<string, BitmapSource> _blurred = new();
 
     /// <summary>Fond flouté du jeu choisi. Il est préparé hors du fil d'interface : le fabriquer ici coûtait 9 à 14 ms, soit
     /// 3 à 5 images perdues en plein défilement sur un écran 280 Hz.</summary>
     private async void ShowBackdrop(Item item, int token)
     {
-        if (!_blurred.TryGetValue(item.Key, out var back))
+        BitmapSource? back = null;
+        if (item.Game is { Source: GameSource.Steam, SteamAppId.Length: > 0 } steam && !_heroes.TryGetValue(steam.SteamAppId, out back))
+        {
+            string app = steam.SteamAppId;
+            try { back = await Task.Run(() => Hero(app)); }
+            catch (Exception ex) { Log.Error("Mode canapé : image Steam", ex); back = null; }
+            if (_heroes.Count >= 6) _heroes.Remove(_heroes.Keys.First());
+            _heroes[app] = back;
+            if (token != _shown || Instance != this) return;
+        }
+        if (back == null && !_blurred.TryGetValue(item.Key, out back))
         {
             var emu = item.Emu?.Cover as BitmapSource;
             if (emu is { IsFrozen: false }) emu = emu.CanFreeze ? (BitmapSource)emu.GetAsFrozen() : null;
@@ -1169,8 +1142,6 @@ public partial class CouchWindow : Window
         }
         switch (p)
         {
-            case Pad.LT: SetMode("jeux"); break;
-            case Pad.RT: SetMode("emulateurs"); break;
             case Pad.Start: OpenQuickMenu(); break;
             case Pad.X when Current?.Game is { } pc: if (GameProfiles.Allowed(pc)) SetProfile(Current, GameProfiles.Next(pc.Settings.Profile)); break;
             case Pad.X when Current?.Emu != null: OpenSheet(Current); break;
@@ -1217,16 +1188,12 @@ public partial class CouchWindow : Window
         if (_sheet) { Add("X", "□", "R", "Retourner"); Add("A", "✕", "Entrée", "Jouer"); Add("B", "○", "Échap", "Revenir"); }
         else
         {
+            // Trois aides seulement ; X (profil, boîte) et Start (menu rapide) marchent toujours, et sont rappelés dans le menu.
             Add("A", "✕", "Entrée", Current?.App != null ? "Ouvrir" : "Jouer");
-            if (Current?.Game is { } game && GameProfiles.Allowed(game)) Add("X", "□", "P", "Profil");
-            else if (Current?.Emu != null) Add("X", "□", "R", "Voir la boîte");
             Add("Y", "△", "M", "Options");
-            Add("☰", "OPT", "Tab", "Menu rapide");
             Add("B", "○", "Échap", "Quitter");
         }
         if (Legend.Children[^1] is FrameworkElement last) last.Margin = new Thickness(12, 0, 0, 0);
-        GlyphLT.Child = Glyph(pad ? ps ? "L2" : "LT" : "F1");
-        GlyphRT.Child = Glyph(pad ? ps ? "R2" : "RT" : "F2");
         GlyphLB.Child = Glyph(pad ? ps ? "L1" : "LB" : "▲");
         GlyphRB.Child = Glyph(pad ? ps ? "R1" : "RB" : "▼");
     }
@@ -1322,9 +1289,13 @@ public partial class CouchWindow : Window
         if (item.Game is { HasNews: true } news) items.Add(("\uE8A5", "Actualités du jeu", () => _ = OpenNews(item, news)));
         items.Add(("\uE74E", "Sauvegarder maintenant", () => { CloseMenu(); _ = BackupAsync(item); }));
         items.Add(("\uE81C", "Remettre une sauvegarde", () => OpenVersions(item)));
+        items.Add(("\uE713", "Menu rapide", OpenQuickMenu));
         items.Add(("\uE8BB", "Fermer ce menu", CloseMenu));
         double total = App.Play.TotalMinutes(item.Key);
-        OpenMenu(item.Name, total >= 1 ? $"{PlayTracker.Duration(total)} de jeu" : "", null, items.ToArray());
+        var text = new List<string>();
+        if (total >= 1) text.Add($"{PlayTracker.Duration(total)} de jeu");
+        text.AddRange(_details);
+        OpenMenu(item.Name, string.Join("\n", text), null, items.ToArray());
     }
 
     private void OpenProfileMenu(Item item, Game game) =>
@@ -1337,7 +1308,7 @@ public partial class CouchWindow : Window
                 ("\uE73E", "Choisir ce profil", () => { CloseMenu(); SetProfile(item, p); }), ("\uE72B", "Retour", () => OpenProfileMenu(item, game)));
         }))).ToArray());
 
-    private void OpenEmulatorMenu(Item item, Emulator app) => OpenMenu(app.Name, app.Platform, null,
+    private void OpenEmulatorMenu(Item item, Emulator app) => OpenMenu(app.Name, string.Join("\n", _details.Prepend(app.Platform)), null,
         ("\uE768", "Ouvrir l'émulateur", () => { CloseMenu(); _ = PlayAsync(null); }),
         ("\uE7FC", "Voir ses jeux", () =>
         {
@@ -1346,6 +1317,7 @@ public partial class CouchWindow : Window
             int shelf = first == null ? -1 : _shelves.FindIndex(s => s.Name == first.Console.Name);
             if (shelf >= 0) GoTo(shelf, 0, true); else Note("Aucun jeu trouvé pour cet émulateur.");
         }),
+        ("\uE713", "Menu rapide", OpenQuickMenu),
         ("\uE8BB", "Fermer ce menu", CloseMenu));
 
     // ───────────── Menu rapide ─────────────
@@ -1435,7 +1407,8 @@ public partial class CouchWindow : Window
                         if (!emu.RomFolders.Contains(folder, StringComparer.OrdinalIgnoreCase)) emu.RomFolders.Add(folder);
                 App.SaveSettings();
                 await LoadEmuAsync();
-                SetMode("emulateurs");
+                int console = _shelves.FindIndex(x => x.Items.Any(i => i.Emu != null || i.App != null));
+                if (console >= 0) GoTo(console, 0, true);
             }
             Note(found.Count == 0 ? "Aucun nouvel émulateur trouvé." : $"{found.Count} émulateur{(found.Count > 1 ? "s" : "")} : {string.Join(", ", found.Select(f => f.Name))}.");
         }
