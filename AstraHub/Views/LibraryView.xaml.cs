@@ -16,10 +16,17 @@ public partial class LibraryView : UserControl
     {
         InitializeComponent();
         _view = new ListCollectionView(App.Library.Games) { Filter = Matches };
+        _loading = true;
+        SortBox.SelectedItem = SortBox.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == App.Settings.LibrarySort) ?? SortBox.Items[0];
+        (App.Settings.LibraryList ? ListMode : GridMode).IsChecked = true;
+        _loading = false;
+        ApplySort();
+        ApplyLayout();
         GameList.ItemsSource = _view;
         this.Bind<Action>(h => App.Library.Changed += h, h => App.Library.Changed -= h, () => Dispatcher.BeginInvoke(RefreshState));
+        this.Bind<Action>(h => App.Play.Changed += h, h => App.Play.Changed -= h, () => Dispatcher.BeginInvoke(() => { PlayedText.Reset(); if (IsVisible) { ApplySort(); } }));
         App.Library.Games.CollectionChanged += (_, _) => Dispatcher.BeginInvoke(UpdateCount);
-        IsVisibleChanged += (_, _) => { if (IsVisible) { _view.Refresh(); RefreshState(); } };
+        IsVisibleChanged += (_, _) => { if (IsVisible) { PlayedText.Reset(); ApplySort(); _view.Refresh(); RefreshState(); } };
         RefreshState();
     }
 
@@ -38,21 +45,86 @@ public partial class LibraryView : UserControl
         return q.Length == 0 || g.Name.Contains(q, StringComparison.CurrentCultureIgnoreCase);
     }
 
+    private bool _loading;
+
     private void RefreshState()
     {
         RescanButton.IsEnabled = !App.Library.IsScanning;
-        RescanText.Text = App.Library.IsScanning ? "Analyse…" : "Actualiser";
+        RescanButton.ToolTip = App.Library.IsScanning ? "Analyse de Steam et de vos dossiers en cours…" : "Analyser de nouveau Steam et vos dossiers";
+        RescanIcon.Opacity = App.Library.IsScanning ? 0.4 : 1;
         UpdateCount();
     }
 
+    /// <summary>Filtres avec leur nombre de jeux ; « Ajouts manuels » et « Masqués » n'apparaissent que s'ils ont des jeux.</summary>
     private void UpdateCount()
     {
-        int total = App.Library.Games.Count(g => !g.Hidden), steam = App.Library.Games.Count(g => !g.Hidden && g.Source == GameSource.Steam);
-        CountText.Text = App.Library.IsScanning
-            ? "Analyse de Steam et de vos dossiers en cours…"
-            : $"{total} jeu(x) — {steam} Steam, {total - steam} hors Steam";
+        var games = App.Library.Games.ToList();
+        int total = games.Count(g => !g.Hidden), steam = games.Count(g => !g.Hidden && g.Source == GameSource.Steam);
+        int folder = games.Count(g => !g.Hidden && g.Source == GameSource.Dossier), manual = games.Count(g => !g.Hidden && g.Source == GameSource.Manuel);
+        int hidden = games.Count(g => g.Hidden);
+        Chip(FilterAll, "Tous", total, true);
+        Chip(FilterSteam, "Steam", steam, steam > 0);
+        Chip(FilterFolder, "Dossiers", folder, folder > 0);
+        Chip(FilterManual, "Ajouts manuels", manual, manual > 0);
+        Chip(FilterHidden, "Masqués", hidden, hidden > 0);
         EmptyState.Visibility = _view.IsEmpty ? Visibility.Visible : Visibility.Collapsed;
         EmptyTitle.Text = App.Library.IsScanning ? "Analyse en cours…" : "Aucun jeu ici";
+    }
+
+    private void Chip(RadioButton chip, string name, int count, bool show)
+    {
+        // Un filtre choisi reste affiché même vide (sinon on ne pourrait plus en sortir).
+        chip.Visibility = show || chip.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        var text = new StackPanel { Orientation = Orientation.Horizontal };
+        text.Children.Add(new TextBlock { Text = name });
+        text.Children.Add(new TextBlock { Text = count.ToString(), FontWeight = FontWeights.Normal, Opacity = 0.75, Margin = new Thickness(6, 0, 0, 0) });
+        chip.Content = text;
+    }
+
+    // ───────────── Tri et présentation ─────────────
+    private void Sort_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || SortBox.SelectedItem is not ComboBoxItem item) return;
+        App.Settings.LibrarySort = (string)item.Tag;
+        App.SaveSettings();
+        PlayedText.Reset();
+        ApplySort();
+    }
+
+    private void ApplySort()
+    {
+        string sort = App.Settings.LibrarySort;
+        var minutes = sort == "temps" ? PlayedText.Minutes() : null;
+        _view.CustomSort = new GameOrder(sort, minutes);
+    }
+
+    private sealed class GameOrder(string sort, Dictionary<string, double>? minutes) : System.Collections.IComparer
+    {
+        public int Compare(object? x, object? y)
+        {
+            if (x is not Game a || y is not Game b) return 0;
+            int c = sort switch
+            {
+                "temps" => minutes!.GetValueOrDefault("pc:" + b.Id).CompareTo(minutes!.GetValueOrDefault("pc:" + a.Id)),
+                "nom" => 0,
+                _ => PlayedText.Last(b).CompareTo(PlayedText.Last(a)),
+            };
+            return c != 0 ? c : string.Compare(a.Name, b.Name, StringComparison.CurrentCultureIgnoreCase);
+        }
+    }
+
+    private void Layout_Click(object sender, RoutedEventArgs e)
+    {
+        App.Settings.LibraryList = ListMode.IsChecked == true;
+        App.SaveSettings();
+        ApplyLayout();
+    }
+
+    private void ApplyLayout()
+    {
+        bool list = App.Settings.LibraryList;
+        GameList.ItemTemplate = (DataTemplate)FindResource(list ? "GameRow" : "GameCard");
+        GameList.ItemsPanel = (ItemsPanelTemplate)FindResource(list ? "ListPanel" : "GridPanel");
     }
 
     private void Search_Changed(object sender, TextChangedEventArgs e)
@@ -91,6 +163,28 @@ public partial class LibraryView : UserControl
     }
 
     private static Game? GameOf(object sender) => (sender as FrameworkElement)?.DataContext as Game;
+
+    /// <summary>Clic droit sur un jeu : les actions rapides (le reste est sur la page du jeu).</summary>
+    private void Card_ContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        if (sender is not FrameworkElement card || card.DataContext is not Game g || card.ContextMenu is not ContextMenu menu) return;
+        var style = (Style)FindResource("DarkMenuItem");
+        menu.Items.Clear();
+        void Item(string icon, string text, Action action, bool enabled = true)
+        {
+            var item = new MenuItem { Header = text, Tag = icon, Style = style, IsEnabled = enabled };
+            item.Click += (_, _) => action();
+            menu.Items.Add(item);
+        }
+        Item("\uE768", g.IsRunning ? "En cours" : "Jouer", () => _ = App.Launcher.LaunchAsync(g), !g.IsRunning);
+        Item("\uE8A7", "Page du jeu", () => OpenGame(g));
+        menu.Items.Add(new Separator { Style = (Style)FindResource("DarkSeparator") });
+        Item("\uE713", "Réglages du jeu", () => OpenSettings(g));
+        Item("\uEA86", "Mods du jeu", () => App.Shell?.Navigate("mods", g));
+        if (g.HasNews) Item("\uE8A5", "Actualités du jeu", () => NewsWindow.Show(g));
+        Item("\uE8B7", "Ouvrir le dossier du jeu", () => OpenFolder(g));
+        Item("\uED1A", g.Hidden ? "Réafficher dans la bibliothèque" : "Masquer de la bibliothèque", () => ToggleHidden(g));
+    }
 
     /// <summary>Survol d'une carte : un halo doux aux couleurs de la jaquette (calculées hors du fil d'interface, gardées en cache).</summary>
     private async void Card_Enter(object sender, System.Windows.Input.MouseEventArgs e)
@@ -149,46 +243,70 @@ public partial class LibraryView : UserControl
         if (GameOf(sender) is Game g) await App.Launcher.LaunchAsync(g);
     }
 
-    private void Profile_Click(object sender, RoutedEventArgs e)
+    private void OpenSettings(Game g)
     {
-        if (GameOf(sender) is not Game g) return;
-        var p = Services.GameProfiles.Next(g.Settings.Profile);
-        Services.GameProfiles.Select(g, p);
-        App.Toast(p == LaunchProfile.None ? $"{g.Name} : vos réglages." : $"{g.Name} : profil {Services.GameProfiles.Name(p)} au prochain lancement.");
-    }
-
-    private void Settings_Click(object sender, RoutedEventArgs e)
-    {
-        if (GameOf(sender) is not Game g) return;
         new GameSettingsWindow(g) { Owner = Window.GetWindow(this) }.ShowDialog();
         _view.Refresh();
         UpdateCount();
     }
 
-    private void News_Click(object sender, RoutedEventArgs e)
+    private static void OpenFolder(Game g)
     {
-        if (GameOf(sender) is { HasNews: true } g) NewsWindow.Show(g);
-    }
-
-    private void Mods_Click(object sender, RoutedEventArgs e)
-    {
-        if (GameOf(sender) is Game g) App.Shell?.Navigate("mods", g);
-    }
-
-    private void Folder_Click(object sender, RoutedEventArgs e)
-    {
-        if (GameOf(sender) is not Game g) return;
         if (Directory.Exists(g.InstallDir)) Process.Start(new ProcessStartInfo("explorer.exe", $"\"{g.InstallDir}\"") { UseShellExecute = true });
         else App.Toast("Dossier du jeu introuvable.", true);
     }
 
-    private void Hide_Click(object sender, RoutedEventArgs e)
+    public void ToggleHidden(Game g)
     {
-        if (GameOf(sender) is not Game g) return;
         g.Hidden = !g.Hidden;
         App.Library.Save();
         _view.Refresh();
         UpdateCount();
         App.Toast(g.Hidden ? $"{g.Name} masqué (visible dans le filtre « Masqués »)." : $"{g.Name} réaffiché.");
     }
+}
+
+/// <summary>
+/// « 58 min · hier », « Joué le 5 déc. » ou « Jamais lancé » : temps de jeu du journal et dernière partie (journal ou
+/// date connue de la bibliothèque). Calculé une fois par affichage de la bibliothèque.
+/// </summary>
+public sealed class PlayedText : IValueConverter
+{
+    private static Dictionary<string, (double Minutes, DateTime Last)>? _cache;
+
+    public static void Reset() => _cache = null;
+
+    private static Dictionary<string, (double Minutes, DateTime Last)> Data()
+    {
+        if (_cache != null) return _cache;
+        var data = new Dictionary<string, (double Minutes, DateTime Last)>();
+        foreach (var s in App.Play.Sessions)
+        {
+            var (m, last) = data.GetValueOrDefault(s.Key);
+            data[s.Key] = (m + s.Minutes, s.Start > last ? s.Start : last);
+        }
+        return _cache = data;
+    }
+
+    public static Dictionary<string, double> Minutes() => Data().ToDictionary(k => k.Key, k => k.Value.Minutes);
+
+    public static DateTime Last(Game g)
+    {
+        var when = g.LastPlayed;
+        if (Data().TryGetValue("pc:" + g.Id, out var v) && v.Last > when) when = v.Last;
+        return when;
+    }
+
+    public object Convert(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture)
+    {
+        if (value is not Game g) return "";
+        var last = Last(g);
+        if (last < DateTime.MinValue.AddYears(1)) return "Jamais lancé";
+        int days = (DateTime.Today - last.Date).Days;
+        string when = days switch { <= 0 => "aujourd'hui", 1 => "hier", < 7 => $"il y a {days} jours", _ => $"le {last:d MMM}" };
+        double minutes = Data().GetValueOrDefault("pc:" + g.Id).Minutes;
+        return minutes > 0 ? $"{GameView.Duration(minutes)} · {when}" : $"Joué {when}";
+    }
+
+    public object ConvertBack(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) => Binding.DoNothing;
 }

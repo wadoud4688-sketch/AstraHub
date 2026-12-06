@@ -81,6 +81,7 @@ public sealed class GameView : UserControl
         actions.Children.Add(GlassButton("", "Ouvrir le dossier du jeu", OpenFolder));
         actions.Children.Add(GlassButton("", "Mods du jeu", () => App.Shell?.Navigate("mods", _game)));
         if (_game.HasNews) actions.Children.Add(GlassButton("", "Actualités du jeu (Steam)", () => NewsWindow.Show(_game)));
+        actions.Children.Add(GlassButton("", _game.Hidden ? "Réafficher dans la bibliothèque" : "Masquer de la bibliothèque", ToggleHidden));
 
         var tag = new Border { CornerRadius = new CornerRadius(6), Padding = new Thickness(7, 2, 7, 3), Background = new SolidColorBrush(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF)), Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
         tag.Child = new TextBlock { Text = _game.SourceLabel, FontSize = 10, FontWeight = FontWeights.Bold, Foreground = Brushes.White };
@@ -295,6 +296,14 @@ public sealed class GameView : UserControl
         hover.Setters.Add(new Setter(Border.BackgroundProperty, new SolidColorBrush(Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF)), "B"));
         t.Triggers.Add(hover);
         return t;
+    }
+
+    private void ToggleHidden()
+    {
+        _game.Hidden = !_game.Hidden;
+        App.Library.Save();
+        App.Toast(_game.Hidden ? $"{_game.Name} masqué (visible dans le filtre « Masqués »)." : $"{_game.Name} réaffiché.");
+        _back();
     }
 
     // ───────────── Données ─────────────

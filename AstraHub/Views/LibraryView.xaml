@@ -1,92 +1,63 @@
 ﻿<UserControl x:Class="AstraHub.Views.LibraryView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:c="clr-namespace:AstraHub.Controls">
+             xmlns:c="clr-namespace:AstraHub.Controls"
+             xmlns:v="clr-namespace:AstraHub.Views">
     <UserControl.Resources>
-        <!-- Carte de jeu -->
+        <v:PlayedText x:Key="Played"/>
+        <ItemsPanelTemplate x:Key="GridPanel"><WrapPanel/></ItemsPanelTemplate>
+        <ItemsPanelTemplate x:Key="ListPanel"><StackPanel/></ItemsPanelTemplate>
+
+        <!-- Pochette : sans cadre, inclinée vers la souris avec son reflet. Au survol : Jouer, nom et dernière partie.
+             Un clic ouvre la page du jeu ; clic droit : les actions rapides. -->
         <DataTemplate x:Key="GameCard">
-            <Grid x:Name="CardRoot" Width="176" Margin="0,0,18,20" Background="Transparent" MouseEnter="Card_Enter" MouseLeave="Card_Leave" MouseLeftButtonUp="Card_Click" Cursor="Hand"
-                  ToolTip="{x:Null}">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="264"/>
-                    <RowDefinition Height="Auto"/>
-                </Grid.RowDefinitions>
+            <StackPanel x:Name="CardRoot" Width="140" Margin="0,0,16,20" Background="Transparent" MouseLeftButtonUp="Card_Click" Cursor="Hand"
+                        ContextMenuOpening="Card_ContextMenuOpening">
+                <StackPanel.ContextMenu><ContextMenu Style="{StaticResource DarkMenu}"/></StackPanel.ContextMenu>
+                <Grid Height="210" MouseEnter="Card_Enter" MouseLeave="Card_Leave">
+                    <!-- Halo aux couleurs de la jaquette, au survol -->
+                    <Border x:Name="Glow" Margin="-16" CornerRadius="30" Opacity="0" IsHitTestVisible="False"/>
 
-                <!-- Halo aux couleurs de la jaquette, au survol -->
-                <Border x:Name="Glow" Margin="-16" CornerRadius="30" Opacity="0" IsHitTestVisible="False"/>
-
-                <Border CornerRadius="14" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" Visibility="{Binding CoverIsIcon, Converter={StaticResource BoolVis}}">
-                    <Border.Background><StaticResource ResourceKey="CoverGradient"/></Border.Background>
-                </Border>
-                <!-- Icône (jeux sans pochette) -->
-                <StackPanel VerticalAlignment="Center" Visibility="{Binding CoverIsIcon, Converter={StaticResource BoolVis}}">
-                    <Image Source="{Binding CoverPath, Converter={StaticResource Cover}}" Width="92" Height="92" RenderOptions.BitmapScalingMode="HighQuality"/>
-                    <TextBlock Text="{Binding Name}" Margin="14,16,14,0" TextAlignment="Center" TextWrapping="Wrap" MaxHeight="40"
-                               FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                </StackPanel>
-                <!-- Pochette en 3D : s'incline vers la souris au survol de la carte -->
-                <c:TiltCover Source="{Binding CoverPath, Converter={StaticResource Cover}}" HoverTarget="{Binding ElementName=CardRoot}" CornerRadius="14" ShadeOnHover="False"
-                             Visibility="{Binding CoverIsIcon, Converter={StaticResource NotBoolVis}}"/>
-
-                <!-- Étiquettes -->
-                <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="9" Padding="7,3" CornerRadius="6" Background="#C00A0C12">
-                    <TextBlock Text="{Binding SourceLabel}" FontSize="9.5" FontWeight="Bold" Foreground="{DynamicResource Accent2}"/>
-                </Border>
-                <Border HorizontalAlignment="Right" VerticalAlignment="Top" Margin="9" Padding="7,3" CornerRadius="6" Background="{DynamicResource Good}"
-                        Visibility="{Binding IsRunning, Converter={StaticResource BoolVis}}">
-                    <TextBlock Text="EN COURS" FontSize="9.5" FontWeight="Bold" Foreground="#06281C"/>
-                </Border>
-
-                <!-- Actions au survol. Le dégradé sombre est dessiné sur la pochette 3D elle-même (il s'incline avec
-                     elle) ; un calque plat débordait du boîtier incliné. Les jeux sans pochette gardent un fond sous les boutons. -->
-                <Border x:Name="Overlay" CornerRadius="14" Opacity="0">
-                    <StackPanel VerticalAlignment="Bottom" Margin="0,0,0,12">
-                        <Button Click="Play_Click" Style="{StaticResource PrimaryButton}" Tag="25" Width="50" Height="50" Padding="0" ToolTip="Lancer le jeu" HorizontalAlignment="Center">
-                            <TextBlock Text="&#xE768;" Style="{StaticResource Icon}" FontSize="18" Margin="3,0,0,0"/>
-                        </Button>
-                        <!-- Sans voile sombre sur la pochette (comme les boîtes des émulateurs) : petite pastille sous les icônes -->
-                        <Border HorizontalAlignment="Center" Margin="0,10,0,0" Padding="4,3" CornerRadius="14" Background="#C80A0C12">
-                            <StackPanel Orientation="Horizontal">
-                                <Button Click="Settings_Click" Style="{StaticResource IconButton}" Content="&#xE713;" ToolTip="Réglages du jeu" Margin="2,0"/>
-                                <Button Click="Mods_Click" Style="{StaticResource IconButton}" Content="&#xEA86;" ToolTip="Mods du jeu" Margin="2,0"/>
-                                <Button Click="News_Click" Style="{StaticResource IconButton}" Content="&#xE8A5;" ToolTip="Actualités du jeu (annonces et mises à jour sur Steam)" Margin="2,0"
-                                        Visibility="{Binding HasNews, Converter={StaticResource BoolVis}}"/>
-                                <Button Click="Folder_Click" Style="{StaticResource IconButton}" Content="&#xE8B7;" ToolTip="Ouvrir le dossier du jeu" Margin="2,0"/>
-                                <Button Click="Hide_Click" Style="{StaticResource IconButton}" Content="&#xED1A;" ToolTip="Masquer / réafficher dans la bibliothèque" Margin="2,0"/>
-                            </StackPanel>
-                        </Border>
+                    <!-- Jeu sans pochette : son icône et son nom -->
+                    <Border CornerRadius="12" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" Visibility="{Binding CoverIsIcon, Converter={StaticResource BoolVis}}">
+                        <Border.Background><StaticResource ResourceKey="CoverGradient"/></Border.Background>
+                    </Border>
+                    <StackPanel VerticalAlignment="Center" Visibility="{Binding CoverIsIcon, Converter={StaticResource BoolVis}}">
+                        <Image Source="{Binding CoverPath, Converter={StaticResource Cover}}" Width="76" Height="76" RenderOptions.BitmapScalingMode="HighQuality"/>
+                        <TextBlock Text="{Binding Name}" Margin="12,14,12,0" TextAlignment="Center" TextWrapping="Wrap" MaxHeight="40" Foreground="{DynamicResource Text}"
+                                   FontWeight="SemiBold" FontSize="12.5" TextTrimming="CharacterEllipsis"/>
                     </StackPanel>
-                </Border>
+                    <!-- Pochette en 3D ; son dégradé sombre du survol s'incline avec elle -->
+                    <c:TiltCover Source="{Binding CoverPath, Converter={StaticResource Cover}}" HoverTarget="{Binding ElementName=CardRoot}" CornerRadius="12" MaxAngle="12" ShadeOnHover="True"
+                                 Visibility="{Binding CoverIsIcon, Converter={StaticResource NotBoolVis}}"/>
 
-                <StackPanel Grid.Row="1">
-                    <TextBlock Text="{Binding Name}" Margin="3,9,3,0" FontSize="12.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
-                    <!-- Profil de lancement : un clic passe au suivant -->
-                    <Button Click="Profile_Click" HorizontalAlignment="Left" Margin="0,6,0,0" Cursor="Hand" FocusVisualStyle="{x:Null}" Visibility="{Binding HasProfiles, Converter={StaticResource BoolVis}}"
-                            ToolTip="Profil de lancement : cliquez pour passer de Mes réglages à Performance, Équilibré, Qualité">
-                        <Button.Template>
-                            <ControlTemplate TargetType="Button">
-                                <Border x:Name="B" CornerRadius="8" Padding="8,3,10,4" Background="{DynamicResource Raise1}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1">
-                                    <StackPanel Orientation="Horizontal">
-                                        <TextBlock x:Name="I" Text="{Binding ProfileIcon}" Style="{StaticResource Icon}" FontSize="11" Margin="0,0,6,0" Foreground="{DynamicResource TextDim}"/>
-                                        <TextBlock x:Name="T" Text="{Binding ProfileText}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextDim}"/>
-                                    </StackPanel>
-                                </Border>
-                                <ControlTemplate.Triggers>
-                                    <DataTrigger Binding="{Binding ProfileOn}" Value="True">
-                                        <Setter TargetName="B" Property="Background" Value="{DynamicResource AccentWash}"/>
-                                        <Setter TargetName="B" Property="BorderBrush" Value="{DynamicResource Accent}"/>
-                                        <Setter TargetName="I" Property="Foreground" Value="{DynamicResource Accent2}"/>
-                                        <Setter TargetName="T" Property="Foreground" Value="{DynamicResource Text}"/>
-                                    </DataTrigger>
-                                    <Trigger Property="IsMouseOver" Value="True">
-                                        <Setter TargetName="B" Property="BorderBrush" Value="{DynamicResource Accent}"/>
-                                    </Trigger>
-                                </ControlTemplate.Triggers>
-                            </ControlTemplate>
-                        </Button.Template>
-                    </Button>
-                </StackPanel>
-            </Grid>
+                    <Border HorizontalAlignment="Right" VerticalAlignment="Top" Margin="8" Padding="7,3" CornerRadius="6" Background="{DynamicResource Good}"
+                            Visibility="{Binding IsRunning, Converter={StaticResource BoolVis}}">
+                        <TextBlock Text="EN COURS" FontSize="9.5" FontWeight="Bold" Foreground="#06281C"/>
+                    </Border>
+
+                    <Grid x:Name="Overlay" Opacity="0">
+                        <Border CornerRadius="12" Visibility="{Binding CoverIsIcon, Converter={StaticResource BoolVis}}" IsHitTestVisible="False">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                    <GradientStop Color="#00000000" Offset="0.35"/>
+                                    <GradientStop Color="#D8000000" Offset="1"/>
+                                </LinearGradientBrush>
+                            </Border.Background>
+                        </Border>
+                        <Button Click="Play_Click" Style="{StaticResource PrimaryButton}" Tag="22" Width="44" Height="44" Padding="0" ToolTip="Lancer le jeu"
+                                HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,34">
+                            <TextBlock Text="&#xE768;" Style="{StaticResource Icon}" FontSize="17" Margin="3,0,0,0"/>
+                        </Button>
+                        <StackPanel VerticalAlignment="Bottom" Margin="11,0,11,11" IsHitTestVisible="False">
+                            <TextBlock Text="{Binding Name}" Foreground="White" FontWeight="Bold" FontSize="12.5" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock Text="{Binding Converter={StaticResource Played}}" Foreground="#D0FFFFFF" FontSize="11.5" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
+                        </StackPanel>
+                    </Grid>
+                </Grid>
+                <TextBlock Text="{Binding Name}" Margin="2,9,2,0" FontSize="12.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Text}"/>
+                <TextBlock Text="{Binding SourceLabel}" Margin="2,2,2,0" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource Accent2}"/>
+            </StackPanel>
             <DataTemplate.Triggers>
                 <Trigger SourceName="CardRoot" Property="IsMouseOver" Value="True">
                     <Trigger.EnterActions>
@@ -102,63 +73,113 @@
                 </Trigger>
             </DataTemplate.Triggers>
         </DataTemplate>
+
+        <!-- Vue en liste : une ligne par jeu -->
+        <DataTemplate x:Key="GameRow">
+            <Border x:Name="Row" CornerRadius="10" Padding="8,7,12,7" Margin="0,0,10,4" Background="Transparent" MouseLeftButtonUp="Card_Click" Cursor="Hand"
+                    ContextMenuOpening="Card_ContextMenuOpening">
+                <Border.ContextMenu><ContextMenu Style="{StaticResource DarkMenu}"/></Border.ContextMenu>
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Click="Play_Click" Style="{StaticResource PrimaryButton}" Padding="16,7,18,7" VerticalAlignment="Center" ToolTip="Lancer le jeu">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE768;" Style="{StaticResource Icon}" FontSize="12" Margin="0,0,8,0"/>
+                            <TextBlock Text="Jouer"/>
+                        </StackPanel>
+                    </Button>
+                    <Grid DockPanel.Dock="Left" Width="40" Height="60" Margin="0,0,16,0">
+                        <Border CornerRadius="7" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" Visibility="{Binding CoverIsIcon, Converter={StaticResource BoolVis}}">
+                            <Border.Background><StaticResource ResourceKey="CoverGradient"/></Border.Background>
+                            <Image Source="{Binding CoverPath, Converter={StaticResource Cover}}" Width="26" Height="26"/>
+                        </Border>
+                        <Border CornerRadius="7" Visibility="{Binding CoverIsIcon, Converter={StaticResource NotBoolVis}}">
+                            <Border.Background>
+                                <ImageBrush ImageSource="{Binding CoverPath, Converter={StaticResource Cover}}" Stretch="UniformToFill"/>
+                            </Border.Background>
+                        </Border>
+                    </Grid>
+                    <Grid VerticalAlignment="Center">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="230"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="{Binding Name}" FontSize="13.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Text}"/>
+                                <Border Margin="10,0,0,0" Padding="6,1,6,2" CornerRadius="5" Background="{DynamicResource Good}" VerticalAlignment="Center"
+                                        Visibility="{Binding IsRunning, Converter={StaticResource BoolVis}}">
+                                    <TextBlock Text="EN COURS" FontSize="9" FontWeight="Bold" Foreground="#06281C"/>
+                                </Border>
+                            </StackPanel>
+                            <TextBlock Text="{Binding SourceLabel}" Margin="0,3,0,0" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource Accent2}"/>
+                        </StackPanel>
+                        <TextBlock Grid.Column="1" Text="{Binding Converter={StaticResource Played}}" Style="{StaticResource Dim}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                    </Grid>
+                </DockPanel>
+            </Border>
+            <DataTemplate.Triggers>
+                <Trigger SourceName="Row" Property="IsMouseOver" Value="True">
+                    <Setter TargetName="Row" Property="Background" Value="{DynamicResource Raise1}"/>
+                </Trigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
     </UserControl.Resources>
 
     <Grid>
     <!-- Page d'un jeu (clic sur une pochette) : par-dessus la liste, qui garde sa position de défilement -->
     <ContentControl x:Name="GamePane" Visibility="Collapsed" Focusable="False" Panel.ZIndex="1"/>
     <DockPanel x:Name="ListPane">
-        <!-- En-tête -->
-        <DockPanel DockPanel.Dock="Top" Margin="0,0,10,6">
-            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Bottom">
-                <Button x:Name="RescanButton" Style="{StaticResource GhostButton}" Click="Rescan_Click" Margin="0,0,8,0">
+        <!-- Barre d'outils : recherche, filtres avec leur nombre de jeux, tri, grille ou liste, actualiser, ajouter -->
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,10,20" LastChildFill="True">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                <ComboBox x:Name="SortBox" Width="150" Margin="0,0,8,0" SelectionChanged="Sort_Changed" ToolTip="Ordre des jeux">
+                    <ComboBoxItem Content="Récents" Tag="recent"/>
+                    <ComboBoxItem Content="Nom (A à Z)" Tag="nom"/>
+                    <ComboBoxItem Content="Temps de jeu" Tag="temps"/>
+                </ComboBox>
+                <Border CornerRadius="10" Padding="3" Margin="0,0,8,0" Background="{DynamicResource CardAlt}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1">
                     <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="&#xE72C;" Style="{StaticResource Icon}" FontSize="13" Margin="0,0,8,0"/>
-                        <TextBlock x:Name="RescanText" Text="Actualiser"/>
+                        <RadioButton x:Name="GridMode" Style="{StaticResource Chip}" GroupName="LibLayout" Margin="0" Padding="9,5" Click="Layout_Click" ToolTip="Pochettes">
+                            <TextBlock Text="&#xF0E2;" Style="{StaticResource Icon}" FontSize="14"/>
+                        </RadioButton>
+                        <RadioButton x:Name="ListMode" Style="{StaticResource Chip}" GroupName="LibLayout" Margin="3,0,0,0" Padding="9,5" Click="Layout_Click" ToolTip="Liste">
+                            <TextBlock Text="&#xE8FD;" Style="{StaticResource Icon}" FontSize="14"/>
+                        </RadioButton>
                     </StackPanel>
+                </Border>
+                <Button x:Name="RescanButton" Style="{StaticResource GhostButton}" Click="Rescan_Click" Margin="0,0,8,0" Padding="11,9" ToolTip="Analyser de nouveau Steam et vos dossiers">
+                    <TextBlock x:Name="RescanIcon" Text="&#xE72C;" Style="{StaticResource Icon}" FontSize="14"/>
                 </Button>
-                <Button Style="{StaticResource PrimaryButton}" Click="AddGame_Click">
+                <Button Style="{StaticResource PrimaryButton}" Click="AddGame_Click" ToolTip="Ajouter un jeu à partir de son exécutable">
                     <StackPanel Orientation="Horizontal">
                         <TextBlock Text="&#xE710;" Style="{StaticResource Icon}" FontSize="13" Margin="0,0,8,0"/>
-                        <TextBlock Text="Ajouter un jeu"/>
+                        <TextBlock Text="Ajouter"/>
                     </StackPanel>
                 </Button>
             </StackPanel>
-            <StackPanel>
-                <TextBlock Text="Bibliothèque de jeux" Style="{StaticResource H1}"/>
-                <TextBlock x:Name="CountText" Style="{StaticResource Dim}" Margin="0,4,0,0"/>
-            </StackPanel>
-        </DockPanel>
-
-        <DockPanel DockPanel.Dock="Top" Margin="0,12,10,16">
-            <Grid DockPanel.Dock="Right" Width="270">
+            <Grid DockPanel.Dock="Left" Width="290" Margin="0,0,12,0" VerticalAlignment="Center">
                 <TextBox x:Name="SearchBox" Padding="34,8,10,8" TextChanged="Search_Changed"/>
                 <TextBlock Text="&#xE721;" Style="{StaticResource Icon}" FontSize="13" Foreground="{DynamicResource TextDim}" Margin="12,0,0,0"
                            HorizontalAlignment="Left" IsHitTestVisible="False"/>
                 <TextBlock x:Name="SearchHint" Text="Rechercher un jeu…" Foreground="{DynamicResource TextDim}" Margin="36,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
             </Grid>
-            <StackPanel Orientation="Horizontal">
-                <RadioButton x:Name="FilterAll" Style="{StaticResource Chip}" GroupName="LibFilter" Content="Tous" IsChecked="True" Click="Filter_Click" Margin="0,0,6,0"/>
-                <RadioButton x:Name="FilterSteam" Style="{StaticResource Chip}" GroupName="LibFilter" Content="Steam" Click="Filter_Click" Margin="0,0,6,0"/>
-                <RadioButton x:Name="FilterFolder" Style="{StaticResource Chip}" GroupName="LibFilter" Content="Dossiers" Click="Filter_Click" Margin="0,0,6,0"/>
-                <RadioButton x:Name="FilterManual" Style="{StaticResource Chip}" GroupName="LibFilter" Content="Ajouts manuels" Click="Filter_Click" Margin="0,0,6,0"/>
-                <RadioButton x:Name="FilterHidden" Style="{StaticResource Chip}" GroupName="LibFilter" Content="Masqués" Click="Filter_Click" Margin="0"/>
-            </StackPanel>
+            <WrapPanel VerticalAlignment="Center" Margin="0,6,0,0">
+                <RadioButton x:Name="FilterAll" Style="{StaticResource Chip}" GroupName="LibFilter" IsChecked="True" Click="Filter_Click"/>
+                <RadioButton x:Name="FilterSteam" Style="{StaticResource Chip}" GroupName="LibFilter" Click="Filter_Click"/>
+                <RadioButton x:Name="FilterFolder" Style="{StaticResource Chip}" GroupName="LibFilter" Click="Filter_Click"/>
+                <RadioButton x:Name="FilterManual" Style="{StaticResource Chip}" GroupName="LibFilter" Click="Filter_Click"/>
+                <RadioButton x:Name="FilterHidden" Style="{StaticResource Chip}" GroupName="LibFilter" Click="Filter_Click"/>
+            </WrapPanel>
         </DockPanel>
 
         <Grid>
-            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
-                <ItemsControl x:Name="GameList" ItemTemplate="{StaticResource GameCard}" Margin="8,8,0,0">
-                    <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                </ItemsControl>
+            <ScrollViewer x:Name="Scroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                <ItemsControl x:Name="GameList" ItemTemplate="{StaticResource GameCard}" ItemsPanel="{StaticResource GridPanel}" Margin="8,8,0,0"/>
             </ScrollViewer>
             <StackPanel x:Name="EmptyState" VerticalAlignment="Center" HorizontalAlignment="Center" Visibility="Collapsed" MaxWidth="460">
                 <TextBlock Text="&#xE7FC;" Style="{StaticResource Icon}" FontSize="46" Foreground="{DynamicResource Stroke}" HorizontalAlignment="Center"/>
                 <TextBlock x:Name="EmptyTitle" Text="Aucun jeu ici" Style="{StaticResource H2}" HorizontalAlignment="Center" Margin="0,14,0,6"/>
                 <TextBlock Style="{StaticResource Dim}" TextAlignment="Center"
-                           Text="Les jeux Steam et ceux de vos dossiers sont détectés automatiquement. Ajoutez un emplacement dans Paramètres, ou un exécutable avec « Ajouter un jeu »."/>
+                           Text="Les jeux Steam et ceux de vos dossiers sont détectés automatiquement. Ajoutez un emplacement dans Paramètres, ou un exécutable avec « Ajouter »."/>
             </StackPanel>
         </Grid>
     </DockPanel>

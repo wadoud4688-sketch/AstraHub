@@ -180,6 +180,16 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 2.01 — la bibliothèque de la maquette
+- **Bibliothèque refaite** comme la maquette : grandes pochettes sans cadre, inclinées vers la souris avec leur
+  reflet. Au survol : bouton Jouer, nom du jeu et dernière partie (« 58 min · hier », « Joué le 26 nov. »).
+- **Un clic sur une pochette ouvre la page du jeu.** Clic droit : Jouer, page du jeu, réglages, mods, actualités,
+  dossier, masquer.
+- **Barre d'outils** : recherche, filtres avec leur nombre de jeux, tri (récents, nom, temps de jeu), vue en
+  pochettes ou en liste (mémorisés), actualiser et ajouter.
+- **Page de jeu** : bouton pour masquer ou réafficher le jeu dans la bibliothèque.
+- **Correctif** : en mode Clair, le nom des jeux sans pochette était illisible.
+
 ### Version 2.0 — la grande refonte
 - **Thèmes** : quatre modes (Sombre retravaillé, Noir OLED, Clair, Suivre Windows) combinés avec sept couleurs
   d'accent, appliqués tout de suite à toute l'application. « Suivre Windows » passe en clair ou en sombre en même

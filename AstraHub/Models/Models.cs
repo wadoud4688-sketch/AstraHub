@@ -396,6 +396,10 @@ public class AppSettings
     public string Theme { get; set; } = "nebuleuse";
     /// <summary>Mode d'affichage : sombre, oled, clair ou auto (celui de Windows).</summary>
     public string ThemeMode { get; set; } = "sombre";
+    /// <summary>Ordre de la bibliothèque : recent (dernière partie), nom ou temps (temps de jeu du journal).</summary>
+    public string LibrarySort { get; set; } = "recent";
+    /// <summary>Bibliothèque en pochettes (grille) ou en liste.</summary>
+    public bool LibraryList { get; set; }
     /// <summary>La croix de la fenêtre réduit AstraHub dans la zone de notification au lieu de le quitter.</summary>
     public bool CloseToTray { get; set; } = true;
     /// <summary>Rappel « AstraHub reste ouvert » à la première réduction de chaque session.</summary>
