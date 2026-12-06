@@ -121,7 +121,8 @@ public static class RegTweaks
                     backups.Add(RegBackup.Capture(v.Hive, v.Key, v.Name));
                 // La sauvegarde est enregistrée AVANT l'écriture : un plantage ne perd jamais l'original.
                 state[setId] = backups;
-                Store.Save(AppPaths.TweaksState, state);
+                if (!Store.Save(AppPaths.TweaksState, state))
+                    throw new InvalidOperationException("valeurs d'origine impossibles à enregistrer : rien n'a été modifié de plus.");
                 RegBackup.Write(v);
             }
         }
@@ -133,12 +134,16 @@ public static class RegTweaks
         {
             var state = LoadState();
             if (!state.TryGetValue(setId, out var backups)) return;
+            var failed = new List<RegBackup>();
             foreach (var b in Enumerable.Reverse(backups))
             {
-                try { b.Restore(); } catch (Exception e) { Log.Error($"Restauration {b.Key}\\{b.Name}", e); }
+                try { b.Restore(); } catch (Exception e) { failed.Insert(0, b); Log.Error($"Restauration {b.Key}\\{b.Name}", e); }
             }
-            state.Remove(setId);
+            // Valeurs refusées par Windows : leur original est gardé, pour un nouvel essai (le réglage reste affiché actif).
+            if (failed.Count > 0) state[setId] = failed; else state.Remove(setId);
             Store.Save(AppPaths.TweaksState, state);
+            if (failed.Count > 0)
+                throw new InvalidOperationException($"{failed.Count} valeur(s) du registre refusée(s) par Windows : originaux gardés, réessayez plus tard.");
         }
     }
 }

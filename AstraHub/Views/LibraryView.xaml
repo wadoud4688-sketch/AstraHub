@@ -5,7 +5,8 @@
     <UserControl.Resources>
         <!-- Carte de jeu -->
         <DataTemplate x:Key="GameCard">
-            <Grid x:Name="CardRoot" Width="176" Margin="0,0,18,20" Background="Transparent" MouseEnter="Card_Enter" MouseLeave="Card_Leave">
+            <Grid x:Name="CardRoot" Width="176" Margin="0,0,18,20" Background="Transparent" MouseEnter="Card_Enter" MouseLeave="Card_Leave" MouseLeftButtonUp="Card_Click" Cursor="Hand"
+                  ToolTip="{x:Null}">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="264"/>
                     <RowDefinition Height="Auto"/>
@@ -14,7 +15,7 @@
                 <!-- Halo aux couleurs de la jaquette, au survol -->
                 <Border x:Name="Glow" Margin="-16" CornerRadius="30" Opacity="0" IsHitTestVisible="False"/>
 
-                <Border CornerRadius="14" BorderBrush="{StaticResource Stroke}" BorderThickness="1" Visibility="{Binding CoverIsIcon, Converter={StaticResource BoolVis}}">
+                <Border CornerRadius="14" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" Visibility="{Binding CoverIsIcon, Converter={StaticResource BoolVis}}">
                     <Border.Background><StaticResource ResourceKey="CoverGradient"/></Border.Background>
                 </Border>
                 <!-- Icône (jeux sans pochette) -->
@@ -29,9 +30,9 @@
 
                 <!-- Étiquettes -->
                 <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="9" Padding="7,3" CornerRadius="6" Background="#C00A0C12">
-                    <TextBlock Text="{Binding SourceLabel}" FontSize="9.5" FontWeight="Bold" Foreground="{StaticResource Accent2}"/>
+                    <TextBlock Text="{Binding SourceLabel}" FontSize="9.5" FontWeight="Bold" Foreground="{DynamicResource Accent2}"/>
                 </Border>
-                <Border HorizontalAlignment="Right" VerticalAlignment="Top" Margin="9" Padding="7,3" CornerRadius="6" Background="{StaticResource Good}"
+                <Border HorizontalAlignment="Right" VerticalAlignment="Top" Margin="9" Padding="7,3" CornerRadius="6" Background="{DynamicResource Good}"
                         Visibility="{Binding IsRunning, Converter={StaticResource BoolVis}}">
                     <TextBlock Text="EN COURS" FontSize="9.5" FontWeight="Bold" Foreground="#06281C"/>
                 </Border>
@@ -103,7 +104,10 @@
         </DataTemplate>
     </UserControl.Resources>
 
-    <DockPanel>
+    <Grid>
+    <!-- Page d'un jeu (clic sur une pochette) : par-dessus la liste, qui garde sa position de défilement -->
+    <ContentControl x:Name="GamePane" Visibility="Collapsed" Focusable="False" Panel.ZIndex="1"/>
+    <DockPanel x:Name="ListPane">
         <!-- En-tête -->
         <DockPanel DockPanel.Dock="Top" Margin="0,0,10,6">
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Bottom">
@@ -129,9 +133,9 @@
         <DockPanel DockPanel.Dock="Top" Margin="0,12,10,16">
             <Grid DockPanel.Dock="Right" Width="270">
                 <TextBox x:Name="SearchBox" Padding="34,8,10,8" TextChanged="Search_Changed"/>
-                <TextBlock Text="&#xE721;" Style="{StaticResource Icon}" FontSize="13" Foreground="{StaticResource TextDim}" Margin="12,0,0,0"
+                <TextBlock Text="&#xE721;" Style="{StaticResource Icon}" FontSize="13" Foreground="{DynamicResource TextDim}" Margin="12,0,0,0"
                            HorizontalAlignment="Left" IsHitTestVisible="False"/>
-                <TextBlock x:Name="SearchHint" Text="Rechercher un jeu…" Foreground="{StaticResource TextDim}" Margin="36,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                <TextBlock x:Name="SearchHint" Text="Rechercher un jeu…" Foreground="{DynamicResource TextDim}" Margin="36,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
             </Grid>
             <StackPanel Orientation="Horizontal">
                 <RadioButton x:Name="FilterAll" Style="{StaticResource Chip}" GroupName="LibFilter" Content="Tous" IsChecked="True" Click="Filter_Click" Margin="0,0,6,0"/>
@@ -151,11 +155,12 @@
                 </ItemsControl>
             </ScrollViewer>
             <StackPanel x:Name="EmptyState" VerticalAlignment="Center" HorizontalAlignment="Center" Visibility="Collapsed" MaxWidth="460">
-                <TextBlock Text="&#xE7FC;" Style="{StaticResource Icon}" FontSize="46" Foreground="{StaticResource Stroke}" HorizontalAlignment="Center"/>
+                <TextBlock Text="&#xE7FC;" Style="{StaticResource Icon}" FontSize="46" Foreground="{DynamicResource Stroke}" HorizontalAlignment="Center"/>
                 <TextBlock x:Name="EmptyTitle" Text="Aucun jeu ici" Style="{StaticResource H2}" HorizontalAlignment="Center" Margin="0,14,0,6"/>
                 <TextBlock Style="{StaticResource Dim}" TextAlignment="Center"
                            Text="Les jeux Steam et ceux de vos dossiers sont détectés automatiquement. Ajoutez un emplacement dans Paramètres, ou un exécutable avec « Ajouter un jeu »."/>
             </StackPanel>
         </Grid>
     </DockPanel>
+    </Grid>
 </UserControl>

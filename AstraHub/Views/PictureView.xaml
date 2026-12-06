@@ -6,18 +6,18 @@
         <Style x:Key="ProfileCard" TargetType="RadioButton">
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Margin" Value="6,0"/>
-            <Setter Property="Foreground" Value="{StaticResource Text}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Text}"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="RadioButton">
-                        <Border x:Name="Box" CornerRadius="16" Padding="16,16,16,14" Background="{StaticResource Card}"
-                                BorderBrush="{StaticResource Stroke}" BorderThickness="1.5" RenderTransformOrigin="0.5,0.5">
+                        <Border x:Name="Box" CornerRadius="16" Padding="16,16,16,14" Background="{DynamicResource Card}"
+                                BorderBrush="{DynamicResource Stroke}" BorderThickness="1.5" RenderTransformOrigin="0.5,0.5">
                             <Border.RenderTransform><ScaleTransform/></Border.RenderTransform>
                             <ContentPresenter/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Box" Property="Background" Value="{StaticResource CardAlt}"/>
+                                <Setter TargetName="Box" Property="Background" Value="{DynamicResource CardAlt}"/>
                                 <Trigger.EnterActions>
                                     <BeginStoryboard>
                                         <Storyboard>
@@ -36,7 +36,7 @@
                                 </Trigger.ExitActions>
                             </Trigger>
                             <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource Accent}"/>
+                                <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Accent}"/>
                                 <Setter TargetName="Box" Property="Background" Value="{StaticResource AccentTint}"/>
                                 <Setter TargetName="Box" Property="Effect">
                                     <Setter.Value><StaticResource ResourceKey="AccentGlow"/></Setter.Value>
@@ -74,8 +74,8 @@
 
             <Border x:Name="HdrNote" Visibility="Collapsed" Margin="0,14,0,0" Padding="16,10" CornerRadius="12" Background="{StaticResource Accent2Wash}" BorderBrush="{StaticResource Accent2Line}" BorderThickness="1">
                 <DockPanel>
-                    <TextBlock Text="&#xE946;" Style="{StaticResource Icon}" Foreground="{StaticResource Accent2}"/>
-                    <TextBlock x:Name="HdrNoteText" Margin="10,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="#BAE6FD"/>
+                    <TextBlock Text="&#xE946;" Style="{StaticResource Icon}" Foreground="{DynamicResource Accent2}"/>
+                    <TextBlock x:Name="HdrNoteText" Margin="10,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource InfoText}"/>
                 </DockPanel>
             </Border>
 

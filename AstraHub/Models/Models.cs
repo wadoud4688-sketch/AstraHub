@@ -392,7 +392,10 @@ public class AppSettings
 {
     public AudioOptions Audio { get; set; } = new();
     public DriverOptions Drivers { get; set; } = new();
+    /// <summary>Accent du thème (Nébuleuse, Océan…).</summary>
     public string Theme { get; set; } = "nebuleuse";
+    /// <summary>Mode d'affichage : sombre, oled, clair ou auto (celui de Windows).</summary>
+    public string ThemeMode { get; set; } = "sombre";
     /// <summary>La croix de la fenêtre réduit AstraHub dans la zone de notification au lieu de le quitter.</summary>
     public bool CloseToTray { get; set; } = true;
     /// <summary>Rappel « AstraHub reste ouvert » à la première réduction de chaque session.</summary>

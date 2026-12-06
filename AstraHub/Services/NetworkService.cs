@@ -318,8 +318,10 @@ public static class NetworkService
         var state = Load();
         if (state.DnsIndex.Count == 0) return "• Rien à remettre.";
         var errors = new List<string>();
-        foreach (var (id, index) in state.DnsIndex)
+        foreach (var (id, saved) in state.DnsIndex)
         {
+            // Le numéro de la carte peut changer (redémarrage, pilote réinstallé) : on le retrouve par son identifiant.
+            if (CurrentIndex(id) is not int index) continue;   // carte retirée : ses réglages sont partis avec elle
             var v4 = state.DnsV4.GetValueOrDefault(id);
             var v6 = state.DnsV6.GetValueOrDefault(id);
             var script = v4 == null && v6 == null ? $"Set-DnsClientServerAddress -InterfaceIndex {index} -ResetServerAddresses"
@@ -332,6 +334,19 @@ public static class NetworkService
         Save(state);
         FlushDns();
         return "✓ DNS d'origine remis.";
+    }
+
+    /// <summary>Numéro actuel d'une carte réseau d'après son identifiant (GUID), ou null si elle n'existe plus.</summary>
+    private static int? CurrentIndex(string id)
+    {
+        try
+        {
+            var nic = NetworkInterface.GetAllNetworkInterfaces().FirstOrDefault(n => n.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+            if (nic == null) return null;
+            var props = nic.GetIPProperties();
+            return props.GetIPv4Properties()?.Index ?? props.GetIPv6Properties()?.Index;
+        }
+        catch (NetworkInformationException) { return null; }
     }
 
     [DllImport("dnsapi.dll", EntryPoint = "DnsFlushResolverCache")] private static extern bool DnsFlushResolverCache();
@@ -417,14 +432,16 @@ public static class NetworkService
         string powercfg = Path.Combine(Environment.SystemDirectory, "powercfg.exe");
         if (on)
         {
-            state.WifiPowerAc ??= WifiPowerAc();
+            // Valeur d'origine illisible : on ne change rien, sinon elle ne pourrait jamais être remise.
+            if ((state.WifiPowerAc ??= WifiPowerAc()) == null) return "✗ Réglage Wi-Fi illisible dans le plan d'alimentation : rien n'a été changé.";
             Save(state);
-            Run(powercfg, $"/setacvalueindex SCHEME_CURRENT {WifiGroup} {WifiSetting} 0");
+            if (Run(powercfg, $"/setacvalueindex SCHEME_CURRENT {WifiGroup} {WifiSetting} 0").Code != 0) return "✗ Windows a refusé le changement.";
         }
         else
         {
             if (state.WifiPowerAc is not int before) return "• Rien à remettre.";
-            Run(powercfg, $"/setacvalueindex SCHEME_CURRENT {WifiGroup} {WifiSetting} {before}");
+            var (code, output) = Run(powercfg, $"/setacvalueindex SCHEME_CURRENT {WifiGroup} {WifiSetting} {before}");
+            if (code != 0) return "✗ " + output.Trim();   // valeur d'origine gardée : nouvel essai possible
             state.WifiPowerAc = null;
             Save(state);
         }
@@ -455,7 +472,8 @@ public static class NetworkService
             return code == 0 ? "✓ Réception TCP automatique remise sur « normal » : débit complet en téléchargement." : "✗ " + output.Trim();
         }
         if (state.TcpTuning is not string before) return "• Rien à remettre.";
-        Run(netsh, $"int tcp set global autotuninglevel={NetshLevel(before)}");
+        var (restoreCode, restoreOutput) = Run(netsh, $"int tcp set global autotuninglevel={NetshLevel(before)}");
+        if (restoreCode != 0) return "✗ " + restoreOutput.Trim();   // valeur d'origine gardée : nouvel essai possible
         state.TcpTuning = null;
         Save(state);
         return "✓ Réglage d'origine remis.";

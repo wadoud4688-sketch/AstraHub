@@ -27,7 +27,7 @@ jobs:
           "VERSION=$version" >> $env:GITHUB_ENV
       - name: Compilation
         run: |
-          dotnet publish AstraHub/AstraHub.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -o publish-setup -nologo
+          dotnet publish AstraHub/AstraHub.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=false -p:DebugType=none -o publish-setup -nologo
           if ($LASTEXITCODE -ne 0) { throw 'compilation' }
           $got = (Get-Item publish-setup/AstraHub.exe).VersionInfo.ProductVersion
           if ($got -ne $env:VERSION) { throw "AstraHub.exe est en $got" }

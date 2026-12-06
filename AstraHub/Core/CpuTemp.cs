@@ -44,15 +44,20 @@ public static class CpuTemp
     }
 
     /// <summary>Lance la lecture (si la licence est acceptée). Sans effet si elle tourne déjà.</summary>
-    public static void Start()
+    public static void Start() => StartCore(retry: false);
+
+    /// <param name="retry">Relance après un arrêt inattendu : 3 au plus d'affilée. Un démarrage voulu (mesures
+    /// rallumées, licence acceptée) repart de zéro, sinon la température disparaîtrait après quelques parties.</param>
+    private static void StartCore(bool retry)
     {
         lock (Gate)
         {
             if (_helper is { HasExited: false }) return;
+            if (!retry) _restarts = 0;
+            else if (_restarts >= 3) { Status = "Module AMD arrêté (trop d'échecs)"; return; }
             if (!IsAmd) { Status = "Processeur Intel : Windows ne donne pas sa température sans pilote tiers"; return; }
             if (!App.Settings.Stats.AmdLicense) { Status = "Licence AMD à accepter"; return; }
             if (!Admin.IsElevated) { Status = "AstraHub doit être ouvert en administrateur"; return; }
-            if (_restarts > 3) return;
             try
             {
                 if (!Install()) { Status = "Module AMD impossible à copier"; return; }
@@ -62,7 +67,7 @@ public static class CpuTemp
                 };
                 var p = Process.Start(psi)!;
                 _helper = p;
-                _restarts++;
+                if (retry) _restarts++;
                 _lastLine = Stopwatch.GetTimestamp();
                 var reader = new Thread(() => Read(p)) { IsBackground = true, Name = "Température CPU" };
                 reader.Start();
@@ -105,6 +110,7 @@ public static class CpuTemp
         var dir = Directory.CreateDirectory(Dir);
         // Dossier protégé : un programme sans droits ne peut pas y glisser une autre bibliothèque.
         var acl = new DirectorySecurity();
+        acl.SetOwner(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null));
         acl.SetAccessRuleProtection(true, false);
         acl.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null), FileSystemRights.FullControl, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
         acl.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null), FileSystemRights.FullControl, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
@@ -115,6 +121,7 @@ public static class CpuTemp
             byte[] want = Embedded(f);
             string path = Path.Combine(Dir, f);
             if (File.Exists(path) && SHA256.HashData(File.ReadAllBytes(path)).AsSpan().SequenceEqual(SHA256.HashData(want))) continue;
+            File.Delete(path);   // fichier recréé (et non réécrit) : il appartient aux administrateurs, pas à qui l'aurait déposé
             File.WriteAllBytes(path, want);
         }
         return true;
@@ -131,6 +138,7 @@ public static class CpuTemp
     // ───────────── Processus de mesure (AstraHub.exe --capteur-cpu <pid parent>) ─────────────
     [DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)] private static extern IntPtr LoadLibraryExW(string path, IntPtr file, uint flags);
     [DllImport("kernel32", CharSet = CharSet.Ansi)] private static extern IntPtr GetProcAddress(IntPtr module, string name);
+    private static readonly List<FileStream> Held = new();
     private static unsafe IntPtr Slot(IntPtr obj, int i) => ((IntPtr*)*(IntPtr*)obj)[i];
 
     /// <summary>Boucle du processus de mesure : une ligne « T 45.25 » par seconde sur la sortie, « E message » en cas d'échec.</summary>
@@ -144,8 +152,14 @@ public static class CpuTemp
         try
         {
             // Empreintes vérifiées juste avant le chargement : seules les bibliothèques livrées avec AstraHub sont chargées.
+            // Les fichiers restent ouverts sans partage en écriture ni suppression jusqu'à la fin du processus : personne
+            // ne peut les remplacer entre la vérification et le chargement.
             foreach (var f in Files)
-                if (!SHA256.HashData(File.ReadAllBytes(Path.Combine(Dir, f))).AsSpan().SequenceEqual(SHA256.HashData(Embedded(f)))) { Say("E Module AMD modifié : non chargé"); return 1; }
+            {
+                var fs = new FileStream(Path.Combine(Dir, f), FileMode.Open, FileAccess.Read, FileShare.Read);
+                Held.Add(fs);
+                if (!SHA256.HashData(fs).AsSpan().SequenceEqual(SHA256.HashData(Embedded(f)))) { Say("E Module AMD modifié : non chargé"); return 1; }
+            }
             IntPtr h = LoadLibraryExW(Path.Combine(Dir, "Platform.dll"), IntPtr.Zero, 0x100 | 0x800);   // dossier de la DLL | System32
             if (h == IntPtr.Zero)
             {
@@ -195,6 +209,6 @@ public static class CpuTemp
             Value = null;
         }
         if (Status.StartsWith("Pilote") || Status.StartsWith("Processeur") || Status.StartsWith("Module AMD modifié")) return;
-        Start();
+        StartCore(retry: true);
     }
 }

@@ -4,15 +4,54 @@
              xmlns:c="clr-namespace:AstraHub.Controls">
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
         <StackPanel Margin="0,0,10,0">
-            <TextBlock Text="Tableau de bord" Style="{StaticResource H1}"/>
+            <TextBlock x:Name="Greeting" Text="Bonjour" Style="{StaticResource H1}"/>
             <TextBlock x:Name="HardwareText" Style="{StaticResource Dim}" Margin="0,4,0,22"/>
+
+            <!-- ═════════ Reprendre + raccourcis (construit dans le code : HomeTop) ═════════ -->
+            <ContentControl x:Name="TopHost" Focusable="False"/>
+
+            <!-- ═════════ Jeux récents : un clic ouvre la page du jeu ═════════ -->
+            <DockPanel Margin="0,18,0,12">
+                <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="Toute la bibliothèque" Click="OpenLibrary_Click"/>
+                <TextBlock Text="Récemment joués" Style="{StaticResource H2}" VerticalAlignment="Center"/>
+            </DockPanel>
+            <TextBlock x:Name="NoGamesText" Style="{StaticResource Dim}" Visibility="Collapsed"
+                       Text="Aucun jeu pour l'instant. L'analyse de Steam et de vos dossiers démarre automatiquement ; ajoutez des emplacements dans Paramètres."/>
+            <ItemsControl x:Name="RecentList" Margin="6,6,0,0">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Button Click="Recent_Click" Cursor="Hand" Margin="0,0,14,10" Width="128" ToolTip="{Binding Name}">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <StackPanel x:Name="Root" Background="Transparent">
+                                        <Grid Height="192">
+                                            <Border CornerRadius="12" Background="{DynamicResource CardAlt}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1"
+                                                    Visibility="{Binding CoverIsIcon, Converter={StaticResource BoolVis}}"/>
+                                            <Image Source="{Binding CoverPath, Converter={StaticResource Cover}}" Width="64" Height="64"
+                                                   Visibility="{Binding CoverIsIcon, Converter={StaticResource BoolVis}}"/>
+                                            <c:TiltCover Source="{Binding CoverPath, Converter={StaticResource Cover}}" HoverTarget="{Binding ElementName=Root}" CornerRadius="12" MaxAngle="12"
+                                                         Visibility="{Binding CoverIsIcon, Converter={StaticResource NotBoolVis}}"/>
+                                        </Grid>
+                                        <TextBlock Text="{Binding Name}" Margin="2,8,2,0" FontSize="12" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Text}"/>
+                                    </StackPanel>
+                                </ControlTemplate>
+                            </Button.Template>
+                        </Button>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <TextBlock Text="Votre PC" Style="{StaticResource H2}" Margin="0,22,0,14"/>
 
             <!-- ═════════ Jauges temps réel ═════════ -->
             <UniformGrid Columns="3" Margin="-8,0">
                 <Border Style="{StaticResource CardBorder}" Margin="8,0">
                     <DockPanel>
                         <Grid Width="124" Height="124" DockPanel.Dock="Left">
-                            <c:Gauge x:Name="CpuGauge" Stroke="{StaticResource AccentGradient}" Thickness="11"/>
+                            <c:Gauge x:Name="CpuGauge" Stroke="{DynamicResource AccentGradient}" Thickness="11"/>
                             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
                                 <TextBlock x:Name="CpuValue" Text="0" FontSize="30" FontWeight="Bold" HorizontalAlignment="Center"/>
                                 <TextBlock Text="%" Style="{StaticResource Dim}" HorizontalAlignment="Center" Margin="0,-4,0,0"/>
@@ -106,8 +145,8 @@
                             </StackPanel>
                         </Grid>
                     </DockPanel>
-                    <Border x:Name="PowerWarning" Visibility="Collapsed" Margin="0,12,0,0" Padding="14,9" CornerRadius="10" Background="#1FF87171" BorderBrush="#40F87171" BorderThickness="1">
-                        <TextBlock x:Name="PowerWarningText" TextWrapping="Wrap" Foreground="#FECACA"/>
+                    <Border x:Name="PowerWarning" Visibility="Collapsed" Margin="0,12,0,0" Padding="14,9" CornerRadius="10" Background="{DynamicResource BadWash}" BorderBrush="{DynamicResource BadLine}" BorderThickness="1">
+                        <TextBlock x:Name="PowerWarningText" TextWrapping="Wrap" Foreground="{DynamicResource BadText}"/>
                     </Border>
                     <StackPanel x:Name="PowerSettings" Orientation="Horizontal" Margin="0,16,0,0" Visibility="Collapsed">
                         <TextBlock Text="Puissance de l'alimentation" Style="{StaticResource Dim}" VerticalAlignment="Center" Margin="0,0,10,0"/>
@@ -125,11 +164,6 @@
 
             <!-- ═════════ Actions rapides ═════════ -->
             <Grid Margin="-8,16,-8,0">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="3*"/>
-                    <ColumnDefinition Width="2*"/>
-                </Grid.ColumnDefinitions>
-
                 <!-- Libérateur de RAM -->
                 <Border Style="{StaticResource CardBorder}" Margin="8,0">
                     <StackPanel>
@@ -154,14 +188,14 @@
                                 <TextBlock Text="AVANT" Style="{StaticResource Label}"/>
                                 <TextBlock x:Name="BeforeText" Text="—" FontSize="24" FontWeight="SemiBold"/>
                             </StackPanel>
-                            <TextBlock Grid.Column="1" Text="&#xE72A;" Style="{StaticResource Icon}" Foreground="{StaticResource TextDim}" Margin="12,14,22,0"/>
+                            <TextBlock Grid.Column="1" Text="&#xE72A;" Style="{StaticResource Icon}" Foreground="{DynamicResource TextDim}" Margin="12,14,22,0"/>
                             <StackPanel Grid.Column="2">
                                 <TextBlock Text="APRÈS" Style="{StaticResource Label}"/>
                                 <TextBlock x:Name="AfterText" Text="—" FontSize="24" FontWeight="SemiBold"/>
                             </StackPanel>
                             <StackPanel Grid.Column="3">
                                 <TextBlock Text="LIBÉRÉ" Style="{StaticResource Label}"/>
-                                <TextBlock x:Name="FreedText" Text="—" FontSize="24" FontWeight="SemiBold" Foreground="{StaticResource Good}"/>
+                                <TextBlock x:Name="FreedText" Text="—" FontSize="24" FontWeight="SemiBold" Foreground="{DynamicResource Good}"/>
                             </StackPanel>
                         </Grid>
                         <TextBlock x:Name="RamDetail" Style="{StaticResource Dim}" Margin="0,8,0,0" Text="Utilisation actuelle affichée en direct dans la jauge ci-dessus."/>
@@ -174,83 +208,8 @@
                     </StackPanel>
                 </Border>
 
-                <!-- Super Boost -->
-                <Border Grid.Column="1" Style="{StaticResource CardBorder}" Margin="8,0">
-                    <DockPanel>
-                        <Button DockPanel.Dock="Bottom" Style="{StaticResource GhostButton}" Content="Régler le Super Boost" Height="40" Click="OpenBoost_Click"/>
-                        <StackPanel>
-                            <DockPanel>
-                                <CheckBox x:Name="BoostToggle" DockPanel.Dock="Right" Style="{StaticResource BigSwitch}" Click="BoostToggle_Click"/>
-                                <StackPanel>
-                                    <TextBlock Text="Super Boost" Style="{StaticResource H2}"/>
-                                    <TextBlock x:Name="BoostState" Text="Désactivé" Margin="0,5,0,0" FontWeight="SemiBold" Foreground="{StaticResource TextDim}"/>
-                                </StackPanel>
-                            </DockPanel>
-                            <TextBlock Style="{StaticResource Dim}" Margin="0,14,0,0"
-                                       Text="Plan d'alimentation hautes performances, Mode Jeu, préférence GPU, arrêt temporaire des services et applications d'arrière-plan, libération de la RAM."/>
-                            <StackPanel Orientation="Horizontal" Margin="0,12,0,14">
-                                <TextBlock Text="&#xE72E;" Style="{StaticResource Icon}" FontSize="12" Foreground="{StaticResource Good}"/>
-                                <TextBlock Text="Réglages d'origine sauvegardés et restaurés" FontSize="11.5" Margin="7,0,0,0" Foreground="{StaticResource Good}"/>
-                            </StackPanel>
-                        </StackPanel>
-                    </DockPanel>
-                </Border>
             </Grid>
 
-            <!-- ═════════ Jeux récents ═════════ -->
-            <DockPanel Margin="0,26,0,12">
-                <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="Toute la bibliothèque" Click="OpenLibrary_Click"/>
-                <TextBlock Text="Lancement rapide" Style="{StaticResource H2}" VerticalAlignment="Center"/>
-            </DockPanel>
-            <TextBlock x:Name="NoGamesText" Style="{StaticResource Dim}" Visibility="Collapsed"
-                       Text="Aucun jeu pour l'instant. L'analyse de Steam et de vos dossiers démarre automatiquement ; ajoutez des emplacements dans Paramètres."/>
-            <ItemsControl x:Name="RecentList" Margin="6,6,0,0">
-                <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate>
-                        <Button Click="Recent_Click" Cursor="Hand" Margin="0,0,14,10" Width="128" ToolTip="{Binding Name}">
-                            <Button.Template>
-                                <ControlTemplate TargetType="Button">
-                                    <StackPanel x:Name="Root" Background="Transparent">
-                                        <Grid Height="192">
-                                            <Border CornerRadius="12" Background="{StaticResource CardAlt}" BorderBrush="{StaticResource Stroke}" BorderThickness="1"
-                                                    Visibility="{Binding CoverIsIcon, Converter={StaticResource BoolVis}}"/>
-                                            <Image Source="{Binding CoverPath, Converter={StaticResource Cover}}" Width="64" Height="64"
-                                                   Visibility="{Binding CoverIsIcon, Converter={StaticResource BoolVis}}"/>
-                                            <c:TiltCover Source="{Binding CoverPath, Converter={StaticResource Cover}}" HoverTarget="{Binding ElementName=Root}" CornerRadius="12" MaxAngle="12"
-                                                         Visibility="{Binding CoverIsIcon, Converter={StaticResource NotBoolVis}}"/>
-                                            <!-- Au survol : seulement le bouton Jouer. Pas de voile plat par-dessus la pochette 3D :
-                                                 inclinée et avancée, elle débordait du voile (contour coloré autour de la carte). -->
-                                            <Border x:Name="Shade" Opacity="0">
-                                                <Border Width="42" Height="42" CornerRadius="21" Background="{StaticResource AccentGradient}" VerticalAlignment="Bottom" Margin="0,0,0,12">
-                                                    <TextBlock Text="&#xE768;" Style="{StaticResource Icon}" Foreground="White" HorizontalAlignment="Center"/>
-                                                </Border>
-                                            </Border>
-                                        </Grid>
-                                        <TextBlock Text="{Binding Name}" Margin="2,8,2,0" FontSize="12" TextTrimming="CharacterEllipsis" Foreground="{StaticResource Text}"/>
-                                    </StackPanel>
-                                    <ControlTemplate.Triggers>
-                                        <Trigger Property="IsMouseOver" Value="True">
-                                            <Trigger.EnterActions>
-                                                <BeginStoryboard><Storyboard>
-                                                    <DoubleAnimation Storyboard.TargetName="Shade" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.15"/>
-                                                </Storyboard></BeginStoryboard>
-                                            </Trigger.EnterActions>
-                                            <Trigger.ExitActions>
-                                                <BeginStoryboard><Storyboard>
-                                                    <DoubleAnimation Storyboard.TargetName="Shade" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.2"/>
-                                                </Storyboard></BeginStoryboard>
-                                            </Trigger.ExitActions>
-                                        </Trigger>
-                                    </ControlTemplate.Triggers>
-                                </ControlTemplate>
-                            </Button.Template>
-                        </Button>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
         </StackPanel>
     </ScrollViewer>
 </UserControl>

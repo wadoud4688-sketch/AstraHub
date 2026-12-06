@@ -12,11 +12,11 @@
                     <DockPanel>
                         <CheckBox x:Name="AdToggle" DockPanel.Dock="Right" Style="{StaticResource BigSwitch}" Click="AdToggle_Click"/>
                         <Border DockPanel.Dock="Left" Width="44" Height="44" CornerRadius="13" Background="{StaticResource AccentWash}" Margin="0,0,14,0">
-                            <TextBlock Text="&#xEA18;" Style="{StaticResource Icon}" FontSize="20" Foreground="{StaticResource Accent}" HorizontalAlignment="Center"/>
+                            <TextBlock Text="&#xEA18;" Style="{StaticResource Icon}" FontSize="20" Foreground="{DynamicResource Accent}" HorizontalAlignment="Center"/>
                         </Border>
                         <StackPanel VerticalAlignment="Center">
                             <TextBlock Text="Anti-pub" Style="{StaticResource H2}"/>
-                            <TextBlock x:Name="AdStatus" Margin="0,3,0,0" Foreground="{StaticResource TextDim}"/>
+                            <TextBlock x:Name="AdStatus" Margin="0,3,0,0" Foreground="{DynamicResource TextDim}"/>
                         </StackPanel>
                     </DockPanel>
 
@@ -24,13 +24,13 @@
                     <ItemsControl x:Name="ListsControl">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <Border Background="{StaticResource CardAlt}" BorderBrush="{StaticResource Stroke}" BorderThickness="1" CornerRadius="12" Padding="14,10" Margin="0,0,0,7">
+                                <Border Background="{DynamicResource CardAlt}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" CornerRadius="12" Padding="14,10" Margin="0,0,0,7">
                                     <DockPanel>
                                         <CheckBox DockPanel.Dock="Left" Style="{StaticResource Switch}" IsChecked="{Binding Enabled, Mode=OneWay}" Click="ListToggle_Click" Margin="0,0,14,0"/>
                                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                                             <Button Style="{StaticResource IconButton}" Content="&#xE70F;" Click="ListEdit_Click" ToolTip="Modifier la liste" Margin="3,0"/>
                                             <Button Style="{StaticResource IconButton}" Content="&#xE74D;" Click="ListDelete_Click" ToolTip="Supprimer la liste" Margin="3,0"
-                                                    Foreground="{StaticResource Bad}" Visibility="{Binding BuiltIn, Converter={StaticResource NotBoolVis}}"/>
+                                                    Foreground="{DynamicResource Bad}" Visibility="{Binding BuiltIn, Converter={StaticResource NotBoolVis}}"/>
                                         </StackPanel>
                                         <StackPanel VerticalAlignment="Center">
                                             <TextBlock Text="{Binding Name}" FontWeight="SemiBold"/>
@@ -49,13 +49,13 @@
                         <Button Style="{StaticResource GhostButton}" Content="Voir le fichier hosts" Click="OpenHosts_Click" Margin="0,0,8,8"/>
                     </WrapPanel>
 
-                    <Border Background="{StaticResource Field}" CornerRadius="12" Padding="16,13" Margin="0,8,0,0">
+                    <Border Background="{DynamicResource Field}" CornerRadius="12" Padding="16,13" Margin="0,8,0,0">
                         <StackPanel>
                             <TextBlock Text="PÉRIMÈTRE ET LIMITES" Style="{StaticResource Label}"/>
                             <TextBlock Style="{StaticResource Dim}">
-                                <Run Foreground="{StaticResource Good}" Text="Ce que ça bloque :"/> les domaines des listes actives, pour tout le système (navigateurs, jeux, applications), via le fichier hosts de Windows. Droits administrateur requis.<LineBreak/>
-                                <Run Foreground="{StaticResource Warn}" Text="Ce que ça ne bloque pas :"/> les pubs servies depuis le même domaine que le contenu (YouTube, Twitch, Facebook…), les sous-domaines non listés (hosts n'accepte pas les jokers), ni les navigateurs avec « DNS sécurisé » (DNS-over-HTTPS) activé — désactivez-le dans Chrome/Edge/Firefox pour que le filtre s'applique.<LineBreak/>
-                                <Run Foreground="{StaticResource TextDim}" FontWeight="SemiBold" Text="À savoir :"/> redémarrez le navigateur après activation. Un antivirus peut signaler ou annuler la modification du fichier hosts. Une très grande liste (&gt; 100 000 domaines) peut ralentir la résolution DNS. Pour un blocage complet dans le navigateur, ajoutez une extension comme uBlock Origin.
+                                <Run Foreground="{DynamicResource Good}" Text="Ce que ça bloque :"/> les domaines des listes actives, pour tout le système (navigateurs, jeux, applications), via le fichier hosts de Windows. Droits administrateur requis.<LineBreak/>
+                                <Run Foreground="{DynamicResource Warn}" Text="Ce que ça ne bloque pas :"/> les pubs servies depuis le même domaine que le contenu (YouTube, Twitch, Facebook…), les sous-domaines non listés (hosts n'accepte pas les jokers), ni les navigateurs avec « DNS sécurisé » (DNS-over-HTTPS) activé — désactivez-le dans Chrome/Edge/Firefox pour que le filtre s'applique.<LineBreak/>
+                                <Run Foreground="{DynamicResource TextDim}" FontWeight="SemiBold" Text="À savoir :"/> redémarrez le navigateur après activation. Un antivirus peut signaler ou annuler la modification du fichier hosts. Une très grande liste (&gt; 100 000 domaines) peut ralentir la résolution DNS. Pour un blocage complet dans le navigateur, ajoutez une extension comme uBlock Origin.
                             </TextBlock>
                         </StackPanel>
                     </Border>
@@ -67,11 +67,11 @@
                 <StackPanel>
                     <DockPanel Margin="0,0,0,8">
                         <Border DockPanel.Dock="Left" Width="44" Height="44" CornerRadius="13" Background="{StaticResource Accent2Wash}" Margin="0,0,14,0">
-                            <TextBlock Text="&#xE8A7;" Style="{StaticResource Icon}" FontSize="19" Foreground="{StaticResource Accent2}" HorizontalAlignment="Center"/>
+                            <TextBlock Text="&#xE8A7;" Style="{StaticResource Icon}" FontSize="19" Foreground="{DynamicResource Accent2}" HorizontalAlignment="Center"/>
                         </Border>
                         <StackPanel VerticalAlignment="Center">
                             <TextBlock Text="Anti pop-up" Style="{StaticResource H2}"/>
-                            <TextBlock Margin="0,3,0,0" Foreground="{StaticResource TextDim}" Text="Trois protections indépendantes, chacune restaurable."/>
+                            <TextBlock Margin="0,3,0,0" Foreground="{DynamicResource TextDim}" Text="Trois protections indépendantes, chacune restaurable."/>
                         </StackPanel>
                     </DockPanel>
 
@@ -105,10 +105,10 @@
                     <ItemsControl x:Name="RulesControl" Margin="0,12,0,0">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <Border Background="{StaticResource CardAlt}" BorderBrush="{StaticResource Stroke}" BorderThickness="1" CornerRadius="12" Padding="14,9" Margin="0,0,0,7">
+                                <Border Background="{DynamicResource CardAlt}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" CornerRadius="12" Padding="14,9" Margin="0,0,0,7">
                                     <DockPanel>
                                         <CheckBox DockPanel.Dock="Left" Style="{StaticResource Switch}" IsChecked="{Binding Enabled, Mode=OneWay}" Click="RuleToggle_Click" Margin="0,0,14,0"/>
-                                        <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE74D;" Click="RuleDelete_Click" Foreground="{StaticResource Bad}" ToolTip="Supprimer la règle"/>
+                                        <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE74D;" Click="RuleDelete_Click" Foreground="{DynamicResource Bad}" ToolTip="Supprimer la règle"/>
                                         <TextBlock Text="{Binding Summary}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                                     </DockPanel>
                                 </Border>
@@ -130,7 +130,7 @@
                     </ItemsControl>
                     <TextBlock x:Name="NoBlocked" Style="{StaticResource Dim}" FontSize="11.5" Text="Aucune fenêtre fermée pendant cette session."/>
 
-                    <Border Background="{StaticResource Field}" CornerRadius="12" Padding="16,13" Margin="0,14,0,0">
+                    <Border Background="{DynamicResource Field}" CornerRadius="12" Padding="16,13" Margin="0,14,0,0">
                         <StackPanel>
                             <TextBlock Text="PÉRIMÈTRE ET LIMITES" Style="{StaticResource Label}"/>
                             <TextBlock Style="{StaticResource Dim}">

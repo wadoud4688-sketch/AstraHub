@@ -62,7 +62,7 @@ public partial class DriversView : UserControl
 
     private void GpuSite_Click(object sender, RoutedEventArgs e)
     {
-        if (_gpuSite != null) Admin.StartUnelevated(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), _gpuSite.Value.Url, null);
+        if (_gpuSite != null) Admin.OpenInBackground(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), _gpuSite.Value.Url, null);
     }
 
     // ───────────── Recherche ─────────────

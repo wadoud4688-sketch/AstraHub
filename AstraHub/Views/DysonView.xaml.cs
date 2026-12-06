@@ -286,7 +286,7 @@ public partial class DysonView : UserControl
     private void Reveal_Click(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.DataContext is OldRow o)
-            Admin.StartUnelevated(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), $"/select,\"{o.Path}\"", null);
+            Admin.OpenInBackground(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), $"/select,\"{o.Path}\"", null);
     }
 
     private async void OldTrash_Click(object sender, RoutedEventArgs e)

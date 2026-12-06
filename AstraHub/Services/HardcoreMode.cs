@@ -129,7 +129,12 @@ public static class NoIdleMode
         var s = Store.Load<Saved>(StateFile);
         if (Guid.TryParse(s.Scheme, out Guid plan) && PowerPlan.List().Contains(plan))
         {
-            PowerPlan.WriteBoth(plan, Processor, IdleDisable, s.Ac, s.Dc);
+            if (!PowerPlan.WriteBoth(plan, Processor, IdleDisable, s.Ac, s.Dc))
+            {
+                // Sauvegarde gardée : nouvel essai à la fin de la prochaine partie, à la fermeture ou au démarrage suivant.
+                Log.Info("Latency hardcore : Windows a refusé de rétablir le repos du processeur, nouvel essai plus tard.");
+                return;
+            }
             if (PowerPlan.GetActive() == plan) PowerPlan.SetActive(plan);
         }
         try { File.Delete(StateFile); } catch { }

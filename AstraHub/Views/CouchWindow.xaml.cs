@@ -35,7 +35,7 @@ public partial class CouchWindow : Window
     /// <summary>Les trois onglets du haut. « Consoles » regroupe une étagère par console, choisie dans sa rangée de pastilles.</summary>
     private const string Resume = "Reprendre", PcGames = "Jeux PC", ConsolesTab = "Consoles";
 
-    private const double Slot = 186, CoverHeight = 232, Left = 96;
+    private const double Slot = 186, CoverHeight = 232, RowLeft = 96;
 
     private readonly Gamepad _pad = new();
     private readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromSeconds(5) };
@@ -67,7 +67,7 @@ public partial class CouchWindow : Window
     private long _lastInput = Environment.TickCount64;
     private bool _emuLoaded, _sheet;
     private Item? Current => _shelf < _shelves.Count && _index < _shelves[_shelf].Items.Count ? _shelves[_shelf].Items[_index] : null;
-    private bool _launching, _padUsed;
+    private bool _launching;
     private Point _mouse;
     private int _mouseIdle;
 
@@ -118,7 +118,7 @@ public partial class CouchWindow : Window
         };
         Activated += (_, _) => { if (IsLoaded) Fast(true); App.UpdateMonitoring(); if (_launching && _started) EndLaunch(); };
         Deactivated += (_, _) => { StopSaver(); if (IsLoaded) Fast(false); App.UpdateMonitoring(); Mouse.OverrideCursor = null; };
-        _pad.Pressed += p => { _padUsed = true; OnPad(p); };
+        _pad.Pressed += OnPad;
         // Manette-jauge toujours affichée : estompée sans manette, pleine quand une manette est connectée.
         _pad.KindChanged += () => { PadIcon.Opacity = _pad.Kind.Length > 0 ? 1 : 0.35; ShowLegend(); };
         PadIcon.ToolTip = "Manette";
@@ -217,6 +217,7 @@ public partial class CouchWindow : Window
     // avec ce qui occupait le fil d'interface (opérations de plus de 12 ms) et les nettoyages mémoire de .NET. Un résumé
     // va dans le journal toutes les 5 s, seulement s'il y a eu un à-coup : de quoi trouver la cause exacte chez l'utilisateur.
     private static readonly System.Reflection.FieldInfo? OpMethod = typeof(DispatcherOperation).GetField("_method", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+    private static readonly System.Reflection.FieldInfo? OpArgs = typeof(DispatcherOperation).GetField("_args", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
     private readonly Dictionary<DispatcherOperation, long> _ops = new();
     private readonly Dictionary<string, (int Count, double Worst)> _slowOps = new();
     private int _hitches, _reports, _gc2;
@@ -263,6 +264,8 @@ public partial class CouchWindow : Window
         try
         {
             if (OpMethod?.GetValue(op) is not Delegate d) return op.Priority.ToString();
+            // Suite d'un « await » reprise sur l'interface : le vrai code est la suite transportée par l'opération.
+            if (d.Method.DeclaringType?.Namespace == "System.Threading.Tasks" && OpArgs?.GetValue(op) is Delegate next) d = next;
             string name = d.Method.Name;
             // Tâche asynchrone : le nom est celui de la méthode async (type de sa machine à états).
             if (d.Target != null && d.Target.GetType().IsGenericType && d.Target.GetType().GetGenericArguments().LastOrDefault() is { } machine) name = machine.Name;
@@ -965,7 +968,7 @@ public partial class CouchWindow : Window
             if (index == _index) { if (e.ClickCount >= 2) _ = PlayAsync(null); }
             else { UiSounds.Play(UiSounds.Kind.Move); GoTo(_shelf, index, false); }
         };
-        Canvas.SetLeft(grid, Left + index * Slot + (Slot - 24 - width) / 2);
+        Canvas.SetLeft(grid, RowLeft + index * Slot + (Slot - 24 - width) / 2);
         Canvas.SetTop(grid, 34 + CoverHeight - height);
         return grid;
     }

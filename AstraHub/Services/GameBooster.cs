@@ -155,7 +155,7 @@ public sealed class GameBooster
         string name = Path.GetFileNameWithoutExtension(path);
         if (Untouchable.Contains(name) || RamCleaner.Critical.Contains(name)) return null;
         if (App.Launcher.RunningPids.ContainsKey(pid)) return (pid, name);
-        bool library = App.Library.Games.Any(g => g.ExePath.Equals(path, StringComparison.OrdinalIgnoreCase)
+        bool library = App.Library.Snapshot().Any(g => g.ExePath.Equals(path, StringComparison.OrdinalIgnoreCase)
             || g.Executables.Any(e => e.Equals(path, StringComparison.OrdinalIgnoreCase)));
         if (library) return (pid, name);
         if (NotGames.Contains(name)) return null;
@@ -279,7 +279,8 @@ public sealed class GameBooster
                 using var p = Process.GetProcessById(_gamePid);
                 if (p.StartTime == _game.Start)
                 {
-                    if (p.PriorityClass == ProcessPriorityClass.High) p.PriorityClass = _game.Priority;
+                    // La priorité haute choisie par l'utilisateur dans les réglages du jeu reste en place jusqu'à la fin de la partie.
+                    if (p.PriorityClass == ProcessPriorityClass.High && !WantsHigh(_gamePid)) p.PriorityClass = _game.Priority;
                     ClearEco(p);
                 }
             }
@@ -292,6 +293,15 @@ public sealed class GameBooster
         _game = null;
         _gameName = "";
         Status = "";
+    }
+
+    /// <summary>Jeu lancé par AstraHub avec « priorité haute » dans ses propres réglages.</summary>
+    /// <summary>Le jeu a sa propre priorité « haute » (réglage du jeu) : on ne la lui retire pas.</summary>
+    private static bool WantsHigh(int pid)
+    {
+        if (!App.Launcher.RunningPids.TryGetValue(pid, out string? id)) return false;
+        try { return App.Library.Snapshot().FirstOrDefault(g => g.Id == id)?.Settings.Priority == Models.GamePriority.High; }
+        catch (Exception) { return false; }   // bibliothèque modifiée pendant la lecture (autre fil)
     }
 
     private static bool Alive(int pid, DateTime? start)

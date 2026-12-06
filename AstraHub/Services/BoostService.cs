@@ -305,7 +305,7 @@ public class BoostService
             // 4) Préférence GPU « hautes performances » pour les exécutables des jeux
             if (o.GpuPreference) Step(report, "Carte graphique", () =>
             {
-                var exes = App.Library.Games.SelectMany(g => g.Executables.Append(g.ExePath))
+                var exes = App.Library.Snapshot().SelectMany(g => g.Executables.Append(g.ExePath))
                     .Where(e => e.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                 foreach (string exe in exes)
                     SetReg(st, new RegValue("HKCU", @"Software\Microsoft\DirectX\UserGpuPreferences", exe, "GpuPreference=2;"));

@@ -4,8 +4,8 @@
         Title="Réglages du jeu" Width="748" SizeToContent="Height"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent" ResizeMode="NoResize"
         ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
-        Foreground="{StaticResource Text}" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="13" UseLayoutRounding="True">
-    <Border Margin="24" Padding="26" CornerRadius="18" Background="{StaticResource Card}" BorderBrush="{StaticResource Stroke}" BorderThickness="1"
+        Foreground="{DynamicResource Text}" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="13" UseLayoutRounding="True">
+    <Border Margin="24" Padding="26" CornerRadius="18" Background="{DynamicResource Card}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1"
             MouseLeftButtonDown="Drag_MouseDown">
         <Border.Effect><DropShadowEffect BlurRadius="32" ShadowDepth="6" Opacity="0.55" Color="Black"/></Border.Effect>
         <StackPanel>
@@ -13,7 +13,7 @@
             <DockPanel Margin="0,0,0,20">
                 <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE8BB;" FontSize="11" VerticalAlignment="Top" Click="Cancel_Click"/>
                 <Grid Width="56" Height="84" DockPanel.Dock="Left" Margin="0,0,16,0">
-                    <Border CornerRadius="8" Background="{StaticResource CardAlt}"/>
+                    <Border CornerRadius="8" Background="{DynamicResource CardAlt}"/>
                     <Image x:Name="CoverIcon" Width="36" Height="36"/>
                     <Border x:Name="CoverPoster" CornerRadius="8"/>
                 </Grid>

@@ -55,22 +55,23 @@ public class GameLauncher
         }
         catch (Exception e) { Log.Error("Profil de lancement de " + game.Name, e); }
 
-        // 2) Démarrage
-        bool ok;
-        if (isSteam)
+        // 2) Démarrage, hors du fil d'interface : lancer sans droits administrateur passe par un service de Windows
+        // (ouverture de session secondaire) qui met souvent près d'une seconde à répondre ; l'interface ne se fige plus.
+        string steamPath = isSteam ? SteamScanner.FindSteamPath(App.Settings.SteamPath) : "";
+        bool ok = await Task.Run(() =>
         {
-            string steamExe = Path.Combine(SteamScanner.FindSteamPath(App.Settings.SteamPath), "steam.exe");
-            ok = File.Exists(steamExe)
-                ? Admin.StartUnelevated(steamExe, $"-applaunch {game.SteamAppId} {s.LaunchArgs}".Trim(), Path.GetDirectoryName(steamExe))
-                : Admin.StartNormal("steam://rungameid/" + game.SteamAppId, null, null, false);
-        }
-        else
-        {
+            if (isSteam)
+            {
+                string steamExe = Path.Combine(steamPath, "steam.exe");
+                return File.Exists(steamExe)
+                    ? Admin.StartUnelevated(steamExe, $"-applaunch {game.SteamAppId} {s.LaunchArgs}".Trim(), Path.GetDirectoryName(steamExe))
+                    : Admin.StartNormal("steam://rungameid/" + game.SteamAppId, null, null, false);
+            }
             string dir = Path.GetDirectoryName(game.ExePath) ?? game.InstallDir;
-            ok = s.RunAsAdmin
+            return s.RunAsAdmin
                 ? Admin.StartNormal(game.ExePath, s.LaunchArgs, dir, true)
                 : Admin.StartUnelevated(game.ExePath, s.LaunchArgs, dir);
-        }
+        });
 
         if (!ok)
         {
@@ -201,6 +202,7 @@ public class GameLauncher
                 if (mask != 0 && mask != all) p.ProcessorAffinity = (IntPtr)(long)mask;
             }
         }
+        catch (ArgumentException) { }   // processus déjà terminé (lanceur intermédiaire, jeu fermé aussitôt) : rien à régler
         catch (Exception e)
         {
             // Typiquement : jeu protégé par un anti-triche, ou jeu élevé alors qu'AstraHub ne l'est pas.

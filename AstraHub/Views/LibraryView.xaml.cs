@@ -114,6 +114,36 @@ public partial class LibraryView : UserControl
             glow.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(0, TimeSpan.FromMilliseconds(260)));
     }
 
+    /// <summary>Clic sur une carte (hors de ses boutons) : page du jeu.</summary>
+    private void Card_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        for (var d = e.OriginalSource as DependencyObject; d != null && d != sender; d = System.Windows.Media.VisualTreeHelper.GetParent(d))
+            if (d is System.Windows.Controls.Primitives.ButtonBase) return;
+        if (GameOf(sender) is Game g) OpenGame(g);
+    }
+
+    /// <summary>Affiche la page d'un jeu à la place de la liste.</summary>
+    public void OpenGame(Game g)
+    {
+        if (GamePane.Content is GameView { Game: var shown } && shown == g && GamePane.Visibility == Visibility.Visible) return;
+        GamePane.Content = new GameView(g, CloseGame);
+        GamePane.Visibility = Visibility.Visible;
+        ListPane.Visibility = Visibility.Hidden;
+        var shift = new System.Windows.Media.TranslateTransform();
+        GamePane.RenderTransform = shift;
+        GamePane.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220)));
+        shift.BeginAnimation(System.Windows.Media.TranslateTransform.YProperty, new System.Windows.Media.Animation.DoubleAnimation(14, 0, TimeSpan.FromMilliseconds(300)) { EasingFunction = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut } });
+    }
+
+    public void CloseGame()
+    {
+        GamePane.Visibility = Visibility.Collapsed;
+        GamePane.Content = null;
+        ListPane.Visibility = Visibility.Visible;
+        _view.Refresh();
+        UpdateCount();
+    }
+
     private async void Play_Click(object sender, RoutedEventArgs e)
     {
         if (GameOf(sender) is Game g) await App.Launcher.LaunchAsync(g);

@@ -211,7 +211,7 @@ public sealed class PlayTracker : IDisposable
             Game? game = null;
             try
             {
-                game = App.Library.Games.ToList().FirstOrDefault(g => !g.Hidden && (g.ExePath.Equals(path, StringComparison.OrdinalIgnoreCase)
+                game = App.Library.Snapshot().FirstOrDefault(g => !g.Hidden && (g.ExePath.Equals(path, StringComparison.OrdinalIgnoreCase)
                     || ProcessUtil.IsSafeGameDir(g.InstallDir) && ProcessUtil.IsUnder(path, g.InstallDir)));
             }
             catch (InvalidOperationException) { }   // bibliothèque en cours d'actualisation : prochain relevé

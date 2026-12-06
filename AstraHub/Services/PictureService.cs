@@ -377,10 +377,11 @@ public class PictureService : IDisposable
         {
             if (Screens.SetHdr(hdr)) Thread.Sleep(1500); else ok = false;
         }
+        var present = Screens.ActiveDevices();
         foreach (var (device, data) in st.Ramps)
         {
             // Un écran débranché entre-temps ne bloque pas la restauration des autres.
-            if (Screens.ActiveDevices().Contains(device)) ok &= Screens.SetRamp(device, Decode(data));
+            if (present.Contains(device)) ok &= Screens.SetRamp(device, Decode(data));
         }
         foreach (var (key, value) in st.Saturation) Amd.Write(AmdSetting.Saturation, value, key);
         foreach (var (key, value) in st.Hue) Amd.Write(AmdSetting.Hue, value, key);
@@ -392,8 +393,11 @@ public class PictureService : IDisposable
         }
         else
         {
-            Persist();   // nouvelle tentative au prochain démarrage
-            report.Add("✗ la restauration de l'image est incomplète : nouvel essai au prochain démarrage");
+            // L'état d'origine reste aussi en mémoire : sinon le profil suivant prendrait l'image modifiée pour
+            // l'origine et écraserait la vraie sauvegarde. Nouvel essai à la prochaine restauration.
+            Persist();
+            report.Add("✗ la restauration de l'image est incomplète : nouvel essai au prochain retour à l'image d'origine");
+            return;
         }
         _state = null;
         if (ok && st.HdrProfiles.Count > 0)

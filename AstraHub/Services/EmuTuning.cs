@@ -166,6 +166,8 @@ public static class EmuTuning
         public string Game { get; set; } = "";
         /// <summary>Fichier créé à partir d'un profil fourni par l'émulateur (supprimé au retour à l'origine).</summary>
         public bool Seeded { get; set; }
+        /// <summary>Profil de départ copié (pour ne supprimer le fichier que s'il n'a pas été modifié depuis).</summary>
+        public string? SeedPath { get; set; }
         public Dictionary<string, KeyRecord> Keys { get; set; } = new();
     }
 
@@ -408,7 +410,7 @@ public static class EmuTuning
                 var state = Load();
                 bool first = !state.TryGetValue(file, out var record);
                 if (record == null)
-                    record = new FileRecord { Existed = File.Exists(file), Seeded = !File.Exists(file) && target.Seed != null, Kind = target.Kind, Game = target.Global ? "réglages généraux de " + e.Name : gameTitle };
+                    record = new FileRecord { Existed = File.Exists(file), Seeded = !File.Exists(file) && target.Seed != null, SeedPath = File.Exists(file) ? null : target.Seed, Kind = target.Kind, Game = target.Global ? "réglages généraux de " + e.Name : gameTitle };
                 var lines = File.Exists(file) ? File.ReadAllLines(file).ToList()
                     : target.Seed != null ? File.ReadAllLines(target.Seed).ToList()      // profil fourni avec Cemu : gardé comme base
                     : new List<string>();
@@ -424,9 +426,10 @@ public static class EmuTuning
                 // Copie de sûreté du fichier tel que l'émulateur l'avait écrit : seulement la première fois, avant toute
                 // modification (jamais d'un fichier qu'AstraHub a lui-même créé ou déjà modifié).
                 if (first && record.Existed && File.Exists(file) && !File.Exists(file + ".astrahub-origine")) File.Copy(file, file + ".astrahub-origine");
-                File.WriteAllLines(file, lines);
+                // Valeurs d'origine enregistrées AVANT d'écrire dans l'émulateur : une coupure ne les fait pas perdre.
                 state[file] = record;
-                Store.Save(StateFile, state);
+                if (!Store.Save(StateFile, state)) return new(false, "Réglages optimisés non appliqués : état d'origine impossible à enregistrer.");
+                File.WriteAllLines(file, lines);
                 return new(true, $"{applied} réglages optimisés appliqués ({e.Name}{(target.Global ? ", réglages généraux" : "")}).", file);
             }
             catch (Exception ex)
@@ -460,7 +463,11 @@ public static class EmuTuning
                             default: FlatRestore(lines, record); break;
                         }
                         bool onlyHeaders = lines.All(l => l.Trim().Length == 0 || (yaml ? !l.StartsWith(' ') && l.TrimEnd().EndsWith(':') : l.TrimStart().StartsWith('[')));
-                        if (!record.Existed && (onlyHeaders || record.Seeded)) File.Delete(file);   // fichier créé par AstraHub : l'émulateur reprend ses propres réglages
+                        // Profil Cemu créé à partir de son modèle : supprimé seulement s'il est redevenu identique au modèle
+                        // (modifié depuis dans Cemu : vos changements sont gardés).
+                        bool seedIntact = record.Seeded && (record.SeedPath == null || !File.Exists(record.SeedPath)
+                            || Content(File.ReadAllLines(record.SeedPath)).SequenceEqual(Content(lines)));
+                        if (!record.Existed && (onlyHeaders || seedIntact)) File.Delete(file);   // fichier créé par AstraHub : l'émulateur reprend ses propres réglages
                         else File.WriteAllLines(file, lines);
                     }
                     try { File.Delete(file + ".astrahub-origine"); } catch { }
@@ -475,6 +482,13 @@ public static class EmuTuning
     }
 
     // ── INI (Qt) : « clé\use_global=false », « clé\default=false », « clé=valeur » dans la section du réglage ──
+    /// <summary>Contenu utile d'un INI : sans lignes vides ni sections restées vides.</summary>
+    private static List<string> Content(IEnumerable<string> lines)
+    {
+        var list = lines.Select(l => l.Trim()).Where(l => l.Length > 0).ToList();
+        return list.Where((l, i) => !l.StartsWith('[') || i + 1 < list.Count && !list[i + 1].StartsWith('[')).ToList();
+    }
+
     private static (int Start, int End) Section(List<string> lines, string name, bool yaml)
     {
         int start = yaml ? lines.FindIndex(l => l.TrimEnd() == name + ":") : lines.FindIndex(l => l.Trim() == "[" + name + "]");

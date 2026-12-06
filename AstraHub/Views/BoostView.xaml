@@ -20,11 +20,11 @@
             <TextBlock Style="{StaticResource Dim}" Margin="0,4,0,20" Text="Les meilleurs réglages Windows pour jouer, appliqués en un geste et intégralement annulés ensuite."/>
 
             <!-- Interrupteur principal -->
-            <Border CornerRadius="18" Padding="26" BorderBrush="{StaticResource Stroke}" BorderThickness="1">
+            <Border CornerRadius="18" Padding="26" BorderBrush="{DynamicResource Stroke}" BorderThickness="1">
                 <Border.Background><StaticResource ResourceKey="HeroGradient"/></Border.Background>
                 <DockPanel>
                     <CheckBox x:Name="MainToggle" DockPanel.Dock="Right" Style="{StaticResource BigSwitch}" Click="MainToggle_Click" VerticalAlignment="Center"/>
-                    <Border DockPanel.Dock="Left" Width="60" Height="60" CornerRadius="18" Background="{StaticResource AccentGradient}" Margin="0,0,20,0">
+                    <Border DockPanel.Dock="Left" Width="60" Height="60" CornerRadius="18" Background="{DynamicResource AccentGradient}" Margin="0,0,20,0">
                         <Border.Effect><StaticResource ResourceKey="AccentGlow"/></Border.Effect>
                         <TextBlock Text="&#xE945;" Style="{StaticResource Icon}" FontSize="27" Foreground="White" HorizontalAlignment="Center"/>
                     </Border>

@@ -32,6 +32,16 @@ public class LibraryService
 
     public void Save() => Store.Save(AppPaths.Library, Games.ToList());
 
+    /// <summary>Copie de la liste, sûre depuis un autre fil : une analyse peut la modifier au même moment.</summary>
+    public Game[] Snapshot()
+    {
+        for (int i = 0; ; i++)
+        {
+            try { return Games.ToArray(); }
+            catch (Exception) when (i < 3) { Thread.Sleep(2); }   // liste agrandie pendant la copie : nouvel essai
+        }
+    }
+
     /// <summary>Dossiers d'installation de tous les jeux connus (pour les protéger du nettoyage RAM).</summary>
     public List<string> InstallDirs() => Games.Select(g => g.InstallDir).Where(ProcessUtil.IsSafeGameDir).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 

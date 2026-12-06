@@ -381,8 +381,18 @@ public class LatencyService
 
             if (st.Refresh.Count > 0) Step(report, "Fréquence d'affichage", () =>
             {
-                foreach (var (device, hz) in st.Refresh) allOk &= Screens.SetRefresh(device, hz);
-                return "✓ fréquence d'origine rétablie";
+                // Écran débranché entre-temps : rien à remettre (sinon le mode resterait actif pour toujours).
+                var present = Screens.ActiveDevices();
+                int done = 0, gone = 0, failed = 0;
+                foreach (var (device, hz) in st.Refresh)
+                {
+                    if (!present.Contains(device, StringComparer.OrdinalIgnoreCase)) gone++;
+                    else if (Screens.SetRefresh(device, hz)) done++;
+                    else failed++;
+                }
+                allOk &= failed == 0;
+                return failed > 0 ? $"✗ refusé par Windows sur {failed} écran(s)"
+                    : done > 0 ? "✓ fréquence d'origine rétablie" : "• écran débranché entre-temps : rien à remettre";
             });
 
             if (st.Mouse != null) Step(report, "Souris", () =>

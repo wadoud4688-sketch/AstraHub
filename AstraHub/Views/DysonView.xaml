@@ -8,7 +8,7 @@
                        Text="Libère de la place en aspirant les caches et les fichiers non essentiels. Rien n'est supprimé avant votre confirmation ; jeux, ROM, sauvegardes, documents, photos, mots de passe et cookies ne sont jamais touchés."/>
 
             <!-- Aspirateur -->
-            <Border CornerRadius="18" Padding="26,22" BorderBrush="{StaticResource Stroke}" BorderThickness="1">
+            <Border CornerRadius="18" Padding="26,22" BorderBrush="{DynamicResource Stroke}" BorderThickness="1">
                 <Border.Background><StaticResource ResourceKey="HeroGradient2"/></Border.Background>
                 <DockPanel>
                     <Canvas x:Name="Stage" DockPanel.Dock="Left" Width="124" Height="92" Margin="0,0,26,0" ClipToBounds="False" VerticalAlignment="Center">

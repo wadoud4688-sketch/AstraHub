@@ -12,8 +12,8 @@
                 </StackPanel>
             </DockPanel>
 
-            <Border x:Name="RebootBox" Visibility="Collapsed" Margin="0,16,0,0" Padding="16,11" CornerRadius="12" Background="#1AFBBF24" BorderBrush="#40FBBF24" BorderThickness="1">
-                <TextBlock TextWrapping="Wrap" Foreground="#FDE68A" Text="Un pilote vient d'être installé : redémarrez Windows pour terminer son installation."/>
+            <Border x:Name="RebootBox" Visibility="Collapsed" Margin="0,16,0,0" Padding="16,11" CornerRadius="12" Background="{DynamicResource WarnWash}" BorderBrush="{DynamicResource WarnLine}" BorderThickness="1">
+                <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource WarnText}" Text="Un pilote vient d'être installé : redémarrez Windows pour terminer son installation."/>
             </Border>
 
             <!-- Mises à jour proposées -->
@@ -36,7 +36,7 @@
                         <TextBlock Text="Installer automatiquement les mises à jour de pilotes" FontWeight="SemiBold"/>
                         <TextBlock Style="{StaticResource Dim}" FontSize="11.5" Margin="0,3,0,0"
                                    Text="Désactivé par défaut. Une fois activé, AstraHub vérifie à son démarrage, puis toutes les six heures, et installe seul les pilotes stables que Windows Update sélectionne d'office. Les versions bêta, les pilotes facultatifs et ceux trouvés par recherche approfondie ne sont jamais installés sans votre accord. Droits administrateur requis."/>
-                        <TextBlock x:Name="AutoState" FontSize="11.5" Margin="0,5,0,0" Foreground="{StaticResource Accent2}"/>
+                        <TextBlock x:Name="AutoState" FontSize="11.5" Margin="0,5,0,0" Foreground="{DynamicResource Accent2}"/>
                     </StackPanel>
                 </DockPanel>
             </Border>

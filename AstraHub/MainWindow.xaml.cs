@@ -41,8 +41,9 @@ public partial class MainWindow : Window
         Deactivated += (_, _) => { App.UpdateMonitoring(); UpdateModeBars(); };
         IsVisibleChanged += (_, _) => { UpdateModeBars(); if (IsVisible) UpdatePrompt.ShowPending(); };
         IsVisibleChanged += (_, _) => App.UpdateMonitoring();
-        PadBattery.Changed += ShowPadBattery;
-        ShowPadBattery();
+        PadBattery.Changed += ShowBatteries;
+        MouseBattery.Changed += ShowBatteries;
+        ShowBatteries();
         StateChanged += (_, _) =>
         {
             App.UpdateMonitoring();
@@ -55,13 +56,15 @@ public partial class MainWindow : Window
         {
             LimitedBanner.Visibility = Visibility.Visible;
             AdminBadge.Background = new SolidColorBrush(Color.FromArgb(0x1A, 0xFB, 0xBF, 0x24));
-            AdminBadgeIcon.Foreground = AdminBadgeText.Foreground = (Brush)FindResource("Warn");
-            AdminBadgeText.Text = "Mode limité";
+            AdminBadgeIcon.SetResourceReference(TextBlock.ForegroundProperty, "Warn");
+            AdminBadge.ToolTip = "Mode limité : relancez AstraHub en administrateur pour tout débloquer";
         }
 
         // Suivi immédiat de la fermeture (l'événement Closed n'arrive qu'après l'animation de fondu).
         System.ComponentModel.DependencyPropertyDescriptor.FromProperty(System.Windows.Controls.Primitives.Popup.IsOpenProperty, typeof(System.Windows.Controls.Primitives.Popup))
             .AddValueChanged(ThemePopup, (_, _) => { if (!ThemePopup.IsOpen) _themeClosedAt = Environment.TickCount64; });
+        // Mode « Suivre Windows » : Windows vient de passer en clair ou en sombre.
+        ThemeService.Changed += () => { AppIcon.Refresh(); RebuildPages(); };
         App.Sys.Updated += s => Dispatcher.BeginInvoke(() => UpdateSidebar(s));
         App.Boost.Changed += () => Dispatcher.BeginInvoke(UpdateModeBars);
         App.Latency.Changed += () => Dispatcher.BeginInvoke(UpdateModeBars);
@@ -102,6 +105,7 @@ public partial class MainWindow : Window
         {
             var view = hubView.Open(key == "library" ? "bibliotheque" : key);
             if (game != null && view is ModsView mods) mods.SelectGame(game);
+            if (view is LibraryView library) { if (game != null) library.OpenGame(game); else library.CloseGame(); }
         }
     }
 
@@ -152,23 +156,51 @@ public partial class MainWindow : Window
 
     private void ThemeButton_Click(object sender, RoutedEventArgs e)
     {
-        _swatches ??= ThemeService.Themes.Select(t => new ThemeSwatch(t)).ToList();
-        foreach (var s in _swatches) s.SetCurrent(s.Def.Id == ThemeService.Current);
-        ThemeItems.ItemsSource = _swatches;
+        BuildThemeChoices();
         // Un clic sur le bouton pendant que la fenêtre est ouverte la ferme d'abord (clic extérieur) : on ne la rouvre pas aussitôt.
         if (ThemePopup.IsOpen) { ThemePopup.IsOpen = false; return; }
         if (Environment.TickCount64 - _themeClosedAt < 250) return;
         ThemePopup.IsOpen = true;
     }
 
+    /// <summary>Choix du mode (Sombre, Noir OLED, Clair, Suivre Windows) et pastilles des couleurs, aperçues dans le mode affiché.</summary>
+    private void BuildThemeChoices()
+    {
+        ModeItems.Children.Clear();
+        foreach (var mode in ThemeService.Modes)
+        {
+            var chip = new RadioButton
+            {
+                Style = (Style)FindResource("Chip"), GroupName = "ThemeMode", Content = mode.Name, IsChecked = mode.Id == ThemeService.Mode,
+                Margin = new Thickness(0, 0, 4, 4), Padding = new Thickness(11, 6, 11, 6),
+            };
+            if (mode.Id == "auto") chip.ToolTip = "Clair ou sombre comme Windows, et change avec lui";
+            chip.Checked += (_, _) =>
+            {
+                if (App.Settings.ThemeMode == mode.Id) return;
+                App.Settings.ThemeMode = mode.Id;
+                ApplyTheme();
+            };
+            ModeItems.Children.Add(chip);
+        }
+        _swatches = ThemeService.Themes.Select(t => new ThemeSwatch(t, ThemeService.Shown)).ToList();
+        foreach (var s in _swatches) s.SetCurrent(s.Def.Id == ThemeService.Current);
+        ThemeItems.ItemsSource = _swatches;
+    }
+
     private void Theme_Click(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.DataContext is not ThemeSwatch swatch) return;
-        ThemeService.Apply(swatch.Def.Id);
-        AppIcon.Refresh();
         App.Settings.Theme = swatch.Def.Id;
+        ApplyTheme();
+    }
+
+    private void ApplyTheme()
+    {
+        ThemeService.Apply(App.Settings.ThemeMode, App.Settings.Theme);
         App.SaveSettings();
-        foreach (var s in _swatches!) s.SetCurrent(s == swatch);
+        AppIcon.Refresh();
+        BuildThemeChoices();
         RebuildPages();
     }
 
@@ -185,17 +217,40 @@ public partial class MainWindow : Window
     // ───────────── Barres d'état des modes ─────────────
     private bool _boostOn, _latencyOn, _boostMoving, _latencyMoving;
 
-    /// <summary>Tuile de la batterie de la manette : niveau dessiné dans la pile, rouge quand elle est faible.</summary>
-    private void ShowPadBattery()
+    /// <summary>
+    /// Pastille des batteries : manette et souris, chacune seulement si elle est détectée et donne son niveau.
+    /// Aucun appareil : pas de pastille. Rouge quand la batterie est faible, petit éclair vert en charge.
+    /// </summary>
+    private void ShowBatteries()
     {
         var pad = PadBattery.Current;
-        PadBatteryIcon.Visibility = pad == null ? Visibility.Collapsed : Visibility.Visible;
-        if (pad == null) return;
-        PadBatteryFill.Width = Math.Max(1.5, 14.5 * pad.Fill);
-        if (pad.Low) PadBatteryTile.Fill = (Brush)FindResource("Bad");
-        else PadBatteryTile.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "AccentGradient");
-        PadBatteryIcon.ToolTip = pad.Describe() + (pad.Low ? "\nPensez à la recharger." : "");
-        System.Windows.Automation.AutomationProperties.SetHelpText(PadBatteryIcon, pad.Describe());
+        var mouse = MouseBattery.Current;
+        BatteryPill.Visibility = pad == null && mouse == null ? Visibility.Collapsed : Visibility.Visible;
+        PadPart.Visibility = pad == null ? Visibility.Collapsed : Visibility.Visible;
+        MousePart.Visibility = mouse == null ? Visibility.Collapsed : Visibility.Visible;
+        BatterySep.Visibility = pad != null && mouse != null ? Visibility.Visible : Visibility.Collapsed;
+        if (pad != null)
+        {
+            PadText.Text = pad.Text;
+            PadCharge.Visibility = pad.Charging ? Visibility.Visible : Visibility.Collapsed;
+            Tone(PadGlyph, PadText, pad.Low);
+            PadPart.ToolTip = pad.Describe() + (pad.Low ? "\nPensez à la recharger." : "");
+            System.Windows.Automation.AutomationProperties.SetHelpText(PadPart, pad.Describe());
+        }
+        if (mouse != null)
+        {
+            MouseText.Text = mouse.Text;
+            MouseCharge.Visibility = mouse.Charging ? Visibility.Visible : Visibility.Collapsed;
+            Tone(MouseGlyph, MouseText, mouse.Low);
+            MousePart.ToolTip = mouse.Describe() + (mouse.Low ? "\nPensez à la recharger." : "");
+            System.Windows.Automation.AutomationProperties.SetHelpText(MousePart, mouse.Describe());
+        }
+
+        static void Tone(TextBlock glyph, TextBlock text, bool low)
+        {
+            glyph.SetResourceReference(TextBlock.ForegroundProperty, low ? "Bad" : "Accent");
+            text.SetResourceReference(TextBlock.ForegroundProperty, low ? "Bad" : "Text");
+        }
     }
 
     /// <summary>
@@ -449,14 +504,22 @@ public class ThemeSwatch : Observable
     public Brush GradientBrush { get; }
     public Brush BorderBrush { get => _border; private set => Set(ref _border, value); }
 
-    public ThemeSwatch(ThemeDef def)
+    public Brush TextBrush { get; }
+    private readonly Color _accent;
+    private readonly bool _light;
+
+    public ThemeSwatch(ThemeDef def, string shown)
     {
         Def = def;
-        BgBrush = new SolidColorBrush(ThemeService.Parse(def.Bg));
-        CardBrush = new SolidColorBrush(ThemeService.Parse(def.Card));
-        GradientBrush = new LinearGradientBrush(ThemeService.Parse(def.Accent), ThemeService.Parse(def.Accent2), 0);
+        var (bg, card, a, b) = ThemeService.Preview(shown, def);
+        _accent = a;
+        _light = shown == "clair";
+        BgBrush = new SolidColorBrush(bg);
+        CardBrush = new SolidColorBrush(card);
+        GradientBrush = new LinearGradientBrush(a, b, 0);
+        TextBrush = new SolidColorBrush(_light ? ThemeService.Parse("#141722") : ThemeService.Parse("#E9ECF5"));
     }
 
     public void SetCurrent(bool current) =>
-        BorderBrush = current ? new SolidColorBrush(ThemeService.Parse(Def.Accent)) : new SolidColorBrush(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF));
+        BorderBrush = current ? new SolidColorBrush(_accent) : new SolidColorBrush(_light ? Color.FromArgb(0x24, 0x14, 0x17, 0x22) : Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF));
 }

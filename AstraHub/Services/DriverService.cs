@@ -211,7 +211,9 @@ public sealed class DriverService : IDisposable
                 {
                     foreach (var c in candidates.Where(x => x.pre == wantPre).Take(4))
                     {
-                        if (found.Any(f => f.Device == target.driver.Device && Version.Parse(f.NewVersion) >= c.row.Version)) break;
+                        bool better;
+                        lock (found) better = found.Any(f => f.Device == target.driver.Device && Version.Parse(f.NewVersion) >= c.row.Version);   // recherches en parallèle
+                        if (better) break;
                         if (!MsCatalog.Supports(await MsCatalog.DetailsAsync(c.row.Id, ct), target.driver.HardwareIds)) continue;
                         lock (found) found.Add(new DriverUpdate(c.row.Id, c.row.Title, wantPre ? "Windows Insider pre-release" : "", wantPre, true, target.driver.Category, target.driver.Provider,
                             c.row.Date, c.row.Size, true, true, "")
@@ -285,7 +287,8 @@ public sealed class DriverService : IDisposable
             // Site officiel AMD : installateur complet, vérifié puis ouvert ; c'est lui qui installe.
             string exe = await DriverDownloads.DownloadAsync(update.Url, Path.GetFileName(new Uri(update.Url).LocalPath), "https://www.amd.com/", progress);
             string signer = DriverDownloads.Signer(exe);
-            if (!signer.Contains("Advanced Micro Devices", StringComparison.OrdinalIgnoreCase))
+            // Nom exact de la société (« Advanced Micro Devices, Inc. »), pas un nom qui le contiendrait seulement.
+            if (!signer.StartsWith("Advanced Micro Devices", StringComparison.OrdinalIgnoreCase))
             {
                 try { File.Delete(exe); } catch { }
                 return new DriverInstallResult(false, false, new() { $"✗ Le fichier téléchargé n'est pas signé par AMD ({(signer.Length == 0 ? "aucune signature valide" : signer)}) : il n'a pas été lancé." });

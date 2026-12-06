@@ -11,9 +11,15 @@ namespace AstraHub.Views;
 
 public partial class DashboardView : UserControl
 {
+    private readonly HomeTop _top = new();
+
     public DashboardView()
     {
         InitializeComponent();
+        TopHost.Content = _top;
+        _top.CurrentChanged += RefreshRecent;
+        RecentList.SizeChanged += (_, e) => { if (e.WidthChanged) FitRecent(); };
+        Greet();
         string cpu = App.Sys.CpuName, gpu = App.Sys.GpuName;
         HardwareText.Text = string.Join("  ·  ", new[] { Environment.MachineName, cpu, gpu }.Where(s => s.Length > 0));
         CpuSub.Text = $"{Environment.ProcessorCount} cœurs logiques";
@@ -27,17 +33,18 @@ public partial class DashboardView : UserControl
         OnDisks(App.Disk.Last);
         this.Bind<Action<PowerMonitor.Snapshot>>(h => App.Power.Updated += h, h => App.Power.Updated -= h, s => Dispatcher.BeginInvoke(() => OnPower(s)));
         BuildPowerSettings();
-        this.Bind<Action>(h => App.Boost.Changed += h, h => App.Boost.Changed -= h, () => Dispatcher.BeginInvoke(RefreshBoost));
         this.Bind<Action>(h => App.Library.Changed += h, h => App.Library.Changed -= h, () => Dispatcher.BeginInvoke(RefreshRecent));
         IsVisibleChanged += (_, _) =>
         {
             App.DashboardVisible = IsVisible;
             App.UpdateMonitoring();   // disques mesurés seulement quand le Tableau de bord est affiché
-            if (IsVisible) { RefreshBoost(); RefreshRecent(); DeepToggle.IsChecked = App.Settings.DeepClean; }
+            if (IsVisible) { Greet(); RefreshRecent(); DeepToggle.IsChecked = App.Settings.DeepClean; }
         };
-        RefreshBoost();
         RefreshRecent();
     }
+
+    /// <summary>« Bonjour » le jour, « Bonsoir » à partir de 18 h et la nuit.</summary>
+    private void Greet() => Greeting.Text = DateTime.Now.Hour is >= 5 and < 18 ? "Bonjour" : "Bonsoir";
 
     private void OnStats(SystemMonitor.Snapshot s)
     {
@@ -323,48 +330,33 @@ public partial class DashboardView : UserControl
             App.Toast("Le nettoyage profond nécessite les droits administrateur.", true);
     }
 
-    // ───────────── Boost ─────────────
-    private void RefreshBoost()
-    {
-        bool on = App.Boost.IsActive;
-        BoostToggle.IsChecked = on;
-        BoostState.Text = on ? $"Actif depuis {App.Boost.ActiveSince:HH:mm}" : "Désactivé";
-        BoostState.Foreground = (Brush)FindResource(on ? "Accent2" : "TextDim");
-    }
-
-    private async void BoostToggle_Click(object sender, RoutedEventArgs e)
-    {
-        bool wanted = BoostToggle.IsChecked == true;
-        BoostToggle.IsEnabled = false;
-        BoostState.Text = wanted ? "Activation…" : "Restauration…";
-        try
-        {
-            if (wanted) await Task.Run(() => App.Boost.Apply());
-            else await Task.Run(() => App.Boost.Restore());
-            App.Toast(wanted ? "Super Boost activé." : "Super Boost désactivé : réglages d'origine restaurés.");
-        }
-        catch (Exception ex) { App.Toast("Super Boost : " + ex.Message, true); }
-        finally
-        {
-            BoostToggle.IsEnabled = true;
-            RefreshBoost();
-        }
-    }
-
-    private void OpenBoost_Click(object sender, RoutedEventArgs e) => App.Shell?.Navigate("boost");
     private void OpenLibrary_Click(object sender, RoutedEventArgs e) => App.Shell?.Navigate("library");
 
     // ───────────── Jeux récents ─────────────
     private void RefreshRecent()
     {
-        var games = App.Library.Games.Where(g => !g.Hidden)
-            .OrderByDescending(g => g.LastPlayed).ThenBy(g => g.Name).Take(8).ToList();
-        RecentList.ItemsSource = games;
-        NoGamesText.Visibility = games.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        _recent = App.Library.Games.Where(g => !g.Hidden && !ReferenceEquals(g, _top.Current))
+            .OrderByDescending(g => g.LastPlayed).ThenBy(g => g.Name).Take(20).ToList();
+        FitRecent();
+        NoGamesText.Visibility = App.Library.Games.Any(g => !g.Hidden) ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    private async void Recent_Click(object sender, RoutedEventArgs e)
+    private List<Game> _recent = new();
+    private int _recentShown = -1;
+
+    /// <summary>Une seule ligne de pochettes : autant que la largeur en permet (128 px + 14 px d'écart chacune).</summary>
+    private void FitRecent()
     {
-        if (sender is FrameworkElement { DataContext: Game g }) await App.Launcher.LaunchAsync(g);
+        int fit = Math.Max(1, (int)((RecentList.ActualWidth - 6 + 14) / 142));
+        if (RecentList.ActualWidth <= 0) fit = 8;
+        var shown = _recent.Take(fit).ToList();
+        if (shown.Count == _recentShown && RecentList.ItemsSource is List<Game> cur && cur.SequenceEqual(shown)) return;
+        _recentShown = shown.Count;
+        RecentList.ItemsSource = shown;
+    }
+
+    private void Recent_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: Game g }) App.Shell?.Navigate("library", g);
     }
 }

@@ -1,6 +1,10 @@
 using System.Runtime.InteropServices;
 using System.Text;
 
+// Bibliothèques natives (Windows, pilotes AMD et NVIDIA) chargées depuis System32 seulement, jamais depuis le dossier
+// d'AstraHub : AstraHub tourne en administrateur, une bibliothèque du même nom déposée à côté ne doit pas être chargée.
+[assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+
 namespace AstraHub.Core;
 
 /// <summary>Déclarations P/Invoke Win32 utilisées par l'application.</summary>

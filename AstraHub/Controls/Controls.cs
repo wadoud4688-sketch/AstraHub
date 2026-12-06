@@ -24,6 +24,9 @@ public class Gauge : FrameworkElement
     public Brush Track { get => (Brush)GetValue(TrackProperty); set => SetValue(TrackProperty, value); }
     public double Thickness { get => (double)GetValue(ThicknessProperty); set => SetValue(ThicknessProperty, value); }
 
+    /// <summary>Piste aux couleurs du thème (claire en mode Clair).</summary>
+    public Gauge() => SetResourceReference(TrackProperty, "Raise3");
+
     public void AnimateTo(double value)
     {
         var anim = new DoubleAnimation(Math.Clamp(value, 0, 100), TimeSpan.FromMilliseconds(700))
@@ -118,6 +121,7 @@ public class CoverConverter : IValueConverter
             bmp.UriSource = new Uri(path);
             bmp.EndInit();
             bmp.Freeze();
+            if (Cache.Count > 300) Cache.Clear();   // anciennes versions d'images remplacées : la mémoire ne grossit pas sans fin
             Cache[key] = bmp;
             return bmp;
         }

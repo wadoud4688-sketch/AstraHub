@@ -2,6 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:AstraHub"
+        xmlns:c="clr-namespace:AstraHub.Controls"
         Title="AstraHub" Width="1300" Height="840" MinWidth="1080" MinHeight="700"
         WindowStartupLocation="CenterScreen" WindowStyle="None" ResizeMode="CanResize"
         Background="{DynamicResource Bg0}" Foreground="{DynamicResource Text}"
@@ -39,7 +40,7 @@
                                 <Border Height="34" CornerRadius="8" Background="{Binding CardBrush}">
                                     <Border Height="8" Margin="9,0" CornerRadius="4" VerticalAlignment="Center" Background="{Binding GradientBrush}"/>
                                 </Border>
-                                <TextBlock Text="{Binding Name}" Foreground="#E9ECF5" FontSize="11.5" FontWeight="SemiBold" Margin="0,7,0,0" HorizontalAlignment="Center"/>
+                                <TextBlock Text="{Binding Name}" Foreground="{Binding TextBrush}" FontSize="11.5" FontWeight="SemiBold" Margin="0,7,0,0" HorizontalAlignment="Center"/>
                             </StackPanel>
                         </Border>
                         <ControlTemplate.Triggers>
@@ -51,38 +52,36 @@
                 </Setter.Value>
             </Setter>
         </Style>
-        <!-- Entrée du menu : icône dans une tuile (dégradé d'accent une fois choisie), nom et contenu de la famille -->
-        <Style x:Key="NavTile" TargetType="RadioButton">
+        <!-- Entrée du dock : icône seule ; le nom apparaît au survol. Choisie : tuile au dégradé d'accent, lueur et repère -->
+        <Style x:Key="DockTile" TargetType="RadioButton">
             <Setter Property="Foreground" Value="{DynamicResource TextDim}"/>
-            <Setter Property="Height" Value="60"/>
-            <Setter Property="Margin" Value="12,3"/>
+            <Setter Property="Width" Value="46"/>
+            <Setter Property="Height" Value="46"/>
+            <Setter Property="Margin" Value="0,4"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="GroupName" Value="Nav"/>
             <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="ToolTipService.Placement" Value="Right"/>
+            <Setter Property="ToolTipService.HorizontalOffset" Value="14"/>
+            <Setter Property="ToolTipService.InitialShowDelay" Value="120"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="RadioButton">
-                        <Grid Background="Transparent">
-                            <Border x:Name="Hover" CornerRadius="15" Background="White" Opacity="0"/>
-                            <Border x:Name="Sel" CornerRadius="15" Background="{DynamicResource AccentSoft}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" Opacity="0"/>
-                            <DockPanel Margin="10,0,8,0">
-                                <Grid DockPanel.Dock="Left" Width="40" Height="40" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
-                                    <Grid.RenderTransform><ScaleTransform x:Name="TileScale"/></Grid.RenderTransform>
-                                    <Border CornerRadius="13" Background="{DynamicResource Raise1}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1"/>
-                                    <Border x:Name="TileOn" CornerRadius="13" Background="{DynamicResource AccentGradient}" Opacity="0" Effect="{DynamicResource AccentGlow}"/>
-                                    <TextBlock x:Name="Ico" Text="{TemplateBinding Tag}" FontFamily="{StaticResource IconFont}" FontSize="17"
-                                               HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{TemplateBinding Foreground}"/>
-                                </Grid>
-                                <ContentPresenter Margin="13,0,0,0" VerticalAlignment="Center"/>
-                            </DockPanel>
+                        <Grid Background="Transparent" RenderTransformOrigin="0.5,0.5">
+                            <Grid.RenderTransform><ScaleTransform x:Name="TileScale"/></Grid.RenderTransform>
+                            <Border x:Name="Hover" CornerRadius="14" Background="{DynamicResource HoverWash}" Opacity="0"/>
+                            <Border x:Name="TileOn" CornerRadius="14" Background="{DynamicResource AccentGradient}" Opacity="0" Effect="{DynamicResource AccentGlow}"/>
+                            <TextBlock Text="{TemplateBinding Tag}" FontFamily="{StaticResource IconFont}" FontSize="18"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{TemplateBinding Foreground}"/>
+                            <Border x:Name="Mark" Width="3" Height="16" CornerRadius="2" Background="{DynamicResource Accent}" HorizontalAlignment="Right" Margin="0,0,-12,0" Opacity="0"/>
                         </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Trigger.EnterActions>
                                     <BeginStoryboard><Storyboard>
-                                        <DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity" To="0.045" Duration="0:0:0.12"/>
-                                        <DoubleAnimation Storyboard.TargetName="TileScale" Storyboard.TargetProperty="ScaleX" To="1.07" Duration="0:0:0.15"/>
-                                        <DoubleAnimation Storyboard.TargetName="TileScale" Storyboard.TargetProperty="ScaleY" To="1.07" Duration="0:0:0.15"/>
+                                        <DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity" To="0.07" Duration="0:0:0.12"/>
+                                        <DoubleAnimation Storyboard.TargetName="TileScale" Storyboard.TargetProperty="ScaleX" To="1.08" Duration="0:0:0.15"/>
+                                        <DoubleAnimation Storyboard.TargetName="TileScale" Storyboard.TargetProperty="ScaleY" To="1.08" Duration="0:0:0.15"/>
                                     </Storyboard></BeginStoryboard>
                                 </Trigger.EnterActions>
                                 <Trigger.ExitActions>
@@ -97,14 +96,14 @@
                                 <Setter Property="Foreground" Value="White"/>
                                 <Trigger.EnterActions>
                                     <BeginStoryboard><Storyboard>
-                                        <DoubleAnimation Storyboard.TargetName="Sel" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.22"/>
                                         <DoubleAnimation Storyboard.TargetName="TileOn" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.22"/>
+                                        <DoubleAnimation Storyboard.TargetName="Mark" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.22"/>
                                     </Storyboard></BeginStoryboard>
                                 </Trigger.EnterActions>
                                 <Trigger.ExitActions>
                                     <BeginStoryboard><Storyboard>
-                                        <DoubleAnimation Storyboard.TargetName="Sel" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.22"/>
                                         <DoubleAnimation Storyboard.TargetName="TileOn" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.22"/>
+                                        <DoubleAnimation Storyboard.TargetName="Mark" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.22"/>
                                     </Storyboard></BeginStoryboard>
                                 </Trigger.ExitActions>
                             </Trigger>
@@ -122,7 +121,7 @@
     <Border x:Name="Frame" BorderBrush="{DynamicResource CardAlt}" BorderThickness="1">
         <Grid ClipToBounds="True">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="248"/>
+                <ColumnDefinition Width="92"/>
                 <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
 
@@ -136,85 +135,47 @@
                 <Ellipse.Fill><DynamicResource ResourceKey="GlowB"/></Ellipse.Fill>
             </Ellipse>
 
-            <!-- ═════════ Barre latérale ═════════ -->
-            <Border Background="{DynamicResource SidebarBg}" BorderBrush="{DynamicResource CardAlt}" BorderThickness="0,0,1,0">
-                <DockPanel>
-                    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="22,22,0,28">
-                        <!-- Logo : même dessin que l'icône de l'application, éclair découpé (transparent), aux couleurs du thème -->
-                        <Path Width="36" Height="36" Stretch="Fill" SnapsToDevicePixels="False"
-                              Data="F0 M24,0 H76 A24,24 0 0 1 100,24 V76 A24,24 0 0 1 76,100 H24 A24,24 0 0 1 0,76 V24 A24,24 0 0 1 24,0 Z M58,14 L27,56 L47,56 L41,86 L73,43 L53,43 Z">
-                            <Path.Fill><DynamicResource ResourceKey="AccentGradient"/></Path.Fill>
-                        </Path>                        <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
-                            <TextBlock Text="AstraHub" FontSize="17" FontWeight="Bold" FontFamily="Segoe UI Variable Display, Segoe UI"/>
-                            <TextBlock Text="{x:Static local:App.SidebarVersion}" FontSize="9.5" FontWeight="SemiBold" Foreground="{DynamicResource TextDim}"/>
-                        </StackPanel>
-                    </StackPanel>
+            <!-- ═════════ Dock : logo, les 5 familles, charge du système ═════════ -->
+            <DockPanel Margin="14,0,0,0">
+                <!-- Logo : même dessin que l'icône de l'application, éclair découpé (transparent), aux couleurs du thème -->
+                <Path DockPanel.Dock="Top" Width="40" Height="40" Margin="0,18,0,0" HorizontalAlignment="Center" Stretch="Fill" SnapsToDevicePixels="False"
+                      ToolTip="{x:Static local:App.SidebarVersion}" ToolTipService.Placement="Right"
+                      Data="F0 M24,0 H76 A24,24 0 0 1 100,24 V76 A24,24 0 0 1 76,100 H24 A24,24 0 0 1 0,76 V24 A24,24 0 0 1 24,0 Z M58,14 L27,56 L47,56 L41,86 L73,43 L53,43 Z">
+                    <Path.Fill><DynamicResource ResourceKey="AccentGradient"/></Path.Fill>
+                </Path>
 
-                    <!-- Mini-indicateurs temps réel -->
-                    <Border DockPanel.Dock="Bottom" Margin="14,0,14,16" Padding="14,13" CornerRadius="14" Background="{DynamicResource Raise0}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1">
-                        <StackPanel>
-                            <Grid Margin="0,0,0,5">
-                                <TextBlock Text="CPU" Style="{StaticResource Label}" Margin="0"/>
-                                <TextBlock x:Name="SideCpuText" Text="0 %" FontSize="11" HorizontalAlignment="Right"/>
-                            </Grid>
-                            <ProgressBar x:Name="SideCpu" Style="{StaticResource MiniBar}"/>
-                            <Grid Margin="0,11,0,5">
-                                <TextBlock Text="RAM" Style="{StaticResource Label}" Margin="0"/>
-                                <TextBlock x:Name="SideRamText" Text="0 %" FontSize="11" HorizontalAlignment="Right"/>
-                            </Grid>
-                            <ProgressBar x:Name="SideRam" Style="{StaticResource MiniBar}" Foreground="{StaticResource WarmGradient}"/>
-                            <Grid Margin="0,11,0,5">
-                                <TextBlock Text="GPU" Style="{StaticResource Label}" Margin="0"/>
-                                <TextBlock x:Name="SideGpuText" Text="—" FontSize="11" HorizontalAlignment="Right"/>
-                            </Grid>
-                            <ProgressBar x:Name="SideGpu" Style="{StaticResource MiniBar}" Foreground="{StaticResource GreenGradient}"/>
-                            <Border x:Name="AdminBadge" CornerRadius="8" Padding="9,6" Margin="0,14,0,0" Background="#1434D399">
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock x:Name="AdminBadgeIcon" Text="&#xEA18;" Style="{StaticResource Icon}" FontSize="12" Foreground="{StaticResource Good}"/>
-                                    <TextBlock x:Name="AdminBadgeText" Text="Mode administrateur" FontSize="11" Margin="7,0,0,0" Foreground="{StaticResource Good}"/>
-                                </StackPanel>
-                            </Border>
-                        </StackPanel>
+                <!-- Charge du processeur, de la carte graphique et de la mémoire ; bouclier : droits administrateur -->
+                <StackPanel DockPanel.Dock="Bottom" Margin="0,0,0,18" HorizontalAlignment="Center">
+                    <StackPanel x:Name="SideCpuBox" Margin="0,0,0,10" ToolTip="Processeur" ToolTipService.Placement="Right">
+                        <c:RingGauge x:Name="SideCpu" Label="CPU"/>
+                        <TextBlock x:Name="SideCpuText" Text="0 %" FontSize="10.5" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                    </StackPanel>
+                    <StackPanel Margin="0,0,0,10" ToolTip="Carte graphique" ToolTipService.Placement="Right">
+                        <c:RingGauge x:Name="SideGpu" Label="GPU"/>
+                        <TextBlock x:Name="SideGpuText" Text="—" FontSize="10.5" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                    </StackPanel>
+                    <StackPanel Margin="0,0,0,12" ToolTip="Mémoire" ToolTipService.Placement="Right">
+                        <c:RingGauge x:Name="SideRam" Label="RAM"/>
+                        <TextBlock x:Name="SideRamText" Text="0 %" FontSize="10.5" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                    </StackPanel>
+                    <Border x:Name="AdminBadge" Width="30" Height="26" CornerRadius="8" HorizontalAlignment="Center" Background="#1434D399"
+                            ToolTip="Mode administrateur : toutes les fonctions sont disponibles" ToolTipService.Placement="Right">
+                        <TextBlock x:Name="AdminBadgeIcon" Text="&#xEA18;" Style="{StaticResource Icon}" FontSize="13" HorizontalAlignment="Center" Foreground="{DynamicResource Good}"/>
                     </Border>
+                </StackPanel>
 
-
-                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                <Border VerticalAlignment="Center" HorizontalAlignment="Center" Padding="8,10" CornerRadius="24"
+                        Background="{DynamicResource Card}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1">
+                    <Border.Effect><DropShadowEffect BlurRadius="28" ShadowDepth="6" Opacity="0.28" Color="Black"/></Border.Effect>
                     <StackPanel>
-                        <TextBlock Text="MENU" Style="{StaticResource Label}" Margin="26,0,0,10" Opacity="0.7"/>
-                        <RadioButton x:Name="NavHome" Style="{StaticResource NavTile}" Tag="&#xE80F;" CommandParameter="home" Checked="Nav_Checked" AutomationProperties.Name="Accueil">
-                            <StackPanel>
-                                <TextBlock Text="Accueil" FontSize="14" FontWeight="SemiBold"/>
-                                <TextBlock Text="Tableau de bord" FontSize="10.5" Opacity="0.62" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
-                            </StackPanel>
-                        </RadioButton>
-                        <RadioButton x:Name="NavGames" Style="{StaticResource NavTile}" Tag="&#xE7FC;" CommandParameter="games" Checked="Nav_Checked" AutomationProperties.Name="Jeux">
-                            <StackPanel>
-                                <TextBlock Text="Jeux" FontSize="14" FontWeight="SemiBold"/>
-                                <TextBlock Text="Bibliothèque, émulation, mods" FontSize="10.5" Opacity="0.62" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
-                            </StackPanel>
-                        </RadioButton>
-                        <RadioButton x:Name="NavPerf" Style="{StaticResource NavTile}" Tag="&#xE945;" CommandParameter="perf" Checked="Nav_Checked" AutomationProperties.Name="Performances">
-                            <StackPanel>
-                                <TextBlock Text="Performances" FontSize="14" FontWeight="SemiBold"/>
-                                <TextBlock Text="Super Boost, Latency" FontSize="10.5" Opacity="0.62" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
-                            </StackPanel>
-                        </RadioButton>
-                        <RadioButton x:Name="NavMedia" Style="{StaticResource NavTile}" Tag="&#xE7F4;" CommandParameter="media" Checked="Nav_Checked" AutomationProperties.Name="Image et son">
-                            <StackPanel>
-                                <TextBlock Text="Image et son" FontSize="14" FontWeight="SemiBold"/>
-                                <TextBlock Text="Dolby Vision, Dolby Atmos" FontSize="10.5" Opacity="0.62" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
-                            </StackPanel>
-                        </RadioButton>
-                        <RadioButton x:Name="NavCare" Style="{StaticResource NavTile}" Tag="&#xE90F;" CommandParameter="care" Checked="Nav_Checked" AutomationProperties.Name="Entretien">
-                            <StackPanel>
-                                <TextBlock Text="Entretien" FontSize="14" FontWeight="SemiBold"/>
-                                <TextBlock Text="Dyson, réseau, drivers, sécurité" FontSize="10.5" Opacity="0.62" Margin="0,1,0,0" TextTrimming="CharacterEllipsis"/>
-                            </StackPanel>
-                        </RadioButton>
+                        <RadioButton x:Name="NavHome" Style="{StaticResource DockTile}" Tag="&#xE80F;" CommandParameter="home" Checked="Nav_Checked" AutomationProperties.Name="Accueil" ToolTip="Accueil · tableau de bord"/>
+                        <RadioButton x:Name="NavGames" Style="{StaticResource DockTile}" Tag="&#xE7FC;" CommandParameter="games" Checked="Nav_Checked" AutomationProperties.Name="Jeux" ToolTip="Jeux · bibliothèque, émulation, mods"/>
+                        <RadioButton x:Name="NavPerf" Style="{StaticResource DockTile}" Tag="&#xE945;" CommandParameter="perf" Checked="Nav_Checked" AutomationProperties.Name="Performances" ToolTip="Performances · Super Boost, Latency"/>
+                        <RadioButton x:Name="NavMedia" Style="{StaticResource DockTile}" Tag="&#xE7F4;" CommandParameter="media" Checked="Nav_Checked" AutomationProperties.Name="Image et son" ToolTip="Image et son · Dolby Vision, Dolby Atmos"/>
+                        <RadioButton x:Name="NavCare" Style="{StaticResource DockTile}" Tag="&#xE90F;" CommandParameter="care" Checked="Nav_Checked" AutomationProperties.Name="Entretien" ToolTip="Entretien · Dyson, réseau, drivers, sécurité"/>
                     </StackPanel>
-                    </ScrollViewer>
-                </DockPanel>
-            </Border>
+                </Border>
+            </DockPanel>
 
             <!-- ═════════ Contenu ═════════ -->
             <Grid Grid.Column="1">
@@ -433,16 +394,23 @@
                             </StackPanel>
                         </Border>
                     </Popup>
-                    <!-- Batterie de la manette : visible seulement avec une manette qui donne son niveau à Windows ; rouge quand elle est faible -->
-                    <Grid x:Name="PadBatteryIcon" Width="30" Height="30" Margin="0,0,10,0" Visibility="Collapsed" Background="Transparent" AutomationProperties.Name="Batterie de la manette">
-                        <Path x:Name="PadBatteryTile" Fill="{DynamicResource AccentGradient}" Stretch="Uniform" Data="F0 M30,0 H70 A30,30 0 0 1 100,30 V70 A30,30 0 0 1 70,100 H30 A30,30 0 0 1 0,70 V30 A30,30 0 0 1 30,0 Z"/>
-                        <Canvas Width="30" Height="30" IsHitTestVisible="False">
-                            <Border Canvas.Left="3.5" Canvas.Top="9" Width="20.5" Height="12" CornerRadius="2.6" BorderThickness="2" BorderBrush="{DynamicResource Bg0}"/>
-                            <Border Canvas.Left="24.5" Canvas.Top="12.4" Width="2.2" Height="5.2" CornerRadius="0,1.2,1.2,0" Background="{DynamicResource Bg0}"/>
-                            <Border x:Name="PadBatteryFill" Canvas.Left="6.5" Canvas.Top="12" Width="14.5" Height="6" CornerRadius="1" Background="{DynamicResource Bg0}"/>
-                        </Canvas>
-                        <Border CornerRadius="9" BorderThickness="1" BorderBrush="{DynamicResource Stroke}" Background="{x:Null}"/>
-                    </Grid>
+                    <!-- Batteries : manette et souris, seulement les appareils détectés qui donnent leur niveau ; sans aucun, pas de pastille -->
+                    <Border x:Name="BatteryPill" Height="30" CornerRadius="15" Padding="11,0,13,0" Margin="0,0,10,0" Visibility="Collapsed" VerticalAlignment="Center"
+                            Background="{DynamicResource Card}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" AutomationProperties.Name="Batteries">
+                        <StackPanel Orientation="Horizontal">
+                            <StackPanel x:Name="PadPart" Orientation="Horizontal" Visibility="Collapsed" Background="Transparent" AutomationProperties.Name="Batterie de la manette">
+                                <TextBlock x:Name="PadGlyph" Text="&#xE7FC;" Style="{StaticResource Icon}" FontSize="15" Foreground="{DynamicResource Accent}" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="PadText" FontSize="12" FontWeight="SemiBold" Margin="7,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource Text}"/>
+                                <TextBlock x:Name="PadCharge" Text="&#xE945;" Style="{StaticResource Icon}" FontSize="10" Margin="3,0,0,0" Foreground="{DynamicResource Good}" VerticalAlignment="Center" Visibility="Collapsed"/>
+                            </StackPanel>
+                            <Border x:Name="BatterySep" Width="1" Height="14" Margin="11,0" Background="{DynamicResource Stroke}" Visibility="Collapsed"/>
+                            <StackPanel x:Name="MousePart" Orientation="Horizontal" Visibility="Collapsed" Background="Transparent" AutomationProperties.Name="Batterie de la souris">
+                                <TextBlock x:Name="MouseGlyph" Text="&#xE962;" Style="{StaticResource Icon}" FontSize="15" Foreground="{DynamicResource Accent}" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="MouseText" FontSize="12" FontWeight="SemiBold" Margin="7,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource Text}"/>
+                                <TextBlock x:Name="MouseCharge" Text="&#xE945;" Style="{StaticResource Icon}" FontSize="10" Margin="3,0,0,0" Foreground="{DynamicResource Good}" VerticalAlignment="Center" Visibility="Collapsed"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
                     <!-- Raccourcis carrés (pas des onglets) : les prochains s'ajoutent ici -->
                         <Popup x:Name="ThemePopup" PlacementTarget="{Binding ElementName=ThemeButton}" Placement="Bottom" VerticalOffset="2" HorizontalOffset="-12"
                                StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade">
@@ -452,6 +420,9 @@
                                 <StackPanel Width="326">
                                     <TextBlock Text="Thème" Style="{StaticResource H2}"/>
                                     <TextBlock Style="{StaticResource Dim}" FontSize="11.5" Margin="0,2,0,12" Text="Appliqué tout de suite à toute l'application."/>
+                                    <TextBlock Text="Mode" Style="{StaticResource Label}"/>
+                                    <WrapPanel x:Name="ModeItems" Margin="0,0,0,12"/>
+                                    <TextBlock Text="Couleur" Style="{StaticResource Label}"/>
                                     <ItemsControl x:Name="ThemeItems">
                                         <ItemsControl.ItemsPanel>
                                             <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
@@ -476,11 +447,11 @@
 
                 <!-- Bandeau « mode limité » -->
                 <Border x:Name="LimitedBanner" Grid.Row="1" Visibility="Collapsed" Margin="32,0,32,10" Padding="16,10" CornerRadius="12"
-                        Background="#1AFBBF24" BorderBrush="#40FBBF24" BorderThickness="1">
+                        Background="{DynamicResource WarnWash}" BorderBrush="{DynamicResource WarnLine}" BorderThickness="1">
                     <DockPanel>
                         <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="Relancer en administrateur" Click="Elevate_Click"/>
-                        <TextBlock Text="&#xE7BA;" Style="{StaticResource Icon}" Foreground="{StaticResource Warn}"/>
-                        <TextBlock Margin="10,0" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="#FDE68A"
+                        <TextBlock Text="&#xE7BA;" Style="{StaticResource Icon}" Foreground="{DynamicResource Warn}"/>
+                        <TextBlock Margin="10,0" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource WarnText}"
                                    Text="Mode limité : sans droits administrateur, l'anti-pub, l'arrêt des services et le nettoyage complet de la RAM sont indisponibles."/>
                     </DockPanel>
                 </Border>

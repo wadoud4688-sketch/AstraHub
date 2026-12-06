@@ -151,6 +151,26 @@ public static class SteamScanner
         return games.GroupBy(g => g.Id).Select(g => g.First()).ToList();
     }
 
+    /// <summary>
+    /// Image large (« library_hero ») ou logo (« logo ») d'un jeu, depuis le cache local de Steam seulement : rien n'est
+    /// téléchargé. Null si Steam ne l'a pas en cache.
+    /// </summary>
+    public static string? FindLocalArt(string steamPath, string appId, string kind)
+    {
+        try
+        {
+            if (steamPath.Length == 0 || appId.Length == 0) return null;
+            string cache = Path.Combine(steamPath, "appcache", "librarycache");
+            string ext = kind == "logo" ? ".png" : ".jpg";
+            string flat = Path.Combine(cache, $"{appId}_{kind}{ext}");
+            if (File.Exists(flat)) return flat;
+            string dir = Path.Combine(cache, appId);
+            if (!Directory.Exists(dir)) return null;
+            return Directory.EnumerateFiles(dir, kind + ext, SearchOption.AllDirectories).FirstOrDefault();
+        }
+        catch { return null; }
+    }
+
     /// <summary>Pochette verticale depuis le cache local de Steam (ancien et nouveau format de dossiers).</summary>
     public static string? FindLocalCover(string steamPath, string appId)
     {

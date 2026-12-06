@@ -188,6 +188,7 @@ public sealed class EmuWatcher : IDisposable
                 w.Created += OnFolderChanged;
                 w.Deleted += OnFolderChanged;
                 w.Renamed += OnFolderChanged;
+                w.Error += OnWatcherError;
                 w.EnableRaisingEvents = true;
                 _watchers.Add(w);
             }
@@ -207,6 +208,22 @@ public sealed class EmuWatcher : IDisposable
             }
             _debounce.Stop();
             _debounce.Start();
+        });
+    }
+
+    /// <summary>
+    /// Surveillance interrompue (trop de changements d'un coup, disque débranché) : Windows l'arrête sans prévenir. Elle est
+    /// recréée et les jeux revérifiés, au lieu d'attendre la vérification suivante (jusqu'à 15 minutes).
+    /// </summary>
+    private void OnWatcherError(object sender, ErrorEventArgs e)
+    {
+        App.Current?.Dispatcher.BeginInvoke(() =>
+        {
+            if (_timer == null) return;   // gestion automatique arrêtée entre-temps
+            Log.Info($"Surveillance des dossiers de jeux interrompue ({e.GetException().GetType().Name}) : relancée.");
+            foreach (var w in _watchers) { try { w.EnableRaisingEvents = false; w.Dispose(); } catch { } }
+            _watchers.Clear();   // la prochaine vérification les recrée
+            OnFolderChanged(sender, new FileSystemEventArgs(WatcherChangeTypes.Changed, "", null));
         });
     }
 

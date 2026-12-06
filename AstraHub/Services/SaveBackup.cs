@@ -185,7 +185,9 @@ public static class SaveBackup
                 foreach (var f in files)
                 {
                     var entry = zip.CreateEntry($"{f.Root}/{f.Relative.Replace('\\', '/')}", CompressionLevel.Optimal);
-                    entry.LastWriteTime = new DateTimeOffset(f.Written.ToLocalTime());
+                    // Le format ZIP n'accepte que 1980-2107 : une date hors de cet intervalle ferait échouer toute la sauvegarde.
+                    var written = f.Written.ToLocalTime();
+                    entry.LastWriteTime = new DateTimeOffset(written.Year < 1980 ? new DateTime(1980, 1, 1, 12, 0, 0) : written.Year > 2107 ? new DateTime(2107, 1, 1) : written);
                     using var source = OpenShared(f.File);
                     using var target = entry.Open();
                     source.CopyTo(target);

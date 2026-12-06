@@ -107,6 +107,13 @@ public static class Admin
         }
     }
 
+    /// <summary>
+    /// Ouvre un dossier, un site ou un programme sans droits administrateur, en arrière-plan : le lancement non élevé passe
+    /// par un service de Windows qui peut mettre près d'une seconde à répondre, l'interface ne doit pas l'attendre.
+    /// </summary>
+    public static void OpenInBackground(string file, string? args, string? workingDir) =>
+        Task.Run(() => { try { StartUnelevated(file, args, workingDir); } catch (Exception e) { Log.Error("Ouverture de " + file, e); } });
+
     public static bool StartNormal(string file, string? args, string? workingDir, bool asAdmin)
     {
         try

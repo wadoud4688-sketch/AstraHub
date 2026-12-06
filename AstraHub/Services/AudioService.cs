@@ -285,7 +285,8 @@ public class AudioService
                         _ => new List<string> { v.Spatial }
                     };
                     string current = IsOff(spatial.Active) ? SpatialOff : spatial.Active;
-                    if (wanted.Count > 0 && wanted[0].Equals(current, StringComparison.OrdinalIgnoreCase)) report.Add("• son spatial déjà réglé : " + SpatialName(current, spatial.Formats));
+                    bool restored = false;
+                    if (wanted.Count > 0 && wanted[0].Equals(current, StringComparison.OrdinalIgnoreCase)) { report.Add("• son spatial déjà réglé : " + SpatialName(current, spatial.Formats)); restored = true; }
                     else
                     {
                         string applied = "", reasons = "";
@@ -298,7 +299,11 @@ public class AudioService
                         }
                         if (applied != "") report.Add("✓ son spatial : " + SpatialName(applied, spatial.Formats) + (reasons.Length > 0 ? $" (refusés —{reasons})" : ""));
                         else report.Add("✗ son spatial inchangé —" + reasons);
+                        restored = applied.Length > 0 && applied.Equals(wanted[0], StringComparison.OrdinalIgnoreCase);
                     }
+                    // Réglage d'origine remis : il est oublié. Le prochain changement notera celui du moment (vous avez pu
+                    // en choisir un autre dans Windows entre-temps), au lieu de ramener un réglage vieux de plusieurs mois.
+                    if (v.Spatial == "keep" && restored) Opt.OriginalSpatial = null;
                 }
             }
             LastReport = report;

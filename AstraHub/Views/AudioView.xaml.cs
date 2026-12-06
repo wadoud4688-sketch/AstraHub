@@ -33,7 +33,7 @@ public partial class AudioView : UserControl
         this.Bind<Action>(h => App.Audio.Changed += h, h => App.Audio.Changed -= h, () => Dispatcher.BeginInvoke(LoadActive));
         IsVisibleChanged += async (_, _) =>
         {
-            if (IsVisible) { LoadActive(); await RefreshDevicesAsync(); _refresh.Start(); }
+            if (IsVisible) { LoadActive(); await RefreshDevicesAsync(); if (IsVisible) _refresh.Start(); }   // onglet quitté pendant la lecture : pas de minuteur
             else _refresh.Stop();
         };
         LoadActive();
@@ -286,7 +286,7 @@ public partial class AudioView : UserControl
         RefreshEq();
     }
 
-    private void OpenEngineSite_Click(object sender, RoutedEventArgs e) => Admin.StartUnelevated(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), EqualizerApo.Website, null);
+    private void OpenEngineSite_Click(object sender, RoutedEventArgs e) => Admin.OpenInBackground(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), EqualizerApo.Website, null);
 
     private async void Output_Changed(object sender, SelectionChangedEventArgs e)
     {

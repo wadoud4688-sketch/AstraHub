@@ -13,7 +13,43 @@ namespace AstraHub.Controls;
 /// </summary>
 public static class CoverArt
 {
-    private static readonly Dictionary<string, BitmapSource> Loaded = new();
+    /// <summary>
+    /// Images déjà décodées, les plus récentes d'abord, dans une enveloppe de mémoire fixe : les grandes jaquettes du mode
+    /// canapé (2 à 6 Mo chacune une fois décodées) ne s'accumulent plus pendant toute la vie d'AstraHub.
+    /// </summary>
+    private static readonly Dictionary<string, LinkedListNode<(string Key, BitmapSource Image, long Bytes)>> Loaded = new();
+    private static readonly LinkedList<(string Key, BitmapSource Image, long Bytes)> Recent = new();
+    private static long _loadedBytes;
+    private const long LoadedBudget = 48L * 1024 * 1024;
+
+    private static BitmapSource? Cached(string key)
+    {
+        lock (Loaded)
+        {
+            if (!Loaded.TryGetValue(key, out var node)) return null;
+            Recent.Remove(node);
+            Recent.AddFirst(node);
+            return node.Value.Image;
+        }
+    }
+
+    private static void Keep(string key, BitmapSource image)
+    {
+        long bytes = (long)image.PixelWidth * image.PixelHeight * 4;
+        if (bytes > LoadedBudget / 4) return;   // très grande image : gardée par celui qui l'affiche, pas ici
+        lock (Loaded)
+        {
+            if (Loaded.ContainsKey(key)) return;
+            Loaded[key] = Recent.AddFirst((key, image, bytes));
+            _loadedBytes += bytes;
+            while (_loadedBytes > LoadedBudget && Recent.Last is { } old)
+            {
+                Recent.RemoveLast();
+                Loaded.Remove(old.Value.Key);
+                _loadedBytes -= old.Value.Bytes;
+            }
+        }
+    }
 
     /// <summary>Image décodée à la hauteur utile (nette sur écran haute densité), sans verrouiller le fichier.</summary>
     public static BitmapSource? Load(string? path, int decodeHeight = 420)
@@ -22,7 +58,7 @@ public static class CoverArt
         try
         {
             string key = path + "|" + File.GetLastWriteTimeUtc(path).Ticks + "|" + decodeHeight;
-            lock (Loaded) if (Loaded.TryGetValue(key, out var cached)) return cached;
+            if (Cached(key) is { } cached) return cached;
             var bmp = new BitmapImage();
             bmp.BeginInit();
             bmp.CacheOption = BitmapCacheOption.OnLoad;
@@ -31,7 +67,7 @@ public static class CoverArt
             bmp.UriSource = new Uri(path);
             bmp.EndInit();
             bmp.Freeze();
-            lock (Loaded) { if (Loaded.Count > 400) Loaded.Clear(); Loaded[key] = bmp; }
+            Keep(key, bmp);
             return bmp;
         }
         catch (Exception e) { Log.Error("Jaquette " + Path.GetFileName(path), e); return null; }

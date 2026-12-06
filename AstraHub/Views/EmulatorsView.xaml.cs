@@ -395,7 +395,7 @@ public partial class EmulatorsView : UserControl
         if (choice == 0)
         {
             string url = "https://www.thecoverproject.net/view.php?searchstring=" + Uri.EscapeDataString(game.Title);
-            Admin.StartUnelevated(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), url, null);
+            Admin.OpenInBackground(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), url, null);
             return;
         }
         if (choice != 1) return;
@@ -433,7 +433,7 @@ public partial class EmulatorsView : UserControl
     {
         string path = game.Copies[0].Rom.Path;
         if (!File.Exists(path) && !Directory.Exists(path)) { App.Toast("Ce jeu n'existe plus à cet emplacement.", true); return; }
-        Admin.StartUnelevated(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), $"/select,\"{path.TrimEnd('\\')}\"", null);
+        Admin.OpenInBackground(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), $"/select,\"{path.TrimEnd('\\')}\"", null);
     }
 
     private void ChooseCover(EmuGame game)
@@ -932,7 +932,7 @@ public partial class EmulatorsView : UserControl
     {
         if ((sender as FrameworkElement)?.DataContext is not string folder) return;
         if (!Directory.Exists(folder)) { App.Toast("Ce dossier n'existe plus.", true); return; }
-        Admin.StartUnelevated(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), $"\"{folder}\"", null);
+        Admin.OpenInBackground(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), $"\"{folder}\"", null);
     }
 
     // ───────────── Jeux ─────────────

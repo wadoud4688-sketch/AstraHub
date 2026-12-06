@@ -15,6 +15,18 @@
     <SolidColorBrush x:Key="Good" Color="#34D399"/>
     <SolidColorBrush x:Key="Warn" Color="#FBBF24"/>
     <SolidColorBrush x:Key="Bad" Color="#F87171"/>
+    <!-- Survol, alertes : valeurs du mode Sombre (ThemeService les remplace en Clair) -->
+    <SolidColorBrush x:Key="HoverWash" Color="White"/>
+    <SolidColorBrush x:Key="TitleHover" Color="#22FFFFFF"/>
+    <SolidColorBrush x:Key="WarnText" Color="#FDE68A"/>
+    <SolidColorBrush x:Key="WarnWash" Color="#1AFBBF24"/>
+    <SolidColorBrush x:Key="WarnLine" Color="#40FBBF24"/>
+    <SolidColorBrush x:Key="BadText" Color="#FECACA"/>
+    <SolidColorBrush x:Key="BadWash" Color="#1FF87171"/>
+    <SolidColorBrush x:Key="BadLine" Color="#40F87171"/>
+    <SolidColorBrush x:Key="InfoText" Color="#BAE6FD"/>
+    <SolidColorBrush x:Key="DangerBg" Color="#2A1820"/>
+    <SolidColorBrush x:Key="DangerLine" Color="#5A2A33"/>
 
     <!-- Nuances dérivées (recalculées par ThemeService pour chaque thème) -->
     <SolidColorBrush x:Key="Raise0" Color="#12151F"/>
@@ -122,7 +134,7 @@
             <Grid.RenderTransform><ScaleTransform/></Grid.RenderTransform>
             <Border CornerRadius="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}, FallbackValue=10, TargetNullValue=10}"
                     Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"/>
-            <Border x:Name="Hover" CornerRadius="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}, FallbackValue=10, TargetNullValue=10}" Background="White" Opacity="0"/>
+            <Border x:Name="Hover" CornerRadius="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}, FallbackValue=10, TargetNullValue=10}" Background="{DynamicResource HoverWash}" Opacity="0"/>
             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}" RecognizesAccessKey="False"/>
         </Grid>
         <ControlTemplate.Triggers>
@@ -174,10 +186,10 @@
         <Setter Property="BorderThickness" Value="1"/>
     </Style>
     <Style x:Key="DangerButton" TargetType="Button" BasedOn="{StaticResource BaseButton}">
-        <Setter Property="Background" Value="#2A1820"/>
-        <Setter Property="BorderBrush" Value="#5A2A33"/>
+        <Setter Property="Background" Value="{DynamicResource DangerBg}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource DangerLine}"/>
         <Setter Property="BorderThickness" Value="1"/>
-        <Setter Property="Foreground" Value="{StaticResource Bad}"/>
+        <Setter Property="Foreground" Value="{DynamicResource Bad}"/>
     </Style>
     <Style x:Key="IconButton" TargetType="Button" BasedOn="{StaticResource BaseButton}">
         <Setter Property="Background" Value="{DynamicResource CardAlt}"/>
@@ -206,8 +218,8 @@
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="B" Property="Background" Value="#22FFFFFF"/>
-                            <Setter Property="Foreground" Value="White"/>
+                            <Setter TargetName="B" Property="Background" Value="{DynamicResource TitleHover}"/>
+                            <Setter Property="Foreground" Value="{DynamicResource Text}"/>
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -349,7 +361,7 @@
             <Setter.Value>
                 <ControlTemplate TargetType="RadioButton">
                     <Grid Background="Transparent">
-                        <Border x:Name="Hover" CornerRadius="11" Background="White" Opacity="0"/>
+                        <Border x:Name="Hover" CornerRadius="11" Background="{DynamicResource HoverWash}" Opacity="0"/>
                         <Border x:Name="Sel" CornerRadius="11" Background="{DynamicResource AccentSoft}" Opacity="0"/>
                         <Rectangle x:Name="Bar" Width="3" Height="20" RadiusX="1.5" RadiusY="1.5" Fill="{DynamicResource AccentGradient}"
                                    HorizontalAlignment="Left" Opacity="0"/>

@@ -716,8 +716,14 @@ public static class RomCovers
             Directory.CreateDirectory(Folder);
             string ext = type.Contains("png") ? ".png" : ".jpg";
             string target = Path.Combine(Folder, FileBase(q) + ext);
-            await File.WriteAllBytesAsync(target + ".tmp", data);
-            File.Move(target + ".tmp", target, true);
+            // Nom temporaire unique : deux recherches simultanées du même jeu ne se gênent pas.
+            string tmp = $"{target}.{Guid.NewGuid():N}.tmp";
+            try
+            {
+                await File.WriteAllBytesAsync(tmp, data);
+                File.Move(tmp, target, true);
+            }
+            finally { try { File.Delete(tmp); } catch { } }
             return (target, false);
         }
         finally { Downloads.Release(); }

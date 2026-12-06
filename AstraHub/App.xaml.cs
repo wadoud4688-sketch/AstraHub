@@ -29,7 +29,7 @@ public partial class App : Application
     /// <summary>Mesures en jeu : images, processeur, carte graphique.</summary>
     public static GameStats Perf { get; } = new();
     public static bool RecoveredBoost { get; private set; }
-    public const string VersionLabel = "1.74";
+    public const string VersionLabel = "2.0";
     /// <summary>Sous le logo de la barre latérale : suit toujours le numéro de version.</summary>
     public const string SidebarVersion = "CENTRE DE JEU · V" + VersionLabel;
 
@@ -187,7 +187,7 @@ public partial class App : Application
         }
 
         Settings.EnsureDefaults();
-        ThemeService.Apply(Settings.Theme);
+        ThemeService.Apply(Settings.ThemeMode, Settings.Theme);
         // Bilan d'enregistrement au démarrage : consigné hors du dossier de données, même si celui-ci est inaccessible.
         bool saved = Store.Save(AppPaths.Settings, Settings);
         Log.Fallback($"Démarrage {VersionLabel} — administrateur : {Admin.IsElevated} — données : {AppPaths.Root} — enregistrement des réglages : {(saved ? "OK" : "ÉCHEC")}");
@@ -236,6 +236,18 @@ public partial class App : Application
             PadBattery.Start();
         }
         catch (Exception ex) { Log.Error("Batterie de la manette", ex); }
+        try
+        {
+            MouseBattery.WentLow += mouse =>
+            {
+                string text = $"{mouse.Name} : batterie {mouse.Text}. Pensez à la recharger.";
+                Log.Info(text);
+                if (AstraHub.Views.CouchWindow.Instance is { IsActive: true }) return;
+                if (window.IsActive) Toast(text, true); else Tray.Notify("Batterie de la souris", text, error: true);
+            };
+            MouseBattery.Start();
+        }
+        catch (Exception ex) { Log.Error("Batterie de la souris", ex); }
         AppIcon.Refresh();   // logo aux couleurs du thème : fenêtre, zone de notification, raccourcis
         try { EmuWatch.Start(); } catch (Exception ex) { Log.Error("Gestion automatique des émulateurs", ex); }
 

@@ -180,6 +180,35 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 2.0 — la grande refonte
+- **Thèmes** : quatre modes (Sombre retravaillé, Noir OLED, Clair, Suivre Windows) combinés avec sept couleurs
+  d'accent, appliqués tout de suite à toute l'application. « Suivre Windows » passe en clair ou en sombre en même
+  temps que Windows.
+- **Dock flottant** à la place de la barre latérale : logo en haut, les cinq hubs dans une pastille au centre (leur
+  nom s'affiche au survol), processeur, carte graphique et mémoire en petits anneaux en bas.
+- **Nouvel accueil** : « Bonjour » ou « Bonsoir », un grand bloc « Reprendre » avec le dernier jeu lancé (image du
+  jeu tirée du cache de Steam, bouton Jouer), des raccourcis Super Boost et Latency avec leur interrupteur, le
+  profil d'image et le thème de son actifs, puis les jeux récents. Le suivi du PC reste en dessous.
+- **Page de jeu** : un clic sur une pochette ouvre la page du jeu, avec Jouer, le profil de lancement, les réglages,
+  le dossier, les mods et les actualités. Mesures de la dernière partie en couleur : images par seconde (vert dès
+  100, orange de 60 à 99, rouge en dessous), 1 % low (comparé à la moyenne) et latence (vert sous 25 ms, rouge
+  au-delà de 50 ms). Effet mesuré du Super Boost sur ce jeu, sauvegardes et réglages du jeu.
+- **Batterie de la souris** dans la pastille du haut, à côté de celle de la manette : souris Bluetooth (le
+  pourcentage lu par Windows) et souris MCHOSE. Seuls les appareils détectés s'affichent ; sans aucun appareil, pas
+  de pastille. Alerte une fois sous 15 %.
+- **Plus rapide et plus léger** : l'interface ne se fige plus environ 1 seconde à chaque lancement de jeu ;
+  l'application n'est plus compressée, ce qui fait environ 80 Mo de mémoire en moins et un démarrage plus rapide ;
+  le cache des jaquettes est plafonné à 48 Mo ; l'onglet Super Boost s'ouvre sans à-coup.
+- **Restaurations plus sûres** : le Super Boost garde la priorité choisie pour le jeu ; Latency se désactive même si
+  un écran a été débranché ; l'image d'origine n'est plus perdue si un retour échoue ; les réglages réseau, Wi-Fi,
+  DNS et le processeur toujours éveillé gardent leur valeur d'origine tant que la remise n'a pas réussi ; les
+  réglages des émulateurs enregistrent l'origine avant de rien modifier ; un profil Cemu modifié à la main est
+  conservé.
+- **Autres correctifs** : sauvegardes de parties avec des fichiers datés d'avant 1980, enregistrements simultanés
+  d'un même fichier, lecture de la bibliothèque pendant une analyse, surveillance des dossiers de jeux qui
+  s'arrêtait, jaquettes téléchargées deux fois en même temps, recherche des pilotes en parallèle, vérification plus
+  stricte de la signature de l'installateur AMD, son spatial « Défaut » qui ramenait un ancien réglage.
+
 ### Version 1.74 — boutons aux couleurs de la manette
 - **Boutons de la manette aux couleurs officielles** dans le mode canapé : bouton noir mat, lettre ou symbole en
   couleur comme sur la manette. Xbox : A vert, B rouge, X bleu, Y jaune. PlayStation : triangle vert, rond rouge,

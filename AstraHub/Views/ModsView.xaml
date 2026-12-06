@@ -24,7 +24,7 @@
                             <DataTemplate>
                                 <DockPanel>
                                     <Grid Width="30" Height="44" DockPanel.Dock="Left" Margin="0,0,12,0">
-                                        <Border CornerRadius="5" Background="{StaticResource CardAlt}"/>
+                                        <Border CornerRadius="5" Background="{DynamicResource CardAlt}"/>
                                         <Image Source="{Binding CoverPath, Converter={StaticResource Cover}}" Width="22" Height="22"
                                                Visibility="{Binding CoverIsIcon, Converter={StaticResource BoolVis}}"/>
                                         <Border CornerRadius="5" Visibility="{Binding CoverIsIcon, Converter={StaticResource NotBoolVis}}">
@@ -35,7 +35,7 @@
                                     </Grid>
                                     <StackPanel VerticalAlignment="Center">
                                         <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                                        <TextBlock Text="{Binding SourceLabel}" FontSize="10" Foreground="{StaticResource TextDim}" Margin="0,2,0,0"/>
+                                        <TextBlock Text="{Binding SourceLabel}" FontSize="10" Foreground="{DynamicResource TextDim}" Margin="0,2,0,0"/>
                                     </StackPanel>
                                 </DockPanel>
                             </DataTemplate>
@@ -48,7 +48,7 @@
             <Border Grid.Column="2" Style="{StaticResource CardBorder}">
                 <Grid>
                     <StackPanel x:Name="Placeholder" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="380">
-                        <TextBlock Text="&#xEA86;" Style="{StaticResource Icon}" FontSize="46" Foreground="{StaticResource Stroke}" HorizontalAlignment="Center"/>
+                        <TextBlock Text="&#xEA86;" Style="{StaticResource Icon}" FontSize="46" Foreground="{DynamicResource Stroke}" HorizontalAlignment="Center"/>
                         <TextBlock Text="Choisissez un jeu" Style="{StaticResource H2}" HorizontalAlignment="Center" Margin="0,14,0,6"/>
                         <TextBlock Style="{StaticResource Dim}" TextAlignment="Center" Text="Sélectionnez un jeu à gauche pour ajouter, activer ou retirer ses mods."/>
                     </StackPanel>
@@ -79,9 +79,9 @@
                             <Button Style="{StaticResource GhostButton}" Content="Ouvrir le dossier du jeu" Margin="8,0,0,0" Click="OpenGameDir_Click"/>
                         </StackPanel>
 
-                        <Border DockPanel.Dock="Bottom" Background="{StaticResource Field}" CornerRadius="10" Padding="14,10" Margin="0,12,0,0">
+                        <Border DockPanel.Dock="Bottom" Background="{DynamicResource Field}" CornerRadius="10" Padding="14,10" Margin="0,12,0,0">
                             <DockPanel>
-                                <TextBlock x:Name="Busy" DockPanel.Dock="Right" Text="Opération en cours…" Foreground="{StaticResource Accent2}" Visibility="Collapsed"/>
+                                <TextBlock x:Name="Busy" DockPanel.Dock="Right" Text="Opération en cours…" Foreground="{DynamicResource Accent2}" Visibility="Collapsed"/>
                                 <TextBlock x:Name="StatusText" Style="{StaticResource Dim}"/>
                             </DockPanel>
                         </Border>
@@ -93,14 +93,14 @@
                                 <ItemsControl x:Name="ModList">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
-                                            <Border Background="{StaticResource CardAlt}" BorderBrush="{StaticResource Stroke}" BorderThickness="1" CornerRadius="12" Padding="14,12" Margin="0,0,6,8">
+                                            <Border Background="{DynamicResource CardAlt}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" CornerRadius="12" Padding="14,12" Margin="0,0,6,8">
                                                 <DockPanel>
                                                     <CheckBox DockPanel.Dock="Left" Style="{StaticResource Switch}" IsChecked="{Binding Enabled, Mode=OneWay}" Click="ModToggle_Click" Margin="0,0,14,0"/>
                                                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                                                         <Button Style="{StaticResource IconButton}" Content="&#xE70E;" Click="ModUp_Click" ToolTip="Monter (priorité plus faible)" Margin="3,0"/>
                                                         <Button Style="{StaticResource IconButton}" Content="&#xE70D;" Click="ModDown_Click" ToolTip="Descendre (l'emporte en cas de conflit)" Margin="3,0"/>
                                                         <Button Style="{StaticResource IconButton}" Content="&#xE8FD;" Click="ModFiles_Click" ToolTip="Voir les fichiers du mod" Margin="3,0"/>
-                                                        <Button Style="{StaticResource IconButton}" Content="&#xE74D;" Click="ModDelete_Click" ToolTip="Supprimer le mod" Margin="3,0" Foreground="{StaticResource Bad}"/>
+                                                        <Button Style="{StaticResource IconButton}" Content="&#xE74D;" Click="ModDelete_Click" ToolTip="Supprimer le mod" Margin="3,0" Foreground="{DynamicResource Bad}"/>
                                                     </StackPanel>
                                                     <StackPanel VerticalAlignment="Center">
                                                         <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13.5" TextTrimming="CharacterEllipsis"/>

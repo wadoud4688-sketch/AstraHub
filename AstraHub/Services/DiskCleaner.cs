@@ -386,7 +386,7 @@ public static class DiskCleaner
         try
         {
             foreach (var e in App.Settings.Emulators) { list.AddRange(e.RomFolders); if (Path.GetDirectoryName(e.ExePath) is string d) list.Add(d); }
-            foreach (var g in App.Library.Games) if (ProcessUtil.IsSafeGameDir(g.InstallDir)) list.Add(g.InstallDir);
+            foreach (var g in App.Library.Snapshot()) if (ProcessUtil.IsSafeGameDir(g.InstallDir)) list.Add(g.InstallDir);
             list.AddRange(App.Settings.GameFolders);
         }
         catch (InvalidOperationException) { }   // bibliothèque en cours d'analyse : les autres protections restent

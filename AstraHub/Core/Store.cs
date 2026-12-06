@@ -61,6 +61,14 @@ public static class Store
     /// </summary>
     public static bool Save<T>(string path, T value)
     {
+        // Deux enregistrements simultanés du même fichier se partageraient le même « .tmp » : l'un après l'autre.
+        lock (SaveGate) return SaveCore(path, value);
+    }
+
+    private static readonly object SaveGate = new();
+
+    private static bool SaveCore<T>(string path, T value)
+    {
         string json;
         try { json = JsonSerializer.Serialize(value, Options); }
         catch (Exception e) { Log.Error("Préparation de " + Path.GetFileName(path), e); return false; }

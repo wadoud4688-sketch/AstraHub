@@ -6,8 +6,8 @@
             <TextBlock Text="Réseau" Style="{StaticResource H1}"/>
             <TextBlock Style="{StaticResource Dim}" Margin="0,4,0,20" TextWrapping="Wrap"
                        Text="Votre connexion, le DNS le plus rapide depuis chez vous, et les réglages de Windows et de la carte réseau qui freinent sans raison. Tout est réversible."/>
-            <Border x:Name="AdminNote" Visibility="Collapsed" Margin="0,0,0,16" Padding="16,10" CornerRadius="12" Background="#1AFBBF24" BorderBrush="#40FBBF24" BorderThickness="1">
-                <TextBlock Foreground="#FDE68A" TextWrapping="Wrap" Text="Mode limité : les tests marchent, mais changer les DNS et les réglages réseau demande les droits administrateur."/>
+            <Border x:Name="AdminNote" Visibility="Collapsed" Margin="0,0,0,16" Padding="16,10" CornerRadius="12" Background="{DynamicResource WarnWash}" BorderBrush="{DynamicResource WarnLine}" BorderThickness="1">
+                <TextBlock Foreground="{DynamicResource WarnText}" TextWrapping="Wrap" Text="Mode limité : les tests marchent, mais changer les DNS et les réglages réseau demande les droits administrateur."/>
             </Border>
 
             <!-- ═════════ Connexion ═════════ -->

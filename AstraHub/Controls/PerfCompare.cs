@@ -52,7 +52,8 @@ public sealed class PerfCompare : Border
         stack.Children.Add(_status);
         Child = stack;
         IsVisibleChanged += (_, _) => { if (IsVisible) Refresh(); };
-        App.Play.Changed += () => Dispatcher.BeginInvoke(() => { if (IsVisible) Refresh(); });
+        // Abonné seulement à l'écran : les pages sont recréées à chaque changement de thème, l'ancienne ne doit pas rester en mémoire.
+        this.Bind<Action>(h => App.Play.Changed += h, h => App.Play.Changed -= h, () => Dispatcher.BeginInvoke(() => { if (IsVisible) Refresh(); }));
     }
 
     private static Brush Res(string k) => (Brush)Application.Current.FindResource(k);

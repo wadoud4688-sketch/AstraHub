@@ -257,9 +257,16 @@ public sealed unsafe class FrameTrace : IDisposable
         Guid prov = h.ProviderId;
         int pid = (int)h.ProcessId, tid = (int)h.ThreadId;
         long ts = h.TimeStamp;
+        // Liste des processus DWM lue hors du verrou (elle prend quelques ms) : la lecture des mesures n'attend jamais.
+        List<int>? dwm = null;
+        if (ts - _lastDwmScan > _freq * 5)
+        {
+            _lastDwmScan = ts; dwm = new();
+            foreach (var d in Process.GetProcessesByName("dwm")) { dwm.Add(d.Id); d.Dispose(); }
+        }
         lock (_gate)
         {
-            if (ts - _lastDwmScan > _freq * 5) { _lastDwmScan = ts; _dwm.Clear(); foreach (var d in Process.GetProcessesByName("dwm")) { _dwm.Add(d.Id); d.Dispose(); } }
+            if (dwm != null) { _dwm.Clear(); _dwm.UnionWith(dwm); }
             if (ts - _lastPrune > _freq) { _lastPrune = ts; Prune(ts); }
 
             if (prov == DxgiId || prov == D3d9Id)

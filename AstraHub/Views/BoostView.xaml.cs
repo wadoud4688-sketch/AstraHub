@@ -133,25 +133,37 @@ public partial class BoostView : UserControl
         catch (Exception ex) { App.Toast("Redémarrage impossible : " + ex.Message, true); }
     }
 
-    private void RefreshLists()
+    private async void RefreshLists()
     {
-        foreach (var s in Opt.Services)
-        {
-            uint? state = ServiceControl.State(s.Name);
-            s.Info = state == null ? "Service absent sur ce PC"
-                : $"{ServiceControl.DisplayName(s.Name)} — {(state == Native.SERVICE_RUNNING ? "en cours" : "arrêté")}";
-        }
-        foreach (var a in Opt.Apps)
-        {
-            string name = Path.GetFileNameWithoutExtension(a.Name);
-            int n = 0;
-            try { var ps = System.Diagnostics.Process.GetProcessesByName(name); n = ps.Length; foreach (var p in ps) p.Dispose(); } catch { }
-            a.Info = n > 0 ? $"en cours ({n} processus)" : "pas en cours d'exécution";
-        }
         ServicesList.ItemsSource = null;
         ServicesList.ItemsSource = Opt.Services;
         AppsList.ItemsSource = null;
         AppsList.ItemsSource = Opt.Apps;
+        // État lu hors du fil d'interface, et un seul parcours des processus pour toute la liste (au lieu d'un par
+        // application) : l'onglet ne se fige plus à l'affichage. Le texte de chaque ligne se met à jour tout seul.
+        var services = Opt.Services.ToList();
+        var apps = Opt.Apps.ToList();
+        try
+        {
+            var (serviceInfo, appInfo) = await Task.Run(() =>
+            {
+                var s = services.Select(x =>
+                {
+                    uint? state = ServiceControl.State(x.Name);
+                    return state == null ? "Service absent sur ce PC"
+                        : $"{ServiceControl.DisplayName(x.Name)} — {(state == Native.SERVICE_RUNNING ? "en cours" : "arrêté")}";
+                }).ToList();
+                var running = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                foreach (var p in System.Diagnostics.Process.GetProcesses())
+                    using (p) { try { running[p.ProcessName] = running.GetValueOrDefault(p.ProcessName) + 1; } catch { } }
+                var a = apps.Select(x => running.GetValueOrDefault(Path.GetFileNameWithoutExtension(x.Name)) is int n && n > 0
+                    ? $"en cours ({n} processus)" : "pas en cours d'exécution").ToList();
+                return (s, a);
+            });
+            for (int i = 0; i < services.Count; i++) services[i].Info = serviceInfo[i];
+            for (int i = 0; i < apps.Count; i++) apps[i].Info = appInfo[i];
+        }
+        catch (Exception e) { Log.Error("Super Boost / état des listes", e); }
     }
 
     private async void MainToggle_Click(object sender, RoutedEventArgs e)
