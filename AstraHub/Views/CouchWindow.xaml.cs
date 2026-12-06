@@ -422,6 +422,7 @@ public partial class CouchWindow : Window
         _positions[_shelves[_shelf].Name] = _index;
         if (rebuild)
         {
+            if (_shelves[_shelf].Console == null) _consoleHover = false;   // un autre onglet : la rangée des consoles se ferme tout de suite
             ShowTabs();
             foreach (var v in _visuals.Values) Strip.Children.Remove(v);
             _visuals.Clear();
@@ -493,7 +494,9 @@ public partial class CouchWindow : Window
             stack.Children.Add(text);
             stack.Children.Add(line);
             stack.MouseLeftButtonDown += (_, _) => SwitchShelf(target);
-            if (tabs[i].Name == ConsolesTab) stack.MouseEnter += (_, _) => { _consoleHover = true; ShowConsoleRow(); };
+            // Survol de « Consoles » : la rangée s'ouvre ; survol d'un autre onglet : elle se referme aussitôt.
+            bool consoles = tabs[i].Name == ConsolesTab;
+            stack.MouseEnter += (_, _) => { _consoleHover = consoles; ShowConsoleRow(); };
             Tabs.Children.Add(stack);
         }
         BuildConsoleRow();
@@ -875,7 +878,7 @@ public partial class CouchWindow : Window
         bool shown = ConsoleRow.Visibility == Visibility.Visible && ConsoleRow.Tag is true;
         if (want == shown) return;
         ConsoleRow.Tag = want;
-        var time = TimeSpan.FromMilliseconds(220);
+        var time = TimeSpan.FromMilliseconds(want ? 220 : 140);
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
         if (want) ConsoleRow.Visibility = Visibility.Visible;
         var fade = F(new DoubleAnimation(want ? 1 : 0, time));
@@ -1603,7 +1606,8 @@ public partial class CouchWindow : Window
         Legend.Children.Clear();
         void Add(string xbox, string sony, string key, string text)
         {
-            Legend.Children.Add(Glyph(pad ? ps ? sony : xbox : key));
+            string label = pad ? ps ? sony : xbox : key;
+            Legend.Children.Add(Glyph(label, pad ? FaceColor(label) : null));
             Legend.Children.Add(new TextBlock { Text = text, FontSize = 20, Foreground = new SolidColorBrush(Color.FromRgb(0xC4, 0xCA, 0xD6)), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 34, 0) });
         }
         if (_sheet) { Add("X", "□", "R", "Retourner"); Add("A", "✕", "Entrée", "Jouer"); Add("B", "○", "Échap", "Revenir"); }
@@ -1621,11 +1625,54 @@ public partial class CouchWindow : Window
         GlyphRT.Child = Glyph(pad ? ps ? "R2" : "RT" : "F2");
     }
 
-    private static Border Glyph(string text) => new()
+    /// <summary>
+    /// Bouton à l'écran. Les boutons de façade d'une manette sont dessinés comme les vrais : bouton noir mat, symbole
+    /// dans sa couleur officielle (lettres Xbox, formes PlayStation tracées au trait) ; gâchettes, bandeaux et touches
+    /// du clavier restent neutres.
+    /// </summary>
+    private static Border Glyph(string text, Color? color = null) => color is { } c
+        ? new()
+        {
+            Width = 38, Height = 38, CornerRadius = new CornerRadius(19), BorderThickness = new Thickness(1),
+            Background = new SolidColorBrush(Color.FromRgb(0x1C, 0x1E, 0x23)), BorderBrush = new SolidColorBrush(Color.FromRgb(0x3A, 0x3E, 0x46)),
+            Child = char.IsLetter(text[0])
+                ? new TextBlock { Text = text, FontSize = 19, FontWeight = FontWeights.Bold, Foreground = new SolidColorBrush(c), FontFamily = new FontFamily("Segoe UI"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 0, 2) }
+                : SonyShape(text, c),
+        }
+        : new()
+        {
+            MinWidth = 36, Height = 36, CornerRadius = new CornerRadius(18), Padding = new Thickness(11, 0, 11, 1), BorderThickness = new Thickness(2),
+            BorderBrush = new SolidColorBrush(Color.FromArgb(0x90, 0xFF, 0xFF, 0xFF)), Background = new SolidColorBrush(Color.FromArgb(0x28, 0xFF, 0xFF, 0xFF)),
+            Child = new TextBlock { Text = text, FontSize = 16, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
+        };
+
+    /// <summary>Forme PlayStation (triangle, rond, croix, carré) tracée au trait, comme sur la manette.</summary>
+    private static UIElement SonyShape(string symbol, Color c)
     {
-        MinWidth = 36, Height = 36, CornerRadius = new CornerRadius(18), Padding = new Thickness(11, 0, 11, 1), BorderThickness = new Thickness(2),
-        BorderBrush = new SolidColorBrush(Color.FromArgb(0x90, 0xFF, 0xFF, 0xFF)), Background = new SolidColorBrush(Color.FromArgb(0x28, 0xFF, 0xFF, 0xFF)),
-        Child = new TextBlock { Text = text, FontSize = 16, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
+        var geometry = symbol switch
+        {
+            "△" => Geometry.Parse("M 8,1.2 L 15.2,14 L 0.8,14 Z"),
+            "○" => new EllipseGeometry(new Point(8, 8), 6.6, 6.6),
+            "✕" => Geometry.Parse("M 1.8,1.8 L 14.2,14.2 M 14.2,1.8 L 1.8,14.2"),
+            _ => new RectangleGeometry(new Rect(1.8, 1.8, 12.4, 12.4)),
+        };
+        return new System.Windows.Shapes.Path
+        {
+            Data = geometry, Stroke = new SolidColorBrush(c), StrokeThickness = 2.2, StrokeLineJoin = PenLineJoin.Miter,
+            Width = 16, Height = 16, Stretch = Stretch.None, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, symbol == "△" ? -1 : 0, 0, 0),
+        };
+    }
+
+    /// <summary>
+    /// Couleurs officielles des boutons de façade.
+    /// Xbox : A vert, B rouge, X bleu, Y jaune. PlayStation : triangle vert, rond rouge, croix bleue, carré rose.
+    /// </summary>
+    private static Color? FaceColor(string button) => button switch
+    {
+        "A" => Color.FromRgb(0x5D, 0xC2, 0x1E), "B" => Color.FromRgb(0xF0, 0x4A, 0x3E), "X" => Color.FromRgb(0x3A, 0x8D, 0xFF), "Y" => Color.FromRgb(0xFF, 0xC4, 0x14),
+        "△" => Color.FromRgb(0x3D, 0xD6, 0xB5), "○" => Color.FromRgb(0xFF, 0x5A, 0x6E), "✕" => Color.FromRgb(0x7A, 0xA7, 0xFF), "□" => Color.FromRgb(0xF0, 0x8B, 0xD3),
+        _ => null,
     };
 
     // ───────────── Menu ─────────────

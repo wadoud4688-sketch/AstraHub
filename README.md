@@ -180,6 +180,13 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 1.74 — boutons aux couleurs de la manette
+- **Boutons de la manette aux couleurs officielles** dans le mode canapé : bouton noir mat, lettre ou symbole en
+  couleur comme sur la manette. Xbox : A vert, B rouge, X bleu, Y jaune. PlayStation : triangle vert, rond rouge,
+  croix bleue, carré rose (formes tracées au trait). Gâchettes et touches du clavier restent neutres.
+- **Correctif** : la rangée des consoles se referme tout de suite quand on passe à un autre onglet (manette, clic ou
+  survol de la souris) ; elle pouvait rester affichée tant que la souris était en haut de l'écran.
+
 ### Version 1.73 — onglets Consoles et interrupteur des mesures
 - **Mode canapé en 3 onglets** : Reprendre, Jeux PC (Steam compris) et Consoles. L'onglet Émulateurs disparaît.
 - **Onglet Consoles** : au survol de la souris ou à la manette, une rangée s'ouvre avec le logo officiel de chaque
