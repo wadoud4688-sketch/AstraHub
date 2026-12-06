@@ -180,6 +180,15 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 1.73 — onglets Consoles et interrupteur des mesures
+- **Mode canapé en 3 onglets** : Reprendre, Jeux PC (Steam compris) et Consoles. L'onglet Émulateurs disparaît.
+- **Onglet Consoles** : au survol de la souris ou à la manette, une rangée s'ouvre avec le logo officiel de chaque
+  console et son nom dessous ; les jeux y sont rangés par console. LB / RB changent d'onglet, LT / RT de console
+  (F1 / F2 au clavier). Les logos (domaine public, Wikimedia Commons) sont rangés dans l'application : rien n'est
+  téléchargé pendant l'utilisation.
+- **Interrupteur des mesures** : tout en haut du panneau Mesures. Éteint, AstraHub ne mesure plus rien pendant les
+  parties (pas d'affichage en jeu, pas de rapport de fin de partie). Ctrl + Maj + F les rallume avec l'affichage.
+
 ### Version 1.72 — le fondu des couleurs, pour de vrai
 - **Les couleurs du jeu glissent enfin** d'un jeu à l'autre : WPF figeait la couleur d'accent dès qu'elle était dessinée, ce qui empêchait l'animation de la 1.71. Corrigé.
 - **Son du défilement sans retard** : la sortie audio est ouverte une fois, dès l'arrivée dans le mode canapé (Windows mettait environ 0,3 s à l'ouvrir à chaque son).

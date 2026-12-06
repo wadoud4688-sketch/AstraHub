@@ -31,7 +31,9 @@ public partial class CouchWindow : Window
         public DateTime Last;
         public SaveTarget Target => Game != null ? SaveTarget.Of(Game) : SaveTarget.Of(Emu!);
     }
-    private sealed record Shelf(string Name, List<Item> Items);
+    private sealed record Shelf(string Name, List<Item> Items, ConsoleDef? Console = null);
+    /// <summary>Les trois onglets du haut. « Consoles » regroupe une étagère par console, choisie dans sa rangée de pastilles.</summary>
+    private const string Resume = "Reprendre", PcGames = "Jeux PC", ConsolesTab = "Consoles";
 
     private const double Slot = 186, CoverHeight = 232, Left = 96;
 
@@ -130,6 +132,8 @@ public partial class CouchWindow : Window
         MouseWheel += (_, e) => { if (Woke()) return; if (MenuLayer.Visibility != Visibility.Visible) Move(e.Delta < 0 ? 1 : -1); };
         MouseMove += (_, e) => { var p = e.GetPosition(this); if ((p - _mouse).Length > 4) { _mouse = p; _mouseIdle = 0; Mouse.OverrideCursor = null; Woke(); } };
         PreviewMouseDown += (_, e) => { if (Woke()) e.Handled = true; };
+        Header.MouseLeave += (_, _) => LeaveConsoleRow();
+        ConsoleRow.MouseLeave += (_, _) => LeaveConsoleRow();
         ShowLegend();
     }
 
@@ -383,18 +387,15 @@ public partial class CouchWindow : Window
         var pc = App.Library.Games.Where(g => !g.Hidden && !emulators.Contains(g.ExePath)).Select(g => new Item { Game = g, Last = App.Play.LastPlayed("pc:" + g.Id) ?? default })
             .OrderBy(i => i.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
         var shelves = new List<Shelf>();
-        var consoles = EmuLibrary.Shelves(_emu).Select(s => new Shelf(s.Console.Name, s.Games.Select(g => new Item { Emu = g, Last = App.Play.LastPlayed("emu:" + g.Key) ?? default }).ToList())).ToList();
+        var consoles = EmuLibrary.Shelves(_emu).Select(s => new Shelf(s.Console.Name, s.Games.Select(g => new Item { Emu = g, Last = App.Play.LastPlayed("emu:" + g.Key) ?? default }).ToList(), s.Console)).ToList();
         var emuItems = consoles.SelectMany(c => c.Items).ToList();
         List<Item> Recent(IEnumerable<Item> items) => items.Where(i => i.Last != default).OrderByDescending(i => i.Last).Take(14).ToList();
-        // Une seule rangée d'étagères, parcourue avec LB / RB : les reprises, les jeux PC, une étagère par console, puis les émulateurs.
+        // Trois onglets (LB / RB) : les reprises, les jeux PC (Steam compris), puis « Consoles » avec une étagère par console.
+        // Haut / bas parcourent tout dans l'ordre, consoles comprises.
         var recent = Recent(pc.Concat(emuItems));
-        if (recent.Count > 0) shelves.Add(new Shelf("Reprendre", recent));
-        if (pc.Count > 0) shelves.Add(new Shelf("Jeux PC", pc));
-        var steam = pc.Where(i => i.Game!.Source == GameSource.Steam).ToList();
-        if (steam.Count > 0 && steam.Count < pc.Count) shelves.Add(new Shelf("Steam", steam));
+        if (recent.Count > 0) shelves.Add(new Shelf(Resume, recent));
+        if (pc.Count > 0) shelves.Add(new Shelf(PcGames, pc));
         shelves.AddRange(consoles);
-        var apps = App.Settings.Emulators.Where(x => x.Exists).Select(x => new Item { App = x, Last = App.Play.LastPlayed("app:emu_" + x.Id) ?? default }).ToList();
-        if (apps.Count > 0) shelves.Add(new Shelf("Émulateurs", apps));
         _shelves = shelves;
         Empty.Visibility = shelves.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         Empty.Text = !_emuLoaded ? "Lecture de vos jeux…"
@@ -436,22 +437,66 @@ public partial class CouchWindow : Window
     /// <summary>Le jeu choisi reste à la même place ; le bandeau défile dessous.</summary>
     private double TargetShift() => -Math.Max(0, _index - 2) * Slot;
 
+    private bool InConsoles => _shelf < _shelves.Count && _shelves[_shelf].Console != null;
+    private string? _lastConsole;
+    private bool _consoleHover;
+
+    /// <summary>Onglets du haut : nom et étagère visée (pour « Consoles », la dernière console regardée).</summary>
+    private List<(string Name, int Shelf)> MainTabs()
+    {
+        var tabs = new List<(string, int)>();
+        int resume = _shelves.FindIndex(s => s.Name == Resume && s.Console == null), pc = _shelves.FindIndex(s => s.Name == PcGames && s.Console == null);
+        int first = _shelves.FindIndex(s => s.Console != null);
+        if (resume >= 0) tabs.Add((Resume, resume));
+        if (pc >= 0) tabs.Add((PcGames, pc));
+        if (first >= 0)
+        {
+            int last = _lastConsole == null ? -1 : _shelves.FindIndex(s => s.Console != null && s.Name == _lastConsole);
+            tabs.Add((ConsolesTab, last >= 0 ? last : first));
+        }
+        return tabs;
+    }
+
+    private int MainIndex() { var tabs = MainTabs(); return InConsoles ? tabs.Count - 1 : Math.Max(0, tabs.FindIndex(t => t.Shelf == _shelf)); }
+
+    /// <summary>LB / RB : onglet du haut précédent ou suivant.</summary>
+    private void SwitchMain(int delta)
+    {
+        var tabs = MainTabs();
+        if (tabs.Count == 0) return;
+        SwitchShelf(tabs[(MainIndex() + delta + tabs.Count) % tabs.Count].Shelf);
+    }
+
+    /// <summary>LT / RT dans « Consoles » : console précédente ou suivante.</summary>
+    private void SwitchConsole(int delta)
+    {
+        if (!InConsoles) return;
+        var all = Enumerable.Range(0, _shelves.Count).Where(i => _shelves[i].Console != null).ToList();
+        int k = all.IndexOf(_shelf);
+        SwitchShelf(all[(k + delta + all.Count) % all.Count]);
+    }
+
     private void ShowTabs()
     {
+        if (InConsoles) _lastConsole = _shelves[_shelf].Name;
         Tabs.Children.Clear();
-        for (int i = 0; i < _shelves.Count; i++)
+        var tabs = MainTabs();
+        int current = MainIndex();
+        for (int i = 0; i < tabs.Count; i++)
         {
-            int target = i;
-            bool on = i == _shelf;
-            var text = new TextBlock { Text = _shelves[i].Name, FontSize = 23, FontWeight = on ? FontWeights.Bold : FontWeights.SemiBold, Foreground = on ? Brushes.White : new SolidColorBrush(Color.FromRgb(0x9A, 0xA3, 0xB6)) };
+            int target = tabs[i].Shelf;
+            bool on = i == current;
+            var text = new TextBlock { Text = tabs[i].Name, FontSize = 23, FontWeight = on ? FontWeights.Bold : FontWeights.SemiBold, Foreground = on ? Brushes.White : new SolidColorBrush(Color.FromRgb(0x9A, 0xA3, 0xB6)) };
             var line = new Border { Height = 4, CornerRadius = new CornerRadius(2), Margin = new Thickness(0, 8, 0, 0), Opacity = on ? 1 : 0 };
             line.SetResourceReference(Border.BackgroundProperty, "AccentGradient");
             var stack = new StackPanel { Margin = new Thickness(16, 8, 16, 0), Cursor = Cursors.Hand, Background = Brushes.Transparent };
             stack.Children.Add(text);
             stack.Children.Add(line);
             stack.MouseLeftButtonDown += (_, _) => SwitchShelf(target);
+            if (tabs[i].Name == ConsolesTab) stack.MouseEnter += (_, _) => { _consoleHover = true; ShowConsoleRow(); };
             Tabs.Children.Add(stack);
         }
+        BuildConsoleRow();
         // Beaucoup de consoles : la ligne glisse pour garder l'étagère choisie visible.
         Tabs.UpdateLayout();
         if (Tabs.Children.Count > _shelf && Tabs.Children[_shelf] is FrameworkElement tab)
@@ -697,7 +742,7 @@ public partial class CouchWindow : Window
         UiSounds.Play(UiSounds.Kind.Select);
         _sheet = true;
         Info.Visibility = Visibility.Collapsed;
-        TabRow.Opacity = Strip.Opacity = Position.Opacity = 0;
+        TabRow.Opacity = ConsoleHost.Opacity = Strip.Opacity = Position.Opacity = 0;
         Strip.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0, TimeSpan.FromMilliseconds(200))));
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
         BoxZoom.BeginAnimation(ScaleTransform.ScaleXProperty, F(new DoubleAnimation(1.42, TimeSpan.FromMilliseconds(380)) { EasingFunction = ease }));
@@ -732,12 +777,121 @@ public partial class CouchWindow : Window
         _sheet = false;
         Sheet.Visibility = Visibility.Collapsed;
         Info.Visibility = Visibility.Visible;
-        TabRow.Opacity = Position.Opacity = 1;
+        TabRow.Opacity = ConsoleHost.Opacity = Position.Opacity = 1;
         Strip.BeginAnimation(OpacityProperty, F(new DoubleAnimation(1, TimeSpan.FromMilliseconds(240))));
         foreach (var p in new[] { ScaleTransform.ScaleXProperty, ScaleTransform.ScaleYProperty }) BoxZoom.BeginAnimation(p, F(new DoubleAnimation(1, TimeSpan.FromMilliseconds(260))));
         BoxMove.BeginAnimation(TranslateTransform.YProperty, F(new DoubleAnimation(0, TimeSpan.FromMilliseconds(260))));
         Box.ResetView();
         ShowLegend();
+    }
+
+    /// <summary>Rangée des consoles : le logo officiel de chaque console sur une pastille sombre, son nom dessous ; la console choisie est soulignée.</summary>
+    private void BuildConsoleRow()
+    {
+        ConsoleTabs.Children.Clear();
+        FrameworkElement? chosen = null;
+        for (int i = 0; i < _shelves.Count; i++)
+        {
+            if (_shelves[i].Console is not { } c) continue;
+            int target = i;
+            bool on = i == _shelf;
+            Color accent = (Color)ColorConverter.ConvertFromString(c.Accent);
+            static Color Mix(Color a, Color b, double t) => Color.FromRgb((byte)(a.R + (b.R - a.R) * t), (byte)(a.G + (b.G - a.G) * t), (byte)(a.B + (b.B - a.B) * t));
+            var glass = Color.FromRgb(0x14, 0x18, 0x22);
+            UIElement mark = ConsoleLogo(c) is { } logo
+                ? new Image { Source = logo, Stretch = Stretch.Uniform, Margin = new Thickness(13, 11, 13, 11), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }
+                : new TextBlock { Text = Monogram(c), FontSize = 19, FontWeight = FontWeights.Black, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, FontFamily = new FontFamily("Segoe UI Variable Display, Segoe UI") };
+            RenderOptions.SetBitmapScalingMode(mark, BitmapScalingMode.HighQuality);
+            var badge = new Border
+            {
+                Width = 120, Height = 64, CornerRadius = new CornerRadius(16), BorderThickness = new Thickness(on ? 3 : 1.5),
+                Background = new LinearGradientBrush(Mix(glass, accent, on ? 0.22 : 0.12), Mix(glass, Colors.Black, 0.35), 90),
+                BorderBrush = new SolidColorBrush(on ? Colors.White : Color.FromArgb(0x70, accent.R, accent.G, accent.B)),
+                Child = mark,
+            };
+            var name = new TextBlock { Text = c.Name, FontSize = 15, FontWeight = on ? FontWeights.Bold : FontWeights.SemiBold, Foreground = on ? Brushes.White : new SolidColorBrush(Color.FromRgb(0x9A, 0xA3, 0xB6)), TextAlignment = TextAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 7, 0, 0) };
+            var line = new Border { Height = 3, Width = 34, CornerRadius = new CornerRadius(1.5), Margin = new Thickness(0, 5, 0, 0), Opacity = on ? 1 : 0 };
+            line.SetResourceReference(Border.BackgroundProperty, "AccentGradient");
+            var cell = new StackPanel { Width = 136, Cursor = Cursors.Hand, Background = Brushes.Transparent, Opacity = on ? 1 : 0.72, ToolTip = _shelves[i].Items.Count == 1 ? "1 jeu" : $"{_shelves[i].Items.Count} jeux", Children = { badge, name, line } };
+            cell.MouseLeftButtonDown += (_, _) => SwitchShelf(target);
+            ConsoleTabs.Children.Add(cell);
+            if (on) chosen = cell;
+        }
+        ShowConsoleRow();
+        // Beaucoup de consoles : la rangée glisse pour garder la console choisie visible.
+        ConsoleTabs.UpdateLayout();
+        double width = ConsoleTabs.Children.Count * 136, shift = 0;
+        if (chosen != null && width > ConsoleClip.MaxWidth)
+        {
+            double right = chosen.TranslatePoint(new Point(chosen.ActualWidth, 0), ConsoleTabs).X;
+            shift = -Math.Max(0, Math.Min(width - ConsoleClip.MaxWidth, right - ConsoleClip.MaxWidth * 0.6));
+        }
+        ConsoleShift.BeginAnimation(TranslateTransform.XProperty, F(new DoubleAnimation(shift, TimeSpan.FromMilliseconds(240))));
+    }
+
+    private static readonly Dictionary<string, BitmapImage?> ConsoleLogos = new();
+
+    /// <summary>
+    /// Logo officiel de la console, rangé dans l'application (Assets/consoles, issu de Wikimedia Commons) : rien n'est
+    /// téléchargé pendant l'utilisation. Null pour une console sans logo (Arcade, consoles ajoutées à la main).
+    /// </summary>
+    private static BitmapImage? ConsoleLogo(ConsoleDef c)
+    {
+        if (ConsoleLogos.TryGetValue(c.Id, out var cached)) return cached;
+        BitmapImage? image = null;
+        if (!c.Id.Contains(':'))
+            try
+            {
+                var uri = new Uri($"pack://application:,,,/AstraHub;component/Assets/consoles/{c.Id}.png");
+                if (Application.GetResourceStream(uri) is { } res)
+                {
+                    using var stream = res.Stream;
+                    image = new BitmapImage();
+                    image.BeginInit();
+                    image.CacheOption = BitmapCacheOption.OnLoad;
+                    image.StreamSource = stream;
+                    image.EndInit();
+                    image.Freeze();
+                }
+            }
+            catch (IOException) { image = null; }
+        return ConsoleLogos[c.Id] = image;
+    }
+
+    /// <summary>Sigle de la console quand elle n'a pas de logo.</summary>
+    private static string Monogram(ConsoleDef c) => c.Id switch
+    {
+        "switch" => "SWITCH", "ps1" => "PS1", "ps2" => "PS2", "ps3" => "PS3", "ps4" => "PS4", "ps5" => "PS5", "psp" => "PSP", "vita" => "VITA",
+        "wii" => "Wii", "gc" => "GC", "wiiu" => "Wii U", "3ds" => "3DS", "ds" => "DS", "n64" => "64", "snes" => "SNES", "nes" => "NES",
+        "gb" => "GB", "gbc" => "GBC", "gba" => "GBA", "md" => "MD", "sms" => "SMS", "gg" => "GG", "dc" => "DC", "saturn" => "SAT",
+        "pce" => "PCE", "xbox" => "XBOX", "x360" => "360", "arcade" => "ARC",
+        _ => new string(c.Name.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(w => char.ToUpper(w[0])).Take(3).ToArray()),
+    };
+
+    /// <summary>La rangée des consoles s'ouvre dans « Consoles », ou au survol de l'onglet à la souris ; le jeu choisi descend pour lui laisser la place.</summary>
+    private void ShowConsoleRow()
+    {
+        bool want = ConsoleTabs.Children.Count > 0 && (InConsoles || _consoleHover);
+        bool shown = ConsoleRow.Visibility == Visibility.Visible && ConsoleRow.Tag is true;
+        if (want == shown) return;
+        ConsoleRow.Tag = want;
+        var time = TimeSpan.FromMilliseconds(220);
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        if (want) ConsoleRow.Visibility = Visibility.Visible;
+        var fade = F(new DoubleAnimation(want ? 1 : 0, time));
+        if (!want) fade.Completed += (_, _) => { if (ConsoleRow.Tag is false) ConsoleRow.Visibility = Visibility.Collapsed; };
+        ConsoleRow.BeginAnimation(OpacityProperty, fade);
+        ConsoleRowShift.BeginAnimation(TranslateTransform.YProperty, F(new DoubleAnimation(want ? 0 : -12, time) { EasingFunction = ease }));
+        InfoShift.BeginAnimation(TranslateTransform.YProperty, F(new DoubleAnimation(want ? 66 : 0, time) { EasingFunction = ease }));
+    }
+
+    /// <summary>La souris quitte l'en-tête et la rangée : la rangée se referme (si on n'est pas dans « Consoles »).</summary>
+    private async void LeaveConsoleRow()
+    {
+        await Task.Delay(280);
+        if (Header.IsMouseOver || ConsoleRow.IsMouseOver) return;
+        _consoleHover = false;
+        ShowConsoleRow();
     }
 
     private void SwitchShelf(int shelf)
@@ -1410,8 +1564,12 @@ public partial class CouchWindow : Window
             case Pad.X: break;
             case Pad.Left: Move(-1); break;
             case Pad.Right: Move(1); break;
-            case Pad.Up or Pad.LB: SwitchShelf(_shelf - 1); break;
-            case Pad.Down or Pad.RB: SwitchShelf(_shelf + 1); break;
+            case Pad.Up: SwitchShelf(_shelf - 1); break;
+            case Pad.Down: SwitchShelf(_shelf + 1); break;
+            case Pad.LB: SwitchMain(-1); break;
+            case Pad.RB: SwitchMain(1); break;
+            case Pad.LT: SwitchConsole(-1); break;
+            case Pad.RT: SwitchConsole(1); break;
             case Pad.A: _ = PlayAsync(null); break;
             case Pad.Y: OpenGameMenu(); break;
             case Pad.B or Pad.Back: OpenExitMenu(); break;
@@ -1459,6 +1617,8 @@ public partial class CouchWindow : Window
         if (Legend.Children[^1] is FrameworkElement last) last.Margin = new Thickness(12, 0, 0, 0);
         GlyphLB.Child = Glyph(pad ? ps ? "L1" : "LB" : "▲");
         GlyphRB.Child = Glyph(pad ? ps ? "R1" : "RB" : "▼");
+        GlyphLT.Child = Glyph(pad ? ps ? "L2" : "LT" : "F1");
+        GlyphRT.Child = Glyph(pad ? ps ? "R2" : "RT" : "F2");
     }
 
     private static Border Glyph(string text) => new()

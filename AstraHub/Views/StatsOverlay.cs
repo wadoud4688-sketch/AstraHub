@@ -26,14 +26,16 @@ public sealed class StatsOverlay : Window
     /// <summary>Ouvre ou ferme l'affichage selon le réglage.</summary>
     public static void Apply()
     {
-        if (App.Settings.Stats.Overlay) { if (Instance == null) { Instance = new StatsOverlay(); Instance.Show(); } }
+        if (App.Settings.Stats.Enabled && App.Settings.Stats.Overlay) { if (Instance == null) { Instance = new StatsOverlay(); Instance.Show(); } }
         else { Instance?.Close(); Instance = null; }
     }
 
     /// <summary>Raccourci Ctrl+Maj+F : affiche ou masque.</summary>
     public static void Toggle()
     {
-        App.Settings.Stats.Overlay = !App.Settings.Stats.Overlay;
+        // Mesures éteintes : le raccourci les rallume avec l'affichage.
+        if (!App.Settings.Stats.Enabled) { App.Settings.Stats.Enabled = true; App.Settings.Stats.Overlay = true; }
+        else App.Settings.Stats.Overlay = !App.Settings.Stats.Overlay;
         App.SaveSettings();
         Apply();
         Changed?.Invoke();

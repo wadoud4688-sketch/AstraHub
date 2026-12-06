@@ -398,6 +398,14 @@
                                 <TextBlock Text="Mesures en jeu" Style="{StaticResource H2}"/>
                                 <TextBlock Style="{StaticResource Dim}" FontSize="11.5" Margin="0,2,0,12" TextWrapping="Wrap"
                                            Text="FPS, 1 % low, latence d'affichage, processeur et carte graphique. Mesuré par Windows lui-même : rien n'est injecté dans le jeu."/>
+                                <DockPanel Margin="0,0,0,12">
+                                    <CheckBox x:Name="StatsEnabledToggle" DockPanel.Dock="Right" Style="{StaticResource Switch}" Click="StatsEnabled_Click" VerticalAlignment="Center"/>
+                                    <StackPanel>
+                                        <TextBlock Text="Mesures" FontWeight="Bold"/>
+                                        <TextBlock x:Name="StatsEnabledNote" Style="{StaticResource Dim}" FontSize="11.5" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                </DockPanel>
+                                <StackPanel x:Name="StatsOptionsPanel">
                                 <DockPanel Margin="0,0,0,10">
                                     <CheckBox x:Name="StatsOverlayToggle" DockPanel.Dock="Right" Style="{StaticResource Switch}" Click="StatsOverlay_Click" VerticalAlignment="Center"/>
                                     <StackPanel>
@@ -414,6 +422,7 @@
                                         <TextBlock Style="{StaticResource Dim}" FontSize="11.5" TextWrapping="Wrap" Text="Après 5 minutes de jeu ; l'historique est dans le Journal."/>
                                     </StackPanel>
                                 </DockPanel>
+                                </StackPanel>
                                 <Border Background="{DynamicResource CardAlt}" CornerRadius="10" Padding="12,10">
                                     <StackPanel>
                                         <TextBlock x:Name="StatsLive" TextWrapping="Wrap" FontSize="12"/>

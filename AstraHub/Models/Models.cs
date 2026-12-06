@@ -279,6 +279,8 @@ public class Emulator : Observable
 /// <summary>Mesures en jeu : affichage par-dessus le jeu et rapports de partie.</summary>
 public class StatsOptions
 {
+    /// <summary>Interrupteur général : éteint, rien n'est mesuré (ni affichage en jeu, ni rapport, ni suivi des images).</summary>
+    public bool Enabled { get; set; } = true;
     /// <summary>Affichage en jeu (FPS, 1 % low, latence, processeur, carte graphique).</summary>
     public bool Overlay { get; set; }
     /// <summary>Coin de l'écran : « haut-gauche », « haut-droite », « bas-gauche », « bas-droite ».</summary>

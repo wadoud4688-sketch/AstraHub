@@ -16,7 +16,7 @@ public static class PerfReportCard
 {
     public static void OnReport(PlaySession s)
     {
-        if (!App.Settings.Stats.Report || s.Perf == null) return;
+        if (!App.Settings.Stats.Enabled || !App.Settings.Stats.Report || s.Perf == null) return;
         Application.Current?.Dispatcher.BeginInvoke(() => { try { Show(s); } catch (Exception e) { Core.Log.Error("Rapport de partie", e); } });
     }
 

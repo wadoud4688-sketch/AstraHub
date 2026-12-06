@@ -101,7 +101,7 @@ public sealed class GameStats : IDisposable
         {
             _tick++;
             var games = App.Play.Running();
-            bool needed = _wanted > 0 || games.Count > 0;
+            bool needed = App.Settings.Stats.Enabled && (_wanted > 0 || games.Count > 0);
             if (!needed) { StopEngine(); return; }
             if (_trace == null && !StartEngine()) return;
             if (_tick % 2 == 0) ReadSensors();

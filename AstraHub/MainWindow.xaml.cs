@@ -304,13 +304,19 @@ public partial class MainWindow : Window
 
     private void UpdateStatsIcon()
     {
-        bool on = App.Settings.Stats.Overlay;
+        bool on = App.Settings.Stats.Enabled && App.Settings.Stats.Overlay;
+        StatsIcon.Opacity = App.Settings.Stats.Enabled ? 1 : 0.5;
         StatsOn.BeginAnimation(OpacityProperty, new DoubleAnimation(on ? 1 : 0, TimeSpan.FromMilliseconds(220)));
         System.Windows.Automation.AutomationProperties.SetHelpText(StatsIcon, on ? "affichage en jeu actif" : "affichage en jeu inactif");
     }
 
     private void StatsIcon_Click(object sender, RoutedEventArgs e)
     {
+        bool enabled = App.Settings.Stats.Enabled;
+        StatsEnabledToggle.IsChecked = enabled;
+        StatsEnabledNote.Text = enabled ? "Activées pendant vos parties" : "Désactivées : rien n'est mesuré";
+        StatsOptionsPanel.IsEnabled = enabled;
+        StatsOptionsPanel.Opacity = enabled ? 1 : 0.4;
         StatsOverlayToggle.IsChecked = App.Settings.Stats.Overlay;
         StatsReportToggle.IsChecked = App.Settings.Stats.Report;
         StatsCorners.Children.Clear();
@@ -338,6 +344,7 @@ public partial class MainWindow : Window
     private void RefreshStatsLive()
     {
         var live = App.Perf.Last;
+        if (!App.Settings.Stats.Enabled) { StatsLive.Text = "Mesures désactivées : aucun suivi des images, ni affichage en jeu, ni rapport de fin de partie."; StatsCpuNote.Visibility = StatsLicense.Visibility = Visibility.Collapsed; return; }
         if (App.Perf.Problem.Length > 0) StatsLive.Text = App.Perf.Problem;
         else if (live is { Pid: > 0, Frames: { } f })
         {
@@ -359,6 +366,15 @@ public partial class MainWindow : Window
         App.SaveSettings();
         StatsOverlay.Apply();
         UpdateStatsIcon();
+    }
+
+    private void StatsEnabled_Click(object sender, RoutedEventArgs e)
+    {
+        App.Settings.Stats.Enabled = StatsEnabledToggle.IsChecked == true;
+        App.SaveSettings();
+        StatsOverlay.Apply();
+        UpdateStatsIcon();
+        StatsIcon_Click(sender, e);
     }
 
     private void StatsReport_Click(object sender, RoutedEventArgs e)

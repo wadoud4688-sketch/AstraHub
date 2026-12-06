@@ -54,6 +54,19 @@
                     <Border x:Name="GlyphRB" Margin="6,0,0,0" VerticalAlignment="Center"/>
                 </StackPanel>
                 </StackPanel>
+                <!-- Sous-onglets de « Consoles » : une pastille et le nom de chaque console (LT / RT, ou haut / bas) -->
+                <Border x:Name="ConsoleHost" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="174,124,0,0">
+                    <StackPanel x:Name="ConsoleRow" Orientation="Horizontal" Opacity="0" Visibility="Collapsed" Background="Transparent">
+                        <StackPanel.RenderTransform><TranslateTransform x:Name="ConsoleRowShift"/></StackPanel.RenderTransform>
+                        <Border x:Name="GlyphLT" Margin="0,0,8,22" VerticalAlignment="Center"/>
+                        <Border x:Name="ConsoleClip" MaxWidth="1480" ClipToBounds="True">
+                            <StackPanel x:Name="ConsoleTabs" Orientation="Horizontal" HorizontalAlignment="Left">
+                                <StackPanel.RenderTransform><TranslateTransform x:Name="ConsoleShift"/></StackPanel.RenderTransform>
+                            </StackPanel>
+                        </Border>
+                        <Border x:Name="GlyphRT" Margin="8,0,0,22" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Border>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,54,96,0">
                     <!-- Manette-jauge : liquide selon la batterie, éclair et bulles en charge ; toujours là, estompée sans manette -->
                     <c:PadGauge x:Name="PadIcon" VerticalAlignment="Center" Margin="0,0,26,0" Opacity="0.35"/>

@@ -1,0 +1,30 @@
+﻿Logos des consoles (mode canapé). Marques déposées de leurs propriétaires respectifs, affichées seulement pour reconnaître chaque console.
+Source : Wikimedia Commons (fichiers dans le domaine public), rendus en PNG, recadrés et réduits ; en blanc sauf mention « couleurs ».
+
+3ds.png : Nintendo 3DS logo.svg (Public domain) — https://commons.wikimedia.org/wiki/File:Nintendo_3DS_logo.svg
+dc.png : Dreamcast logo.svg (Public domain) — https://commons.wikimedia.org/wiki/File:Dreamcast_logo.svg
+ds.png : Nintendo DS Logo.svg (Public domain) — https://commons.wikimedia.org/wiki/File:Nintendo_DS_Logo.svg
+gb.png : Gameboy logo.svg (Public domain) — https://commons.wikimedia.org/wiki/File:Gameboy_logo.svg
+gba.png : Game Boy Advance logo.svg (Public domain, couleurs) — https://commons.wikimedia.org/wiki/File:Game_Boy_Advance_logo.svg
+gbc.png : Game Boy Color logo.svg (Public domain) — https://commons.wikimedia.org/wiki/File:Game_Boy_Color_logo.svg
+gc.png : Nintendo GameCube Official Logo.svg (Public domain) — https://commons.wikimedia.org/wiki/File:Nintendo_GameCube_Official_Logo.svg
+gg.png : Game gear eu logo.svg (Public domain) — https://commons.wikimedia.org/wiki/File:Game_gear_eu_logo.svg
+md.png : MegaDriveJPLogo.svg (Public domain, couleurs) — https://commons.wikimedia.org/wiki/File:MegaDriveJPLogo.svg
+n64.png : Nintendo 64 wordmark.svg (Public domain) — https://commons.wikimedia.org/wiki/File:Nintendo_64_wordmark.svg
+nes.png : NES logo.svg (Public domain, couleurs (texte noir passé en blanc)) — https://commons.wikimedia.org/wiki/File:NES_logo.svg
+pce.png : PC engine logo red.svg (Public domain) — https://commons.wikimedia.org/wiki/File:PC_engine_logo_red.svg
+ps1.png : PlayStation logo.svg (Public domain) — https://commons.wikimedia.org/wiki/File:PlayStation_logo.svg
+ps2.png : PlayStation 2 logo.svg (Public domain) — https://commons.wikimedia.org/wiki/File:PlayStation_2_logo.svg
+ps3.png : PlayStation 3 logo (2009).svg (Public domain) — https://commons.wikimedia.org/wiki/File:PlayStation_3_logo_(2009).svg
+ps4.png : PlayStation 4 logo and wordmark.svg (Public domain) — https://commons.wikimedia.org/wiki/File:PlayStation_4_logo_and_wordmark.svg
+ps5.png : PlayStation 5 logo and wordmark.svg (Public domain) — https://commons.wikimedia.org/wiki/File:PlayStation_5_logo_and_wordmark.svg
+psp.png : PSP Logo.svg (Public domain) — https://commons.wikimedia.org/wiki/File:PSP_Logo.svg
+saturn.png : Sega Saturn USA logo.svg (Public domain, couleurs) — https://commons.wikimedia.org/wiki/File:Sega_Saturn_USA_logo.svg
+sms.png : Master System Logo.svg (Public domain) — https://commons.wikimedia.org/wiki/File:Master_System_Logo.svg
+snes.png : Super Nintendo Entertainment System logo.svg (Public domain) — https://commons.wikimedia.org/wiki/File:Super_Nintendo_Entertainment_System_logo.svg
+switch.png : Nintendo Switch logo.svg (Public domain, couleurs) — https://commons.wikimedia.org/wiki/File:Nintendo_Switch_logo.svg
+vita.png : PlayStation Vita logo.svg (Public domain) — https://commons.wikimedia.org/wiki/File:PlayStation_Vita_logo.svg
+wii.png : Wii.svg (Public domain) — https://commons.wikimedia.org/wiki/File:Wii.svg
+wiiu.png : WiiU.svg (Public domain) — https://commons.wikimedia.org/wiki/File:WiiU.svg
+x360.png : Xbox 360 logo.svg (Public domain) — https://commons.wikimedia.org/wiki/File:Xbox_360_logo.svg
+xbox.png : Xbox Logo.svg (Public domain) — https://commons.wikimedia.org/wiki/File:Xbox_Logo.svg

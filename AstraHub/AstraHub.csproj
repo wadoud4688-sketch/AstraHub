@@ -12,8 +12,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>AstraHub</AssemblyName>
     <RootNamespace>AstraHub</RootNamespace>
-    <Version>1.7.2</Version>
-    <InformationalVersion>1.72</InformationalVersion>
+    <Version>1.7.3</Version>
+    <InformationalVersion>1.73</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Product>AstraHub</Product>
@@ -27,6 +27,8 @@
 
   <ItemGroup>
     <Resource Include="Assets\app.ico" />
+    <!-- Logos des consoles du mode canapé (Wikimedia Commons, domaine public) : voir Assets\consoles\SOURCES.txt. -->
+    <Resource Include="Assets\consoles\*.png" />
   </ItemGroup>
 
   <!-- Module de mesure AMD (température du processeur), sous licence AMD : extrait seulement après acceptation. -->
