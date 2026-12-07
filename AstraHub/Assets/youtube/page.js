@@ -12,15 +12,15 @@
   window.__astrahubYt = true;
 
   // ───────── Réponse du lecteur : retrait des pubs ─────────
-  const AD_KEYS = ['adPlacements', 'adSlots', 'playerAds', 'adBreakHeartbeatParams', 'adBreakParams'];
-  const AD_TEXT = /adPlacements|adSlots|playerAds|adBreak|bkaEnforcement/;
+  const AD_KEYS = ['adPlacements', 'adSlots', 'playerAds', 'adBreakHeartbeatParams', 'adBreakParams', 'no_ads'];
+  const AD_TEXT = /adPlacements|adSlots|playerAds|adBreak|bkaEnforcement|no_ads/;
 
   const prune = (o) => {
     const had = AD_KEYS.some((k) => k in o);
     for (const k of AD_KEYS) if (k in o) delete o[k];
-    // Message « les bloqueurs de pub ne sont pas autorisés ».
-    const msg = o.auxiliaryUi && o.auxiliaryUi.messageRenderers;
-    if (msg && msg.bkaEnforcementMessageViewModel) delete msg.bkaEnforcementMessageViewModel;
+    // Le message « les bloqueurs de pub ne sont pas autorisés » reste dans la réponse : la page de YouTube vérifie
+    // ses champs (liste signée dans responseContext) et, s'il manque, couvre le lecteur d'une fausse erreur.
+    // La fenêtre est fermée plus bas, au moment où YouTube l'affiche.
     // Vidéo qui avait des pubs : le relais iOS est préparé pour l'attente qui va suivre.
     if (had && o.videoDetails && o.streamingData && o.streamingData.serverAbrStreamingUrl) prepareRelay(o);
   };

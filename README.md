@@ -180,6 +180,15 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 2.07 — Pubs YouTube : fin du faux écran d'erreur
+- **Pubs YouTube** : sur un compte que YouTube a repéré comme utilisant un bloqueur, la page affichait
+  « Un problème est survenu » (code 282054944) par-dessus la vidéo, alors que le son et l'image continuaient
+  derrière. YouTube vérifie une liste signée de champs de sa réponse, dont son message anti-bloqueur, que
+  l'extension retirait. L'extension laisse maintenant ce message en place et ferme la fenêtre quand YouTube
+  l'affiche : la vidéo s'affiche normalement, ouverte directement ou depuis YouTube.
+- Après la mise à jour d'AstraHub, redémarrez le navigateur (ou rechargez l'extension) pour prendre la nouvelle
+  version de l'extension.
+
 ### Version 2.06 — le bloqueur de pubs YouTube
 - **Sécurité → Pubs YouTube** : une extension faite par AstraHub pour Chrome, Edge et Brave. Elle retire les pubs
   avant, pendant et après les vidéos, ainsi que celles de l'accueil, de la recherche et à côté des vidéos.
