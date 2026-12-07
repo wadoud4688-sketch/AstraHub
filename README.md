@@ -180,6 +180,16 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 2.03 — Dolby Vision, Dolby Atmos et le Journal refaits
+- **Dolby Vision** : un bandeau avec le profil actif, la pastille HDR et un aperçu avant / après sur une image de
+  vos jeux, à comparer en glissant. L'image change à chaque visite, et un bouton en propose une autre.
+- **Profils en cartes illustrées** : chaque carte montre l'effet du profil sur la même image.
+- **Dolby Atmos** : le thème actif avec la vraie courbe de l'égaliseur, la sortie, le son spatial et le volume.
+  Chaque thème montre sa courbe, et l'égaliseur passe en curseurs verticaux (10 bandes et préampli).
+- **Journal** : un bandeau « jeu du mois » avec l'image et le logo du jeu (un clic ouvre sa page), quatre chiffres,
+  les 14 derniers jours, l'activité, les plus joués et les dernières parties avec leurs pochettes. Clic droit sur
+  une partie : page du jeu ou retirer du journal.
+
 ### Version 2.02 — le hub Performances refait
 - **Super Boost et Latency refaits** dans le style de la bibliothèque et de la page de jeu : un bandeau avec la
   grande tuile animée (éclair qui se charge, radar qui tourne), l'état, et les boutons Activer, Test précis et
