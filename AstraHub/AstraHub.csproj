@@ -12,8 +12,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>AstraHub</AssemblyName>
     <RootNamespace>AstraHub</RootNamespace>
-    <Version>2.0.5</Version>
-    <InformationalVersion>2.05</InformationalVersion>
+    <Version>2.0.6</Version>
+    <InformationalVersion>2.06</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Product>AstraHub</Product>
@@ -36,6 +36,7 @@
     <EmbeddedResource Include="Assets\amd\Platform.dll" LogicalName="AstraHub.amd.Platform.dll" />
     <EmbeddedResource Include="Assets\amd\Device.dll" LogicalName="AstraHub.amd.Device.dll" />
     <EmbeddedResource Include="Assets\amd\Licence-AMD.txt" LogicalName="AstraHub.amd.Licence-AMD.txt" />
+    <EmbeddedResource Include="Assets\youtube\*" LogicalName="AstraHub.youtube.%(Filename)%(Extension)" />
   </ItemGroup>
 
   <!-- Le SDK WPF retire ces deux espaces de noms des « using » implicites. -->

@@ -29,7 +29,7 @@ public partial class App : Application
     /// <summary>Mesures en jeu : images, processeur, carte graphique.</summary>
     public static GameStats Perf { get; } = new();
     public static bool RecoveredBoost { get; private set; }
-    public const string VersionLabel = "2.05";
+    public const string VersionLabel = "2.06";
     /// <summary>Sous le logo de la barre latérale : suit toujours le numéro de version.</summary>
     public const string SidebarVersion = "CENTRE DE JEU · V" + VersionLabel;
 
@@ -192,6 +192,7 @@ public partial class App : Application
         bool saved = Store.Save(AppPaths.Settings, Settings);
         Log.Fallback($"Démarrage {VersionLabel} — administrateur : {Admin.IsElevated} — données : {AppPaths.Root} — enregistrement des réglages : {(saved ? "OK" : "ÉCHEC")}");
         AdBlock.EnsureDefaults(Settings.Security);
+        Task.Run(YouTubeAdBlock.UpdateIfPrepared);
         SaveSettings();
         Admin.EnablePrivileges();
 

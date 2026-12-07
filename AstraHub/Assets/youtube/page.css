@@ -1,0 +1,24 @@
+/* AstraHub — emplacements publicitaires de YouTube masqués (accueil, recherche, à côté de la vidéo, bannières). */
+ytd-ad-slot-renderer,
+ytd-in-feed-ad-layout-renderer,
+ytd-promoted-sparkles-web-renderer,
+ytd-promoted-video-renderer,
+ytd-display-ad-renderer,
+ytd-banner-promo-renderer,
+ytd-statement-banner-renderer,
+ytd-companion-slot-renderer,
+ytd-action-companion-ad-renderer,
+ytd-player-legacy-desktop-watch-ads-renderer,
+ytd-engagement-panel-section-list-renderer[target-id="engagement-panel-ads"],
+ytd-rich-item-renderer:has(> #content > ytd-ad-slot-renderer),
+ytd-rich-section-renderer:has(ytd-statement-banner-renderer),
+#masthead-ad,
+#player-ads,
+#panels > ytd-ads-engagement-panel-content-renderer,
+.ytp-ad-overlay-container,
+.ytp-ad-image-overlay,
+ytm-promoted-sparkles-web-renderer,
+ytm-companion-ad-renderer,
+ad-slot-renderer {
+  display: none !important;
+}

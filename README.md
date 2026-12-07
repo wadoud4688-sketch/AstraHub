@@ -180,6 +180,17 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 2.06 — le bloqueur de pubs YouTube
+- **Sécurité → Pubs YouTube** : une extension faite par AstraHub pour Chrome, Edge et Brave. Elle retire les pubs
+  avant, pendant et après les vidéos, ainsi que celles de l'accueil, de la recherche et à côté des vidéos.
+- Quand YouTube veut faire patienter le temps d'une pub, l'extension demande le début de la vidéo au serveur de
+  l'appli iPhone de YouTube, qui la sert sans pub : la vidéo démarre tout de suite, sans écran noir.
+- La carte guide l'installation en trois étapes (préparer, ouvrir la page des extensions, charger le dossier) et
+  montre si l'extension est active dans chaque navigateur. Elle se met à jour avec AstraHub, au redémarrage du
+  navigateur. Rien n'est téléchargé, et l'extension ne parle qu'à YouTube.
+- Limites : sauter loin dans la vidéo pendant les premières secondes peut charger un instant. Firefox n'est pas
+  pris en charge (il n'accepte que les extensions signées).
+
 ### Version 2.05 — le hub Entretien refait
 - **Dyson** : une vraie icône d'aspirateur et une animation d'aspiration. Les catégories en cours de nettoyage
   s'envolent dans l'embout, puis une coche s'affiche à la fin. Les catégories ont chacune leur couleur, avec une
