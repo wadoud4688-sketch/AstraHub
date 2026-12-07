@@ -180,6 +180,15 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 2.04 — Mods et Sauvegardes refaits
+- **Sauvegardes** : un bandeau avec les jeux à l'abri, le nombre de versions, la taille des archives, la dernière
+  sauvegarde et la mosaïque des jeux protégés. Réglages sur deux colonnes, chaque jeu en carte avec son état et
+  la frise de ses versions, chacune avec « Remettre en place ».
+- **Mods** : les jeux avec leur pochette à gauche (ceux qui ont des mods en tête), le jeu choisi en bandeau avec
+  son image, ses chiffres et ses boutons. Les mods en liste ordonnée, avec un repère quand un mod remplace un
+  fichier du jeu.
+- **Glisser-déposer** : une archive .zip ou un dossier lâché sur la page Mods s'ajoute directement.
+
 ### Version 2.03 — Dolby Vision, Dolby Atmos et le Journal refaits
 - **Dolby Vision** : un bandeau avec le profil actif, la pastille HDR et un aperçu avant / après sur une image de
   vos jeux, à comparer en glissant. L'image change à chaque visite, et un bouton en propose une autre.
