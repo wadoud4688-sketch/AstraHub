@@ -1,0 +1,345 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using AstraHub.Controls;
+using AstraHub.Core;
+using AstraHub.Models;
+using AstraHub.Services;
+using static AstraHub.Views.PerfParts;
+
+namespace AstraHub.Views;
+
+/// <summary>
+/// Super Boost, dans le style de la page de jeu : bandeau d'état avec la grande tuile, effet mesuré en cartes de
+/// couleur, réglages compacts sur deux colonnes, services et applications en étiquettes, mode hardcore à part.
+/// Chaque réglage d'origine est enregistré avant d'être modifié, puis restauré à la désactivation.
+/// </summary>
+public sealed class BoostView : UserControl
+{
+    private static BoostOptions Opt => App.Settings.Boost;
+
+    private readonly ModeHero _hero = new(false, "Super Boost");
+    private readonly Button _toggle, _test;
+    private readonly TextBlock _toggleText, _testText;
+    private readonly UniformGrid _stats = new() { Rows = 1, Columns = 4, Margin = new Thickness(0, 14, -12, 14) };
+    private readonly List<Option> _options = new();
+    private readonly TextBlock _optCount = new(), _svcCount = new(), _appCount = new();
+    private readonly WrapPanel _services = new(), _apps = new();
+    private readonly CheckBox _hardcore;
+    private readonly TextBlock _hardcoreState = new() { FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 3, 0, 0) };
+    private readonly Button _restart;
+    private readonly PerfEffect _effect;
+    private bool _busy;
+
+    public BoostView()
+    {
+        _effect = new PerfEffect("boost", "Super Boost", p => p.Boost, () => App.Boost.IsActive,
+            on => Task.Run(() => { if (on) App.Boost.Apply(); else App.Boost.Restore(); }));
+
+        // ── Bandeau ──
+        _toggle = PerfParts.Button("\uE945", "Activer", "PrimaryButton", Toggle, out _toggleText);
+        _test = PerfParts.Button("\uE9D9", "Test précis (≈ 2 min)", "GhostButton", Test, out _testText);
+        _test.ToolTip = "Pendant une partie : 40 s sans le Super Boost, puis 40 s avec, au même endroit. Le Super Boost est ensuite remis comme avant.";
+        var report = PerfParts.Button("\uE9F9", "Dernier rapport", "GhostButton", ShowReport, out _);
+        report.ToolTip = "Détail de ce qui a été appliqué à la dernière activation.";
+        _hero.Buttons.Children.Add(_toggle);
+        _hero.Buttons.Children.Add(_test);
+        _hero.Buttons.Children.Add(report);
+
+        // ── Réglages ──
+        Add("\uE950", "Jeu prioritaire", "en jeu", "Pendant la partie, le jeu passe en priorité haute et Windows ne bride jamais ses threads (même en Alt+Tab). Rendu à la fin de la partie.",
+            () => Opt.GameFocus, v => Opt.GameFocus = v);
+        Add("\uE890", "Applications de fond en retrait", "en jeu", "Pendant la partie, navigateur, launchers et utilitaires passent en priorité basse et en mode efficacité : ils ne volent plus de temps processeur au jeu (meilleurs 1 % low). Jamais touchés : système, audio, voix (Discord…), streaming (OBS), anti-triche, Steam.",
+            () => Opt.BackgroundEco, v => Opt.BackgroundEco = v);
+        Add("\uE74D", "Mémoire en attente vidée", "en jeu", "Si la mémoire libre passe sous 1 Go en pleine partie, le cache « en attente » est vidé d'un coup au lieu d'être recyclé page par page (saccades). Administrateur requis.",
+            () => Opt.StandbyPurge, v => Opt.StandbyPurge = v);
+        Add("\uE7E8", "Plan « AstraHub Super Boost »", null, "Processeur jamais ralenti (état minimal 100 %), aucun cœur mis en veille, boost agressif, lien PCIe de la carte graphique sans économie. Copie temporaire de « Performances élevées » ; le plan d'origine revient ensuite.",
+            () => Opt.PowerPlan, v => Opt.PowerPlan = v);
+        Add("\uE7FC", "Mode Jeu de Windows", null, "Priorise le jeu et suspend les mises à jour de pilotes et notifications de redémarrage.",
+            () => Opt.GameMode, v => Opt.GameMode = v);
+        Add("\uE714", "Enregistrement en arrière-plan coupé", null, "Désactive la capture Game DVR de la Xbox Game Bar pendant le boost.",
+            () => Opt.DisableGameDvr, v => Opt.DisableGameDvr = v);
+        Add("\uE7F4", "GPU hautes performances", null, "Demande à Windows d'utiliser la carte graphique dédiée pour les jeux de la bibliothèque. Utile surtout sur les PC à deux cartes graphiques (portables).",
+            () => Opt.GpuPreference, v => Opt.GpuPreference = v);
+        Add("\uE9F5", "Libérer la RAM", "au départ", "Réduit la mémoire des processus non essentiels à l'activation.",
+            () => Opt.FreeRam, v => Opt.FreeRam = v);
+        Add("\uE713", "Arrêter les services choisis", "au départ", "Arrêt temporaire des services de la liste « Services en pause » (administrateur requis). Seuls les services en cours sont arrêtés, puis redémarrés ; leur type de démarrage n'est jamais modifié.",
+            () => Opt.StopServices, v => Opt.StopServices = v);
+        Add("\uE711", "Fermer les applications choisies", "au départ", "Ferme les applications de la liste « Applications fermées ». N'y mettez pas d'application contenant un travail non enregistré.",
+            () => Opt.CloseApps, v => Opt.CloseApps = v);
+        Add("\uE72C", "Relancer les applications à la fin", null, "Redémarre les applications fermées quand le boost est désactivé.",
+            () => Opt.RelaunchApps, v => Opt.RelaunchApps = v);
+        Add("\uE718", "Rester actif si AstraHub se ferme", null, "Le boost reste en place, même après un redémarrage de Windows, jusqu'à ce que vous le désactiviez ici. Désactivé : tout est restauré quand vous quittez AstraHub.",
+            () => Opt.KeepAfterExit, v => Opt.KeepAfterExit = v);
+        var options = Card(Header("Réglages appliqués", _optCount), Options(_options.Select(o => (UIElement)o.Root).ToList(), 2), new Thickness(0, 0, 12, 0));
+        options.ToolTip = null;
+
+        // ── Listes ──
+        var services = Card(Header("Services en pause", _svcCount), _services.Tweak(w => w.Margin = new Thickness(0, 6, 0, 0)), new Thickness(0, 0, 0, 12));
+        services.ToolTip = "Arrêtés pendant le boost s'ils tournent, puis redémarrés. Leur type de démarrage n'est jamais modifié.";
+        var apps = Card(Header("Applications fermées", _appCount), _apps.Tweak(w => w.Margin = new Thickness(0, 6, 0, 0)), new Thickness(0, 0, 0, 12));
+        apps.ToolTip = "Nom du processus. Fermées pendant le boost, relancées ensuite si l'option est active.";
+
+        // ── Hardcore ──
+        _hardcore = new CheckBox { Style = Res<Style>("Switch") };
+        System.Windows.Automation.AutomationProperties.SetName(_hardcore, "Mode hardcore : couper l'intégrité de la mémoire");
+        _hardcore.Click += (_, _) => HardcoreClick();
+        _restart = new Button { Style = Res<Style>("GhostButton"), Content = "Redémarrer", Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(0, 6, 0, 0), Visibility = Visibility.Collapsed, HorizontalAlignment = HorizontalAlignment.Right };
+        _restart.Click += (_, _) => Restart();
+        var hcAction = new StackPanel { HorizontalAlignment = HorizontalAlignment.Right };
+        hcAction.Children.Add(_hardcore.Tweak(c => c.HorizontalAlignment = HorizontalAlignment.Right));
+        hcAction.Children.Add(_restart);
+        var hcText = new StackPanel();
+        hcText.Children.Add(Dim("Quelques % de plus dans les jeux limités par le processeur, mais moins de protection. Redémarrage nécessaire."));
+        hcText.Children.Add(_hardcoreState);
+        _hardcoreState.SetResourceReference(TextBlock.ForegroundProperty, "Warn");
+        var hardcore = Hardcore("\uEA18", "Hardcore · Intégrité de la mémoire", hcText, hcAction,
+            "Le réglage qui rend le plus de FPS dans les jeux limités par le processeur (souvent quelques %, parfois jusqu'à environ 10 %). Contrepartie : Windows protège moins le noyau contre les logiciels malveillants et les pilotes vulnérables. Redémarrage nécessaire pour l'activer comme pour l'annuler ; la valeur d'origine est remise à l'identique.");
+
+        var right = new StackPanel();
+        right.Children.Add(services);
+        right.Children.Add(apps);
+        right.Children.Add(hardcore);
+        var lower = new Grid();
+        lower.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.6, GridUnitType.Star) });
+        lower.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 300 });
+        options.VerticalAlignment = VerticalAlignment.Top;
+        lower.Children.Add(options);
+        Grid.SetColumn(right, 1);
+        lower.Children.Add(right);
+
+        var page = new StackPanel { Margin = new Thickness(0, 0, 10, 16) };
+        page.Children.Add(_hero);
+        page.Children.Add(_stats);
+        page.Children.Add(lower);
+        Content = new ScrollViewer { Content = page, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false };
+
+        this.Bind<Action>(h => App.Boost.Changed += h, h => App.Boost.Changed -= h, () => Dispatcher.BeginInvoke(RefreshState));
+        this.Bind<Action>(h => App.GameBoost.Changed += h, h => App.GameBoost.Changed -= h, () => Dispatcher.BeginInvoke(RefreshState));
+        this.Bind<Action>(h => App.Play.Changed += h, h => App.Play.Changed -= h, () => Dispatcher.BeginInvoke(() => { if (IsVisible) RefreshStats(); }));
+        IsVisibleChanged += (_, _) => { if (IsVisible) { RefreshState(); RefreshLists(); RefreshHardcore(); RefreshStats(); } };
+        RefreshState();
+        RefreshLists();
+        RefreshHardcore();
+        RefreshStats();
+    }
+
+    private void Add(string glyph, string title, string? when, string description, Func<bool> get, Action<bool> set)
+    {
+        var o = new Option(glyph, title, when, description, get, set);
+        o.Changed += RefreshCounts;
+        _options.Add(o);
+    }
+
+    private void RefreshCounts()
+    {
+        _optCount.Text = $"{_options.Count(o => o.On)} / {_options.Count}";
+        _svcCount.Text = Opt.StopServices ? $"{Opt.Services.Count(s => s.Enabled)}" : "désactivé";
+        _appCount.Text = Opt.CloseApps ? $"{Opt.Apps.Count(s => s.Enabled)}" : "désactivé";
+        RefreshState();
+    }
+
+    private void RefreshState()
+    {
+        bool on = App.Boost.IsActive;
+        _hero.Show(on);
+        if (_busy) return;
+        _toggleText.Text = on ? "Désactiver" : "Activer";
+        _hero.Title.Text = on ? $"Actif depuis {App.Boost.ActiveSince:HH:mm}" : "Désactivé";
+        int n = _options.Count(o => o.On), s = Opt.StopServices ? Opt.Services.Count(x => x.Enabled) : 0, a = Opt.CloseApps ? Opt.Apps.Count(x => x.Enabled) : 0;
+        if (on)
+            _hero.SetMeta(($"{n}", true), (n > 1 ? " réglages · " : " réglage · ", false), ($"{s}", true), (s > 1 ? " services et " : " service et ", false), ($"{a}", true),
+                (a > 1 ? " applications sur la liste · " : " application sur la liste · ", false), (Opt.KeepAfterExit ? "tout revient comme avant à la désactivation" : "tout revient comme avant à l'arrêt", false));
+        else
+            _hero.SetMeta(("Rien n'est modifié sur le PC. Activez-le avant de jouer, ou laissez les profils de jeu le faire.", false));
+    }
+
+    // ───────────── Effet mesuré ─────────────
+    private void RefreshStats()
+    {
+        var sum = _effect.Compute();
+        _stats.Children.Clear();
+        string none = sum.With + sum.Without == 0 ? "aucune partie mesurée pour l'instant"
+            : sum.With == 0 ? "jouez une partie avec le Super Boost" : sum.Without == 0 ? "jouez une partie sans le Super Boost" : "jouez un même jeu avec et sans";
+        string Detail(Func<PerfReport, double> f, string unit) => sum.Pairs.Count == 1
+            ? $"{f(sum.Pairs[0].On):0}{unit} avec, {f(sum.Pairs[0].Off):0} sans" : $"moyenne de {sum.Pairs.Count} comparaisons";
+        (PerfGrade.Level, string) Gain(double g) => g >= 3 ? (PerfGrade.Level.Good, "Gain net") : g > -3 ? (PerfGrade.Level.Mid, "Peu d'écart") : (PerfGrade.Level.Bad, "Perte");
+
+        _stats.Children.Add(sum.FpsGain is double fps
+            ? GameView.Stat("Images / s", PerfEffect.Signed(fps, "%"), Detail(p => p.Fps, " FPS"), Gain(fps), "Moyenne des parties avec Super Boost, comparée aux parties sans, sur le même jeu.")
+            : GameView.Stat("Images / s", "—", none, null, "Il faut une partie avec et une sans le Super Boost sur le même jeu (3 min et plus), ou un test précis."));
+        _stats.Children.Add(sum.LowGain is double low
+            ? GameView.Stat("1 % low", PerfEffect.Signed(low, "%"), Detail(p => p.Low1, ""), Gain(low), "Les images les plus lentes : plus c'est haut, moins il y a d'à-coups.")
+            : GameView.Stat("1 % low", "—", none, null, null));
+        _stats.Children.Add(sum.LatencyDelta is double d
+            ? GameView.Stat("Latence", PerfEffect.Signed(d, "ms", 1), "temps entre le clic et l'image", d <= -0.5 ? (PerfGrade.Level.Good, "Plus réactif") : d < 0.5 ? (PerfGrade.Level.Mid, "Pareil") : (PerfGrade.Level.Bad, "Moins réactif"), "Différence de latence d'affichage, avec moins sans le Super Boost.")
+            : GameView.Stat("Latence", "—", sum.Pairs.Count > 0 ? "non mesurable dans ce mode d'affichage" : none, null, null));
+        _stats.Children.Add(GameView.Stat("Parties mesurées", $"{sum.With + sum.Without}", $"{sum.With} avec · {sum.Without} sans le boost" + (sum.Test != null ? " · 1 test" : ""), null,
+            "Parties de 3 minutes et plus, mesurées par AstraHub. Il en faut avec et sans le Super Boost, sur le même jeu, pour comparer."));
+    }
+
+    private async void Test()
+    {
+        if (_effect.Running) { _effect.Cancel(); return; }
+        _testText.Text = "Arrêter le test";
+        try { await _effect.RunTest(s => _hero.Status.Text = s); }
+        finally { _testText.Text = "Test précis (≈ 2 min)"; RefreshStats(); RefreshState(); }
+    }
+
+    private void ShowReport()
+    {
+        var lines = App.Boost.LastReport.ToList();
+        if (App.Boost.IsActive) lines.Add("Partie en cours : " + (App.GameBoost.Status.Length > 0 ? App.GameBoost.Status : "aucun jeu détecté pour l'instant"));
+        Dialogs.Info("Dernier rapport du Super Boost", lines.Count == 0 ? "Activez le Super Boost pour voir le détail de ce qui a été appliqué." : string.Join("\n", lines));
+    }
+
+    private async void Toggle()
+    {
+        if (_busy) return;
+        bool wanted = !App.Boost.IsActive;
+        _busy = true;
+        _toggle.IsEnabled = false;
+        _hero.Title.Text = wanted ? "Activation en cours…" : "Restauration…";
+        try
+        {
+            if (wanted) await Task.Run(() => App.Boost.Apply());
+            else await Task.Run(() => App.Boost.Restore());
+            App.Toast(wanted ? "Super Boost activé." : "Super Boost désactivé : réglages d'origine restaurés.");
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Super Boost", ex);
+            App.Toast("Super Boost : " + ex.Message, true);
+        }
+        finally
+        {
+            _busy = false;
+            _toggle.IsEnabled = true;
+            RefreshState();
+            RefreshLists();
+        }
+    }
+
+    // ───────────── Mode hardcore ─────────────
+    /// <summary>Annulé dans cette session : le redémarrage rétablira la protection.</summary>
+    private bool _changedByUs;
+
+    private void RefreshHardcore()
+    {
+        bool requested = HardcoreMode.Requested;
+        bool? running = HardcoreMode.RunningNow;
+        _hardcore.IsChecked = requested;
+        _hardcoreState.Text = HardcoreMode.Describe(_changedByUs);
+        _hardcoreState.Visibility = requested || _changedByUs ? Visibility.Visible : Visibility.Collapsed;
+        // Redémarrage utile quand l'état réel ne correspond pas encore à ce qui est demandé.
+        bool pending = running != null && (requested ? running == true : running == false && _changedByUs);
+        _restart.Visibility = pending ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void HardcoreClick()
+    {
+        bool want = _hardcore.IsChecked == true;
+        try
+        {
+            if (want)
+            {
+                bool ok = Dialogs.Confirm("Mode hardcore",
+                    "Couper l'intégrité de la mémoire (isolation du noyau) de Windows :\n\n"
+                    + "• Gain : souvent quelques % de FPS, parfois jusqu'à environ 10 % dans les jeux limités par le processeur. "
+                    + "Faible ou nul si le jeu est limité par la carte graphique.\n"
+                    + "• Contrepartie : Windows ne bloque plus certains logiciels malveillants qui visent le noyau ni les pilotes "
+                    + "vulnérables connus. La Sécurité Windows signalera que la protection est désactivée.\n"
+                    + "• Certains anti-triches peuvent exiger cette protection : si un jeu refuse de se lancer, désactivez ce mode.\n"
+                    + "• Un redémarrage est nécessaire maintenant, et de nouveau pour revenir en arrière.\n\n"
+                    + "La valeur d'origine est sauvegardée et remise à l'identique quand vous désactivez ce mode.",
+                    "Couper la protection", danger: true);
+                if (!ok) { _hardcore.IsChecked = false; return; }
+                App.Toast(HardcoreMode.Enable() + " Redémarrez Windows pour l'appliquer.");
+            }
+            else
+            {
+                App.Toast(HardcoreMode.Disable() + " Redémarrez Windows pour l'appliquer.");
+                _changedByUs = true;
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Mode hardcore", ex);
+            App.Toast("Mode hardcore impossible : " + ex.Message, true);
+        }
+        RefreshHardcore();
+    }
+
+    private static void Restart()
+    {
+        if (!Dialogs.Confirm("Redémarrer Windows", "Windows va redémarrer dans 10 secondes. Enregistrez votre travail en cours.", "Redémarrer")) return;
+        try { HardcoreMode.RestartWindows(); }
+        catch (Exception ex) { App.Toast("Redémarrage impossible : " + ex.Message, true); }
+    }
+
+    // ───────────── Services et applications ─────────────
+    private async void RefreshLists()
+    {
+        _services.Children.Clear();
+        foreach (var s in Opt.Services) _services.Children.Add(Chip(s, RefreshCounts, () => { Opt.Services.Remove(s); App.SaveSettings(); RefreshLists(); }));
+        _services.Children.Add(AddChip("Ajouter un service", AddService));
+        _apps.Children.Clear();
+        foreach (var a in Opt.Apps) _apps.Children.Add(Chip(a, RefreshCounts, () => { Opt.Apps.Remove(a); App.SaveSettings(); RefreshLists(); }));
+        _apps.Children.Add(AddChip("Ajouter une application", AddApp));
+        RefreshCounts();
+        // État lu hors du fil d'interface, un seul parcours des processus pour toute la liste. Les infobulles se mettent à jour seules.
+        var services = Opt.Services.ToList();
+        var apps = Opt.Apps.ToList();
+        try
+        {
+            var (serviceInfo, appInfo) = await Task.Run(() =>
+            {
+                var s = services.Select(x =>
+                {
+                    uint? state = ServiceControl.State(x.Name);
+                    return state == null ? "Service absent sur ce PC"
+                        : $"{ServiceControl.DisplayName(x.Name)} — {(state == Native.SERVICE_RUNNING ? "en cours" : "arrêté")}";
+                }).ToList();
+                var running = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                foreach (var p in System.Diagnostics.Process.GetProcesses())
+                    using (p) { try { running[p.ProcessName] = running.GetValueOrDefault(p.ProcessName) + 1; } catch { } }
+                var a = apps.Select(x => running.GetValueOrDefault(Path.GetFileNameWithoutExtension(x.Name)) is int n && n > 0
+                    ? $"En cours ({n} processus)" : "Pas en cours d'exécution").ToList();
+                return (s, a);
+            });
+            for (int i = 0; i < services.Count; i++) services[i].Info = serviceInfo[i];
+            for (int i = 0; i < apps.Count; i++) apps[i].Info = appInfo[i];
+        }
+        catch (Exception e) { Log.Error("Super Boost / état des listes", e); }
+    }
+
+    private void AddService()
+    {
+        string? name = Dialogs.EditText("Ajouter un service",
+            "Nom court du service (colonne « Nom » de services.msc, par exemple : Spooler). N'ajoutez que des services dont vous connaissez le rôle.", "");
+        name = name?.Trim();
+        if (string.IsNullOrEmpty(name)) return;
+        if (ServiceControl.State(name) == null) { App.Toast($"Le service « {name} » n'existe pas sur ce PC.", true); return; }
+        if (Opt.Services.Any(s => s.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) return;
+        Opt.Services.Add(new NamedToggle { Name = name, Enabled = true });
+        App.SaveSettings();
+        RefreshLists();
+    }
+
+    private void AddApp()
+    {
+        string? name = Dialogs.EditText("Ajouter une application", "Nom du processus tel qu'affiché dans le Gestionnaire des tâches (exemple : Discord).", "");
+        name = Path.GetFileNameWithoutExtension(name?.Trim() ?? "");
+        if (name.Length == 0) return;
+        if (RamCleaner.Critical.Contains(name) || name.Equals("explorer", StringComparison.OrdinalIgnoreCase))
+        {
+            App.Toast("Ce processus système ne peut pas être ajouté.", true);
+            return;
+        }
+        if (Opt.Apps.Any(a => a.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) return;
+        Opt.Apps.Add(new NamedToggle { Name = name, Enabled = true });
+        App.SaveSettings();
+        RefreshLists();
+    }
+}

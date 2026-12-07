@@ -1,0 +1,265 @@
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
+using AstraHub.Controls;
+using AstraHub.Core;
+using AstraHub.Models;
+using AstraHub.Services;
+using static AstraHub.Views.PerfParts;
+
+namespace AstraHub.Views;
+
+/// <summary>
+/// Latency, dans le style de la page de jeu : bandeau d'état avec la tuile radar, latence mesurée et valeurs lues en
+/// direct (minuteur de Windows, fréquence de l'écran), réglages de Windows sur deux colonnes, réglages du pilote AMD à
+/// part, mode hardcore en orange. Chaque valeur d'origine est enregistrée avant d'être modifiée.
+/// </summary>
+public sealed class LatencyView : UserControl
+{
+    private static LatencyOptions Opt => App.Settings.Latency;
+
+    private readonly ModeHero _hero = new(true, "Latency");
+    private readonly Button _toggle;
+    private readonly TextBlock _toggleText, _testText;
+    private readonly UniformGrid _stats = new() { Rows = 1, Columns = 4, Margin = new Thickness(0, 14, -12, 14) };
+    private readonly Dictionary<string, Option> _byKey = new();
+    private readonly List<Option> _windows = new(), _amd = new();
+    private readonly TextBlock _winCount = new(), _amdCount = new();
+    private readonly TextBlock _amdNote;
+    private readonly PerfEffect _effect;
+    private bool _busy;
+    private (string Timer, string Screen, string ScreenDetail, bool ScreenMax) _live = ("…", "…", "", true);
+
+    public LatencyView()
+    {
+        _effect = new PerfEffect("latency", "mode Latency", p => p.Latency, () => App.Latency.IsActive,
+            on => Task.Run(() => { if (on) App.Latency.Apply(); else App.Latency.Restore(); }));
+
+        // ── Bandeau ──
+        _toggle = PerfParts.Button("\uEC4A", "Activer", "PrimaryButton", Toggle, out _toggleText);
+        var test = PerfParts.Button("\uE9D9", "Test précis (≈ 2 min)", "GhostButton", Test, out _testText);
+        test.ToolTip = "Pendant une partie : 40 s sans le mode Latency, puis 40 s avec, au même endroit. Le mode est ensuite remis comme avant.";
+        var report = PerfParts.Button("\uE9F9", "Dernier rapport", "GhostButton", ShowReport, out _);
+        report.ToolTip = "Détail de ce qui a été modifié à la dernière activation.";
+        _hero.Buttons.Children.Add(_toggle);
+        _hero.Buttons.Children.Add(test);
+        _hero.Buttons.Children.Add(report);
+
+        // ── Windows et écran ──
+        Add(_windows, "GameFocus", "\uE950", "Jeu prioritaire", "en jeu", "Le jeu passe devant tout le reste sur le processeur et n'est jamais bridé ; les applications de fond passent en retrait. Le traitement de vos clics et de l'image n'attend plus derrière elles. Rendu à la fin de la partie.",
+            () => Opt.GameFocus, v => Opt.GameFocus = v);
+        Add(_windows, "TimerResolution", "\uE916", "Minuteur Windows à 0,5 ms", "en jeu", "Pendant la partie, Windows découpe le temps en tranches de 0,5 ms au lieu de 15,6 : limiteurs d'images et cadence plus précis, moins de délai entre l'entrée et l'image. Windows 11 : autorisation posée une fois, effective après un redémarrage.",
+            () => Opt.TimerResolution, v => Opt.TimerResolution = v);
+        Add(_windows, "UsbAwake", "\uE962", "Souris et manettes jamais en veille", null, "Désactive la veille sélective USB : souris, clavier et manettes ne mettent plus quelques millisecondes à se réveiller après une pause.",
+            () => Opt.UsbAwake, v => Opt.UsbAwake = v);
+        Add(_windows, "NagleOff", "\uE701", "Réseau sans attente (Nagle)", null, "Les petits paquets partent tout de suite au lieu d'être regroupés. Utile pour les jeux en ligne qui passent par TCP (MMO, certains jeux de stratégie) ; sans effet sur ceux en UDP (la plupart des FPS). Complet après redémarrage.",
+            () => Opt.NagleOff, v => Opt.NagleOff = v);
+        Add(_windows, "WindowsVrrOff", "\uE7F4", "Fréquence variable de Windows coupée", null, "Réglage « Fréquence de rafraîchissement variable » des paramètres graphiques de Windows.",
+            () => Opt.WindowsVrrOff, v => Opt.WindowsVrrOff = v);
+        Add(_windows, "WindowedOptimizations", "\uE737", "Optimisations des jeux fenêtrés", null, "Affichage direct (« flip ») pour les jeux DirectX 10/11 en fenêtre ou sans bordure.",
+            () => Opt.WindowedOptimizations, v => Opt.WindowedOptimizations = v);
+        Add(_windows, "MaxRefresh", "\uE7F4", "Fréquence d'affichage maximale", null, "Passe chaque écran à la fréquence la plus haute disponible pour sa définition.",
+            () => Opt.MaxRefresh, v => Opt.MaxRefresh = v);
+        Add(_windows, "Multimedia", "\uE767", "Planificateur multimédia", null, "Réserve processeur des tâches de fond à 10 % et réseau non bridé pendant le son (administrateur requis).",
+            () => Opt.Multimedia, v => Opt.Multimedia = v);
+        Add(_windows, "MouseAccelOff", "\uE962", "Accélération de la souris coupée", null, "Mouvement 1:1. N'agit pas sur la latence, mais sur la régularité de la visée.",
+            () => Opt.MouseAccelOff, v => Opt.MouseAccelOff = v);
+
+        // ── Pilote AMD ──
+        Add(_amd, "FreeSyncOff", "\uE7F4", "FreeSync / VRR désactivé", null, "Fréquence fixe : l'écran n'attend plus l'image suivante. L'écran clignote une seconde au changement.\n\nFreeSync n'ajoute pas de latence par lui-même : le couper ne sert que si vous jouez sans synchronisation verticale, images non limitées (déchirures d'image possibles). Le réglage FreeSync du menu de l'écran ne peut pas être changé par un logiciel ; une fois FreeSync coupé dans le pilote, il n'a plus d'effet.",
+            () => Opt.FreeSyncOff, v => Opt.FreeSyncOff = v);
+        Add(_amd, "VsrOff", "\uE740", "Virtual Super Resolution désactivé", null, "Supprime le rendu en définition supérieure remis à l'échelle par la carte.",
+            () => Opt.VsrOff, v => Opt.VsrOff = v);
+        Add(_amd, "AntiLagOn", "\uEC4A", "Radeon Anti-Lag activé", null, "Le pilote retient le processeur pour que l'image parte au plus près de votre dernière action. C'est le réglage qui réduit le plus la latence.",
+            () => Opt.AntiLagOn, v => Opt.AntiLagOn = v);
+        Add(_amd, "VSyncOff", "\uE711", "Synchronisation verticale désactivée", null, "Aucune attente du rafraîchissement de l'écran, même si le jeu la demande.",
+            () => Opt.VSyncOff, v => Opt.VSyncOff = v);
+        Add(_amd, "EnhancedSyncOff", "\uE711", "Enhanced Sync désactivé", null, "Évite la file d'images supplémentaire de ce mode.",
+            () => Opt.EnhancedSyncOff, v => Opt.EnhancedSyncOff = v);
+        Add(_amd, "ChillOff", "\uE916", "Radeon Chill désactivé", null, "Chill baisse le nombre d'images quand vous bougez peu, ce qui allonge le délai.",
+            () => Opt.ChillOff, v => Opt.ChillOff = v);
+
+        var winCard = Card(Header("Windows et écran", _winCount, Glyph("\uE770", 13).Tweak(g => g.SetResourceReference(TextBlock.ForegroundProperty, "TextDim"))),
+            Options(_windows.Select(o => (UIElement)o.Root).ToList(), 2), new Thickness(0, 0, 0, 12));
+
+        var badge = new Border { Background = new SolidColorBrush(Color.FromRgb(0xED, 0x1C, 0x24)), CornerRadius = new CornerRadius(5), Padding = new Thickness(6, 1, 6, 2), VerticalAlignment = VerticalAlignment.Center,
+            Child = new TextBlock { Text = "AMD", FontSize = 10, FontWeight = FontWeights.ExtraBold, Foreground = Brushes.White } };
+        _amdNote = Dim("", 11.5).Tweak(t => t.Margin = new Thickness(0, 10, 0, 2));
+        var amdBody = new StackPanel();
+        amdBody.Children.Add(Options(_amd.Select(o => (UIElement)o.Root).ToList(), 1));
+        amdBody.Children.Add(_amdNote);
+        var amdCard = Card(Header("Pilote Radeon", _amdCount, badge), amdBody, new Thickness(0));
+        amdCard.ToolTip = "Mêmes réglages que dans AMD Software: Adrenalin, écrits directement dans le pilote. Un profil créé pour un jeu précis dans Adrenalin garde la priorité sur ces réglages globaux.";
+        ToolTipService.SetShowDuration(amdCard, 30000);
+
+        // ── Hardcore ──
+        var noIdle = new Option("\uE7BA", "Processeur jamais en veille en jeu", null, "", () => Opt.HardcoreNoIdle, v => Opt.HardcoreNoIdle = v, ConfirmNoIdle);
+        noIdle.Changed += RefreshState;
+        _byKey["HardcoreNoIdle"] = noIdle;
+        var sw = (CheckBox)((DockPanel)noIdle.Root.Child).Children[1];
+        ((DockPanel)noIdle.Root.Child).Children.Remove(sw);
+        sw.LayoutTransform = null;
+        sw.Margin = new Thickness(0);
+        var hardcore = Hardcore("\uE7BA", "Hardcore · Processeur jamais en veille en jeu",
+            Dim("Un peu moins de latence, mais le processeur chauffe et consomme plus pendant la partie."), sw,
+            "Pendant la partie seulement, les cœurs du processeur n'ont plus le droit de s'endormir : aucun délai de réveil, latence système la plus basse et la plus stable. Contrepartie : consommation et chaleur bien plus élevées tant que la partie dure. Rendu à la fin de la partie. Agit quand le mode Latency est activé.");
+
+        var left = new StackPanel { Margin = new Thickness(0, 0, 12, 0) };
+        left.Children.Add(winCard);
+        left.Children.Add(hardcore);
+        var lower = new Grid();
+        lower.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.6, GridUnitType.Star) });
+        lower.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 300 });
+        lower.Children.Add(left);
+        amdCard.VerticalAlignment = VerticalAlignment.Top;
+        Grid.SetColumn(amdCard, 1);
+        lower.Children.Add(amdCard);
+
+        var page = new StackPanel { Margin = new Thickness(0, 0, 10, 16) };
+        page.Children.Add(_hero);
+        page.Children.Add(_stats);
+        page.Children.Add(lower);
+        Content = new ScrollViewer { Content = page, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false };
+
+        this.Bind<Action>(h => App.Latency.Changed += h, h => App.Latency.Changed -= h, () => Dispatcher.BeginInvoke(() => { RefreshState(); RefreshCurrent(); }));
+        this.Bind<Action>(h => App.Play.Changed += h, h => App.Play.Changed -= h, () => Dispatcher.BeginInvoke(() => { if (IsVisible) RefreshStats(); }));
+        IsVisibleChanged += (_, _) => { if (IsVisible) { RefreshState(); RefreshCurrent(); } };
+        RefreshState();
+        RefreshStats();
+        RefreshCurrent();
+    }
+
+    private void Add(List<Option> list, string key, string glyph, string title, string? when, string description, Func<bool> get, Action<bool> set)
+    {
+        var o = new Option(glyph, title, when, description, get, set);
+        o.Changed += RefreshState;
+        list.Add(o);
+        _byKey[key] = o;
+    }
+
+    private static bool ConfirmNoIdle() => Dialogs.Confirm("Mode hardcore Latency",
+        "Processeur jamais en veille pendant vos parties :\n\n"
+        + "• Gain : les cœurs ne s'endorment plus, donc plus aucun délai de réveil. C'est la latence système la plus basse et la plus régulière (gain de l'ordre de la fraction de milliseconde).\n"
+        + "• Contrepartie : tant que la partie dure, le processeur consomme et chauffe nettement plus, même dans les menus. Ventilateurs plus bruyants, températures plus hautes ; à éviter sur un PC portable ou avec un refroidissement juste.\n"
+        + "• Seulement pendant les parties : le repos normal du processeur revient à la fin de chaque partie, à la fermeture d'AstraHub, et au démarrage suivant si AstraHub s'est arrêté brutalement.\n\n"
+        + "Le mode Latency doit être activé pour que ce réglage agisse.",
+        "Activer le mode hardcore", danger: true);
+
+    private void RefreshState()
+    {
+        bool on = App.Latency.IsActive;
+        _hero.Show(on);
+        int w = _windows.Count(o => o.On), a = _amd.Count(o => o.On);
+        _winCount.Text = $"{w} / {_windows.Count}";
+        _amdCount.Text = $"{a} / {_amd.Count}";
+        if (_busy) return;
+        _toggleText.Text = on ? "Désactiver" : "Activer";
+        _hero.Title.Text = on ? $"Actif depuis le {App.Latency.ActiveSince:dd/MM à HH:mm}" : "Désactivé";
+        if (on)
+            _hero.SetMeta(($"{w}", true), (w > 1 ? " réglages Windows · " : " réglage Windows · ", false), ($"{a}", true), (a > 1 ? " réglages du pilote AMD · " : " réglage du pilote AMD · ", false),
+                ("reste en place jusqu'à la désactivation", false));
+        else
+            _hero.SetMeta(("Rien n'est modifié. Les réglages s'appliquent dès que vous l'activez, et tout revient comme avant à la désactivation.", false));
+        RefreshStats();
+    }
+
+    // ───────────── Mesures ─────────────
+    private void RefreshStats()
+    {
+        var sum = _effect.Compute();
+        _stats.Children.Clear();
+        var with = sum.AllWith;
+        if (with is { LatencyMs: > 0 })
+        {
+            string detail = sum.LatencyDelta is double d ? $"{PerfEffect.Signed(d, "ms", 1)} par rapport à sans" : "moyenne des parties avec Latency";
+            _stats.Children.Add(GameView.Stat("Latence", $"{with.LatencyMs:0} ms", detail, PerfGrade.Latency(with.LatencyMs), PerfGrade.LatencyHelp + ". Temps entre l'image prête et son affichage, parties avec le mode Latency."));
+        }
+        else _stats.Children.Add(GameView.Stat("Latence", "—", sum.With == 0 ? "jouez une partie avec Latency" : "non mesurable dans ce mode d'affichage", null, null));
+
+        _stats.Children.Add(GameView.Stat("Parties mesurées", $"{sum.With + sum.Without}", $"{sum.With} avec · {sum.Without} sans Latency" + (sum.Test != null ? " · 1 test" : ""), null,
+            "Parties de 3 minutes et plus, mesurées par AstraHub. Il en faut avec et sans le mode, sur le même jeu, pour comparer."));
+
+        bool fine = _live.Timer.StartsWith("0,") || _live.Timer.StartsWith("1 ") || _live.Timer.StartsWith("1,0");
+        _stats.Children.Add(GameView.Stat("Minuteur Windows", _live.Timer, Opt.TimerResolution ? "lu en direct · 0,5 ms pendant les parties" : "lu en direct",
+            _live.Timer == "…" ? null : fine ? (PerfGrade.Level.Good, "Précis") : (PerfGrade.Level.Mid, "Réglage normal"),
+            "Précision actuelle du minuteur de Windows. 15,6 ms est la valeur normale hors jeu ; avec le mode Latency, elle passe à 0,5 ms pendant les parties."));
+        _stats.Children.Add(GameView.Stat("Écran", _live.Screen, _live.ScreenDetail,
+            _live.Screen == "…" || _live.Screen == "—" ? null : _live.ScreenMax ? (PerfGrade.Level.Good, "Au maximum") : (PerfGrade.Level.Mid, "Plus possible"),
+            "Fréquence actuelle de l'écran principal, lue en direct."));
+    }
+
+    [DllImport("ntdll.dll")] private static extern int NtQueryTimerResolution(out uint coarsest, out uint finest, out uint current);
+
+    private async void RefreshCurrent()
+    {
+        try
+        {
+            var (values, amd, status, live) = await Task.Run(() =>
+            {
+                string timer = NtQueryTimerResolution(out _, out _, out uint cur) == 0 ? $"{cur / 10000.0:0.0#} ms".Replace('.', ',') : "—";
+                var modes = Screens.ActiveDevices().Select(Screens.GetMode).Where(m => m != null).ToList();
+                var m0 = modes.FirstOrDefault();
+                (string, string, string, bool) l = (timer, m0 == null ? "—" : $"{m0.Hz} Hz",
+                    m0 == null ? "fréquence inconnue" : m0.Hz >= m0.MaxHz ? "lu en direct · maximum de l'écran" : $"lu en direct · {m0.MaxHz} Hz possibles",
+                    m0 == null || m0.Hz >= m0.MaxHz);
+                return (App.Latency.Current(), Amd.Available, Amd.Status, l);
+            });
+            _live = live;
+            foreach (var (key, o) in _byKey)
+            {
+                string noun = key switch { "FreeSyncOff" => "FreeSync ", "VsrOff" => "VSR ", "AntiLagOn" => "Anti-Lag ", "EnhancedSyncOff" => "Enhanced Sync ", "ChillOff" => "Chill ", _ => "" };
+                string v = values.TryGetValue(key, out string? found) ? found : "inconnu";
+                o.SetCurrent(v.Contains(" : ") ? v : noun + v);
+            }
+            _amdNote.Text = amd ? "Appliqué au pilote, puis remis comme avant à la désactivation."
+                : $"Indisponible sur ce PC ({status}) : ces réglages seront ignorés.";
+            _amdNote.SetResourceReference(TextBlock.ForegroundProperty, amd ? "TextDim" : "Warn");
+            RefreshStats();
+        }
+        catch (Exception e) { Log.Error("État latence", e); }
+    }
+
+    private async void Test()
+    {
+        if (_effect.Running) { _effect.Cancel(); return; }
+        _testText.Text = "Arrêter le test";
+        try { await _effect.RunTest(s => _hero.Status.Text = s); }
+        finally { _testText.Text = "Test précis (≈ 2 min)"; RefreshState(); }
+    }
+
+    private static void ShowReport()
+    {
+        var lines = App.Latency.LastReport;
+        Dialogs.Info("Dernier rapport de Latency", lines.Count == 0 ? "Activez le mode pour voir le détail de ce qui a été modifié." : string.Join("\n", lines));
+    }
+
+    private async void Toggle()
+    {
+        if (_busy) return;
+        bool wanted = !App.Latency.IsActive;
+        _busy = true;
+        _toggle.IsEnabled = false;
+        _hero.Title.Text = wanted ? "Activation en cours…" : "Restauration…";
+        try
+        {
+            var report = wanted ? await Task.Run(() => App.Latency.Apply()) : await Task.Run(() => App.Latency.Restore());
+            bool problem = report.Any(l => l.Contains('✗'));
+            App.Toast(problem ? "Mode latence : certains réglages ont été refusés, voir le rapport."
+                : wanted ? "Mode latence minimale activé." : "Mode latence désactivé : réglages d'origine restaurés.", problem);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Mode latence", ex);
+            App.Toast("Mode latence : " + ex.Message, true);
+        }
+        finally
+        {
+            _busy = false;
+            _toggle.IsEnabled = true;
+            RefreshState();
+            RefreshCurrent();
+        }
+    }
+}

@@ -180,6 +180,20 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 2.02 — le hub Performances refait
+- **Super Boost et Latency refaits** dans le style de la bibliothèque et de la page de jeu : un bandeau avec la
+  grande tuile animée (éclair qui se charge, radar qui tourne), l'état, et les boutons Activer, Test précis et
+  Dernier rapport.
+- **Effet mesuré en cartes de couleur** : images/s, 1 % low, latence et parties mesurées, avec et sans le mode.
+  Sans mesure, la carte le dit au lieu d'afficher un chiffre.
+- **Latency** : précision du minuteur de Windows et fréquence de l'écran lues en direct.
+- **Réglages compacts** sur deux colonnes, avec « en jeu » ou « au départ ». L'explication et la valeur actuelle
+  s'affichent au survol.
+- **Services et applications du Super Boost en étiquettes** : un clic pour activer ou désactiver, clic droit pour
+  retirer, « + Ajouter » pour compléter la liste. Les modes hardcore sont dans une carte orange à part.
+- **Correctif** : quand GitHub limite les vérifications (60 par heure depuis une même connexion), la recherche de
+  mise à jour l'explique et indique l'heure du prochain essai, au lieu de dire qu'il n'y a pas de connexion.
+
 ### Version 2.01 — la bibliothèque de la maquette
 - **Bibliothèque refaite** comme la maquette : grandes pochettes sans cadre, inclinées vers la souris avec leur
   reflet. Au survol : bouton Jouer, nom du jeu et dernière partie (« 58 min · hier », « Joué le 26 nov. »).

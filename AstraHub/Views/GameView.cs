@@ -355,7 +355,7 @@ public sealed class GameView : UserControl
     internal static string Duration(double minutes) => minutes < 60 ? $"{Math.Max(1, Math.Round(minutes)):0} min" : $"{Math.Floor(minutes / 60):0} h {Math.Round(minutes % 60):00}";
 
     /// <summary>Carte de mesure ; colorée (bon, moyen, mauvais) quand le résultat se juge.</summary>
-    private Border Stat(string label, string value, string detail, (PerfGrade.Level Level, string Text)? grade, string? help)
+    internal static Border Stat(string label, string value, string detail, (PerfGrade.Level Level, string Text)? grade, string? help)
     {
         var stack = new StackPanel();
         stack.Children.Add(Label(label));

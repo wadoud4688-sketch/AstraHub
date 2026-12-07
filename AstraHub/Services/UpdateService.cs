@@ -52,6 +52,8 @@ public sealed class UpdateService
     public async Task<UpdateInfo?> CheckAsync(bool manual)
     {
         if (Busy) return Available;
+        // GitHub limite à 60 questions par heure les appels sans compte d'une même connexion : on attend la fin du blocage.
+        if (DateTime.Now < _limitedUntil) { SetStatus(LimitText()); return Available; }
         Busy = true;
         SetStatus("Recherche…");
         try
@@ -61,6 +63,13 @@ public sealed class UpdateService
             request.Headers.Accept.ParseAdd("application/vnd.github+json");
             using var response = await Http.SendAsync(request);
             if (response.StatusCode == System.Net.HttpStatusCode.NotFound) { SetStatus("Aucune version publiée pour l'instant."); return null; }
+            if (RateLimited(response) is DateTime until)
+            {
+                _limitedUntil = until;
+                Log.Info($"Recherche de mise à jour : quota de GitHub atteint, nouvel essai possible à {until:HH:mm}.");
+                SetStatus(LimitText());
+                return null;
+            }
             response.EnsureSuccessStatusCode();
             using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
             var info = Read(doc.RootElement);
@@ -80,6 +89,24 @@ public sealed class UpdateService
             return null;
         }
         finally { Busy = false; Changed?.Invoke(); }
+    }
+
+    private static DateTime _limitedUntil;
+
+    private static string LimitText() =>
+        $"GitHub limite les vérifications à 60 par heure depuis une même connexion internet. Nouvel essai possible à {_limitedUntil:HH:mm}.";
+
+    /// <summary>Fin du blocage si GitHub refuse pour cause de quota (403 avec quota à 0, ou 429), sinon null.</summary>
+    internal static DateTime? RateLimited(HttpResponseMessage response)
+    {
+        bool limited = response.StatusCode == System.Net.HttpStatusCode.TooManyRequests
+            || response.StatusCode == System.Net.HttpStatusCode.Forbidden
+               && response.Headers.TryGetValues("X-RateLimit-Remaining", out var left) && left.FirstOrDefault() == "0";
+        if (!limited) return null;
+        if (response.Headers.TryGetValues("X-RateLimit-Reset", out var reset) && long.TryParse(reset.FirstOrDefault(), out long epoch))
+            return DateTimeOffset.FromUnixTimeSeconds(epoch).LocalDateTime.AddSeconds(5);
+        if (response.Headers.RetryAfter?.Delta is TimeSpan wait) return DateTime.Now + wait;
+        return DateTime.Now.AddMinutes(30);
     }
 
     public static UpdateInfo? Read(JsonElement release)
