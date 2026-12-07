@@ -180,6 +180,17 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 2.05 — le hub Entretien refait
+- **Dyson** : une vraie icône d'aspirateur et une animation d'aspiration. Les catégories en cours de nettoyage
+  s'envolent dans l'embout, puis une coche s'affiche à la fin. Les catégories ont chacune leur couleur, avec une
+  barre qui montre la part de chacune. À droite : le nettoyage profond, les disques et les vieux fichiers oubliés.
+- **Réseau** : un bandeau avec le schéma PC → box → Internet et le temps de réponse de chaque lien, quatre cases
+  de chiffres, le comparateur de DNS en liste avec des barres, et les optimisations à côté.
+- **Drivers** : la carte graphique en carte à part, les mises à jour avec leurs badges (stable, facultative,
+  bêta), la mise à jour automatique et la liste des cartes graphiques, puis les pilotes installés.
+- **Sécurité** : un bouclier qui résume l'état des quatre protections, puis les cartes Anti-pub, Anti pop-up,
+  Règles, Fenêtres fermées et Périmètre.
+
 ### Version 2.04 — Mods et Sauvegardes refaits
 - **Sauvegardes** : un bandeau avec les jeux à l'abri, le nombre de versions, la taille des archives, la dernière
   sauvegarde et la mosaïque des jeux protégés. Réglages sur deux colonnes, chaque jeu en carte avec son état et

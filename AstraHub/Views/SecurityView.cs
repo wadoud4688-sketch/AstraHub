@@ -1,0 +1,553 @@
+using System.Diagnostics;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Documents;
+using System.Windows.Media;
+using AstraHub.Controls;
+using AstraHub.Core;
+using AstraHub.Models;
+using AstraHub.Services;
+using Microsoft.Win32;
+using static AstraHub.Views.PerfParts;
+
+namespace AstraHub.Views;
+
+/// <summary>
+/// Sécurité : un bandeau avec l'état des quatre protections, l'anti-pub et ses listes, les trois protections
+/// anti pop-up, les règles du gardien, les dernières fenêtres fermées, puis le périmètre et les limites.
+/// </summary>
+public sealed class SecurityView : UserControl
+{
+    private SecurityOptions Sec => App.Settings.Security;
+
+    private readonly MediaHero _hero = new("Protections");
+    private readonly Button _adButton;
+    private readonly TextBlock _adButtonText;
+    private readonly TextBlock _shieldGlyph = new(), _shieldMark = new();
+    private readonly StackPanel _states = new() { VerticalAlignment = VerticalAlignment.Center };
+
+    private readonly CheckBox _ad = new();
+    private readonly TextBlock _adStatus = new() { FontSize = 11.8, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 6) };
+    private readonly StackPanel _lists = new();
+    private readonly CheckBox _winAds = new(), _browser = new(), _guard = new();
+    private readonly StackPanel _rules = new();
+    private readonly TextBlock _blockedTitle = new() { FontSize = 11, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center };
+    private readonly StackPanel _blocked = new();
+    private bool _adBusy;
+
+    public SecurityView()
+    {
+        // ── Bandeau ──
+        _hero.Title.Text = "Protections";
+        _hero.Desc.Text = "Protections réelles et réversibles, avec leur périmètre et leurs limites indiqués sans détour. Chacune se coupe d'un clic.";
+        _adButton = Button("\uEA18", "Activer l'anti-pub", "PrimaryButton", async () => { _ad.IsChecked = !App.AdBlock.IsActive; await ApplyAdBlockAsync(_ad.IsChecked == true); }, out _adButtonText);
+        _adButton.Padding = new Thickness(14, 8, 16, 8);
+        _adButton.Margin = new Thickness(0, 0, 8, 0);
+        _hero.Buttons.Children.Add(_adButton);
+        _hero.Buttons.Children.Add(MediaHero.SmallButton("\uE8A5", "Voir le fichier hosts", OpenHosts, out _));
+        _shieldGlyph.Text = "\uEA18";
+        _shieldGlyph.FontFamily = Res<FontFamily>("IconFont");
+        _shieldGlyph.FontSize = 104;
+        _shieldMark.FontFamily = Res<FontFamily>("IconFont");
+        _shieldMark.FontSize = 30;
+        _shieldMark.FontWeight = FontWeights.Bold;
+        var shield = new Grid { Width = 120, Height = 120, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 30, 0),
+            Children = { _shieldGlyph.Tweak(t => { t.HorizontalAlignment = HorizontalAlignment.Center; t.VerticalAlignment = VerticalAlignment.Center; }),
+                         _shieldMark.Tweak(t => { t.HorizontalAlignment = HorizontalAlignment.Center; t.VerticalAlignment = VerticalAlignment.Center; }) } };
+        _hero.Right.Child = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Children = { shield, _states } };
+
+        // ── Anti-pub ──
+        Switch(_ad, "Anti-pub");
+        _ad.Click += async (_, _) => await ApplyAdBlockAsync(_ad.IsChecked == true);
+        var adHead = Header("Anti-pub", null);
+        DockPanel.SetDock(_ad, Dock.Right);
+        adHead.Children.Insert(0, _ad);
+        var adButtons = new WrapPanel { Margin = new Thickness(0, 10, 0, 0), Children =
+        {
+            Small("\uE71B", "Ajouter une liste par URL", async () => await AddUrlAsync()),
+            Small("\uE8B5", "Importer un fichier", async () => await AddFileAsync()),
+            Small("\uE73E", "Liste blanche (exceptions)", async () => await WhitelistAsync()),
+        } };
+        var adCard = Card(adHead, new StackPanel { Children = {
+            Dim("Bloque les domaines des listes pour tout le système (navigateurs, jeux, applications) via le fichier hosts de Windows.", 11.8), _adStatus, _lists, adButtons } }, new Thickness(0, 0, 6, 0));
+
+        // ── Anti pop-up ──
+        var popHead = Header("Anti pop-up", null);
+        var popNote = Dim("chacune restaurable", 11.5);
+        popNote.TextWrapping = TextWrapping.NoWrap;
+        popNote.VerticalAlignment = VerticalAlignment.Center;
+        DockPanel.SetDock(popNote, Dock.Right);
+        popHead.Children.Insert(0, popNote);
+        _winAds.Click += (_, _) => WinAdsClick();
+        _browser.Click += (_, _) => BrowserClick();
+        _guard.Click += (_, _) => GuardClick();
+        var popCard = Card(popHead, new StackPanel { Children =
+        {
+            Protection("\uE770", "Suggestions et publicités de Windows", "Démarrer, Paramètres, Explorateur, écran « Terminons la configuration ». Compte Windows courant.",
+                "Désactive les « conseils et astuces », suggestions du menu Démarrer et de Paramètres, promotions de l'Explorateur, écran « Terminons la configuration » et installations d'applications promues. Compte Windows courant ; certains réglages prennent effet à la prochaine ouverture de session.", _winAds, true),
+            Protection("\uE774", "Pop-ups et notifications des sites web", "Chrome, Edge, Brave et Firefox. Administrateur requis ; le navigateur affiche « Géré par votre organisation ».",
+                "Applique une stratégie à Chrome, Edge, Brave et Firefox : fenêtres pop-up des sites bloquées et demandes « Autoriser les notifications » refusées d'office (principale source de pop-ups indésirables). Administrateur requis ; le navigateur affichera « Géré par votre organisation » et doit être redémarré.", _browser, false),
+            Protection("\uE8A7", "Gardien de fenêtres", "Ferme dès leur apparition les fenêtres qui correspondent à vos règles, tant qu'AstraHub est ouvert.",
+                "Ferme automatiquement, dès leur apparition, les fenêtres d'applications qui correspondent à vos règles (nom du processus et/ou texte du titre). Actif tant qu'AstraHub est ouvert, y compris réduit.", _guard, false),
+        } }, new Thickness(6, 0, 0, 0));
+
+        // ── Règles et fenêtres fermées ──
+        var rulesCard = Card(Header("Règles du gardien", null), new StackPanel { Children =
+        {
+            _rules,
+            new WrapPanel { Margin = new Thickness(0, 10, 0, 0), Children =
+            {
+                Small("\uE710", "Depuis une fenêtre ouverte", RuleFromWindow, primary: true),
+                Small("\uE70F", "Règle manuelle", RuleManual),
+            } },
+        } }, new Thickness(0, 12, 6, 0));
+        _blockedTitle.SetResourceReference(TextBlock.ForegroundProperty, "TextDim");
+        var blockedCard = Card(new DockPanel { Margin = new Thickness(0, 0, 0, 6), Children = { _blockedTitle } },
+            new ScrollViewer { Content = _blocked, MaxHeight = 170, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false }, new Thickness(6, 12, 0, 0));
+
+        // ── Périmètre et limites ──
+        var limits = new Grid { Margin = new Thickness(0, 2, 0, 0) };
+        for (int i = 0; i < 3; i++) limits.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        limits.Children.Add(Limit("Ce que ça bloque", "Good", "Les domaines des listes actives, pour tout le système (navigateurs, jeux, applications), via le fichier hosts de Windows. Droits administrateur requis.", 0));
+        limits.Children.Add(Limit("Ce que ça ne bloque pas", "Warn", "Les pubs servies depuis le même domaine que le contenu (YouTube, Twitch, Facebook…), les sous-domaines non listés (hosts n'accepte pas les jokers), ni les navigateurs avec « DNS sécurisé » (DNS-over-HTTPS) activé — désactivez-le dans Chrome/Edge/Firefox pour que le filtre s'applique.", 1));
+        limits.Children.Add(Limit("À savoir", "Text", "Redémarrez le navigateur après activation. Un antivirus peut signaler ou annuler la modification du fichier hosts. Une très grande liste (> 100 000 domaines) peut ralentir la résolution DNS. Pour un blocage complet dans le navigateur, ajoutez une extension comme uBlock Origin.", 2));
+        var guardLimit = Dim("Gardien de fenêtres : il ne « devine » pas ce qui est indésirable, il applique vos règles, à des fenêtres d'applications (pas aux onglets ni aux pop-ups internes d'une page web, gérés par la protection « sites web »). "
+            + "Il envoie une demande de fermeture normale : une application peut l'ignorer, et une fenêtre peut apparaître une fraction de seconde. En mode limité, il ne peut pas fermer les fenêtres de programmes lancés en administrateur. "
+            + "Aucune de ces protections ne remplace un antivirus : un logiciel publicitaire installé doit être désinstallé.", 11.8);
+        guardLimit.Margin = new Thickness(0, 12, 0, 0);
+        var limitsCard = Card(Header("Périmètre et limites", null), new StackPanel { Children = { limits, guardLimit } }, new Thickness(0, 12, 0, 0));
+
+        var page = new StackPanel { Margin = new Thickness(0, 0, 10, 16), Children = { _hero, Pair(adCard, popCard, new Thickness(0, 14, 0, 0)), Pair(rulesCard, blockedCard, new Thickness(0)), limitsCard } };
+        Content = new ScrollViewer { Content = page, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false };
+
+        this.Bind<Action>(h => App.Guard.Blocked += h, h => App.Guard.Blocked -= h, () => Dispatcher.BeginInvoke(RefreshBlocked));
+        IsVisibleChanged += (_, _) => { if (IsVisible) RefreshAll(); };
+        RefreshAll();
+    }
+
+    // ───────────── Construction ─────────────
+    private static Grid Pair(FrameworkElement left, FrameworkElement right, Thickness margin)
+    {
+        var g = new Grid { Margin = margin };
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.3, GridUnitType.Star) });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 320 });
+        Grid.SetColumn(right, 1);
+        g.Children.Add(left);
+        g.Children.Add(right);
+        return g;
+    }
+
+    private static CheckBox Switch(CheckBox c, string name)
+    {
+        c.Style = Res<Style>("Switch");
+        c.VerticalAlignment = VerticalAlignment.Center;
+        c.LayoutTransform = new ScaleTransform(0.85, 0.85);
+        System.Windows.Automation.AutomationProperties.SetName(c, name);
+        return c;
+    }
+
+    private static Button Small(string glyph, string text, Action click, bool primary = false)
+    {
+        var b = Button(glyph, text, primary ? "PrimaryButton" : "GhostButton", click, out _);
+        b.Padding = new Thickness(11, 6, 13, 6);
+        b.FontSize = 12;
+        b.Margin = new Thickness(0, 0, 8, 6);
+        return b;
+    }
+
+    private static Border Tile(string glyph, bool on)
+    {
+        var g = Glyph(glyph, 14);
+        g.HorizontalAlignment = HorizontalAlignment.Center;
+        g.SetResourceReference(TextBlock.ForegroundProperty, on ? "Accent" : "TextDim");
+        var t = new Border { Width = 32, Height = 32, CornerRadius = new CornerRadius(10), Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center, Child = g };
+        t.SetResourceReference(Border.BackgroundProperty, on ? "AccentWash" : "Raise2");
+        return t;
+    }
+
+    private static Border Protection(string glyph, string title, string shortText, string tip, CheckBox toggle, bool first)
+    {
+        Switch(toggle, title);
+        toggle.Margin = new Thickness(10, 0, 0, 0);
+        var tile = Tile(glyph, false);
+        tile.VerticalAlignment = VerticalAlignment.Top;
+        toggle.Checked += (_, _) => Paint(tile, true);
+        toggle.Unchecked += (_, _) => Paint(tile, false);
+        DockPanel.SetDock(tile, Dock.Left);
+        DockPanel.SetDock(toggle, Dock.Right);
+        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { new TextBlock { Text = title, FontSize = 13, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap }, Dim(shortText, 11.2).Tweak(t => t.Margin = new Thickness(0, 2, 0, 0)) } };
+        var row = new Border { BorderThickness = new Thickness(0, first ? 0 : 1, 0, 0), Padding = new Thickness(0, 9, 0, 9), Background = Brushes.Transparent, ToolTip = tip, Child = new DockPanel { Children = { tile, toggle, text } } };
+        ToolTipService.SetShowDuration(row, 30000);
+        row.SetResourceReference(Border.BorderBrushProperty, "Stroke");
+        return row;
+    }
+
+    private static void Paint(Border tile, bool on)
+    {
+        tile.SetResourceReference(Border.BackgroundProperty, on ? "AccentWash" : "Raise2");
+        ((TextBlock)tile.Child).SetResourceReference(TextBlock.ForegroundProperty, on ? "Accent" : "TextDim");
+    }
+
+    private static StackPanel Limit(string title, string key, string text, int column)
+    {
+        var t = new TextBlock { Text = title.ToUpperInvariant(), FontSize = 10.5, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 0, 0, 4) };
+        t.SetResourceReference(TextBlock.ForegroundProperty, key);
+        var s = new StackPanel { Margin = new Thickness(column == 0 ? 0 : 8, 0, column == 2 ? 0 : 8, 0), Children = { t, Dim(text, 11.8) } };
+        Grid.SetColumn(s, column);
+        return s;
+    }
+
+    private static Border Empty(string text)
+    {
+        var b = new Border { CornerRadius = new CornerRadius(12), BorderThickness = new Thickness(1.5), Padding = new Thickness(14, 12, 14, 12), Margin = new Thickness(0, 4, 0, 0),
+            Child = Dim(text, 12).Tweak(t => t.TextAlignment = TextAlignment.Center) };
+        b.SetResourceReference(Border.BorderBrushProperty, "Stroke");
+        return b;
+    }
+
+    // ───────────── État ─────────────
+    private void RefreshAll()
+    {
+        RefreshLists();
+        _winAds.IsChecked = RegTweaks.IsApplied(PopupTweaks.WindowsAds);
+        _browser.IsChecked = RegTweaks.IsApplied(PopupTweaks.Browsers);
+        _guard.IsChecked = Sec.GuardEnabled;
+        RefreshAdStatus();
+        RefreshRules();
+        RefreshBlocked();
+    }
+
+    /// <summary>Bandeau : nombre de protections actives, bouclier et pastilles d'état.</summary>
+    private void RefreshHero()
+    {
+        int domains = App.AdBlock.ActiveCount();
+        var states = new (string Name, bool On)[]
+        {
+            ("Anti-pub", domains > 0),
+            ("Pubs de Windows", _winAds.IsChecked == true),
+            ("Pop-ups des sites", _browser.IsChecked == true),
+            ("Gardien de fenêtres", _guard.IsChecked == true),
+        };
+        int on = states.Count(s => s.On);
+        _hero.Title.Text = on == 0 ? "Aucune protection active" : on == states.Length ? "Toutes les protections actives" : $"{on} protection{(on > 1 ? "s" : "")} active{(on > 1 ? "s" : "")} sur {states.Length}";
+        int ready = Sec.Lists.Where(l => l.Enabled).Sum(l => l.Count);
+        _hero.SetMeta(new (string, string?, string?)[]
+        {
+            domains > 0 ? ("Domaines bloqués", $"{domains:N0}", null) : ("Domaines prêts à bloquer", $"{ready:N0}", null),
+            ("Listes", $"{Sec.Lists.Count}", null),
+            ("Règles de fenêtre", $"{Sec.Rules.Count}", null),
+        }.Concat(App.Guard.BlockedCount > 0 ? new[] { ("Fenêtres fermées", (string?)$"{App.Guard.BlockedCount}", (string?)null) } : Array.Empty<(string, string?, string?)>()));
+        _adButtonText.Text = domains > 0 ? "Couper l'anti-pub" : "Activer l'anti-pub";
+        _adButton.Style = Res<Style>(domains > 0 ? "GhostButton" : "PrimaryButton");
+
+        _shieldGlyph.SetResourceReference(TextBlock.ForegroundProperty, on > 0 ? "Accent" : "TextDim");
+        _shieldMark.Text = on > 0 ? "\uE73E" : "!";
+        if (on == 0) _shieldMark.FontFamily = new FontFamily("Segoe UI");
+        else _shieldMark.FontFamily = Res<FontFamily>("IconFont");
+        _shieldMark.SetResourceReference(TextBlock.ForegroundProperty, on > 0 ? "Good" : "Warn");
+        _states.Children.Clear();
+        foreach (var (name, active) in states)
+        {
+            var dot = new System.Windows.Shapes.Ellipse { Width = 8, Height = 8, Margin = new Thickness(0, 0, 9, 0), VerticalAlignment = VerticalAlignment.Center };
+            dot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, active ? "Good" : "Raise4");
+            var t = new TextBlock { FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+            t.Inlines.Add(new Run(name));
+            t.Inlines.Add(new Run(active ? " · actif" : " · coupé").Tweak(r => r.SetResourceReference(TextElement.ForegroundProperty, "TextDim")));
+            t.SetResourceReference(TextBlock.ForegroundProperty, active ? "Text" : "TextDim");
+            _states.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 4), Children = { dot, t } });
+        }
+    }
+
+    // ═════════ Anti-pub ═════════
+    private void RefreshLists()
+    {
+        _lists.Children.Clear();
+        foreach (var list in Sec.Lists)
+        {
+            var toggle = Switch(new CheckBox { IsChecked = list.Enabled }, list.Name);
+            toggle.Margin = new Thickness(6, 0, 0, 0);
+            toggle.Click += async (_, _) => { list.Enabled = toggle.IsChecked == true; await ListsChangedAsync(); };
+            var edit = new Button { Style = Res<Style>("IconButton"), Content = "\uE70F", FontSize = 12, Width = 28, Height = 28, ToolTip = "Modifier la liste", Margin = new Thickness(4, 0, 0, 0) };
+            edit.Click += async (_, _) => await EditListAsync(list);
+            var right = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Children = { edit } };
+            if (!list.BuiltIn)
+            {
+                var delete = new Button { Style = Res<Style>("IconButton"), Content = "\uE74D", FontSize = 12, Width = 28, Height = 28, ToolTip = "Supprimer la liste", Margin = new Thickness(4, 0, 0, 0) };
+                delete.SetResourceReference(ForegroundProperty, "Bad");
+                delete.Click += async (_, _) => await DeleteListAsync(list);
+                right.Children.Add(delete);
+            }
+            right.Children.Add(toggle);
+            var tile = Tile(list.SourceUrl.Length > 0 ? "\uE71B" : list.File == "custom.txt" ? "\uE70F" : "\uE8FD", list.Enabled);
+            DockPanel.SetDock(tile, Dock.Left);
+            DockPanel.SetDock(right, Dock.Right);
+            string sub = (list.Count == 0 ? "vide · un domaine par ligne" : list.CountText) + (list.BuiltIn ? " · intégrée" : list.SourceUrl.Length > 0 ? " · " + list.SourceUrl : "");
+            var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children =
+            {
+                new TextBlock { Text = list.Name, FontSize = 13, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis },
+                Dim(sub, 11.2).Tweak(t => { t.TextWrapping = TextWrapping.NoWrap; t.TextTrimming = TextTrimming.CharacterEllipsis; }),
+            } };
+            var row = new Border { BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(0, 8, 0, 8), Child = new DockPanel { Children = { tile, right, text } } };
+            row.SetResourceReference(Border.BorderBrushProperty, "Stroke");
+            _lists.Children.Add(row);
+        }
+    }
+
+    private void RefreshAdStatus()
+    {
+        int n = App.AdBlock.ActiveCount();
+        _ad.IsChecked = n > 0;
+        _adStatus.Text = n > 0 ? $"Actif — {n:N0} domaines bloqués pour tout le système." : "Coupé — filtrage local par le fichier hosts, rien n'est envoyé à un service extérieur.";
+        _adStatus.SetResourceReference(TextBlock.ForegroundProperty, n > 0 ? "Good" : "TextDim");
+        RefreshHero();
+    }
+
+    /// <summary>Applique (ou retire) le bloc dans hosts hors du fil d'interface.</summary>
+    private async Task ApplyAdBlockAsync(bool enable, bool quiet = false)
+    {
+        if (_adBusy) return;
+        _adBusy = true;
+        _ad.IsEnabled = _adButton.IsEnabled = false;
+        _adStatus.Text = enable ? "Mise à jour du fichier hosts…" : "Restauration du fichier hosts…";
+        try
+        {
+            var (ok, message) = await Task.Run(() => enable ? App.AdBlock.Enable(Sec) : App.AdBlock.Disable());
+            if (!quiet || !ok) App.Toast(message, !ok);
+        }
+        finally
+        {
+            _adBusy = false;
+            _ad.IsEnabled = _adButton.IsEnabled = true;
+            RefreshAdStatus();
+        }
+    }
+
+    /// <summary>Après une modification de liste : réapplique si la protection est active.</summary>
+    private async Task ListsChangedAsync()
+    {
+        App.SaveSettings();
+        RefreshLists();
+        RefreshHero();
+        if (App.AdBlock.IsActive)
+        {
+            if (Sec.Lists.Any(l => l.Enabled && l.Count > 0)) await ApplyAdBlockAsync(true, quiet: true);
+            else await ApplyAdBlockAsync(false);
+        }
+    }
+
+    private async Task EditListAsync(BlockList list)
+    {
+        if (list.Count > 20000)
+        {
+            Dialogs.Info(list.Name, "Cette liste est trop volumineuse pour être modifiée ici. Désactivez-la, ou ajoutez vos exceptions dans la liste blanche.");
+            return;
+        }
+        string? text = Dialogs.EditText(list.Name, "Un domaine par ligne (les lignes commençant par # sont des commentaires). Les formats « 0.0.0.0 domaine » et « ||domaine^ » sont acceptés.",
+            App.AdBlock.ReadList(list), multiline: true);
+        if (text == null) return;
+        App.AdBlock.WriteList(list, text);
+        App.Toast($"{list.Name} : {list.Count:N0} domaines valides.");
+        await ListsChangedAsync();
+    }
+
+    private async Task DeleteListAsync(BlockList list)
+    {
+        if (list.BuiltIn) return;
+        if (!Dialogs.Confirm("Supprimer la liste", $"Supprimer la liste « {list.Name} » ?", "Supprimer", true)) return;
+        App.AdBlock.DeleteList(list);
+        Sec.Lists.Remove(list);
+        await ListsChangedAsync();
+    }
+
+    private async Task AddUrlAsync()
+    {
+        string? url = Dialogs.EditText("Ajouter une liste par URL",
+            "Adresse https d'une liste au format hosts ou « un domaine par ligne ». Une liste publique reconnue est proposée par défaut ; elle est téléchargée une seule fois.",
+            AdBlockService.SuggestedListUrl);
+        if (string.IsNullOrWhiteSpace(url)) return;
+        try
+        {
+            App.Toast("Téléchargement de la liste…");
+            string name = Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri) ? $"Liste {uri.Host}" : "Liste externe";
+            var list = await App.AdBlock.ImportUrlAsync(name, url.Trim());
+            Sec.Lists.Add(list);
+            App.Toast($"{list.Name} ajoutée : {list.Count:N0} domaines.");
+            await ListsChangedAsync();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Import de liste", ex);
+            App.Toast("Import impossible : " + ex.Message, true);
+        }
+    }
+
+    private async Task AddFileAsync()
+    {
+        var dlg = new OpenFileDialog { Title = "Liste de domaines", Filter = "Fichiers texte (*.txt;*.hosts;*.list)|*.txt;*.hosts;*.list|Tous les fichiers (*.*)|*.*" };
+        if (dlg.ShowDialog(Window.GetWindow(this)) != true) return;
+        try
+        {
+            var list = App.AdBlock.ImportText(Path.GetFileNameWithoutExtension(dlg.FileName), await File.ReadAllTextAsync(dlg.FileName));
+            Sec.Lists.Add(list);
+            App.Toast($"{list.Name} ajoutée : {list.Count:N0} domaines.");
+            await ListsChangedAsync();
+        }
+        catch (Exception ex) { App.Toast("Import impossible : " + ex.Message, true); }
+    }
+
+    private async Task WhitelistAsync()
+    {
+        string? text = Dialogs.EditText("Liste blanche", "Domaines à ne jamais bloquer, un par ligne. Utile si un site ou un jeu ne fonctionne plus correctement.",
+            App.AdBlock.ReadWhitelist(), multiline: true);
+        if (text == null) return;
+        App.AdBlock.WriteWhitelist(text);
+        await ListsChangedAsync();
+    }
+
+    private static void OpenHosts()
+    {
+        try { Process.Start(new ProcessStartInfo("notepad.exe", $"\"{AdBlockService.HostsPath}\"") { UseShellExecute = true }); }
+        catch (Exception ex) { App.Toast(ex.Message, true); }
+    }
+
+    // ═════════ Anti pop-up ═════════
+    private void WinAdsClick()
+    {
+        try
+        {
+            if (_winAds.IsChecked == true)
+            {
+                RegTweaks.Apply(PopupTweaks.WindowsAds, PopupTweaks.WindowsAdsValues);
+                App.Toast("Suggestions et publicités de Windows désactivées (valeurs d'origine sauvegardées).");
+            }
+            else
+            {
+                RegTweaks.Restore(PopupTweaks.WindowsAds);
+                App.Toast("Réglages Windows d'origine restaurés.");
+            }
+        }
+        catch (Exception ex) { Log.Error("Réglages Windows", ex); App.Toast(ex.Message, true); }
+        _winAds.IsChecked = RegTweaks.IsApplied(PopupTweaks.WindowsAds);
+        RefreshHero();
+    }
+
+    private void BrowserClick()
+    {
+        if (!Admin.IsElevated)
+        {
+            App.Toast("Droits administrateur requis pour les stratégies des navigateurs.", true);
+            _browser.IsChecked = RegTweaks.IsApplied(PopupTweaks.Browsers);
+            return;
+        }
+        try
+        {
+            if (_browser.IsChecked == true)
+            {
+                RegTweaks.Apply(PopupTweaks.Browsers, PopupTweaks.BrowserValues);
+                App.Toast("Stratégie appliquée à Chrome, Edge, Brave et Firefox. Redémarrez vos navigateurs.");
+            }
+            else
+            {
+                RegTweaks.Restore(PopupTweaks.Browsers);
+                App.Toast("Stratégies des navigateurs retirées. Redémarrez vos navigateurs.");
+            }
+        }
+        catch (Exception ex) { Log.Error("Stratégies navigateurs", ex); App.Toast(ex.Message, true); }
+        _browser.IsChecked = RegTweaks.IsApplied(PopupTweaks.Browsers);
+        RefreshHero();
+    }
+
+    private void GuardClick()
+    {
+        Sec.GuardEnabled = _guard.IsChecked == true;
+        App.SaveSettings();
+        App.Guard.SetRules(Sec.Rules);
+        if (Sec.GuardEnabled)
+        {
+            App.Guard.Start();
+            App.Toast(Sec.Rules.Count == 0 ? "Gardien activé. Ajoutez une règle pour qu'il agisse." : "Gardien de fenêtres activé.");
+        }
+        else
+        {
+            App.Guard.Stop();
+            App.Toast("Gardien de fenêtres désactivé.");
+        }
+        RefreshHero();
+    }
+
+    // ═════════ Règles du gardien ═════════
+    private void RefreshRules()
+    {
+        _rules.Children.Clear();
+        if (Sec.Rules.Count == 0) { _rules.Children.Add(Empty("Aucune règle. Une règle repère une fenêtre par le nom du programme et/ou un texte du titre.")); return; }
+        bool first = true;
+        foreach (var rule in Sec.Rules.ToList())
+        {
+            var toggle = Switch(new CheckBox { IsChecked = rule.Enabled }, rule.Summary);
+            toggle.Margin = new Thickness(0, 0, 10, 0);
+            toggle.Click += (_, _) => { rule.Enabled = toggle.IsChecked == true; App.SaveSettings(); App.Guard.SetRules(Sec.Rules); };
+            var delete = new Button { Style = Res<Style>("IconButton"), Content = "\uE74D", FontSize = 12, Width = 28, Height = 28, ToolTip = "Supprimer la règle" };
+            delete.SetResourceReference(ForegroundProperty, "Bad");
+            delete.Click += (_, _) => { Sec.Rules.Remove(rule); RulesChanged(); };
+            DockPanel.SetDock(toggle, Dock.Left);
+            DockPanel.SetDock(delete, Dock.Right);
+            var row = new Border { BorderThickness = new Thickness(0, first ? 0 : 1, 0, 0), Padding = new Thickness(0, 7, 0, 7),
+                Child = new DockPanel { Children = { toggle, delete, new TextBlock { Text = rule.Summary, FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = rule.Summary } } } };
+            row.SetResourceReference(Border.BorderBrushProperty, "Stroke");
+            _rules.Children.Add(row);
+            first = false;
+        }
+    }
+
+    private void RulesChanged()
+    {
+        App.SaveSettings();
+        App.Guard.SetRules(Sec.Rules);
+        RefreshRules();
+        RefreshHero();
+    }
+
+    private void RefreshBlocked()
+    {
+        _blockedTitle.Text = $"DERNIÈRES FENÊTRES FERMÉES ({App.Guard.BlockedCount})";
+        _blocked.Children.Clear();
+        if (App.Guard.BlockedLog.Count == 0) _blocked.Children.Add(Empty("Aucune fenêtre fermée pendant cette session."));
+        foreach (string line in App.Guard.BlockedLog)
+            _blocked.Children.Add(Dim(line, 11.5).Tweak(t => { t.TextWrapping = TextWrapping.NoWrap; t.TextTrimming = TextTrimming.CharacterEllipsis; t.Margin = new Thickness(0, 2, 0, 2); t.ToolTip = line; }));
+        RefreshHero();
+    }
+
+    private void AddRule(PopupRule rule)
+    {
+        if (!PopupGuard.IsValid(rule))
+        {
+            App.Toast("Règle refusée : elle est trop large ou vise un processus système protégé.", true);
+            return;
+        }
+        Sec.Rules.Add(rule);
+        RulesChanged();
+        App.Toast(Sec.GuardEnabled ? "Règle ajoutée." : "Règle ajoutée. Activez le gardien pour qu'elle s'applique.");
+    }
+
+    private void RuleFromWindow()
+    {
+        var win = Dialogs.Pick("Créer une règle depuis une fenêtre ouverte",
+            "Choisissez la fenêtre indésirable (elle doit être ouverte en ce moment). Vous pourrez ensuite ajuster le texte du titre à surveiller.",
+            PopupGuard.ListWindows());
+        if (win == null) return;
+        string? title = Dialogs.EditText("Texte du titre à surveiller",
+            $"Processus : {win.Process}. Indiquez le texte que le titre doit contenir. Laissez vide pour fermer TOUTES les fenêtres de ce programme.", win.Title);
+        if (title == null) return;
+        AddRule(new PopupRule { Process = win.Process, TitleContains = title.Trim() });
+    }
+
+    private void RuleManual()
+    {
+        string? process = Dialogs.EditText("Nouvelle règle — processus", "Nom du processus sans « .exe » (exemple : monlogiciel). Laissez vide pour viser tous les programmes.", "");
+        if (process == null) return;
+        string? title = Dialogs.EditText("Nouvelle règle — titre", "Texte que le titre de la fenêtre doit contenir (3 caractères minimum si aucun processus n'est indiqué).", "");
+        if (title == null) return;
+        AddRule(new PopupRule { Process = process.Trim(), TitleContains = title.Trim() });
+    }
+}
