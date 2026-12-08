@@ -122,6 +122,8 @@ public sealed class SecurityView : UserControl
                 Feature("\uE774", "Pubs de tous les sites", "Vos listes, sous-domaines compris"),
                 Feature("\uE8A7", "Anti pop-up intelligent", "Rien ne s'ouvre sans un vrai clic"),
                 Feature("\uE7ED", "Notifications refusées", "Sauf si vous cliquez pour les demander"),
+                Feature("\uE9D9", "Détecteur qui apprend", "Reconnaît les pubs inconnues et bloque leur régie"),
+                Feature("\uE7A8", "Bloquer un élément", "Un clic sur ce qui reste, bloqué pour de bon"),
             } },
             Step(1, "Préparer l'extension", _ytStep1, new WrapPanel { Margin = new Thickness(0, 8, 0, 0), Children = { _ytPrepare, _ytFolder } }),
             Step(2, "Ouvrir la page des extensions", Dim("Puis activez « Mode développeur » en haut à droite de la page.", 11.5).Tweak(t => t.Margin = new Thickness(0, 2, 0, 0)), _ytBrowsers),
@@ -133,9 +135,12 @@ public sealed class SecurityView : UserControl
             Limit("Ce que ça bloque", "Good", "YouTube : les pubs des vidéos, de l'accueil et de la recherche, les Shorts sponsorisés et les promos (Premium, produits, billets). "
                 + "Partout : les régies et les domaines de vos listes actives, sous-domaines compris, même avec le « DNS sécurisé » ; les emplacements de pub vides sont repliés. "
                 + "Pop-ups : fenêtres ouvertes sans vrai clic ou par un calque invisible, liens détournés, pop-unders, onglets de régies, redirection de l'onglet juste après un pop-up, "
-                + "fenêtres « désactivez votre bloqueur » et demandes de notifications sans clic.", 0),
+                + "fenêtres « désactivez votre bloqueur » et demandes de notifications sans clic. "
+                + "Détecteur : les pubs des régies inconnues sont reconnues à leur forme (formats de bannière, vignettes sponsorisées qui passent par un traceur, fausses notifications flottantes) et à leur comportement (pop-up forcé) ; "
+                + "la régie prise sur le fait est apprise et ne se charge plus sur ce site, puis partout dès qu'elle est vue sur deux sites. Ce qui reste se retire d'un clic avec « Bloquer un élément » dans l'icône AstraBlocker.", 0),
             Limit("Limites", "Warn", "Aucun bloqueur n'arrête toutes les pubs : les sites changent leur code, et une pub peut revenir jusqu'à la prochaine version d'AstraHub. "
-                + "Si un site ne marche plus, coupez AstraBlocker sur ce site depuis son icône dans le navigateur. Un lien sponsorisé ouvert dans un nouvel onglet est refermé. "
+                + "Si un site ne marche plus, coupez AstraBlocker sur ce site depuis son icône dans le navigateur, ou effacez ce qu'il y a appris (« Oublier ce qu'AstraBlocker a appris sur ce site »). "
+                + "Une pub d'une régie inconnue peut s'afficher une fois avant d'être apprise. Un lien sponsorisé ouvert dans un nouvel onglet est refermé. "
                 + "Vos listes et les mises à jour sont prises en compte au prochain démarrage du navigateur. Sur YouTube, sauter loin dans les premières secondes d'une vidéo peut charger un court instant. "
                 + "Firefox n'est pas pris en charge : il n'accepte que les extensions signées.", 0).Tweak(s => s.Margin = new Thickness(0, 12, 0, 0)),
         } };

@@ -3,12 +3,33 @@
 //   a coupé AstraBlocker, et autorise tout sur ces sites (règle réseau prioritaire).
 // - Compte ce qui est bloqué, par onglet (pastille de l'icône) et au total.
 // - Ferme les onglets et fenêtres ouverts par une page qui mènent à une régie publicitaire connue.
+// - Apprend les régies prises sur le fait par la page (pop-up refusé, cadre ou bloc de pub détecté, élément bloqué
+//   à la main) : leurs requêtes sont bloquées sur ce site, puis partout dès qu'elles sont vues sur deux sites
+//   (ou tout de suite pour un pop-up au clic dans le vide).
 // Tout reste dans le navigateur : rien n'est envoyé nulle part.
 'use strict';
 
 const YT = ['*://*.youtube.com/*', '*://*.youtube-nocookie.com/*'];
 const ALL = ['<all_urls>'];
 const SITE_RX = /^(?=.*[a-z])[a-z0-9-]+(\.[a-z0-9-]+)*$/;
+const siteOf = (host) => {
+  host = String(host || '').toLowerCase().replace(/\.$/, '');
+  if (!host || /^[\d.]+$/.test(host) || host.includes(':')) return host;
+  const p = host.split('.');
+  if (p.length <= 2) return host;
+  const n = p[p.length - 2].length <= 3 && p[p.length - 1].length <= 2 ? 3 : 2;
+  return p.slice(-n).join('.');
+};
+// Jamais appris : services intégrés, bibliothèques partagées, hébergeurs communs.
+const NEVER = new Set(['youtube.com', 'youtube-nocookie.com', 'ytimg.com', 'googlevideo.com', 'vimeo.com', 'dailymotion.com',
+  'twitch.tv', 'spotify.com', 'soundcloud.com', 'deezer.com', 'google.com', 'gstatic.com', 'googleapis.com', 'recaptcha.net',
+  'hcaptcha.com', 'cloudflare.com', 'stripe.com', 'stripe.network', 'paypal.com', 'paypalobjects.com', 'disqus.com',
+  'twitter.com', 'x.com', 'twimg.com', 'facebook.com', 'facebook.net', 'fbcdn.net', 'instagram.com', 'tiktok.com', 'reddit.com',
+  'redditmedia.com', 'apple.com', 'microsoft.com', 'live.com', 'office.com', 'github.com', 'github.io', 'githubusercontent.com',
+  'jsdelivr.net', 'jsdelivr.com', 'unpkg.com', 'jquery.com', 'bootstrapcdn.com', 'fontawesome.com', 'cdnjs.com',
+  'amazonaws.com', 'wp.com', 'wordpress.com', 'shopify.com', 'discord.com', 'steampowered.com', 'wikipedia.org', 'imgur.com']);
+const isGlobal = (v) => !!v.f || v.s.length >= 2;
+const MAX_HOSTS = 3000;
 
 // ───────── Scripts de page et coupure par site ─────────
 const scriptsFor = (off) => {
@@ -19,11 +40,13 @@ const scriptsFor = (off) => {
     s({ id: 'yt-css', matches: YT, css: ['page.css'], runAt: 'document_start', allFrames: true }),
     s({ id: 'garde', matches: ALL, js: ['garde.js'], runAt: 'document_start', world: 'MAIN', allFrames: true, matchOriginAsFallback: true }),
     s({ id: 'relais', matches: ALL, js: ['relais.js'], runAt: 'document_start', allFrames: true, matchOriginAsFallback: true }),
+    s({ id: 'chasseur', matches: ALL, js: ['chasseur.js'], runAt: 'document_start', allFrames: true, matchOriginAsFallback: true }),
     s({ id: 'cosmetique', matches: ALL, css: ['cosmetique.css'], runAt: 'document_start', allFrames: true }),
   ];
 };
 
-async function apply(off) {
+async function apply() {
+  const { off = [], appris = {} } = await chrome.storage.local.get(['off', 'appris']);
   const want = scriptsFor(off);
   const sig = chrome.runtime.getManifest().version + JSON.stringify(want);
   const { sig: old = '' } = await chrome.storage.local.get('sig');
@@ -33,9 +56,22 @@ async function apply(off) {
     await chrome.scripting.registerContentScripts(want);
     await chrome.storage.local.set({ sig });
   }
-  const rules = off.length
-    ? [{ id: 1, priority: 100, action: { type: 'allowAllRequests' }, condition: { requestDomains: off, resourceTypes: ['main_frame', 'sub_frame'] } }]
-    : [];
+  const rules = [];
+  if (off.length) rules.push({ id: 1, priority: 100, action: { type: 'allowAllRequests' }, condition: { requestDomains: off, resourceTypes: ['main_frame', 'sub_frame'] } });
+  // Régies apprises : partout, ou seulement sur les sites où elles ont été prises.
+  const entries = Object.entries(appris);
+  const everywhere = entries.filter(([, v]) => isGlobal(v)).map(([h]) => h);
+  if (everywhere.length) rules.push({ id: 2, priority: 1, action: { type: 'block' }, condition: { requestDomains: everywhere, excludedResourceTypes: ['main_frame'] } });
+  const bySite = new Map();
+  for (const [h, v] of entries) {
+    if (isGlobal(v)) continue;
+    for (const s of v.s) { if (!bySite.has(s)) bySite.set(s, []); bySite.get(s).push(h); }
+  }
+  let id = 10;
+  for (const [s, hosts] of bySite) {
+    rules.push({ id: id++, priority: 1, action: { type: 'block' }, condition: { requestDomains: hosts, initiatorDomains: [s], excludedResourceTypes: ['main_frame'] } });
+  }
+  learnedEverywhere = new Set(everywhere);
   const cur = await chrome.declarativeNetRequest.getDynamicRules();
   if (JSON.stringify(cur.map(({ id, priority, action, condition }) => ({ id, priority, action, condition }))) !== JSON.stringify(rules)) {
     await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: cur.map((r) => r.id), addRules: rules });
@@ -46,7 +82,39 @@ async function apply(off) {
 let chain = Promise.resolve();
 const run = (f) => (chain = chain.then(f).catch((e) => console.error('AstraBlocker', e)));
 const offList = async () => (await chrome.storage.local.get('off')).off || [];
-run(async () => apply(await offList()));
+let learnedEverywhere = new Set();
+run(apply);
+let applyTimer = 0;
+const applySoon = () => { clearTimeout(applyTimer); applyTimer = setTimeout(() => run(apply), 1200); };
+
+// ───────── Apprentissage ─────────
+const siteOfTab = (tab) => { try { return siteOf(new URL(tab.url).hostname); } catch (_) { return ''; } };
+const offHere = (site, off) => off.some((d) => d === site || d.endsWith('.' + site) || site.endsWith('.' + d));
+function learnHosts(hosts, site, fort) {
+  hosts = hosts.map((h) => String(h || '').toLowerCase().replace(/^www\./, '')).filter((h) => {
+    const hs = siteOf(h);
+    return h.length < 254 && SITE_RX.test(h) && hs.includes('.') && hs !== site && !NEVER.has(hs) && !/^google\.[a-z.]+$/.test(hs);
+  });
+  if (!hosts.length || !site || !SITE_RX.test(site)) return;
+  run(async () => {
+    const { appris = {}, off = [] } = await chrome.storage.local.get(['appris', 'off']);
+    if (offHere(site, off)) return;
+    let changed = false;
+    for (const h of hosts) {
+      const v = appris[h] || { s: [], f: 0, t: 0 };
+      const was = JSON.stringify(v);
+      if (!v.s.includes(site)) v.s = [...v.s, site].slice(-20);
+      if (fort) v.f = 1;
+      if (JSON.stringify(v) !== was || !appris[h]) changed = true;
+      v.t = Date.now();
+      appris[h] = v;
+    }
+    const keys = Object.keys(appris);
+    if (keys.length > MAX_HOSTS) keys.sort((a, b) => appris[a].t - appris[b].t).slice(0, keys.length - MAX_HOSTS).forEach((k) => delete appris[k]);
+    await chrome.storage.local.set({ appris });
+    if (changed) applySoon();
+  });
+}
 
 // ───────── Compteurs ─────────
 const ZERO = () => ({ pub: 0, popup: 0 });
@@ -128,7 +196,7 @@ async function isAd(host) {
   const { block, allow } = await adSets();
   for (let h = host; h;) {
     if (allow.has(h)) return false;
-    if (block.has(h)) return true;
+    if (block.has(h) || learnedEverywhere.has(h)) return true;
     const i = h.indexOf('.');
     if (i < 0) break;
     h = h.slice(i + 1);
@@ -173,12 +241,31 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
     }
     return;
   }
+  if (m.appris && sender.tab) { learnHosts([m.appris.host], siteOfTab(sender.tab), !!m.appris.fort); return; }
+  // Élément bloqué à la main : masqué sur ce site, et ses régies apprises pour ce site.
+  if (m.cacher && sender.tab && typeof m.cacher.selector === 'string' && m.cacher.selector.length < 600) {
+    const site = siteOfTab(sender.tab);
+    if (!site) return;
+    run(async () => {
+      const { caches = {} } = await chrome.storage.local.get('caches');
+      const list = caches[site] || [];
+      if (!list.includes(m.cacher.selector)) caches[site] = [...list, m.cacher.selector].slice(-200);
+      await chrome.storage.local.set({ caches });
+    });
+    if (Array.isArray(m.cacher.hosts)) learnHosts(m.cacher.hosts.slice(0, 20), site, false);
+    return;
+  }
   if (!(sender.url || '').startsWith(chrome.runtime.getURL('panneau.html'))) return; // la suite vient du panneau uniquement
   if (typeof m.etat === 'number') {
     (async () => {
       await loaded;
-      const off = await offList();
-      reply({ ...(perTab.get(m.etat) || ZERO()), total, off: typeof m.site === 'string' && off.includes(m.site) });
+      const { off = [], appris = {}, caches = {} } = await chrome.storage.local.get(['off', 'appris', 'caches']);
+      const site = siteOf(typeof m.site === 'string' ? m.site : '');
+      const all = Object.values(appris);
+      reply({
+        ...(perTab.get(m.etat) || ZERO()), total, off: typeof m.site === 'string' && off.includes(m.site),
+        appris: all.length, ici: all.filter((v) => isGlobal(v) || v.s.includes(site)).length, caches: (caches[site] || []).length,
+      });
     })();
     return true;
   }
@@ -188,8 +275,26 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
       const was = off.includes(m.basculer);
       const next = was ? off.filter((d) => d !== m.basculer) : [...off, m.basculer].sort();
       await chrome.storage.local.set({ off: next });
-      await apply(next);
+      await apply();
       reply({ off: !was });
+    });
+    return true;
+  }
+  // « Oublier ce site » : ce qui a été appris ou bloqué à la main sur ce site est effacé.
+  if (typeof m.oublier === 'string' && SITE_RX.test(m.oublier)) {
+    const site = siteOf(m.oublier);
+    run(async () => {
+      const { appris = {}, caches = {} } = await chrome.storage.local.get(['appris', 'caches']);
+      for (const [h, v] of Object.entries(appris)) {
+        if (siteOf(h) === site) { delete appris[h]; continue; } // un domaine de ce site pris pour une régie ailleurs
+        if (!v.s.includes(site)) continue;
+        if (v.f || v.s.length <= 1) delete appris[h];
+        else v.s = v.s.filter((s) => s !== site);
+      }
+      delete caches[site];
+      await chrome.storage.local.set({ appris, caches });
+      await apply();
+      reply({ ok: true });
     });
     return true;
   }

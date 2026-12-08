@@ -180,6 +180,23 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 2.09 — AstraBlocker apprend tout seul
+- **Détecteur de pubs** : AstraBlocker ne compte plus seulement sur des listes. Il reconnaît les pubs des régies
+  inconnues, celles qui changent de nom de domaine sans arrêt, à leur forme et à leur comportement :
+  - bannières aux formats publicitaires standard (300×250, 728×90…) venues d'un autre site ;
+  - blocs de vignettes « sponsorisées » dont les liens passent par un traceur de clics ;
+  - fausses notifications et bulles flottantes (« Get a Free VPN »…), même cachées dans le code du site
+    lui-même : elles sont retirées avant même de s'afficher.
+- **Apprentissage** : la régie prise sur le fait est apprise. Ses scripts ne se chargent plus sur ce site, puis
+  partout dès qu'elle est vue sur deux sites. Le domaine qui sert la mise en page d'un site (son CDN) n'est
+  jamais pris pour une régie.
+- **Bloquer un élément** (icône AstraBlocker) : on clique sur ce qui reste, la molette agrandit la sélection,
+  et c'est bloqué pour de bon sur ce site. Un clic sur une pub pendant le choix ne l'ouvre jamais.
+- **Oublier ce qu'AstraBlocker a appris sur ce site** (icône) : pour réparer un site gêné par erreur.
+- Jamais touchés : vidéos intégrées, cartes, captchas, paiements, réseaux sociaux, fenêtres de discussion,
+  de cookies et formulaires. Le détecteur reste léger, même sur les très grosses pages.
+- L'extension garde le même dossier : redémarrez le navigateur après la mise à jour (ou rechargez-la).
+
 ### Version 2.08 — AstraBlocker
 - **AstraBlocker** : l'extension « Pubs YouTube » devient le bloqueur complet d'AstraHub pour Chrome, Edge et
   Brave (hub Sécurité). Tout se passe dans le navigateur : rien n'est envoyé nulle part.

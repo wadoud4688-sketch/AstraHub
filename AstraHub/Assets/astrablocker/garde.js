@@ -44,6 +44,89 @@
     try { const o = location.ancestorOrigins; return !o.length || siteOf(new URL(o[o.length - 1]).hostname) !== mySite; } catch (_) { return true; }
   })();
 
+  // ───────── Quel script a fait ça ? ─────────
+  // L'adresse du script fautif se lit dans la pile d'appels. Les bibliothèques partagées (CDN publics) et les
+  // services intégrés courants ne sont jamais tenus pour responsables.
+  const LIB = new Set(['googleapis.com', 'gstatic.com', 'google.com', 'jsdelivr.net', 'cloudflare.com', 'unpkg.com', 'jquery.com',
+    'bootstrapcdn.com', 'fontawesome.com', 'amazonaws.com', 'githubusercontent.com', 'github.io', 'youtube.com', 'ytimg.com',
+    'facebook.net', 'facebook.com', 'twitter.com', 'twimg.com', 'x.com', 'instagram.com', 'recaptcha.net', 'hcaptcha.com',
+    'stripe.com', 'paypal.com', 'paypalobjects.com', 'vimeo.com', 'dailymotion.com', 'spotify.com', 'disqus.com', 'tiktok.com',
+    'microsoft.com', 'apple.com', 'jsdelivr.com', 'cdnjs.com', 'polyfill.io', 'wp.com', 'wordpress.com', 'shopify.com']);
+  const culprit = () => {
+    const lim = Error.stackTraceLimit;
+    Error.stackTraceLimit = 40;
+    const st = new Error().stack || '';
+    Error.stackTraceLimit = lim;
+    for (const m of st.matchAll(/(https?:\/\/[^\s()]+?):\d+:\d+/g)) {
+      let h;
+      try { h = new URL(m[1]).hostname; } catch (_) { continue; }
+      const s = siteOf(h);
+      if (s && s !== mySite && !LIB.has(s)) return h;
+    }
+    return '';
+  };
+  const learn = (strong) => { const h = culprit(); if (h) tell('appris:' + h + (strong ? ':fort' : '')); };
+
+  // Éléments insérés par un script d'un autre site : on note lequel (attribut lu par le détecteur de pubs).
+  // Sont suivis : cadres, liens vers un nouvel onglet, éléments posés directement sur la page ou fixés à l'écran
+  // (fausses notifications, bulles flottantes) et feuilles de style ajoutées.
+  const TAG = 'data-astra-by';
+  const INSIDE = 'iframe,a[target="_blank"],[style*="fixed"]';
+  const onPage = (p) => !!p && (p === document.body || p === document.documentElement);
+  const worth = (n, parent) => {
+    if (!n || typeof n !== 'object') return false;
+    if (n.nodeType === 1) {
+      const t = n.tagName;
+      if (t === 'IFRAME' || t === 'LINK' || (t === 'A' && n.target === '_blank')) return true;
+      if (t === 'SCRIPT' || t === 'STYLE') return false;
+      if (onPage(parent) || (n.style && n.style.position === 'fixed')) return true;
+      return !!n.querySelector(INSIDE);
+    }
+    return n.nodeType === 11 && (onPage(parent) ? n.children.length > 0 : !!n.querySelector(INSIDE));
+  };
+  const mark = (n, h) => {
+    try {
+      if (n.nodeType === 1) n.setAttribute(TAG, h);
+      else if (n.nodeType === 11) for (const c of n.children) c.setAttribute(TAG, h);
+    } catch (_) { /* rien */ }
+  };
+  const watchInsert = (proto, name, pick, where) => {
+    const real = proto[name];
+    if (typeof real !== 'function') return;
+    proto[name] = native(function () {
+      try {
+        const nodes = pick(arguments);
+        const parent = where ? where(this, arguments) : this;
+        if (nodes.some((n) => worth(n, parent))) { const h = culprit(); if (h) nodes.forEach((n) => mark(n, h)); }
+      } catch (_) { /* jamais bloquant */ }
+      return real.apply(this, arguments);
+    }, name);
+  };
+  const outer = (t) => t.parentNode;
+  watchInsert(Node.prototype, 'appendChild', (a) => [a[0]]);
+  watchInsert(Node.prototype, 'insertBefore', (a) => [a[0]]);
+  watchInsert(Node.prototype, 'replaceChild', (a) => [a[0]]);
+  for (const name of ['append', 'prepend', 'replaceChildren']) watchInsert(Element.prototype, name, (a) => Array.from(a));
+  for (const name of ['after', 'before', 'replaceWith']) watchInsert(Element.prototype, name, (a) => Array.from(a), outer);
+  watchInsert(Element.prototype, 'insertAdjacentElement', (a) => [a[1]], (t, a) => (/^(beforebegin|afterend)$/i.test(a[0]) ? t.parentNode : t));
+  const htmlWorth = (s) => typeof s === 'string' && /<iframe|target\s*=\s*["']?_blank|position\s*:\s*fixed/i.test(s);
+  try {
+    const d = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML');
+    Object.defineProperty(Element.prototype, 'innerHTML', {
+      configurable: true, enumerable: d.enumerable, get: d.get,
+      set: native(function (v) {
+        d.set.call(this, v);
+        try { if (htmlWorth(v)) { const h = culprit(); if (h) mark(this, h); } } catch (_) { /* rien */ }
+      }, 'set innerHTML'),
+    });
+    const ia = Element.prototype.insertAdjacentHTML;
+    Element.prototype.insertAdjacentHTML = native(function (pos, html) {
+      const r = ia.apply(this, arguments);
+      try { if (htmlWorth(html)) { const h = culprit(); if (h) mark(/^(afterbegin|beforeend)$/i.test(pos) || !this.parentElement ? this : this.parentElement, h); } } catch (_) { /* rien */ }
+      return r;
+    }, 'insertAdjacentHTML');
+  } catch (_) { /* rien */ }
+
   // ───────── Le dernier geste réel de l'utilisateur ─────────
   const INTERACTIVE = 'a[href],button,input,select,textarea,label,summary,option,[role="button"],[role="link"],[role="menuitem"],'
     + '[role="tab"],[role="option"],[role="checkbox"],[role="switch"],[onclick],[contenteditable=""],[contenteditable="true"]';
@@ -98,7 +181,13 @@
     return w;
   };
   const realAdd = EventTarget.prototype.addEventListener, realRemove = EventTarget.prototype.removeEventListener;
+  // « unload » interdit par la page (règle Permissions-Policy) : Chrome l'ignorerait de toute façon, mais l'erreur
+  // serait rangée sous AstraBlocker parce que l'appel passe par ici. Même résultat, sans le bruit.
+  const noUnload = (() => {
+    try { const p = document.featurePolicy; return !!p && p.features().includes('unload') && !p.allowsFeature('unload'); } catch (_) { return false; }
+  })();
   EventTarget.prototype.addEventListener = native(function addEventListener(type, fn) {
+    if (noUnload && type === 'unload' && this === window) return undefined;
     if (isGlobal(this) && MOUSE.test(type)) { const a = Array.from(arguments); a[1] = wrap(fn); return realAdd.apply(this, a); }
     return realAdd.apply(this, arguments);
   }, 'addEventListener');
@@ -134,23 +223,25 @@
 
   // ───────── Décision : ouverture autorisée ? ─────────
   let lastTry = -1e9;
+  // Refus : le script fautif est appris (« fort » quand le geste ne laisse aucun doute : clic dans le vide,
+  // sur un calque, ou lien détourné).
   const allowed = (target, anchor) => {
     lastTry = now();
     const dest = webSite(target || 'about:blank');
     const fresh = act && (navigator.userActivation ? navigator.userActivation.isActive : now() - act.t < 5000);
-    if (!fresh) return false; // aucun clic récent
-    if (act.opens >= 1) return false; // un clic, une fenêtre
+    if (!fresh) { learn(false); return false; } // aucun clic récent
+    if (act.opens >= 1) { learn(false); return false; } // un clic, une fenêtre
     let ok;
     if (anchor && act.hit && (act.hit === anchor || act.hit.contains(anchor))) ok = true; // le lien cliqué lui-même
     else if (dest && dest === mySite && !thirdParty) ok = true;
-    else if (act.cover || !act.hit) ok = false; // clic sur un calque ou dans le vide
+    else if (act.cover || !act.hit) { learn(true); ok = false; } // clic sur un calque ou dans le vide
     else {
       const link = act.hit.closest('a[href]');
       const linkSite = link ? webSite(link.href) : '';
-      if (linkSite) ok = linkSite === dest; // un lien qui mène ailleurs que ce qui s'ouvre : détournement
-      else if (thirdParty) ok = false; // bouton dans un cadre de pub
+      if (linkSite) { ok = linkSite === dest; if (!ok) learn(true); } // un lien qui mène ailleurs que ce qui s'ouvre : détournement
+      else if (thirdParty) { learn(false); ok = false; } // bouton dans un cadre de pub
       // Bouton, mais l'ouverture vient d'un écouteur posé sur toute la page : c'est la signature des pop-unders.
-      else if (inGlobal > 0 && dest && !trusted(dest)) ok = false;
+      else if (inGlobal > 0 && dest && !trusted(dest)) { learn(false); ok = false; }
       else ok = true;
     }
     if (ok) act.opens++;

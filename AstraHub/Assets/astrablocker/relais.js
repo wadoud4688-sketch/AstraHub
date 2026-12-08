@@ -17,7 +17,33 @@
     pending = { pub: 0, popup: 0 };
     try { chrome.runtime.sendMessage({ compte: p }).catch(() => {}); } catch (_) { /* extension rechargée */ }
   };
+  // Script ou régie repérés en flagrant délit : transmis une fois au service de fond, qui apprend.
+  // Jamais un domaine qui sert aussi la mise en page du site (feuilles de style d'origine, polices) : c'est le site
+  // lui-même sous un autre nom, le bloquer le casserait.
+  const siteOf = (host) => {
+    const p = String(host || '').toLowerCase().split('.');
+    if (p.length <= 2) return p.join('.');
+    return p.slice(p[p.length - 2].length <= 3 && p[p.length - 1].length <= 2 ? -3 : -2).join('.');
+  };
+  const partner = (host) => {
+    if (window.top !== window) return false;
+    const s = siteOf(host);
+    if (s === siteOf(location.hostname)) return true;
+    const of = (u) => { try { return siteOf(new URL(u, location.href).hostname); } catch (_) { return ''; } };
+    for (const l of document.querySelectorAll('link[rel~="stylesheet"][href]:not([data-astra-by])')) if (of(l.href) === s) return true;
+    for (const e of performance.getEntriesByType('resource')) if (e.initiatorType === 'css' && /\.(woff2?|ttf|otf|eot)(\?|#|$)/i.test(e.name) && of(e.name) === s) return true;
+    return false;
+  };
+  const learned = new Set();
   const add = (k) => {
+    const m = /^appris:([a-z0-9.-]+)(:fort)?$/.exec(k);
+    if (m) {
+      if (learned.has(k)) return;
+      learned.add(k);
+      if (partner(m[1])) return;
+      try { chrome.runtime.sendMessage({ appris: { host: m[1], fort: !!m[2] } }).catch(() => {}); } catch (_) { /* extension rechargée */ }
+      return;
+    }
     if (k === 'notif') k = 'popup';
     if (!(k in pending)) return;
     pending[k]++;
