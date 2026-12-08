@@ -6,6 +6,7 @@
 // - Apprend les régies prises sur le fait par la page (pop-up refusé, cadre ou bloc de pub détecté, élément bloqué
 //   à la main) : leurs requêtes sont bloquées sur ce site, puis partout dès qu'elles sont vues sur deux sites
 //   (ou tout de suite pour un pop-up au clic dans le vide).
+// - Nettoie les liens des paramètres de pistage (règles « liens ») et compte les bandeaux de cookies refusés.
 // Tout reste dans le navigateur : rien n'est envoyé nulle part.
 'use strict';
 
@@ -42,6 +43,7 @@ const scriptsFor = (off) => {
     s({ id: 'relais', matches: ALL, js: ['relais.js'], runAt: 'document_start', allFrames: true, matchOriginAsFallback: true }),
     s({ id: 'chasseur', matches: ALL, js: ['chasseur.js'], runAt: 'document_start', allFrames: true, matchOriginAsFallback: true }),
     s({ id: 'cosmetique', matches: ALL, css: ['cosmetique.css'], runAt: 'document_start', allFrames: true }),
+    s({ id: 'cookies', matches: ALL, js: ['cookies.js'], runAt: 'document_start', allFrames: true }),
   ];
 };
 
@@ -72,6 +74,7 @@ async function apply() {
     rules.push({ id: id++, priority: 1, action: { type: 'block' }, condition: { requestDomains: hosts, initiatorDomains: [s], excludedResourceTypes: ['main_frame'] } });
   }
   learnedEverywhere = new Set(everywhere);
+  pontSoon();
   const cur = await chrome.declarativeNetRequest.getDynamicRules();
   if (JSON.stringify(cur.map(({ id, priority, action, condition }) => ({ id, priority, action, condition }))) !== JSON.stringify(rules)) {
     await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: cur.map((r) => r.id), addRules: rules });
@@ -97,10 +100,11 @@ function learnHosts(hosts, site, fort) {
   });
   if (!hosts.length || !site || !SITE_RX.test(site)) return;
   run(async () => {
-    const { appris = {}, off = [] } = await chrome.storage.local.get(['appris', 'off']);
+    const { appris = {}, off = [], exclus = [] } = await chrome.storage.local.get(['appris', 'off', 'exclus']);
     if (offHere(site, off)) return;
     let changed = false;
     for (const h of hosts) {
+      if (exclus.includes(h)) continue; // retirée à la main : plus jamais apprise
       const v = appris[h] || { s: [], f: 0, t: 0 };
       const was = JSON.stringify(v);
       if (!v.s.includes(site)) v.s = [...v.s, site].slice(-20);
@@ -143,12 +147,13 @@ async function bump(tabId, kind, n = 1) {
   await loaded;
   if (tabId >= 0) {
     const c = perTab.get(tabId) || ZERO();
-    c[kind] += n;
+    c[kind] = (c[kind] || 0) + n;
     perTab.set(tabId, c);
     badge(tabId, c);
   }
-  total[kind] += n;
+  total[kind] = (total[kind] || 0) + n;
   if (!flushTimer) flushTimer = setTimeout(flush, 1000);
+  pontSoon();
 }
 
 chrome.webNavigation.onCommitted.addListener(async (d) => {
@@ -163,14 +168,54 @@ chrome.tabs.onRemoved.addListener((tabId) => { perTab.delete(tabId); born.delete
 // Requêtes bloquées par les règles réseau ; le cadre ou l'image bloqués sont repliés dans la page.
 if (chrome.declarativeNetRequest.onRuleMatchedDebug) {
   chrome.declarativeNetRequest.onRuleMatchedDebug.addListener((i) => {
-    if (i.rule.rulesetId === '_dynamic') return; // coupure par site
     const r = i.request;
+    if (i.rule.rulesetId === '_dynamic' && i.rule.ruleId === 1) return; // coupure par site
+    if (i.rule.rulesetId === 'liens') { bump(-1, 'lien'); return; } // lien nettoyé (compté au total seulement)
     bump(r.tabId, 'pub');
     if (r.tabId < 0 || !['sub_frame', 'image', 'object', 'media'].includes(r.type)) return;
     const frameId = r.type === 'sub_frame' ? r.parentFrameId : r.frameId;
     if (frameId >= 0) chrome.tabs.sendMessage(r.tabId, { masquer: r.url }, { frameId }).catch(() => {});
   });
 }
+
+// ───────── Pont avec AstraHub ─────────
+// Au plus toutes les deux minutes, et seulement si quelque chose a changé, l'extension donne à AstraHub ses compteurs
+// et les régies apprises partout, par la messagerie native du navigateur (le navigateur lance AstraHub un instant,
+// rien ne passe par Internet). AstraHub les affiche dans son hub Sécurité et peut les ajouter à son anti-pub.
+// Sans AstraHub à jour sur ce PC, l'appel échoue sans bruit et l'extension n'insiste pas.
+const PONT = 'com.astrahub.astrablocker';
+const PONT_PAUSE = 120000;
+let pontTimer = 0;
+let pontAbsent = false;
+const brand = () => {
+  const b = ((navigator.userAgentData && navigator.userAgentData.brands) || []).map((x) => x.brand).join(' ');
+  return /Edge/.test(b) ? 'Edge' : /Brave/.test(b) ? 'Brave' : /Google Chrome/.test(b) ? 'Chrome' : 'Chromium';
+};
+async function pont() {
+  pontTimer = 0;
+  if (pontAbsent) return;
+  await loaded;
+  const { appris = {}, off = [] } = await chrome.storage.local.get(['appris', 'off']);
+  const msg = {
+    v: 1, version: chrome.runtime.getManifest().version, navigateur: brand(), total, coupes: off.length,
+    appris: Object.keys(appris).length, partout: Object.entries(appris).filter(([, v]) => isGlobal(v)).map(([h]) => h).slice(0, 3000),
+  };
+  const sig = JSON.stringify(msg);
+  const { pont: last = {} } = await chrome.storage.session.get('pont');
+  if (last.sig === sig) return;
+  try {
+    const r = await chrome.runtime.sendNativeMessage(PONT, msg);
+    if (r && r.ok) await chrome.storage.session.set({ pont: { sig, t: Date.now() } });
+  } catch (_) {
+    pontAbsent = true;
+  }
+}
+const pontSoon = async () => {
+  if (pontTimer || pontAbsent) return;
+  pontTimer = -1;
+  const { pont: last = {} } = await chrome.storage.session.get('pont');
+  pontTimer = setTimeout(pont, Math.max(5000, PONT_PAUSE - (Date.now() - (last.t || 0))));
+};
 
 // ───────── Onglets de pub ouverts par une page ─────────
 let ads = null;
@@ -235,7 +280,7 @@ chrome.webNavigation.onCommitted.addListener((d) => { if (d.frameId === 0 && bor
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
   if (!m || sender.id !== chrome.runtime.id) return;
   if (m.compte && sender.tab) {
-    for (const k of ['pub', 'popup']) {
+    for (const k of ['pub', 'popup', 'cookie']) {
       const n = Math.min(Number(m.compte[k]) || 0, 50);
       if (n > 0) bump(sender.tab.id, k, n);
     }
@@ -275,8 +320,29 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
       const was = off.includes(m.basculer);
       const next = was ? off.filter((d) => d !== m.basculer) : [...off, m.basculer].sort();
       await chrome.storage.local.set({ off: next });
-      await apply();
-      reply({ off: !was });
+      try { await apply(); } finally { reply({ off: !was }); }
+    });
+    return true;
+  }
+  // Liste des régies apprises (celles actives sur ce site d'abord, puis les plus récentes).
+  if (typeof m.liste === 'string') {
+    (async () => {
+      const { appris = {} } = await chrome.storage.local.get('appris');
+      const site = siteOf(m.liste);
+      const list = Object.entries(appris).map(([h, v]) => ({ h, partout: isGlobal(v), ici: v.s.includes(site), n: v.s.length, t: v.t || 0 }));
+      list.sort((a, b) => (b.ici || b.partout) - (a.ici || a.partout) || b.t - a.t);
+      reply(list.slice(0, 500));
+    })();
+    return true;
+  }
+  // Régie retirée à la main : débloquée partout, et plus jamais apprise.
+  if (typeof m.retirer === 'string' && SITE_RX.test(m.retirer) && m.retirer.length < 254) {
+    run(async () => {
+      const { appris = {}, exclus = [] } = await chrome.storage.local.get(['appris', 'exclus']);
+      delete appris[m.retirer];
+      const next = [...exclus.filter((h) => h !== m.retirer), m.retirer].slice(-500);
+      await chrome.storage.local.set({ appris, exclus: next });
+      try { await apply(); } finally { reply({ ok: true }); }
     });
     return true;
   }
@@ -293,8 +359,7 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
       }
       delete caches[site];
       await chrome.storage.local.set({ appris, caches });
-      await apply();
-      reply({ ok: true });
+      try { await apply(); } finally { reply({ ok: true }); }
     });
     return true;
   }

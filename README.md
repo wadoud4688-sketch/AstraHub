@@ -180,6 +180,26 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 2.10 — AstraBlocker et AstraHub se parlent
+- **Liens nettoyés** : les traceurs ajoutés aux adresses (`utm_…`, `fbclid`, `gclid`, `msclkid`…) sont retirés avant
+  l'ouverture de la page. Les autres paramètres de l'adresse ne sont pas touchés.
+- **Bandeaux de cookies refusés** : AstraBlocker clique « Tout refuser » tout seul sur OneTrust, Didomi, Cookiebot,
+  Sourcepoint, Quantcast, Usercentrics, Axeptio, tarteaucitron et d'autres. Il ne clique jamais « Accepter » : un
+  bandeau sans bouton de refus reste affiché.
+- **Liste des régies apprises** (icône AstraBlocker › Voir la liste) : le × débloque une régie partout, et elle ne
+  sera plus jamais apprise.
+- **AstraHub ↔ AstraBlocker** : le hub Sécurité affiche les chiffres de chaque navigateur (pubs, pop-ups, liens,
+  cookies, régies apprises). Ils passent par le navigateur lui-même, rien ne passe par Internet. L'anti-pub gagne
+  une liste « Régies apprises par AstraBlocker », désactivée par défaut car elle bloque pour tout le PC.
+  Fonctionne avec l'extension installée depuis AstraHub (pas avec une copie placée ailleurs).
+- **Priorité réseau du jeu** (Réseau › Optimisations, avec un avertissement) : pendant une partie de jeu PC, une
+  règle Windows marque les paquets du jeu comme prioritaires. Elle est retirée à la fin de la partie, et Windows
+  l'efface de toute façon au redémarrage. L'effet dépend du réseau : réel en Wi-Fi et avec les box qui respectent
+  cette marque, nul ailleurs. Demande les droits administrateur.
+- **Bilan de partie** : temps total passé sur le jeu, et badge « RECORD » quand un résultat bat le meilleur
+  précédent (à partir de la 3e partie mesurée).
+- L'extension garde le même dossier : redémarrez le navigateur après la mise à jour (ou rechargez-la).
+
 ### Version 2.09 — AstraBlocker apprend tout seul
 - **Détecteur de pubs** : AstraBlocker ne compte plus seulement sur des listes. Il reconnaît les pubs des régies
   inconnues, celles qui changent de nom de domaine sans arrêt, à leur forme et à leur comportement :

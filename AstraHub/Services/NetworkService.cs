@@ -482,6 +482,93 @@ public static class NetworkService
     // ───────────── Partage des mises à jour Windows (optimisation de la distribution) ─────────────
     private const string DeliveryKey = @"SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization";
 
+    // ───────────── Priorité réseau du jeu ─────────────
+    // Pendant une partie (jeux PC seulement), une règle de qualité de service de Windows marque les paquets du jeu
+    // « temps réel » (DSCP 46, comme la voix sur IP). Les règles vont dans le magasin actif de Windows : rien n'est
+    // écrit sur le disque, elles sont retirées à la fin de la partie, et Windows les efface de toute façon au redémarrage.
+    private const string QosPrefix = "AstraHub-Jeu";
+    private static string[]? _qos;
+    private static Timer? _qosTimer;
+    private static int _qosBusy;
+
+    /// <summary>Jeux marqués en ce moment (noms d'exécutables).</summary>
+    public static IReadOnlyList<string> PrioritizedGames => _qos ?? Array.Empty<string>();
+
+    public static string GamePriority(bool on)
+    {
+        if (!Admin.IsElevated) return "✗ Droits administrateur nécessaires.";
+        App.Settings.NetGamePriority = on;
+        App.SaveSettings();
+        if (on) { StartGamePriority(); return "✓ Priorité réseau active : le jeu en cours, puis chaque partie, passera devant le reste."; }
+        StopGamePriority();
+        return "✓ Priorité réseau coupée : plus aucun paquet marqué.";
+    }
+
+    /// <summary>Au démarrage d'AstraHub (si l'option est cochée) : suit les parties toutes les 5 secondes.</summary>
+    public static void StartGamePriority()
+    {
+        if (!App.Settings.NetGamePriority || !Admin.IsElevated) return;
+        _qosTimer ??= new Timer(_ => QosTick(), null, 1000, 5000);
+    }
+
+    /// <summary>Option coupée ou AstraHub fermé : règles retirées tout de suite.</summary>
+    public static void StopGamePriority()
+    {
+        var t = Interlocked.Exchange(ref _qosTimer, null);
+        if (t == null && _qos == null) return;
+        t?.Dispose();
+        while (Interlocked.Exchange(ref _qosBusy, 1) == 1) Thread.Sleep(50);
+        try { SetQos(Array.Empty<string>(), force: true); } finally { _qosBusy = 0; }
+        _qos = null;
+    }
+
+    private static void QosTick()
+    {
+        if (Interlocked.Exchange(ref _qosBusy, 1) == 1) return;
+        try
+        {
+            if (_qosTimer == null) return;
+            // Parties en cours (journal), et jeux lancés depuis AstraHub : jeux PC seulement, jamais l'émulation.
+            var pids = App.Play.Running().Where(r => r.Key.StartsWith("pc:", StringComparison.Ordinal)).SelectMany(r => r.Pids)
+                .Concat(App.Launcher.RunningPids.Where(kv => !kv.Value.StartsWith("emu_", StringComparison.Ordinal)).Select(kv => kv.Key));
+            var exes = pids.Distinct().Select(ExeName).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).Take(8).ToArray();
+            SetQos(exes, force: false);
+        }
+        catch (Exception e) { Log.Error("Priorité réseau du jeu", e); }
+        finally { _qosBusy = 0; }
+    }
+
+    private static string? ExeName(int pid)
+    {
+        try { using var p = Process.GetProcessById(pid); return p.SessionId == 0 ? null : p.ProcessName + ".exe"; }
+        catch { return null; }
+    }
+
+    /// <summary>Script PowerShell qui remplace les règles d'AstraHub par une règle par jeu (vide : les retire).</summary>
+    public static string QosScript(IReadOnlyList<string> exes)
+    {
+        var sb = new StringBuilder($"Get-NetQosPolicy -PolicyStore ActiveStore -ErrorAction SilentlyContinue | Where-Object {{ $_.Name -like '{QosPrefix}*' }} | ForEach-Object {{ Remove-NetQosPolicy -Name $_.Name -PolicyStore ActiveStore -Confirm:$false -ErrorAction SilentlyContinue }}; ");
+        for (int i = 0; i < exes.Count; i++)
+            sb.Append($"New-NetQosPolicy -Name '{QosPrefix}-{i + 1}' -AppPathNameMatchCondition {Quote(exes[i])} -DSCPAction 46 -NetworkProfile All -PolicyStore ActiveStore -ErrorAction Stop | Out-Null; ");
+        return sb.ToString();
+    }
+
+    private static void SetQos(string[] exes, bool force)
+    {
+        if (!force && _qos != null && exes.SequenceEqual(_qos, StringComparer.OrdinalIgnoreCase)) return;
+        var (code, output) = Ps(QosScript(exes));
+        _qos = exes;   // même en cas d'échec : pas de nouvel essai toutes les 5 secondes
+        if (code != 0) { Log.Info("Priorité réseau du jeu refusée par Windows : " + output.Trim()); return; }
+        Log.Info(exes.Length > 0 ? $"Priorité réseau : {string.Join(", ", exes)} marqué(s) prioritaire(s) (DSCP 46)." : "Priorité réseau : règles retirées.");
+    }
+
+    /// <summary>Règles d'AstraHub réellement actives dans Windows (lecture).</summary>
+    public static List<string> ActiveQos()
+    {
+        var (code, output) = Ps($"Get-NetQosPolicy -PolicyStore ActiveStore -ErrorAction SilentlyContinue | Where-Object {{ $_.Name -like '{QosPrefix}*' }} | ForEach-Object {{ $_.AppPathName }}");
+        return code != 0 ? new() : output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+    }
+
     public static bool DeliveryOff()
     {
         using var k = Registry.LocalMachine.OpenSubKey(DeliveryKey);

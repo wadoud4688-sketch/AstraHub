@@ -23,8 +23,10 @@ public static class PerfReportCard
     private static Brush Res(string key) => (Brush)Application.Current.FindResource(key);
 
     /// <summary>Partie précédente mesurée du même jeu (pour l'écart), ou null.</summary>
-    public static PerfReport? Previous(PlaySession s) =>
-        App.Play.Sessions.Where(x => x.Key == s.Key && !ReferenceEquals(x, s) && x.Start < s.Start && x.Perf is { Minutes: >= 2 }).LastOrDefault()?.Perf;
+    public static PerfReport? Previous(PlaySession s) => Previous(s, App.Play.Sessions);
+
+    private static PerfReport? Previous(PlaySession s, IReadOnlyList<PlaySession> sessions) =>
+        sessions.Where(x => x.Key == s.Key && !ReferenceEquals(x, s) && x.Start < s.Start && x.Perf is { Minutes: >= 2 }).LastOrDefault()?.Perf;
 
     /// <summary>Résumé d'une ligne : « 142 FPS · 1 % low 98 · 12,4 ms · CPU 71° · GPU 78° ».</summary>
     public static string Summary(PerfReport p)
@@ -36,40 +38,60 @@ public static class PerfReportCard
         return string.Join(" · ", parts);
     }
 
-    private static void Show(PlaySession s)
+    /// <summary>Temps passé : « 45 min », « 3 h », « 12 h 30 ».</summary>
+    public static string Duration(double minutes)
+    {
+        int m = (int)Math.Round(minutes);
+        if (m < 60) return $"{m} min";
+        return m % 60 == 0 ? $"{m / 60} h" : $"{m / 60} h {m % 60:00}";
+    }
+
+    /// <summary>Contenu de la carte (séparé de la fenêtre pour pouvoir le vérifier hors écran).</summary>
+    public static Border Build(PlaySession s, IReadOnlyList<PlaySession> sessions)
     {
         var p = s.Perf!;
-        var prev = Previous(s);
+        var prev = Previous(s, sessions);
+        // Records : seulement à partir de la 3e partie mesurée de ce jeu, sinon « record » ne voudrait rien dire.
+        var history = sessions.Where(x => x.Key == s.Key && !ReferenceEquals(x, s) && x.Start < s.Start && x.Perf is { Minutes: >= 2 }).Select(x => x.Perf!).ToList();
+        bool Record(Func<PerfReport, double> f) => history.Count >= 2 && f(p) > 0 && f(p) > history.Max(f) * 1.005;
         var grid = new UniformGrid4();
-        grid.Add("FPS moyens", $"{p.Fps:0}", prev == null ? null : Delta(p.Fps, prev.Fps, higherBetter: true));
-        grid.Add("1 % low", $"{p.Low1:0}", prev == null ? null : Delta(p.Low1, prev.Low1, higherBetter: true));
-        grid.Add("Latence", p.LatencyMs > 0 ? $"{p.LatencyMs:0.0} ms" : "—", prev == null || p.LatencyMs <= 0 || prev.LatencyMs <= 0 ? null : Delta(p.LatencyMs, prev.LatencyMs, higherBetter: false));
+        grid.Add("FPS moyens", $"{p.Fps:0}", prev == null ? null : Delta(p.Fps, prev.Fps, higherBetter: true), record: Record(x => x.Fps));
+        grid.Add("1 % low", $"{p.Low1:0}", prev == null ? null : Delta(p.Low1, prev.Low1, higherBetter: true), record: Record(x => x.Low1));
+        grid.Add("Latence", p.LatencyMs > 0 ? $"{p.LatencyMs:0.0} ms" : "—", prev == null || p.LatencyMs <= 0 || prev.LatencyMs <= 0 ? null : Delta(p.LatencyMs, prev.LatencyMs, higherBetter: false),
+            record: p.LatencyMs > 0 && history.Count(h => h.LatencyMs > 0) >= 2 && p.LatencyMs < history.Where(h => h.LatencyMs > 0).Min(h => h.LatencyMs) * 0.995);
         grid.Add("Températures max", $"{(p.CpuTempMax is double c ? $"{c:0}°" : "—")} / {(p.GpuTempMax is double g ? $"{g:0}°" : "—")}", null, "CPU / GPU");
 
         var tags = new List<string>();
         if (p.Boost) tags.Add("Super Boost");
         if (p.Latency) tags.Add("mode Latency");
-        string sub = $"{s.Minutes:0} min de jeu" + (tags.Count > 0 ? " · " + string.Join(" + ", tags) : "") + (p.Display.Length > 0 ? " · " + p.Display.ToLowerInvariant() : "");
+        // Temps total sur ce jeu (journal), partie comprise.
+        double total = sessions.Where(x => x.Key == s.Key && !ReferenceEquals(x, s)).Sum(x => x.Minutes) + s.Minutes;
+        string sub = $"{Duration(s.Minutes)} de jeu" + (total >= s.Minutes + 1 ? $" · {Duration(total)} au total" : "")
+            + (tags.Count > 0 ? " · " + string.Join(" + ", tags) : "") + (p.Display.Length > 0 ? " · " + p.Display.ToLowerInvariant() : "");
 
         var stack = new StackPanel();
         stack.Children.Add(new TextBlock { Text = "RAPPORT DE PARTIE", FontSize = 10, FontWeight = FontWeights.Bold, Foreground = Res("Accent2") });
         stack.Children.Add(new TextBlock { Text = s.Name, FontSize = 17, FontWeight = FontWeights.SemiBold, Foreground = Res("Text"), TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 2, 0, 0) });
-        stack.Children.Add(new TextBlock { Text = sub, FontSize = 11.5, Foreground = Res("TextDim"), Margin = new Thickness(0, 1, 0, 12) });
+        stack.Children.Add(new TextBlock { Text = sub, FontSize = 11.5, Foreground = Res("TextDim"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 1, 0, 12) });
         stack.Children.Add(grid.Panel);
+        return new Border
+        {
+            Width = 380, Margin = new Thickness(20), Padding = new Thickness(20, 16, 20, 18), CornerRadius = new CornerRadius(16),
+            Background = Res("Card"), BorderBrush = Res("Stroke"), BorderThickness = new Thickness(1),
+            Effect = new DropShadowEffect { BlurRadius = 28, ShadowDepth = 5, Opacity = 0.5, Color = Colors.Black },
+            Child = stack,
+        };
+    }
 
+    private static void Show(PlaySession s)
+    {
         var win = new Window
         {
             WindowStyle = WindowStyle.None, AllowsTransparency = true, Background = Brushes.Transparent, Topmost = true,
             ShowInTaskbar = false, ShowActivated = false, ResizeMode = ResizeMode.NoResize, SizeToContent = SizeToContent.WidthAndHeight,
             FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI"), UseLayoutRounding = true, Opacity = 0, Cursor = System.Windows.Input.Cursors.Hand,
             ToolTip = "Cliquer pour ouvrir le Journal",
-            Content = new Border
-            {
-                Width = 380, Margin = new Thickness(20), Padding = new Thickness(20, 16, 20, 18), CornerRadius = new CornerRadius(16),
-                Background = Res("Card"), BorderBrush = Res("Stroke"), BorderThickness = new Thickness(1),
-                Effect = new DropShadowEffect { BlurRadius = 28, ShadowDepth = 5, Opacity = 0.5, Color = Colors.Black },
-                Child = stack,
-            },
+            Content = Build(s, App.Play.Sessions),
         };
         win.Loaded += (_, _) =>
         {
@@ -102,13 +124,20 @@ public static class PerfReportCard
     {
         public readonly System.Windows.Controls.Primitives.UniformGrid Panel = new() { Columns = 4 };
 
-        public void Add(string label, string value, (string Text, bool Good)? delta, string? hint = null)
+        public void Add(string label, string value, (string Text, bool Good)? delta, string? hint = null, bool record = false)
         {
             var cell = new StackPanel { Margin = new Thickness(0, 0, 8, 0) };
             cell.Children.Add(new TextBlock { Text = value, FontSize = 19, FontWeight = FontWeights.Bold, Foreground = Res("AccentGradient") });
             cell.Children.Add(new TextBlock { Text = hint ?? label, FontSize = 10.5, Foreground = Res("TextDim"), TextWrapping = TextWrapping.Wrap });
             if (delta is { } d)
                 cell.Children.Add(new TextBlock { Text = d.Text + " vs dernière", FontSize = 10, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Foreground = Res(d.Text == "=" ? "TextDim" : d.Good ? "Good" : "Bad"), Margin = new Thickness(0, 2, 0, 0) });
+            if (record)
+                cell.Children.Add(new Border
+                {
+                    CornerRadius = new CornerRadius(6), Padding = new Thickness(6, 1, 6, 2), Margin = new Thickness(0, 4, 0, 0), HorizontalAlignment = HorizontalAlignment.Left,
+                    Background = Res("AccentWash"), ToolTip = "Meilleur résultat de toutes vos parties mesurées sur ce jeu",
+                    Child = new TextBlock { Text = "RECORD", FontSize = 9.5, FontWeight = FontWeights.Bold, Foreground = Res("Accent") },
+                });
             Panel.Children.Add(cell);
         }
     }

@@ -12,13 +12,15 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>AstraHub</AssemblyName>
     <RootNamespace>AstraHub</RootNamespace>
-    <Version>2.0.9</Version>
-    <InformationalVersion>2.09</InformationalVersion>
+    <Version>2.1.0</Version>
+    <InformationalVersion>2.10</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Product>AstraHub</Product>
     <Description>Centre de jeu : bibliothèque, mods, boost, RAM et sécurité</Description>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Point d'entrée maison : le mode « hôte » du pont AstraBlocker répond sans démarrer l'interface. -->
+    <StartupObject>AstraHub.Program</StartupObject>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <SatelliteResourceLanguages>fr</SatelliteResourceLanguages>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>

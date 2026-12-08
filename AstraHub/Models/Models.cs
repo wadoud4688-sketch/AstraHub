@@ -420,6 +420,8 @@ public class AppSettings
     public UpdateOptions Updates { get; set; } = new();
     /// <summary>Journal de jeu : parties notées sur ce PC.</summary>
     public bool Journal { get; set; } = true;
+    /// <summary>Priorité réseau du jeu : paquets des jeux PC en cours marqués prioritaires (DSCP 46). Désactivée par défaut.</summary>
+    public bool NetGamePriority { get; set; }
     public LatencyOptions Latency { get; set; } = new();
     public bool FirstRunDone { get; set; }
     public string SteamPath { get; set; } = "";

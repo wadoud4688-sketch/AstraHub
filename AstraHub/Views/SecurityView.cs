@@ -43,6 +43,7 @@ public sealed class SecurityView : UserControl
     private readonly WrapPanel _ytBrowsers = new() { Margin = new Thickness(0, 8, 0, 0) };
     private readonly Border _ytTile;
     private bool _ytActive;
+    private readonly StackPanel _ytBridge = new() { Margin = new Thickness(0, 0, 0, 8) };
 
     public SecurityView()
     {
@@ -116,6 +117,7 @@ public sealed class SecurityView : UserControl
         var ytSteps = new StackPanel { Children =
         {
             ytIntro,
+            _ytBridge,
             new System.Windows.Controls.Primitives.UniformGrid { Columns = 2, Margin = new Thickness(0, 4, 0, 6), Children =
             {
                 Feature("\uE714", "Pubs YouTube et Shorts", "Vidéos sans pub, Shorts sponsorisés sautés"),
@@ -124,6 +126,8 @@ public sealed class SecurityView : UserControl
                 Feature("\uE7ED", "Notifications refusées", "Sauf si vous cliquez pour les demander"),
                 Feature("\uE9D9", "Détecteur qui apprend", "Reconnaît les pubs inconnues et bloque leur régie"),
                 Feature("\uE7A8", "Bloquer un élément", "Un clic sur ce qui reste, bloqué pour de bon"),
+                Feature("\uE71B", "Liens nettoyés", "Les traceurs (utm, fbclid, gclid…) retirés des adresses"),
+                Feature("\uE72E", "Cookies refusés", "« Tout refuser » cliqué pour vous sur les bandeaux courants"),
             } },
             Step(1, "Préparer l'extension", _ytStep1, new WrapPanel { Margin = new Thickness(0, 8, 0, 0), Children = { _ytPrepare, _ytFolder } }),
             Step(2, "Ouvrir la page des extensions", Dim("Puis activez « Mode développeur » en haut à droite de la page.", 11.5).Tweak(t => t.Margin = new Thickness(0, 2, 0, 0)), _ytBrowsers),
@@ -137,10 +141,14 @@ public sealed class SecurityView : UserControl
                 + "Pop-ups : fenêtres ouvertes sans vrai clic ou par un calque invisible, liens détournés, pop-unders, onglets de régies, redirection de l'onglet juste après un pop-up, "
                 + "fenêtres « désactivez votre bloqueur » et demandes de notifications sans clic. "
                 + "Détecteur : les pubs des régies inconnues sont reconnues à leur forme (formats de bannière, vignettes sponsorisées qui passent par un traceur, fausses notifications flottantes) et à leur comportement (pop-up forcé) ; "
-                + "la régie prise sur le fait est apprise et ne se charge plus sur ce site, puis partout dès qu'elle est vue sur deux sites. Ce qui reste se retire d'un clic avec « Bloquer un élément » dans l'icône AstraBlocker.", 0),
+                + "la régie prise sur le fait est apprise et ne se charge plus sur ce site, puis partout dès qu'elle est vue sur deux sites. Ce qui reste se retire d'un clic avec « Bloquer un élément » dans l'icône AstraBlocker. "
+                + "Liens : les paramètres de pistage des campagnes, des clics de pub et des réseaux sociaux sont retirés de l'adresse avant l'ouverture de la page. "
+                + "Cookies : sur les bandeaux des gestionnaires courants (OneTrust, Didomi, Cookiebot, Sourcepoint, Quantcast, Usercentrics, Axeptio, tarteaucitron…), « Tout refuser » est cliqué pour vous ; jamais « Accepter ». "
+                + "Les chiffres de l'extension arrivent dans ce hub par le navigateur lui-même, sans passer par Internet.", 0),
             Limit("Limites", "Warn", "Aucun bloqueur n'arrête toutes les pubs : les sites changent leur code, et une pub peut revenir jusqu'à la prochaine version d'AstraHub. "
                 + "Si un site ne marche plus, coupez AstraBlocker sur ce site depuis son icône dans le navigateur, ou effacez ce qu'il y a appris (« Oublier ce qu'AstraBlocker a appris sur ce site »). "
                 + "Une pub d'une régie inconnue peut s'afficher une fois avant d'être apprise. Un lien sponsorisé ouvert dans un nouvel onglet est refermé. "
+                + "Un bandeau de cookies sans bouton de refus sur son premier écran reste affiché : à vous de choisir. "
                 + "Vos listes et les mises à jour sont prises en compte au prochain démarrage du navigateur. Sur YouTube, sauter loin dans les premières secondes d'une vidéo peut charger un court instant. "
                 + "Firefox n'est pas pris en charge : il n'accepte que les extensions signées.", 0).Tweak(s => s.Margin = new Thickness(0, 12, 0, 0)),
         } };
@@ -363,7 +371,9 @@ public sealed class SecurityView : UserControl
             toggle.Click += async (_, _) => { list.Enabled = toggle.IsChecked == true; await ListsChangedAsync(); };
             var edit = new Button { Style = Res<Style>("IconButton"), Content = "\uE70F", FontSize = 12, Width = 28, Height = 28, ToolTip = "Modifier la liste", Margin = new Thickness(4, 0, 0, 0) };
             edit.Click += async (_, _) => await EditListAsync(list);
-            var right = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Children = { edit } };
+            var right = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            bool learned = list.File == BlockerBridge.LearnedListFile;
+            if (!learned) right.Children.Add(edit);
             if (!list.BuiltIn)
             {
                 var delete = new Button { Style = Res<Style>("IconButton"), Content = "\uE74D", FontSize = 12, Width = 28, Height = 28, ToolTip = "Supprimer la liste", Margin = new Thickness(4, 0, 0, 0) };
@@ -372,10 +382,11 @@ public sealed class SecurityView : UserControl
                 right.Children.Add(delete);
             }
             right.Children.Add(toggle);
-            var tile = Tile(list.SourceUrl.Length > 0 ? "\uE71B" : list.File == "custom.txt" ? "\uE70F" : "\uE8FD", list.Enabled);
+            var tile = Tile(learned ? "\uE9D9" : list.SourceUrl.Length > 0 ? "\uE71B" : list.File == "custom.txt" ? "\uE70F" : "\uE8FD", list.Enabled);
             DockPanel.SetDock(tile, Dock.Left);
             DockPanel.SetDock(right, Dock.Right);
-            string sub = (list.Count == 0 ? "vide · un domaine par ligne" : list.CountText) + (list.BuiltIn ? " · intégrée" : list.SourceUrl.Length > 0 ? " · " + list.SourceUrl : "");
+            string sub = learned ? $"{list.CountText} · tenue à jour par AstraBlocker (régies vues sur plusieurs sites)"
+                : (list.Count == 0 ? "vide · un domaine par ligne" : list.CountText) + (list.BuiltIn ? " · intégrée" : list.SourceUrl.Length > 0 ? " · " + list.SourceUrl : "");
             var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children =
             {
                 new TextBlock { Text = list.Name, FontSize = 13, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis },
@@ -539,6 +550,60 @@ public sealed class SecurityView : UserControl
         _ytPillBox.SetResourceReference(Border.BackgroundProperty, key == "Good" ? "Raise2" : key == "Warn" ? "WarnWash" : key == "Accent" ? "AccentWash" : "Raise2");
         Paint(_ytTile, _ytActive);
         RefreshHero();
+        await RefreshBridgeAsync(prepared);
+    }
+
+    /// <summary>
+    /// Chiffres envoyés par l'extension (pont avec le navigateur), et liste « Régies apprises par AstraBlocker » de
+    /// l'anti-pub tenue à jour (réappliquée si elle est cochée et que l'anti-pub est actif).
+    /// </summary>
+    private async Task RefreshBridgeAsync(bool prepared)
+    {
+        var snap = await Task.Run(() => { BlockerBridge.RegisterIfPrepared(); return BlockerBridge.Load(); });
+        try
+        {
+            if (BlockerBridge.SyncLearnedList(Sec, App.AdBlock, out var learned))
+            {
+                App.SaveSettings();
+                RefreshLists();
+                RefreshHero();
+                if (learned!.Enabled && App.AdBlock.IsActive && Admin.IsElevated) await ApplyAdBlockAsync(true, quiet: true);
+            }
+        }
+        catch (Exception ex) { Log.Error("Pont AstraBlocker", ex); }
+
+        _ytBridge.Children.Clear();
+        _ytBridge.Visibility = prepared ? Visibility.Visible : Visibility.Collapsed;
+        if (!prepared) return;
+        if (snap.Navigateurs.Count == 0)
+        {
+            _ytBridge.Children.Add(Dim("Les chiffres de l'extension s'afficheront ici dès qu'elle aura bloqué quelque chose, une fois le navigateur redémarré après cette mise à jour.", 11.2));
+            return;
+        }
+        foreach (var (name, r) in snap.Navigateurs.OrderByDescending(kv => kv.Value.At))
+        {
+            var grid = new System.Windows.Controls.Primitives.UniformGrid { Columns = 5 };
+            foreach (var (value, label) in new[] { (r.Pub, "bloqués"), (r.Popup, "pop-ups stoppés"), (r.Lien, "liens nettoyés"), (r.Cookie, "cookies refusés"), ((long)r.Appris, r.Partout.Count > 0 ? $"régies apprises · {r.Partout.Count} partout" : "régies apprises") })
+            {
+                var v = new TextBlock { Text = $"{value:N0}", FontSize = 17, FontWeight = FontWeights.SemiBold };
+                v.SetResourceReference(TextBlock.ForegroundProperty, "Text");
+                var cell = new Border { CornerRadius = new CornerRadius(10), Padding = new Thickness(10, 6, 8, 7), Margin = new Thickness(0, 0, 6, 0),
+                    Child = new StackPanel { Children = { v, Dim(label, 10.5) } } };
+                cell.SetResourceReference(Border.BackgroundProperty, "Raise2");
+                grid.Children.Add(cell);
+            }
+            _ytBridge.Children.Add(Dim($"{name} · depuis l'installation · {Ago(r.At)}".ToUpperInvariant(), 10.2).Tweak(t => { t.FontWeight = FontWeights.Bold; t.Margin = new Thickness(0, 4, 0, 4); }));
+            _ytBridge.Children.Add(grid);
+        }
+    }
+
+    private static string Ago(DateTime utc)
+    {
+        var d = DateTime.UtcNow - utc;
+        if (d.TotalMinutes < 1) return "à l'instant";
+        if (d.TotalMinutes < 60) return $"il y a {(int)d.TotalMinutes} min";
+        if (d.TotalHours < 24) return $"il y a {(int)d.TotalHours} h";
+        return utc.ToLocalTime().ToString("'le' dd/MM 'à' HH:mm");
     }
 
     private void PrepareYouTube()

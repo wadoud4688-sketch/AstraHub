@@ -8,14 +8,14 @@
 [Setup]
 AppId={{6F0B7C1E-5B7A-4E0E-9B1B-A57A4B0C2D11}
 AppName=AstraHub
-AppVersion=2.09
+AppVersion=2.10
 AppPublisher=AstraHub
 DefaultDirName={autopf}\AstraHub
 DefaultGroupName=AstraHub
 DisableProgramGroupPage=yes
 OutputDir=Output
 OutputBaseFilename=AstraHub-Setup-{#SetupSetting("AppVersion")}
-VersionInfoVersion=2.0.9
+VersionInfoVersion=2.1.0
 UninstallDisplayName=AstraHub
 SetupIconFile=..\AstraHub\Assets\app.ico
 UninstallDisplayIcon={app}\AstraHub.exe
@@ -40,6 +40,12 @@ Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 [Icons]
 Name: "{group}\AstraHub"; Filename: "{app}\AstraHub.exe"
 Name: "{autodesktop}\AstraHub"; Filename: "{app}\AstraHub.exe"; Tasks: desktopicon
+
+[Registry]
+; Pont AstraBlocker : AstraHub le déclare lui-même aux navigateurs (registre de l'utilisateur) ; retiré à la désinstallation.
+Root: HKCU; Subkey: "Software\Google\Chrome\NativeMessagingHosts\com.astrahub.astrablocker"; Flags: uninsdeletekey dontcreatekey
+Root: HKCU; Subkey: "Software\Microsoft\Edge\NativeMessagingHosts\com.astrahub.astrablocker"; Flags: uninsdeletekey dontcreatekey
+Root: HKCU; Subkey: "Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\com.astrahub.astrablocker"; Flags: uninsdeletekey dontcreatekey
 
 [Run]
 Filename: "{app}\AstraHub.exe"; Description: "{cm:LaunchProgram,AstraHub}"; Flags: nowait postinstall skipifsilent shellexec

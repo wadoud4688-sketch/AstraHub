@@ -15,14 +15,62 @@ const fmt = (n) => Number(n || 0).toLocaleString('fr-FR');
     $('pub').textContent = fmt(s.pub);
     $('popup').textContent = fmt(s.popup);
     $('total').textContent = fmt((s.total.pub || 0) + (s.total.popup || 0));
+    $('liens').textContent = fmt(s.total.lien);
+    $('cookies').textContent = fmt(s.total.cookie);
+    $('show').hidden = !(s.appris > 0);
     $('on').checked = !s.off;
     $('label').textContent = s.off ? 'Coupé sur ce site' : 'Actif sur ce site';
     $('appris').textContent = fmt(s.appris);
     $('ici').textContent = fmt(s.ici);
-    $('forget').hidden = !(s.ici > 0 || s.caches > 0);
+    $('forget').hidden = !site || !(s.ici > 0 || s.caches > 0);
   };
   const state = (await chrome.runtime.sendMessage({ etat: tab.id, site }).catch(() => null)) || { pub: 0, popup: 0, total: { pub: 0, popup: 0 }, off: false, appris: 0, ici: 0, caches: 0 };
   show(state);
+
+  // Liste des régies apprises : chacune peut être retirée (débloquée partout, plus jamais apprise).
+  const fill = async () => {
+    const list = (await chrome.runtime.sendMessage({ liste: site }).catch(() => null)) || [];
+    const ul = $('list');
+    ul.textContent = '';
+    if (!list.length) {
+      const li = document.createElement('li');
+      li.className = 'empty';
+      li.textContent = 'Aucune régie apprise.';
+      ul.append(li);
+      return;
+    }
+    for (const e of list) {
+      const li = document.createElement('li');
+      const h = document.createElement('span');
+      h.className = 'h';
+      h.textContent = e.h;
+      h.title = e.h;
+      const tag = document.createElement('span');
+      tag.className = 'tag' + (e.ici ? ' here' : '');
+      tag.textContent = e.partout ? 'partout' : e.ici ? 'ce site' : e.n > 1 ? `${e.n} sites` : '1 site';
+      const x = document.createElement('button');
+      x.className = 'x';
+      x.textContent = '×';
+      x.title = 'Retirer : débloquée partout, et plus jamais apprise';
+      x.setAttribute('aria-label', 'Retirer ' + e.h);
+      x.addEventListener('click', async () => {
+        x.disabled = true;
+        await chrome.runtime.sendMessage({ retirer: e.h }).catch(() => null);
+        li.remove();
+        $('note').textContent = `${e.h} retirée. Rechargez la page pour la voir sans blocage.`;
+        const s = await chrome.runtime.sendMessage({ etat: tab.id, site }).catch(() => null);
+        if (s) { show(s); $('show').hidden = false; }
+      });
+      li.append(h, tag, x);
+      ul.append(li);
+    }
+  };
+  $('show').addEventListener('click', async () => {
+    const open = $('list').hidden;
+    if (open) await fill();
+    $('list').hidden = !open;
+    $('show').textContent = open ? 'Masquer' : 'Voir la liste';
+  });
 
   if (!site) {
     $('row').classList.add('disabled');

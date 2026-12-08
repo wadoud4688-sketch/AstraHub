@@ -390,6 +390,8 @@ public sealed class NetworkView : UserControl
         if (_link == null) return;
         var link = _link;
         var (power, wifiPower, tcp, delivery, state) = await Task.Run(() => (NetworkService.PowerSettings(link), NetworkService.WifiPowerAc(), NetworkService.TcpTuning(), NetworkService.DeliveryOff(), NetworkService.Load()));
+        // Ce que Windows a réellement en place (et pas seulement ce qu'AstraHub a demandé).
+        var marked = App.Settings.NetGamePriority && Admin.IsElevated ? await Task.Run(NetworkService.ActiveQos) : new List<string>();
         _tweaks.Children.Clear();
         Tweak("\uE945", "Économies d'énergie de la carte réseau",
             power.Count > 0 ? "Encore actives : " + string.Join(", ", power.Select(p => p.Label)) + ". Elles mettent la carte en veille ou baissent sa vitesse entre deux paquets. La connexion se coupe 3 secondes le temps de redémarrer la carte."
@@ -407,9 +409,19 @@ public sealed class NetworkView : UserControl
         Tweak("\uE753", "Partage des mises à jour Windows avec d'autres PC",
             delivery && !state.DeliveryChanged ? "Déjà coupé." : "Windows envoie des morceaux de mises à jour à d'autres PC par Internet, sur votre connexion. Couper : il ne télécharge plus que depuis Microsoft.",
             state.DeliveryChanged, !delivery || state.DeliveryChanged, on => NetworkService.DeliveryP2P(on));
+        Tweak("\uE7FC", "Priorité réseau du jeu",
+            (App.Settings.NetGamePriority ? (marked.Count > 0 ? $"Règle active dans Windows pour : {string.Join(", ", marked)}. "
+                : NetworkService.PrioritizedGames.Count > 0 ? "Windows n'a pas accepté la règle pour le jeu en cours (détail dans le journal d'AstraHub). "
+                : "Active : le prochain jeu PC lancé passera devant. ") : "")
+            + "Pendant une partie (jeux PC seulement), Windows marque les paquets du jeu « temps réel » (DSCP 46). En Wi-Fi, la carte les envoie avant le reste ; "
+            + "une box ou un routeur qui respecte cette marque les fait aussi passer en premier. Sans effet sur ceux qui l'ignorent. Retiré à la fin de la partie.",
+            App.Settings.NetGamePriority, true, on => NetworkService.GamePriority(on),
+            warn: "Pendant chaque partie de jeu PC, AstraHub crée une règle de qualité de service de Windows qui marque les paquets du jeu comme prioritaires (DSCP 46, « temps réel »).\n\n"
+                + "La règle est retirée à la fin de la partie, à la fermeture d'AstraHub, et Windows l'efface de toute façon au redémarrage : rien n'est gardé.\n\n"
+                + "L'effet dépend du réseau : réel en Wi-Fi et sur les box ou routeurs qui respectent cette marque, nul sur ceux qui l'ignorent. Sur un réseau d'entreprise ou d'école, ces paquets peuvent être traités à part.");
     }
 
-    private void Tweak(string glyph, string title, string text, bool on, bool enabled, Func<bool, string> apply, bool restarts = false)
+    private void Tweak(string glyph, string title, string text, bool on, bool enabled, Func<bool, string> apply, bool restarts = false, string? warn = null)
     {
         var toggle = new CheckBox { Style = Res<Style>("Switch"), IsChecked = on, IsEnabled = enabled && Admin.IsElevated, VerticalAlignment = VerticalAlignment.Center, LayoutTransform = new ScaleTransform(0.85, 0.85), Margin = new Thickness(10, 0, 0, 0) };
         System.Windows.Automation.AutomationProperties.SetName(toggle, title);
@@ -417,6 +429,7 @@ public sealed class NetworkView : UserControl
         {
             bool want = toggle.IsChecked == true;
             if (restarts && UpdateService.Playing) { App.Toast("Une partie est en cours : la carte réseau ne sera pas redémarrée maintenant.", true); toggle.IsChecked = !want; return; }
+            if (want && warn != null && !Dialogs.Confirm(title + " ?", warn, "Activer")) { toggle.IsChecked = false; return; }
             toggle.IsEnabled = false;
             string result = await Task.Run(() => apply(want));
             App.Toast(result.TrimStart('✓', '✗', '•', ' '), result.StartsWith("✗"));

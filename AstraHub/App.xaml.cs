@@ -29,7 +29,7 @@ public partial class App : Application
     /// <summary>Mesures en jeu : images, processeur, carte graphique.</summary>
     public static GameStats Perf { get; } = new();
     public static bool RecoveredBoost { get; private set; }
-    public const string VersionLabel = "2.09";
+    public const string VersionLabel = "2.10";
     /// <summary>Sous le logo de la barre latérale : suit toujours le numéro de version.</summary>
     public const string SidebarVersion = "CENTRE DE JEU · V" + VersionLabel;
 
@@ -192,7 +192,14 @@ public partial class App : Application
         bool saved = Store.Save(AppPaths.Settings, Settings);
         Log.Fallback($"Démarrage {VersionLabel} — administrateur : {Admin.IsElevated} — données : {AppPaths.Root} — enregistrement des réglages : {(saved ? "OK" : "ÉCHEC")}");
         AdBlock.EnsureDefaults(Settings.Security);
-        Task.Run(AstraBlocker.UpdateIfPrepared);
+        // Régies apprises par AstraBlocker (pont avec le navigateur) : liste de l'anti-pub tenue à jour, réappliquée si elle est cochée.
+        try
+        {
+            if (BlockerBridge.SyncLearnedList(Settings.Security, AdBlock, out var learned) && learned!.Enabled && Admin.IsElevated)
+                _ = Task.Run(() => { try { if (AdBlock.IsActive) Log.Info(AdBlock.Enable(Settings.Security).message); } catch (Exception ex) { Log.Error("Anti-pub (régies apprises)", ex); } });
+        }
+        catch (Exception ex) { Log.Error("Pont AstraBlocker", ex); }
+        Task.Run(() => { AstraBlocker.UpdateIfPrepared(); BlockerBridge.RegisterIfPrepared(); });
         SaveSettings();
         Admin.EnablePrivileges();
 
@@ -218,6 +225,7 @@ public partial class App : Application
         Play.Ended += (key, name) => _ = SaveBackup.AfterPlayAsync(key, name);
         Play.Reported += AstraHub.Views.PerfReportCard.OnReport;
         Perf.Start();
+        NetworkService.StartGamePriority();
         UpdateMonitoring();   // démarrage dans la zone de notification : mesures en pause tout de suite
 
         var window = new MainWindow();
@@ -302,6 +310,7 @@ public partial class App : Application
             Step("zone de notification", Tray.Dispose);
             // Jeu et applications de fond rendus à leur priorité d'origine : sans AstraHub, personne ne les rétablirait.
             Step("super boost en jeu", GameBoost.Stop);
+            Step("priorité réseau du jeu", NetworkService.StopGamePriority);
             Step("restauration", RestoreEverything);
             Step("mesures en jeu", Perf.Dispose);
             Step("journal", Play.Dispose);

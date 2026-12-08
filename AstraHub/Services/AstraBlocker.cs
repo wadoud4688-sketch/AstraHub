@@ -15,8 +15,8 @@ namespace AstraHub.Services;
 /// </summary>
 public static class AstraBlocker
 {
-    private static readonly string[] Files = { "manifest.json", "fond.js", "garde.js", "relais.js", "chasseur.js", "picker.js", "cosmetique.css", "page.js", "page.css",
-        "rules.json", "panneau.html", "panneau.css", "panneau.js", "icon48.png", "icon128.png" };
+    private static readonly string[] Files = { "manifest.json", "fond.js", "garde.js", "relais.js", "chasseur.js", "picker.js", "cookies.js", "cosmetique.css", "page.js", "page.css",
+        "rules.json", "liens.json", "panneau.html", "panneau.css", "panneau.js", "icon48.png", "icon128.png" };
     private const string ListsFile = "listes.json";
 
     // Dossier inchangé depuis « Pubs YouTube » : une extension déjà chargée continue de fonctionner sans rien refaire.
@@ -169,7 +169,24 @@ public static class AstraBlocker
         return best;
     }
 
-    private static State Read(string file, string folder)
+    /// <summary>Identifiants que le navigateur a donnés à l'extension chargée depuis le dossier d'AstraHub (tous profils).</summary>
+    public static List<string> IdsIn(Browser b)
+    {
+        var ids = new List<string>();
+        if (!Directory.Exists(b.DataDir)) return ids;
+        string folder = Normalize(Folder);
+        foreach (string profile in Directory.EnumerateDirectories(b.DataDir))
+        {
+            string n = Path.GetFileName(profile);
+            if (n != "Default" && !n.StartsWith("Profile ", StringComparison.Ordinal)) continue;
+            foreach (string file in new[] { "Secure Preferences", "Preferences" }) Read(Path.Combine(profile, file), folder, ids);
+        }
+        return ids.Distinct().ToList();
+    }
+
+    private static readonly Regex IdRx = new("^[a-p]{32}$", RegexOptions.Compiled);
+
+    private static State Read(string file, string folder, List<string>? ids = null)
     {
         try
         {
@@ -183,6 +200,7 @@ public static class AstraBlocker
                 if (e.Value.ValueKind != JsonValueKind.Object || !e.Value.TryGetProperty("path", out var p) || p.ValueKind != JsonValueKind.String) continue;
                 string? path = p.GetString();
                 if (path == null || !Path.IsPathRooted(path) || Normalize(path) != folder) continue;
+                if (ids != null && IdRx.IsMatch(e.Name)) ids.Add(e.Name);
                 bool off = e.Value.TryGetProperty("disable_reasons", out var r)
                            && ((r.ValueKind == JsonValueKind.Array && r.GetArrayLength() > 0) || (r.ValueKind == JsonValueKind.Number && r.GetInt32() != 0));
                 if (e.Value.TryGetProperty("state", out var st) && st.ValueKind == JsonValueKind.Number && st.GetInt32() == 0) off = true;
