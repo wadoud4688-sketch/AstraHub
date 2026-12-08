@@ -1,4 +1,4 @@
-// AstraHub — Pubs YouTube.
+// AstraBlocker — Pubs YouTube.
 // 1. Retire les publicités de la réponse du lecteur YouTube avant qu'il ne la lise.
 // 2. Quand une vidéo devait commencer par une pub, le serveur de YouTube retient la vidéo pendant la durée de la pub
 //    (consigne d'attente signée, vérifiée de son côté). Pendant cette attente, les morceaux de vidéo sont demandés au
@@ -15,14 +15,20 @@
   const AD_KEYS = ['adPlacements', 'adSlots', 'playerAds', 'adBreakHeartbeatParams', 'adBreakParams', 'no_ads'];
   const AD_TEXT = /adPlacements|adSlots|playerAds|adBreak|bkaEnforcement|no_ads/;
 
+  // Compteur du panneau d'AstraBlocker (relayé par relais.js, rien ne sort du navigateur).
+  const tell = (k) => { try { document.dispatchEvent(new CustomEvent('astrablocker', { detail: k })); } catch (_) { /* rien */ } };
+  const counted = new Set();
+
   const prune = (o) => {
     const had = AD_KEYS.some((k) => k in o);
     for (const k of AD_KEYS) if (k in o) delete o[k];
+    const vid = had && o.videoDetails && o.videoDetails.videoId;
+    if (vid && !counted.has(vid)) { counted.add(vid); tell('pub'); }
     // Le message « les bloqueurs de pub ne sont pas autorisés » reste dans la réponse : la page de YouTube vérifie
     // ses champs (liste signée dans responseContext) et, s'il manque, couvre le lecteur d'une fausse erreur.
     // La fenêtre est fermée plus bas, au moment où YouTube l'affiche.
     // Vidéo qui avait des pubs : le relais iOS est préparé pour l'attente qui va suivre.
-    if (had && o.videoDetails && o.streamingData && o.streamingData.serverAbrStreamingUrl) prepareRelay(o);
+    if (had && o.videoDetails && o.streamingData && o.streamingData.serverAbrStreamingUrl) prepareRelay(o.videoDetails.videoId, o.streamingData.serverAbrStreamingUrl);
   };
 
   const clean = (o) => {
@@ -120,12 +126,11 @@
   const origJson = Response.prototype.json;
   const relay = { vid: null, webId: null, webBase: null, url: null, cfg: null, pending: null, until: 0, broken: false };
 
-  function prepareRelay(o) {
-    const vid = o.videoDetails.videoId;
-    if (relay.vid === vid) return;
-    let webId = null;
-    try { webId = new URL(o.streamingData.serverAbrStreamingUrl).searchParams.get('id'); } catch (_) { /* rien */ }
-    Object.assign(relay, { vid, webId, webBase: o.streamingData.serverAbrStreamingUrl, url: null, cfg: null, until: 0, broken: false });
+  const idOf = (u) => { try { return new URL(u, location.href).searchParams.get('id'); } catch (_) { return null; } };
+
+  function prepareRelay(vid, webBase) {
+    if (relay.vid === vid && relay.webId === idOf(webBase)) return;
+    Object.assign(relay, { vid, webId: idOf(webBase), webBase, url: null, cfg: null, until: 0, broken: false });
     relay.pending = (async () => {
       try {
         const cfg = window.ytcfg;
@@ -169,16 +174,26 @@
   };
 
   const relayFetch = async (url, input, init) => {
-    const target = new URL(relay.url);
     const asked = new URL(url, location.href);
     const base = new URL(relay.webBase);
-    for (const [k, v] of asked.searchParams) if (!base.searchParams.has(k)) target.searchParams.set(k, v);
     const src = init && init.body != null ? init.body : await input.clone().arrayBuffer();
-    const r = await realFetch(target.toString(), { method: 'POST', body: iosBody(await bytes(src)), credentials: 'include', mode: 'cors',
-      headers: (init && init.headers) || (input && input.headers) || undefined });
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    const { list } = parts(new Uint8Array(await r.arrayBuffer()));
-    if (list.some((x) => x.t === 44)) throw new Error('SABR');
+    const body = iosBody(await bytes(src));
+    const headers = (init && init.headers) || (input && input.headers) || undefined;
+    let r, list;
+    for (let tries = 0; ; tries++) {
+      const target = new URL(relay.url);
+      for (const [k, v] of asked.searchParams) if (!base.searchParams.has(k)) target.searchParams.set(k, v);
+      r = await realFetch(target.toString(), { method: 'POST', body, credentials: 'include', mode: 'cors', headers });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      ({ list } = parts(new Uint8Array(await r.arrayBuffer())));
+      if (list.some((x) => x.t === 44)) throw new Error('SABR');
+      // Redirection vers un autre serveur iOS : suivie ici, une fois ; le lecteur web ne doit jamais la voir.
+      const redirect = list.find((x) => x.t === 43);
+      if (!redirect) break;
+      const to = fields(redirect.p).find((f) => f.f === 1 && f.t === 2);
+      if (!to || tries > 0) throw new Error('redirection');
+      relay.url = new TextDecoder().decode(to.d);
+    }
     // Les jetons et l'état de protection propres à iOS ne doivent pas se mêler à ceux du web.
     const kept = list.filter((x) => x.t !== 57 && x.t !== 58).map((x) => (x.t === 35 ? { t: 35, p: without(x.p, [7]) } : x));
     const out = new Response(join(kept), { status: 200, headers: r.headers });
@@ -205,21 +220,30 @@
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : (input && input.url) || '';
     const method = ((init && init.method) || (input && input.method) || 'GET').toUpperCase();
     if (method !== 'POST' || url.indexOf('/videoplayback') === -1) return realFetch.apply(this, arguments);
-    let sameVideo = false;
-    try { sameVideo = relay.webId !== null && new URL(url, location.href).searchParams.get('id') === relay.webId; } catch (_) { /* rien */ }
+    const reqId = idOf(url);
+    let sameVideo = reqId !== null && reqId === relay.webId;
 
     if (sameVideo && relay.url && !relay.broken && Date.now() < relay.until) {
       try { return await relayFetch(url, input, init); } catch (_) { relay.broken = true; }
     }
 
     const res = await realFetch.apply(this, arguments);
-    if (!sameVideo || relay.broken || !res.ok) return res;
+    if (!reqId || !res.ok || (sameVideo && relay.broken)) return res;
     const head = await peekControl(res);
     if (!head) return res;
     const { list, rest } = parts(head);
     if (rest) return res;
     const gate = list.some((x) => x.t === 57 && x.p[0] === 8 && x.p[1] === 5);
     if (!gate) return res;
+    // Attente imposée sans pub annoncée dans la réponse du lecteur : le relais est préparé maintenant.
+    if (!sameVideo) {
+      const mp = document.querySelector('#movie_player');
+      const pr = mp && mp.getPlayerResponse && mp.getPlayerResponse();
+      const abr = pr && pr.streamingData && pr.streamingData.serverAbrStreamingUrl;
+      if (!abr || !pr.videoDetails || idOf(abr) !== reqId) return res;
+      prepareRelay(pr.videoDetails.videoId, abr);
+      sameVideo = true;
+    }
     if (!relay.url && relay.pending) await Promise.race([relay.pending, new Promise((r) => setTimeout(r, 2000))]);
     if (!relay.url) return res;
     let wait = 0;
@@ -263,12 +287,37 @@
   // ───────── Filet de sécurité ─────────
   const SKIP = '.ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-ad-skip-button-slot button';
   let muted = false;
+  let shortPos = NaN, shortDir = 1, shortSkipAt = 0, shortMuted = false;
+  // Shorts : un Short publicitaire est passé aussitôt, dans le sens où l'on défile, son coupé le temps du passage.
+  const skipShortAd = () => {
+    const inner = document.querySelector('#shorts-inner-container');
+    if (!inner) return;
+    const reel = inner.querySelector('ytd-reel-video-renderer');
+    const host = reel && reel.closest('#shorts-inner-container > div');
+    const pos = host ? parseInt(host.id, 10) : NaN;
+    if (isNaN(pos)) return;
+    // Sens du défilement retenu dès que le Short change : l'étiquette de pub n'arrive qu'un instant après.
+    if (pos !== shortPos) { if (!isNaN(shortPos)) shortDir = pos > shortPos ? 1 : -1; shortPos = pos; }
+    const sv = reel.querySelector('video') || document.querySelector('ytd-shorts video');
+    if (host.querySelector('#ads-overlay ytd-ad-slot-renderer, reels-ad-metadata-view-model')) {
+      if (sv && !sv.muted) { sv.muted = true; shortMuted = true; }
+      if (Date.now() - shortSkipAt < 800) return;
+      shortSkipAt = Date.now();
+      const btn = (sel) => { const b = document.querySelector(sel); return b && !b.disabled ? b : null; };
+      const up = btn('#navigation-button-up button'), down = btn('#navigation-button-down button');
+      const go = shortDir < 0 ? (up || down) : (down || up);
+      if (go) { go.click(); if (!counted.has('short' + pos)) { counted.add('short' + pos); tell('pub'); } }
+      return;
+    }
+    if (shortMuted) { if (sv) sv.muted = false; shortMuted = false; }
+  };
   const watch = () => {
+    skipShortAd();
     const player = document.querySelector('#movie_player, .html5-video-player');
     const video = player && player.querySelector('video');
     if (!video) return;
     if (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting')) {
-      if (!video.muted) { video.muted = true; muted = true; }
+      if (!video.muted) { video.muted = true; muted = true; tell('pub'); }
       if (isFinite(video.duration) && video.duration > 0 && video.currentTime < video.duration - 0.1) {
         try { video.currentTime = video.duration; } catch (_) { /* rien */ }
       }

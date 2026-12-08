@@ -180,6 +180,25 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 2.08 — AstraBlocker
+- **AstraBlocker** : l'extension « Pubs YouTube » devient le bloqueur complet d'AstraHub pour Chrome, Edge et
+  Brave (hub Sécurité). Tout se passe dans le navigateur : rien n'est envoyé nulle part.
+  - **Pubs de tous les sites** : les domaines de vos listes de l'anti-pub, sous-domaines compris, et les grandes
+    régies publicitaires sont bloqués, même avec le « DNS sécurisé » du navigateur. Les emplacements de pub
+    vides sont repliés.
+  - **Anti pop-up intelligent** : une fenêtre ne s'ouvre que si l'on a vraiment cliqué sur ce qui la demande.
+    Sont stoppés les pop-ups au clic dans le vide ou sur un calque invisible, les liens détournés, les
+    pop-unders, les onglets ouverts vers une régie, la redirection de l'onglet juste après un pop-up et les
+    rafales de boîtes d'alerte. Les fenêtres « désactivez votre bloqueur » sont retirées et la page défile de
+    nouveau.
+  - **Notifications** : une demande d'autorisation qui ne suit pas un clic est refusée d'office.
+  - **Icône dans le navigateur** : ce qui est bloqué sur l'onglet, le total, et un interrupteur pour couper
+    AstraBlocker sur un site qui ne marcherait plus.
+- **YouTube** : fin de l'écran gris « null » qui apparaissait parfois en enchaînant les vidéos. Les Shorts
+  sponsorisés sont sautés tout seuls, et les promos (YouTube Premium, produits, billets de concert) masquées.
+- L'extension garde le même dossier : si elle est déjà chargée, redémarrez le navigateur après la mise à jour
+  (ou rechargez-la) et acceptez ses nouvelles autorisations.
+
 ### Version 2.07 — Pubs YouTube : fin du faux écran d'erreur
 - **Pubs YouTube** : sur un compte que YouTube a repéré comme utilisant un bloqueur, la page affichait
   « Un problème est survenu » (code 282054944) par-dessus la vidéo, alors que le son et l'image continuaient

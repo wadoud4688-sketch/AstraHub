@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <title>AstraBlocker</title>
+  <link rel="stylesheet" href="panneau.css">
+</head>
+<body>
+  <header>
+    <img src="icon48.png" alt="" width="22" height="22">
+    <strong>AstraBlocker</strong>
+  </header>
+  <p id="site" class="dim">…</p>
+  <div class="stats">
+    <div class="stat"><span class="dim">Éléments bloqués</span><b id="pub">0</b></div>
+    <div class="stat"><span class="dim">Pop-ups stoppés</span><b id="popup">0</b></div>
+  </div>
+  <label class="row" id="row">
+    <span id="label">Actif sur ce site</span>
+    <input type="checkbox" id="on" role="switch">
+    <span class="switch" aria-hidden="true"></span>
+  </label>
+  <p id="note" class="dim small"></p>
+  <p class="dim small">Total depuis l'installation : <span id="total">0</span></p>
+  <script src="panneau.js"></script>
+</body>
+</html>

@@ -100,33 +100,44 @@ public sealed class SecurityView : UserControl
                 "Ferme automatiquement, dès leur apparition, les fenêtres d'applications qui correspondent à vos règles (nom du processus et/ou texte du titre). Actif tant qu'AstraHub est ouvert, y compris réduit.", _guard, false),
         } }, new Thickness(6, 0, 0, 0));
 
-        // ── Pubs YouTube ──
+        // ── AstraBlocker ──
         _ytPrepare = Small("\uE8F4", "Préparer l'extension", PrepareYouTube, primary: true);
-        _ytFolder = Small("\uE838", "Ouvrir le dossier", () => Try(YouTubeAdBlock.OpenFolder));
+        _ytFolder = Small("\uE838", "Ouvrir le dossier", () => Try(AstraBlocker.OpenFolder));
         _ytCopy = Small("\uE8C8", "Copier le chemin du dossier", CopyYouTubeFolder);
         _ytPillBox.Child = _ytPill;
         DockPanel.SetDock(_ytPillBox, Dock.Right);
-        var ytHead = Header("Pubs YouTube", null);
+        var ytHead = Header("AstraBlocker", null);
         ytHead.Children.Insert(0, _ytPillBox);
         _ytTile = Tile("\uE714", false);
         _ytTile.VerticalAlignment = VerticalAlignment.Top;
         DockPanel.SetDock(_ytTile, Dock.Left);
-        var ytIntro = new DockPanel { Margin = new Thickness(0, 0, 0, 6), Children = { _ytTile, Dim("Le fichier hosts ne peut rien contre les pubs YouTube : elles viennent des mêmes serveurs que les vidéos. "
-            + "Cette extension faite par AstraHub les retire directement du lecteur, dans Chrome, Edge et Brave. Elle ne parle qu'à YouTube : rien n'est envoyé ailleurs.", 11.8) } };
+        var ytIntro = new DockPanel { Margin = new Thickness(0, 0, 0, 6), Children = { _ytTile, Dim("L'extension maison d'AstraHub pour Chrome, Edge et Brave. Elle bloque dans le navigateur ce que le fichier hosts ne peut pas toucher, "
+            + "et tout se passe chez vous : rien n'est envoyé nulle part.", 11.8) } };
         var ytSteps = new StackPanel { Children =
         {
             ytIntro,
+            new System.Windows.Controls.Primitives.UniformGrid { Columns = 2, Margin = new Thickness(0, 4, 0, 6), Children =
+            {
+                Feature("\uE714", "Pubs YouTube et Shorts", "Vidéos sans pub, Shorts sponsorisés sautés"),
+                Feature("\uE774", "Pubs de tous les sites", "Vos listes, sous-domaines compris"),
+                Feature("\uE8A7", "Anti pop-up intelligent", "Rien ne s'ouvre sans un vrai clic"),
+                Feature("\uE7ED", "Notifications refusées", "Sauf si vous cliquez pour les demander"),
+            } },
             Step(1, "Préparer l'extension", _ytStep1, new WrapPanel { Margin = new Thickness(0, 8, 0, 0), Children = { _ytPrepare, _ytFolder } }),
             Step(2, "Ouvrir la page des extensions", Dim("Puis activez « Mode développeur » en haut à droite de la page.", 11.5).Tweak(t => t.Margin = new Thickness(0, 2, 0, 0)), _ytBrowsers),
-            Step(3, "Charger l'extension non empaquetée", Dim("Cliquez sur « Charger l'extension non empaquetée » et choisissez le dossier de l'extension. Laissez le mode développeur activé.", 11.5).Tweak(t => t.Margin = new Thickness(0, 2, 0, 0)),
+            Step(3, "Charger l'extension non empaquetée", Dim("Cliquez sur « Charger l'extension non empaquetée » et choisissez le dossier de l'extension. Laissez le mode développeur activé, puis épinglez l'icône AstraBlocker pour voir ce qui est bloqué.", 11.5).Tweak(t => t.Margin = new Thickness(0, 2, 0, 0)),
                 new WrapPanel { Margin = new Thickness(0, 8, 0, 0), Children = { _ytCopy } }),
         } };
         var ytLimits = new StackPanel { Margin = new Thickness(22, 0, 0, 0), Children =
         {
-            Limit("Ce que ça retire", "Good", "Les pubs avant, pendant et après les vidéos, celles de l'accueil, de la recherche et à côté des vidéos. Si une pub passe malgré tout, le son est coupé et elle est sautée.", 0),
-            Limit("Limites", "Warn", "Quand YouTube veut faire patienter le temps d'une pub, l'extension demande le début de la vidéo au serveur de l'appli iPhone de YouTube, qui la sert sans pub : la vidéo démarre tout de suite. "
-                + "Pendant ces premières secondes, sauter loin dans la vidéo peut charger un court instant. "
-                + "YouTube change souvent son code : une pub peut revenir jusqu'à la prochaine version d'AstraHub. L'extension se met alors à jour toute seule au redémarrage du navigateur. Firefox n'est pas pris en charge : il n'accepte que les extensions signées.", 0).Tweak(s => s.Margin = new Thickness(0, 12, 0, 0)),
+            Limit("Ce que ça bloque", "Good", "YouTube : les pubs des vidéos, de l'accueil et de la recherche, les Shorts sponsorisés et les promos (Premium, produits, billets). "
+                + "Partout : les régies et les domaines de vos listes actives, sous-domaines compris, même avec le « DNS sécurisé » ; les emplacements de pub vides sont repliés. "
+                + "Pop-ups : fenêtres ouvertes sans vrai clic ou par un calque invisible, liens détournés, pop-unders, onglets de régies, redirection de l'onglet juste après un pop-up, "
+                + "fenêtres « désactivez votre bloqueur » et demandes de notifications sans clic.", 0),
+            Limit("Limites", "Warn", "Aucun bloqueur n'arrête toutes les pubs : les sites changent leur code, et une pub peut revenir jusqu'à la prochaine version d'AstraHub. "
+                + "Si un site ne marche plus, coupez AstraBlocker sur ce site depuis son icône dans le navigateur. Un lien sponsorisé ouvert dans un nouvel onglet est refermé. "
+                + "Vos listes et les mises à jour sont prises en compte au prochain démarrage du navigateur. Sur YouTube, sauter loin dans les premières secondes d'une vidéo peut charger un court instant. "
+                + "Firefox n'est pas pris en charge : il n'accepte que les extensions signées.", 0).Tweak(s => s.Margin = new Thickness(0, 12, 0, 0)),
         } };
         var ytBody = new Grid { ColumnDefinitions = { new ColumnDefinition { Width = new GridLength(1.3, GridUnitType.Star) }, new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 300 } } };
         Grid.SetColumn(ytLimits, 1);
@@ -152,9 +163,9 @@ public sealed class SecurityView : UserControl
         var limits = new Grid { Margin = new Thickness(0, 2, 0, 0) };
         for (int i = 0; i < 3; i++) limits.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         limits.Children.Add(Limit("Ce que ça bloque", "Good", "Les domaines des listes actives, pour tout le système (navigateurs, jeux, applications), via le fichier hosts de Windows. Droits administrateur requis.", 0));
-        limits.Children.Add(Limit("Ce que ça ne bloque pas", "Warn", "Les pubs servies depuis le même domaine que le contenu (Twitch, Facebook… et YouTube, géré par la carte « Pubs YouTube »), les sous-domaines non listés (hosts n'accepte pas les jokers), ni les navigateurs avec « DNS sécurisé » (DNS-over-HTTPS) activé — désactivez-le dans Chrome/Edge/Firefox pour que le filtre s'applique.", 1));
+        limits.Children.Add(Limit("Ce que ça ne bloque pas", "Warn", "Les pubs servies depuis le même domaine que le contenu (Twitch, Facebook, YouTube… : c'est le rôle d'AstraBlocker, dans le navigateur), les sous-domaines non listés (hosts n'accepte pas les jokers), ni les navigateurs avec « DNS sécurisé » (DNS-over-HTTPS) activé — désactivez-le dans Chrome/Edge/Firefox pour que le filtre s'applique (AstraBlocker n'est pas concerné).", 1));
         limits.Children.Add(Limit("À savoir", "Text", "Redémarrez le navigateur après activation. Un antivirus peut signaler ou annuler la modification du fichier hosts. Une très grande liste (> 100 000 domaines) peut ralentir la résolution DNS.", 2));
-        var guardLimit = Dim("Gardien de fenêtres : il ne « devine » pas ce qui est indésirable, il applique vos règles, à des fenêtres d'applications (pas aux onglets ni aux pop-ups internes d'une page web, gérés par la protection « sites web »). "
+        var guardLimit = Dim("Gardien de fenêtres : il ne « devine » pas ce qui est indésirable, il applique vos règles, à des fenêtres d'applications (pas aux onglets ni aux pop-ups internes d'une page web, gérés par AstraBlocker et la protection « sites web »). "
             + "Il envoie une demande de fermeture normale : une application peut l'ignorer, et une fenêtre peut apparaître une fraction de seconde. En mode limité, il ne peut pas fermer les fenêtres de programmes lancés en administrateur. "
             + "Aucune de ces protections ne remplace un antivirus : un logiciel publicitaire installé doit être désinstallé.", 11.8);
         guardLimit.Margin = new Thickness(0, 12, 0, 0);
@@ -227,6 +238,24 @@ public sealed class SecurityView : UserControl
         return row;
     }
 
+    private static Border Feature(string glyph, string title, string text)
+    {
+        var tile = Tile(glyph, true);
+        tile.Width = tile.Height = 28;
+        tile.CornerRadius = new CornerRadius(8);
+        tile.Margin = new Thickness(0, 0, 10, 0);
+        DockPanel.SetDock(tile, Dock.Left);
+        var body = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children =
+        {
+            new TextBlock { Text = title, FontSize = 12.5, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap },
+            Dim(text, 11).Tweak(t => t.Margin = new Thickness(0, 1, 0, 0)),
+        } };
+        var b = new Border { CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1), Padding = new Thickness(10, 8, 10, 8), Margin = new Thickness(0, 0, 8, 8),
+            Child = new DockPanel { Children = { tile, body } } };
+        b.SetResourceReference(Border.BorderBrushProperty, "Stroke");
+        return b;
+    }
+
     private static void Paint(Border tile, bool on)
     {
         tile.SetResourceReference(Border.BackgroundProperty, on ? "AccentWash" : "Raise2");
@@ -286,7 +315,7 @@ public sealed class SecurityView : UserControl
             ("Pubs de Windows", _winAds.IsChecked == true),
             ("Pop-ups des sites", _browser.IsChecked == true),
             ("Gardien de fenêtres", _guard.IsChecked == true),
-            ("Pubs YouTube", _ytActive),
+            ("AstraBlocker", _ytActive),
         };
         int on = states.Count(s => s.On);
         _hero.Title.Text = on == 0 ? "Aucune protection active" : on == states.Length ? "Toutes les protections actives" : $"{on} protection{(on > 1 ? "s" : "")} active{(on > 1 ? "s" : "")} sur {states.Length}";
@@ -386,6 +415,7 @@ public sealed class SecurityView : UserControl
     private async Task ListsChangedAsync()
     {
         App.SaveSettings();
+        _ = Task.Run(AstraBlocker.UpdateIfPrepared); // listes reprises par AstraBlocker au prochain démarrage du navigateur
         RefreshLists();
         RefreshHero();
         if (App.AdBlock.IsActive)
@@ -470,14 +500,14 @@ public sealed class SecurityView : UserControl
         catch (Exception ex) { App.Toast(ex.Message, true); }
     }
 
-    // ═════════ Pubs YouTube ═════════
+    // ═════════ AstraBlocker ═════════
     /// <summary>État de l'extension : dossier prêt, navigateurs installés et chargement (lecture seule des préférences).</summary>
     private async Task RefreshYouTubeAsync()
     {
-        bool prepared = YouTubeAdBlock.IsPrepared;
-        var found = await Task.Run(() => YouTubeAdBlock.Browsers().Select(b => (Browser: b, State: prepared ? YouTubeAdBlock.StateIn(b) : YouTubeAdBlock.State.Absent)).ToList());
+        bool prepared = AstraBlocker.IsPrepared;
+        var found = await Task.Run(() => AstraBlocker.Browsers().Select(b => (Browser: b, State: prepared ? AstraBlocker.StateIn(b) : AstraBlocker.State.Absent)).ToList());
 
-        _ytStep1.Text = prepared ? $"Prête (version {YouTubeAdBlock.Version}) dans {YouTubeAdBlock.Folder}" : "AstraHub écrit l'extension dans son dossier de données. Rien n'est téléchargé.";
+        _ytStep1.Text = prepared ? $"Prête (version {AstraBlocker.Version}) dans {AstraBlocker.Folder}" : "AstraHub écrit l'extension dans son dossier de données. Rien n'est téléchargé.";
         _ytStep1.SetResourceReference(TextBlock.ForegroundProperty, prepared ? "Good" : "TextDim");
         _ytPrepare.Visibility = prepared ? Visibility.Collapsed : Visibility.Visible;
         _ytFolder.Visibility = prepared ? Visibility.Visible : Visibility.Collapsed;
@@ -486,15 +516,15 @@ public sealed class SecurityView : UserControl
         _ytBrowsers.Children.Clear();
         foreach (var (browser, _) in found)
         {
-            var b = Small("\uE774", browser.Name, () => Try(() => YouTubeAdBlock.OpenExtensionsPage(browser)));
+            var b = Small("\uE774", browser.Name, () => Try(() => AstraBlocker.OpenExtensionsPage(browser)));
             b.IsEnabled = prepared;
             b.ToolTip = $"Ouvre {browser.Page} dans {browser.Name}";
             _ytBrowsers.Children.Add(b);
         }
         if (found.Count == 0) _ytBrowsers.Children.Add(Dim("Aucun navigateur compatible trouvé (Chrome, Edge ou Brave).", 11.5));
 
-        var active = found.Where(f => f.State == YouTubeAdBlock.State.Active).Select(f => f.Browser.Name).ToList();
-        var off = found.Where(f => f.State == YouTubeAdBlock.State.Disabled).Select(f => f.Browser.Name).ToList();
+        var active = found.Where(f => f.State == AstraBlocker.State.Active).Select(f => f.Browser.Name).ToList();
+        var off = found.Where(f => f.State == AstraBlocker.State.Disabled).Select(f => f.Browser.Name).ToList();
         _ytActive = active.Count > 0;
         (string text, string key) = active.Count > 0 ? ("ACTIVE · " + string.Join(", ", active).ToUpperInvariant(), "Good")
             : off.Count > 0 ? ("DÉSACTIVÉE · " + string.Join(", ", off).ToUpperInvariant(), "Warn")
@@ -510,23 +540,23 @@ public sealed class SecurityView : UserControl
     {
         try
         {
-            YouTubeAdBlock.Sync();
+            AstraBlocker.Sync();
             App.Toast("Extension prête. Ouvrez la page des extensions de votre navigateur (étape 2).");
         }
-        catch (Exception ex) { Log.Error("Extension Pubs YouTube", ex); App.Toast("Impossible d'écrire l'extension : " + ex.Message, true); }
+        catch (Exception ex) { Log.Error("AstraBlocker", ex); App.Toast("Impossible d'écrire l'extension : " + ex.Message, true); }
         _ = RefreshYouTubeAsync();
     }
 
     private static void CopyYouTubeFolder()
     {
-        try { Clipboard.SetText(YouTubeAdBlock.Folder); App.Toast("Chemin copié : collez-le dans la fenêtre « Charger l'extension non empaquetée »."); }
+        try { Clipboard.SetText(AstraBlocker.Folder); App.Toast("Chemin copié : collez-le dans la fenêtre « Charger l'extension non empaquetée »."); }
         catch (Exception ex) { App.Toast("Copie impossible : " + ex.Message, true); }
     }
 
     private static void Try(Action a)
     {
         try { a(); }
-        catch (Exception ex) { Log.Error("Pubs YouTube", ex); App.Toast(ex.Message, true); }
+        catch (Exception ex) { Log.Error("AstraBlocker", ex); App.Toast(ex.Message, true); }
     }
 
     // ═════════ Anti pop-up ═════════

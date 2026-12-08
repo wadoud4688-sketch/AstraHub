@@ -1,0 +1,34 @@
+/* AstraBlocker — emplacements de pub courants, masqués sur tous les sites. Sélecteurs volontairement précis
+   (noms propres aux régies) pour ne jamais masquer le contenu d'un site. */
+ins.adsbygoogle,
+.adsbygoogle,
+[id^="google_ads_iframe"],
+iframe[id^="google_ads_"],
+[id^="div-gpt-ad"],
+div[data-google-query-id],
+iframe[src*="doubleclick.net"],
+iframe[src*="googlesyndication.com"],
+iframe[src*="amazon-adsystem.com"],
+amp-ad,
+amp-embed[type="taboola"],
+amp-embed[type="outbrain"],
+[id^="taboola-"],
+.trc_related_container,
+.trc_rbox_container,
+.OUTBRAIN,
+.ob-widget,
+[id^="mgid_"],
+div[id*="ScriptRootC"],
+[id^="rc-widget-"],
+.ezoic-ad,
+span[id^="ezoic-pub-ad"],
+/* Invitations à accepter les notifications. */
+#onesignal-slidedown-container,
+#onesignal-popover-container,
+#onesignal-bell-container,
+.pushcrew-chrome-style-notification,
+#webpushr-prompt-wrapper,
+.izooto-optin,
+#truepush-optin {
+  display: none !important;
+}

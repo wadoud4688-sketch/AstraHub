@@ -1,0 +1,120 @@
+// AstraBlocker — relais (monde isolé de l'extension, chaque cadre).
+// - Transmet au service de fond ce que les scripts de la page ont bloqué (compteurs).
+// - Replie les cadres et images de pub bloqués par les règles réseau.
+// - Page principale : retire les fenêtres « désactivez votre bloqueur » et les fenêtres d'inscription à une lettre
+//   d'information qui s'ouvrent d'elles-mêmes, puis rend le défilement de la page. Rien n'est envoyé nulle part.
+(() => {
+  'use strict';
+  if (window.__astraRelais) return;
+  window.__astraRelais = true;
+
+  // ───────── Compteurs ─────────
+  let pending = { pub: 0, popup: 0 };
+  let timer = 0;
+  const flush = () => {
+    timer = 0;
+    const p = pending;
+    pending = { pub: 0, popup: 0 };
+    try { chrome.runtime.sendMessage({ compte: p }).catch(() => {}); } catch (_) { /* extension rechargée */ }
+  };
+  const add = (k) => {
+    if (k === 'notif') k = 'popup';
+    if (!(k in pending)) return;
+    pending[k]++;
+    if (!timer) timer = setTimeout(flush, 400);
+  };
+  document.addEventListener('astrablocker', (e) => add(String(e.detail)));
+
+  // ───────── Cadres et images de pub bloqués ─────────
+  chrome.runtime.onMessage.addListener((m) => {
+    if (!m || typeof m.masquer !== 'string') return;
+    const hide = () => {
+      for (const el of document.querySelectorAll('iframe,frame,img,embed,object')) {
+        const src = el.src || el.data || '';
+        if (src === m.masquer) el.style.setProperty('display', 'none', 'important');
+      }
+    };
+    hide();
+    setTimeout(hide, 300);
+  });
+
+  // YouTube a son propre traitement (page.js) ; ailleurs, seule la page principale est surveillée.
+  if (window.top !== window || /(^|\.)youtube\.com$/.test(location.hostname)) return;
+
+  // ───────── Fenêtres qui couvrent la page ─────────
+  const ANTI = /ad\s?-?block|bloqueur|bloqueurs|ad blocker|désactiv\w*\s+(votre\s+|le\s+|l')?(anti-?pub|adblock)|disable\s+(your\s+)?ad|whitelist|liste blanche|anti-?pub/i;
+  const NEWS = /newsletter|lettre d'information|infolettre|inscrivez-vous|abonnez-vous à|subscribe to (our|the)|sign up for (our|the)/i;
+  let lastClick = -1e9;
+  window.addEventListener('pointerdown', (e) => { if (e.isTrusted) lastClick = performance.now(); }, true);
+  window.addEventListener('keydown', (e) => { if (e.isTrusted) lastClick = performance.now(); }, true);
+
+  let posCache = new Map();
+  const fixed = (n) => {
+    let v = posCache.get(n);
+    if (v === undefined) { v = getComputedStyle(n).position === 'fixed'; posCache.set(n, v); }
+    return v;
+  };
+  const fixedRoot = (el) => {
+    let found = null;
+    for (let n = el; n && n !== document.body && n !== document.documentElement; n = n.parentElement) if (fixed(n)) found = n;
+    return found;
+  };
+  const covers = (el, share) => {
+    const r = el.getBoundingClientRect();
+    return r.width * r.height >= innerWidth * innerHeight * share;
+  };
+
+  let removed = false;
+  const scan = () => {
+    if (!document.body) return;
+    posCache = new Map();
+    const vw = innerWidth, vh = innerHeight;
+    const seen = new Set();
+    const stack = document.elementsFromPoint(vw / 2, vh / 2).slice(0, 8);
+    let hit = false;
+    for (const el of stack) {
+      const root = fixedRoot(el) || (el.matches && el.matches('dialog[open]') ? el : null);
+      if (!root || seen.has(root)) continue;
+      seen.add(root);
+      const text = (root.innerText || '').slice(0, 4000);
+      if (!text) continue;
+      const anti = ANTI.test(text);
+      const news = !anti && NEWS.test(text) && root.querySelector('input[type="email"]') && !root.querySelector('input[type="password"]')
+        && performance.now() - lastClick > 2000;
+      if (!anti && !news) continue;
+      root.remove();
+      hit = true;
+    }
+    if (!hit) return;
+    // Voile sombre resté derrière : retiré aussi s'il ne contient rien.
+    posCache = new Map();
+    for (const el of document.elementsFromPoint(vw / 2, vh / 2).slice(0, 6)) {
+      const root = fixedRoot(el);
+      if (root && covers(root, 0.8) && !(root.innerText || '').trim() && !root.querySelector('img,video,canvas,iframe')) root.remove();
+    }
+    removed = true;
+    document.dispatchEvent(new CustomEvent('astrablocker', { detail: 'popup' }));
+    unlock();
+  };
+  const unlock = () => {
+    if (!removed) return;
+    for (const el of [document.documentElement, document.body]) {
+      if (!el) continue;
+      const cs = getComputedStyle(el);
+      if (cs.overflow === 'hidden' || cs.overflowY === 'hidden') el.style.setProperty('overflow', 'auto', 'important');
+    }
+  };
+
+  let queued = false;
+  const later = () => {
+    if (queued) return;
+    queued = true;
+    setTimeout(() => { queued = false; try { scan(); unlock(); } catch (_) { /* rien */ } }, 800);
+  };
+  const start = () => {
+    later();
+    new MutationObserver(later).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'open'] });
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
+  else start();
+})();

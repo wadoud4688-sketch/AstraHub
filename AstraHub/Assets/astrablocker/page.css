@@ -19,6 +19,22 @@ ytd-rich-section-renderer:has(ytd-statement-banner-renderer),
 .ytp-ad-image-overlay,
 ytm-promoted-sparkles-web-renderer,
 ytm-companion-ad-renderer,
-ad-slot-renderer {
+ad-slot-renderer,
+/* Promos : billets de concert, produits, offres YouTube Premium. */
+ytd-ticket-shelf-renderer,
+ytd-merch-shelf-renderer,
+yt-shopping-timely-shelf-content-view-model,
+ytd-mealbar-promo-renderer,
+yt-mealbar-promo-renderer,
+tp-yt-paper-dialog:has(yt-mealbar-promo-renderer),
+tp-yt-paper-dialog:has(ytd-mealbar-promo-renderer),
+ytd-primetime-promo-renderer,
+ytd-brand-video-singleton-renderer,
+ytd-brand-video-shelf-renderer,
+ytd-compact-promoted-item-renderer,
+ytd-search-pyv-renderer,
+ytd-movie-offer-module-renderer,
+.ytp-featured-product,
+.ytp-suggested-action {
   display: none !important;
 }

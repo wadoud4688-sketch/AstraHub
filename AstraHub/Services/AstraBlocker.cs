@@ -1,20 +1,25 @@
 using System.Diagnostics;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using AstraHub.Core;
+using AstraHub.Models;
 using Microsoft.Win32;
 
 namespace AstraHub.Services;
 
 /// <summary>
-/// Pubs YouTube : une extension de navigateur maison (Chrome, Edge, Brave), embarquée dans AstraHub et écrite dans
-/// le dossier de données. Le fichier hosts ne peut rien contre ces pubs, qui viennent des mêmes serveurs que les vidéos.
-/// L'extension retire les pubs de la réponse du lecteur ; le navigateur la charge depuis ce dossier, donc une nouvelle
-/// version d'AstraHub la met à jour d'elle-même au prochain démarrage du navigateur.
+/// AstraBlocker : l'extension de navigateur maison (Chrome, Edge, Brave), embarquée dans AstraHub et écrite dans le
+/// dossier de données. Pubs YouTube (retirées du lecteur), pubs de tous les sites (listes de l'anti-pub, y compris les
+/// sous-domaines), anti pop-up et demandes de notifications. Le navigateur la charge depuis ce dossier : une nouvelle
+/// version d'AstraHub, ou un changement de listes, la met à jour au prochain démarrage du navigateur.
 /// </summary>
-public static class YouTubeAdBlock
+public static class AstraBlocker
 {
-    private static readonly string[] Files = { "manifest.json", "page.js", "page.css", "rules.json", "icon48.png", "icon128.png" };
+    private static readonly string[] Files = { "manifest.json", "fond.js", "garde.js", "relais.js", "cosmetique.css", "page.js", "page.css",
+        "rules.json", "panneau.html", "panneau.css", "panneau.js", "icon48.png", "icon128.png" };
+    private const string ListsFile = "listes.json";
 
+    // Dossier inchangé depuis « Pubs YouTube » : une extension déjà chargée continue de fonctionner sans rien refaire.
     public static string Folder => Path.Combine(AppPaths.Root, "extension-youtube");
     public static bool IsPrepared => File.Exists(Path.Combine(Folder, "manifest.json"));
     public static string Version { get; } = ReadVersion(Resource("manifest.json"));
@@ -25,7 +30,7 @@ public static class YouTubeAdBlock
 
     private static byte[] Resource(string name)
     {
-        using var s = typeof(YouTubeAdBlock).Assembly.GetManifestResourceStream("AstraHub.youtube." + name)
+        using var s = typeof(AstraBlocker).Assembly.GetManifestResourceStream("AstraHub.astrablocker." + name)
                       ?? throw new FileNotFoundException("Ressource manquante : " + name);
         using var m = new MemoryStream();
         s.CopyTo(m);
@@ -43,22 +48,74 @@ public static class YouTubeAdBlock
     {
         Directory.CreateDirectory(Folder);
         bool changed = false;
-        foreach (string name in Files)
-        {
-            byte[] data = Resource(name);
-            string path = Path.Combine(Folder, name);
-            if (File.Exists(path) && File.ReadAllBytes(path).AsSpan().SequenceEqual(data)) continue;
-            File.WriteAllBytes(path, data);
-            changed = true;
-        }
+        foreach (string name in Files) changed |= Write(name, Resource(name));
+        byte[] lists;
+        try { lists = ListsJson(App.AdBlock, App.Settings.Security); }
+        catch (Exception ex) { Log.Error("AstraBlocker : listes", ex); lists = Resource(ListsFile); }
+        changed |= Write(ListsFile, lists);
         return changed;
     }
 
-    /// <summary>Au démarrage d'AstraHub : met l'extension à jour si l'utilisateur l'a déjà préparée.</summary>
+    private static bool Write(string name, byte[] data)
+    {
+        string path = Path.Combine(Folder, name);
+        if (File.Exists(path) && File.ReadAllBytes(path).AsSpan().SequenceEqual(data)) return false;
+        File.WriteAllBytes(path, data);
+        return true;
+    }
+
+    /// <summary>Au démarrage d'AstraHub ou après un changement de listes : met l'extension à jour si elle est préparée.</summary>
     public static void UpdateIfPrepared()
     {
-        try { if (IsPrepared && Sync()) Log.Info($"Extension Pubs YouTube mise à jour ({Version})."); }
-        catch (Exception ex) { Log.Error("Extension Pubs YouTube", ex); }
+        try { if (IsPrepared && Sync()) Log.Info($"AstraBlocker mis à jour ({Version})."); }
+        catch (Exception ex) { Log.Error("AstraBlocker", ex); }
+    }
+
+    // ───────── Listes de l'anti-pub, en règles réseau du navigateur ─────────
+    // Le navigateur refuse toute l'extension si un seul nom est mal formé : seuls les noms ASCII simples passent.
+    private static readonly Regex DnrDomain = new(@"^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$", RegexOptions.Compiled);
+    // Une règle couvre aussi les sous-domaines : ces hébergeurs partagés ne sont jamais bloqués en entier.
+    private static readonly HashSet<string> Shared = new(StringComparer.Ordinal)
+    {
+        "amazonaws.com", "cloudfront.net", "googleapis.com", "gstatic.com", "google.com", "googlevideo.com", "youtube.com", "ytimg.com",
+        "github.io", "githubusercontent.com", "blogspot.com", "azureedge.net", "windows.net", "akamaihd.net", "akamaized.net",
+        "fastly.net", "cloudflare.com", "wordpress.com", "facebook.com", "fbcdn.net", "twitter.com", "x.com", "microsoft.com",
+        "apple.com", "live.com", "office.com", "twitch.tv", "jsdelivr.net", "unpkg.com", "herokuapp.com", "netlify.app", "vercel.app",
+    };
+    private const int PerRule = 2000;
+
+    /// <summary>Règles « listes » de l'extension : domaines des listes actives, moins la liste blanche (hors page principale).</summary>
+    public static byte[] ListsJson(AdBlockService ab, SecurityOptions o)
+    {
+        var domains = ab.BuildDomains(o).Where(d => DnrDomain.IsMatch(d) && !Shared.Contains(d)).ToList();
+        var white = AdBlockService.ParseDomains(ab.ReadWhitelist()).Where(d => DnrDomain.IsMatch(d)).Distinct().ToList();
+        using var ms = new MemoryStream();
+        using (var w = new Utf8JsonWriter(ms))
+        {
+            w.WriteStartArray();
+            for (int i = 0, id = 1; i < domains.Count; i += PerRule, id++)
+            {
+                w.WriteStartObject();
+                w.WriteNumber("id", id);
+                w.WriteNumber("priority", 1);
+                w.WriteStartObject("action"); w.WriteString("type", "block"); w.WriteEndObject();
+                w.WriteStartObject("condition");
+                w.WriteStartArray("requestDomains");
+                foreach (string d in domains.Skip(i).Take(PerRule)) w.WriteStringValue(d);
+                w.WriteEndArray();
+                if (white.Count > 0)
+                {
+                    w.WriteStartArray("excludedRequestDomains");
+                    foreach (string d in white) w.WriteStringValue(d);
+                    w.WriteEndArray();
+                }
+                w.WriteStartArray("excludedResourceTypes"); w.WriteStringValue("main_frame"); w.WriteEndArray();
+                w.WriteEndObject();
+                w.WriteEndObject();
+            }
+            w.WriteEndArray();
+        }
+        return ms.ToArray();
     }
 
     /// <summary>Navigateurs compatibles installés (Firefox n'accepte pas les extensions non signées).</summary>

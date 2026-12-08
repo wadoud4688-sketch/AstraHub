@@ -1,0 +1,20 @@
+[
+  { "id": 1, "priority": 1, "action": { "type": "block" }, "condition": { "urlFilter": "||doubleclick.net^", "excludedResourceTypes": ["main_frame"] } },
+  { "id": 2, "priority": 1, "action": { "type": "block" }, "condition": { "urlFilter": "||googlesyndication.com^", "excludedResourceTypes": ["main_frame"] } },
+  { "id": 3, "priority": 1, "action": { "type": "block" }, "condition": { "urlFilter": "||googleadservices.com^", "excludedResourceTypes": ["main_frame"] } },
+  { "id": 4, "priority": 1, "action": { "type": "block" }, "condition": { "urlFilter": "||youtube.com/api/stats/ads", "excludedResourceTypes": ["main_frame"] } },
+  { "id": 5, "priority": 1, "action": { "type": "block" }, "condition": { "urlFilter": "||youtube.com/pagead/", "excludedResourceTypes": ["main_frame"] } },
+  { "id": 6, "priority": 1, "action": { "type": "block" }, "condition": { "urlFilter": "||youtube.com/get_midroll_", "excludedResourceTypes": ["main_frame"] } },
+  { "id": 7, "priority": 1, "action": { "type": "block" }, "condition": { "urlFilter": "||youtube.com/ptracking", "excludedResourceTypes": ["main_frame"] } },
+  { "id": 8, "priority": 1, "action": { "type": "block" }, "condition": { "excludedResourceTypes": ["main_frame"], "requestDomains": [
+    "popads.net", "popcash.net", "propellerads.com", "propellerclick.com", "adsterra.com", "exoclick.com", "exosrv.com",
+    "juicyads.com", "trafficjunky.net", "trafficjunky.com", "hilltopads.net", "hilltopads.com", "clickadu.com", "adcash.com",
+    "onclickads.net", "onclkds.com", "richads.com", "galaksion.com", "monetag.com", "a-ads.com", "popmyads.com", "clickaine.com",
+    "plugrush.com", "trafficstars.com", "tsyndicate.com",
+    "adnxs.com", "criteo.com", "criteo.net", "pubmatic.com", "rubiconproject.com", "openx.net", "casalemedia.com",
+    "amazon-adsystem.com", "adsrvr.org", "smartadserver.com", "sascdn.com", "teads.tv", "moatads.com", "2mdn.net", "adform.net",
+    "yieldmo.com", "sharethrough.com", "bidswitch.net", "3lift.com", "lijit.com", "gumgum.com", "33across.com", "contextweb.com",
+    "serving-sys.com", "adroll.com", "mathtag.com", "adsafeprotected.com", "doubleverify.com",
+    "taboola.com", "outbrain.com", "mgid.com", "revcontent.com", "zergnet.com", "media.net"
+  ] } }
+]
