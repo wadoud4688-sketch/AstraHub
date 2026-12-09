@@ -82,7 +82,7 @@ public static class CrashDiag
         return list.OrderBy(e => e.Time).ToList();
     }
 
-    private static void Query(List<SysEvent> list, string log, string xpath)
+    internal static void Query(List<SysEvent> list, string log, string xpath)
     {
         try
         {

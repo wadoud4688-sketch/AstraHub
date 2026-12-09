@@ -72,6 +72,31 @@ public static unsafe class HdrDisplays
         return list;
     }
 
+    /// <summary>Définition native (mode préféré annoncé par l'écran) de chaque écran actif, par nom GDI (\\.\DISPLAY1).</summary>
+    public static Dictionary<string, (int Width, int Height)> PreferredModes()
+    {
+        var map = new Dictionary<string, (int Width, int Height)>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            const uint activePaths = 2;   // QDC_ONLY_ACTIVE_PATHS
+            if (GetDisplayConfigBufferSizes(activePaths, out uint paths, out uint modes) != 0 || paths == 0) return map;
+            byte[] pb = new byte[paths * 72], mb = new byte[Math.Max(1, modes) * 64];
+            if (QueryDisplayConfig(activePaths, ref paths, pb, ref modes, mb, IntPtr.Zero) != 0) return map;
+            for (int i = 0; i < paths; i++)
+            {
+                int o = i * 72;
+                byte[] source = pb[o..(o + 8)], target = pb[(o + 20)..(o + 28)];
+                uint sourceId = BitConverter.ToUInt32(pb, o + 8), targetId = BitConverter.ToUInt32(pb, o + 28);
+                // DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_PREFERRED_MODE (3) : largeur et hauteur juste après l'en-tête.
+                if (Query(1, 84, source, sourceId) is not byte[] sn || Query(3, 80, target, targetId) is not byte[] pm) continue;
+                int w = BitConverter.ToInt32(pm, 20), h = BitConverter.ToInt32(pm, 24);
+                if (w > 0 && h > 0) map[Text(sn, 20, 64)] = (w, h);
+            }
+        }
+        catch (Exception e) { Log.Error("Définition native des écrans", e); }
+        return map;
+    }
+
     // ───────────── DXGI : ce que les jeux voient de l'écran ─────────────
     [DllImport("dxgi.dll")] private static extern int CreateDXGIFactory1(ref Guid iid, out IntPtr factory);
 

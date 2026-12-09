@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using AstraHub.Core;
+using AstraHub.Models;
 
 namespace AstraHub.Services;
 
@@ -9,7 +10,14 @@ namespace AstraHub.Services;
 /// Point du contrôle technique. Level : 0 en ordre, 1 à revoir, 2 problème, -1 non vérifiable ou sans objet.
 /// Fix / Apply : correction proposée (réglage de Windows uniquement), appliquée seulement sur un clic.
 /// </summary>
-public record CheckResult(string Id, string Glyph, string Title, int Level, string Value, string Detail, string? Fix = null, Func<string>? Apply = null);
+public record CheckResult(string Id, string Glyph, string Title, int Level, string Value, string Detail, string? Fix = null, Func<string>? Apply = null)
+{
+    /// <summary>Famille du point (voir <see cref="Checkup.Categories"/>).</summary>
+    public string Category { get; init; } = "";
+    /// <summary>Annulation d'une correction faite par AstraHub (valeurs d'origine gardées).</summary>
+    public string? UndoLabel { get; init; }
+    public Func<string>? Undo { get; init; }
+}
 
 /// <summary>Carte graphique vue par DXGI.</summary>
 public record GpuAdapter(string Name, int Vendor, int Device, long Vram, uint LuidLow, int LuidHigh, bool Software)
@@ -26,35 +34,146 @@ public record MemModule(string Locator, string Bank, int Type, long SizeMB, int 
 /// vitesse prévue (EXPO / XMP), carte graphique sur toutes ses lignes PCIe, santé des disques. Rien n'est modifié ici ;
 /// seule la fréquence d'affichage peut être corrigée, sur demande, par le réglage normal de Windows.
 /// </summary>
-public static class Checkup
+public static partial class Checkup
 {
-    public static List<CheckResult> Run()
+    /// <summary>Contrôle complet, famille par famille ; <paramref name="games"/> : jeux de la bibliothèque ; <paramref name="cpuTemp"/> :
+    /// température du processeur lue par le module AMD (null si indisponible, <paramref name="cpuStatus"/> dit pourquoi) ;
+    /// <paramref name="playing"/> : jeu en cours d'après le journal de jeu (vide sinon).</summary>
+    public static List<CheckResult> Run(IReadOnlyList<Game>? games = null, bool boostActive = false, double? cpuTemp = null, string cpuStatus = "", string playing = "")
     {
+        games ??= Array.Empty<Game>();
         var list = new List<CheckResult>();
         List<GpuAdapter> gpus = new();
         List<HdrDisplay> screens = new();
+        List<DiskInfo> disks = new();
         byte[]? smbios = null;
+        var today = DateTime.Today;
+        var now = DateTime.Now;
         try { gpus = Adapters(); } catch (Exception e) { Log.Error("Contrôle / cartes graphiques", e); }
         try { screens = HdrDisplays.List(); } catch (Exception e) { Log.Error("Contrôle / écrans", e); }
         try { smbios = ReadSmbios(); } catch (Exception e) { Log.Error("Contrôle / SMBIOS", e); }
+        try { disks = Disks.Read(); } catch (Exception e) { Log.Error("Contrôle / disques", e); }
         bool laptop = IsLaptop(smbios);
+        // Lectures lentes en parallèle : journaux de Windows (30 jours), réseau, heure, charge, mises à jour, place récupérable, démarrages.
+        var main = Safe(MainNic);
+        var eventsTask = Task.Run(() => StabilityEvents(now.AddDays(-30), now));
+        var gatewayTask = Task.Run(() => Gateway(main));
+        var internetTask = Task.Run(ProbeInternet);
+        var clockTask = Task.Run(() => ClockOffset());
+        var loadTask = Task.Run(() => SampleLoad());
+        var updatesTask = Task.Run(() => UpdateHistory());
+        var reclaimTask = Task.Run(ReclaimableSpace);
+        var bootTask = Task.Run(BootTimes);
+        var drivers = Safe(DriverService.Installed) ?? new();
+        var startup = Safe(StartupEntries) ?? new();
+        var processes = Safe(() => System.Diagnostics.Process.GetProcesses().Select(p => { try { return p.ProcessName; } catch { return ""; } }).ToList()) ?? new();
+        var programs = Safe(InstalledPrograms) ?? new();
+        var native = Safe(HdrDisplays.PreferredModes) ?? new();
+        bool? secureBoot = Safe(SecureBootOn);
+        var gameExes = games.Select(g => Path.GetFileName(g.ExePath)).Where(n => !string.IsNullOrEmpty(n)).ToList();
+        bool gameRunning = playing.Length > 0;
+        bool hasWifi = Safe(() => System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
+            .Any(n => n.NetworkInterfaceType == System.Net.NetworkInformation.NetworkInterfaceType.Wireless80211));
+        bool onWifi = main?.Nic.NetworkInterfaceType == System.Net.NetworkInformation.NetworkInterfaceType.Wireless80211;
 
-        void Add(string id, string glyph, string title, Func<CheckResult> check)
+        void Add(string category, string id, string glyph, string title, Func<CheckResult> check)
         {
-            try { list.Add(check()); }
+            CheckResult r;
+            try { r = check(); }
             catch (Exception e)
             {
                 Log.Error("Contrôle / " + title, e);
-                list.Add(new CheckResult(id, glyph, title, -1, "—", "Ce point n'a pas pu être lu sur ce PC."));
+                r = new CheckResult(id, glyph, title, -1, "—", "Ce point n'a pas pu être lu sur ce PC.");
             }
+            list.Add(r with { Category = category });
         }
-        Add("cable", "", "Écran branché sur la carte graphique", () => Cable(gpus, screens, laptop));
-        Add("hz", "", "Fréquence d'affichage", () => Refresh(gpus, screens));
-        Add("ram", "", "Mémoire à sa vitesse prévue", () => Memory(smbios == null ? new() : ParseMemory(smbios), laptop, Cpu()));
-        Add("pcie", "", "Carte graphique sur toutes ses lignes", () => Pcie(gpus));
-        Add("disks", "", "Santé des disques", () => DisksCheck(Disks.Read()));
+        Add(CatScreen, "cable", "\uE7F4", "Écran branché sur la carte graphique", () => Cable(gpus, screens, laptop));
+        Add(CatScreen, "hz", "\uE7F8", "Fréquence d'affichage", () => Refresh(gpus, screens));
+        Add(CatScreen, "native", "\uE7F4", "Définition de l'écran", () => Resolution(gpus, screens, native));
+        Add(CatScreen, "winopt", "\uE7F4", "Optimisations des jeux en fenêtre", WindowedGames);
+        Add(CatGpu, "pcie", "\uE950", "Carte graphique sur toutes ses lignes", () => Pcie(gpus));
+        Add(CatGpu, "gpudriver", "\uE895", "Pilote de la carte graphique", () => GpuDriver(gpus, drivers, today));
+        Add(CatGpu, "hags", "\uE950", "Planification matérielle du GPU", () => Hags(gpus));
+        Add(CatGpu, "gpupref", "\uE7FC", "Jeux sur la bonne carte graphique", () => GpuPreference(gpus, games));
+        Add(CatCpu, "power", "\uE7E8", "Plan d'alimentation", () => PowerPlanCheck(laptop, boostActive));
+        Add(CatCpu, "cpufreq", "\uE945", "Fréquence du processeur", CpuLimit);
+        Add(CatCpu, "cores", "\uE9F5", "Cœurs utilisés par Windows", () => Cores(smbios));
+        if (laptop) Add(CatCpu, "battery", "\uE83F", "Alimentation du portable", Battery);
+        if (laptop) Add(CatCpu, "batteryhealth", "\uE83F", "Usure de la batterie", () => BatteryHealth(BatteryCapacities()));
+        Add(CatCpu, "vbs", "\uEA18", "Virtualisation de Windows", Vbs);
+        Add(CatMemory, "ram", "\uE964", "Mémoire à sa vitesse prévue", () => Memory(smbios == null ? new() : ParseMemory(smbios), laptop, Cpu()));
+        Add(CatMemory, "ramsize", "\uE964", "Quantité de mémoire", RamSize);
+        Add(CatMemory, "commit", "\uE964", "Mémoire réservée par les programmes", Commit);
+        Add(CatMemory, "pagefile", "\uE8B7", "Fichier d'échange", PageFile);
+        Add(CatLoad, "temps", "\uE706", "Températures", () => Temperatures(cpuTemp, cpuStatus, GpuTemps(), disks, gameRunning));
+        Add(CatLoad, "hogs", "\uE9D2", "Programmes gourmands en ce moment", () => Hogs(loadTask.Result, gameRunning ? gameExes : new List<string>(), Mem().TotalPhys));
+        Add(CatDisks, "disks", "\uEDA2", "Santé des disques", () => DisksCheck(disks));
+        Add(CatDisks, "fsdirty", "\uEDA2", "Système de fichiers", () => FileSystem(DirtyVolumes()));
+        Add(CatDisks, "reclaim", "\uE74D", "Place récupérable", () => Reclaim(reclaimTask.Result, disks));
+        Add(CatDisks, "gamesdisk", "\uE7FC", "Jeux installés sur SSD", () => GamesDisk(disks, games));
+        Add(CatDisks, "trim", "\uEDA2", "TRIM des SSD", () => Trim(disks));
+        Add(CatDisks, "defrag", "\uE8B7", "Optimisation planifiée des disques", DiskOptimization);
+        Add(CatNetwork, "netlink", "\uE839", "Liaison réseau", () => NetLink(main));
+        if (onWifi) Add(CatNetwork, "wifi", "\uE701", "Signal Wi-Fi", () => WifiSignal(Wifi()));
+        Add(CatNetwork, "gateway", "\uE968", "Stabilité vers le routeur", () => gatewayTask.Result);
+        Add(CatNetwork, "internet", "\uE774", "Accès à Internet", () => Internet(internetTask.Result));
+        Add(CatNetwork, "proxy", "\uE774", "Proxy de Windows", Proxy);
+        Add(CatNetwork, "hosts", "\uE943", "Fichier hosts", () => Hosts(Safe(() => File.ReadAllText(Path.Combine(Environment.SystemDirectory, "drivers", "etc", "hosts")))));
+        Add(CatWindows, "winver", "\uE770", "Version de Windows", () => WindowsVersion(today));
+        Add(CatWindows, "updates", "\uE895", "Mises à jour de Windows", () => WindowsUpdates(updatesTask.Result, now, UpdatesPausedUntil()));
+        Add(CatWindows, "activation", "\uE8D7", "Activation de Windows", Activation);
+        Add(CatWindows, "restart", "\uE777", "Redémarrage", Restart);
+        Add(CatWindows, "boot", "\uE7E8", "Durée du démarrage", () => BootDuration(bootTask.Result));
+        Add(CatWindows, "clock", "\uE823", "Heure de Windows", () => Clock(clockTask.Result));
+        Add(CatWindows, "services", "\uE713", "Services indispensables de Windows", () => Services(hasWifi));
+        Add(CatWindows, "sound", "\uE767", "Son", Sound);
+        Add(CatWindows, "devices", "\uE772", "Périphériques et pilotes", Devices);
+        Add(CatWindows, "startup", "\uE768", "Programmes au démarrage", () => Startup(startup));
+        Add(CatWindows, "overlays", "\uE7F4", "Logiciels incrustés dans les jeux", () => Overlays(processes));
+        Add(CatWindows, "gamemode", "\uE7FC", "Mode Jeu de Windows", GameMode);
+        Add(CatWindows, "gamedvr", "\uE714", "Enregistrement en continu", BackgroundRecording);
+        Add(CatWindows, "mouse", "\uE962", "Accélération de la souris", MouseAcceleration);
+        Add(CatRepair, "restore", "\uE7A7", "Points de restauration", () => RestorePoints(LastRestorePoint(), now));
+        Add(CatRepair, "backup", "\uE753", "Sauvegarde de vos fichiers", () => Backup(programs));
+        Add(CatRepair, "winre", "\uE90F", "Environnement de récupération", Recovery);
+        Add(CatRegistry, "policies", "\uE72E", "Blocages imposés par le registre", Policies);
+        Add(CatRegistry, "tweaks", "\uE943", "Réglages modifiés par des outils d'optimisation", Tweaks);
+        Add(CatRegistry, "startupbroken", "\uE943", "Démarrage : programmes disparus", () => StartupBroken(startup));
+        Add(CatRegistry, "compat", "\uE943", "Modes de compatibilité des jeux", () => Compat(games));
+        Add(CatRegistry, "ifeo", "\uE943", "Redirections de programmes", () => Ifeo(games));
+        Add(CatRegistry, "appinit", "\uE943", "DLL imposées à tous les programmes", () => AppInit(secureBoot));
+        Add(CatRegistry, "path", "\uE943", "Variable PATH", EnvPath);
+        Add(CatRegistry, "leftovers", "\uE74D", "Programmes à moitié désinstallés", () => Leftovers(programs));
+        Add(CatSecurity, "antivirus", "\uEA18", "Antivirus", () => Antivirus(AntivirusProducts(), Health(4)));
+        Add(CatSecurity, "firewall", "\uE72E", "Pare-feu", () => Firewall(Health(1)));
+        Add(CatSecurity, "uac", "\uE7EF", "Contrôle de compte d'utilisateur", Uac);
+        Add(CatSecurity, "secureboot", "\uE72E", "Secure Boot", () => SecureBoot(secureBoot));
+        Add(CatSecurity, "tpm", "\uE72E", "Puce de sécurité TPM", Tpm);
+        Add(CatSecurity, "bios", "\uE950", "BIOS de la carte mère", () => Bios(smbios, today));
+        var events = Safe(() => eventsTask.Result) ?? new();
+        int before = list.Count;
+        Add(CatStability, "bsod", "\uE7BA", "Écrans bleus et arrêts brutaux", () => SystemCrashes(events));
+        bool unstable = list.Count > before && list[^1].Level >= 1;
+        Add(CatStability, "tdr", "\uE7F4", "Pilote graphique relancé", () => GpuResets(events));
+        Add(CatStability, "whea", "\uE9D9", "Erreurs matérielles (WHEA)", () => Whea(events));
+        Add(CatStability, "diskerr", "\uEDA2", "Erreurs de disque", () => DiskErrors(events));
+        Add(CatStability, "ramfull", "\uE964", "Mémoire épuisée", () => MemoryExhaustion(events));
+        Add(CatStability, "gamecrash", "\uE7FC", "Plantages de jeux", () => GameCrashes(events, games));
+        Add(CatStability, "appcrash", "\uE7BA", "Plantages de programmes", () => AppCrashes(events, games));
+        Add(CatStability, "svccrash", "\uE713", "Services qui s'arrêtent brutalement", () => ServiceCrashes(events));
+        Add(CatMemory, "memtest", "\uE9D9", "Test de la mémoire", () => MemoryTest(LastMemoryTest(), unstable));
         return list;
     }
+
+    private static T? Safe<T>(Func<T> f)
+    {
+        try { return f(); }
+        catch (Exception e) { Log.Error("Contrôle technique", e); return default; }
+    }
+
+    /// <summary>Disque qui porte une lettre de lecteur (« D: »).</summary>
+    public static DiskInfo? DiskOf(List<DiskInfo> disks, string letter) =>
+        disks.FirstOrDefault(d => d.Volumes.Any(v => v.Letter.TrimEnd('\\').Equals(letter.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)));
 
     // ───────────── Écrans ─────────────
     private static readonly Regex Integrated = new(@"^(AMD Radeon\(TM\)( \d{3}M)? Graphics|AMD Radeon\(TM\) Vega.*|.*Vega \d+ Graphics|Intel\(R\) (UHD|HD|Iris).*|Intel\(R\) Graphics)$", RegexOptions.IgnoreCase);

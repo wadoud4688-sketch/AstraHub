@@ -180,6 +180,35 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 2.12 — Contrôle technique complet
+- **Contrôle technique** (Entretien › Contrôle) : 69 points en 12 familles, pour jouer comme pour travailler :
+  affichage, carte graphique, processeur et alimentation, mémoire, températures et charge, disques, réseau, Windows,
+  sauvegarde et réparation, registre, sécurité, stabilité des 30 derniers jours. Les problèmes passent en premier,
+  les points en ordre se replient (un clic les ouvre) et un filtre ne montre que les points à revoir.
+- **Matériel** : définition native de l'écran, pilote graphique, planification GPU, plan d'alimentation, fréquence
+  et cœurs du processeur, virtualisation (intégrité de la mémoire), quantité de mémoire et mémoire réservée, fichier
+  d'échange, test de mémoire de Windows, températures (processeur par le module AMD, carte graphique, disques),
+  programmes gourmands, usure de la batterie des portables.
+- **Disques et réseau** : place récupérable (bouton vers Dyson), système de fichiers à réparer, TRIM et optimisation
+  planifiée ; liaison et signal Wi-Fi, stabilité vers le routeur, accès à Internet (DNS, page de test de Microsoft,
+  ping), proxy, fichier hosts (le bloc anti-pub d'AstraHub n'est pas compté).
+- **Windows** : version, mises à jour (historique local et échecs en boucle), activation, redémarrage en attente,
+  durée du démarrage, heure, services indispensables désactivés, son, périphériques en erreur, points de
+  restauration, sauvegarde des fichiers, environnement de récupération.
+- **Registre** : blocages posés par des stratégies (Windows Update, Defender, Store, Gestionnaire des tâches…),
+  réglages laissés par des outils d'optimisation, démarrage vers des programmes disparus, modes de compatibilité,
+  redirections de programmes, DLL imposées, variable PATH, programmes à moitié désinstallés. Les réglages sans effet
+  mesurable (SystemResponsiveness, NetworkThrottlingIndex…) sont expliqués, pas « corrigés ».
+- **Sécurité et stabilité** : antivirus, pare-feu, contrôle de compte, Secure Boot, TPM, BIOS ; écrans bleus et
+  arrêts brutaux, pilote graphique relancé, erreurs WHEA et disques, mémoire épuisée, plantages de jeux et de
+  programmes, services qui tombent.
+- **Corrections** : seulement sur un clic. Celles du registre gardent les valeurs d'origine et s'annulent par
+  « Annuler la correction » ; les autres ouvrent le bon réglage de Windows. AstraHub ne touche jamais au BIOS.
+- Limites : la durée du démarrage et l'état des volumes ne se lisent qu'avec AstraHub en administrateur ; la
+  température du processeur demande le module AMD ; le test d'Internet et de l'heure contacte les serveurs de
+  Microsoft et 1.1.1.1 (aucune donnée personnelle) ; seules les sauvegardes courantes sont reconnues (OneDrive,
+  Historique des fichiers, logiciels connus).
+
 ### Version 2.11 — Autres lanceurs, contrôle technique, plantages et saccades
 - **Bibliothèque unifiée** : les jeux Epic Games, GOG Galaxy, Ubisoft Connect, EA app, Battle.net et Xbox / Game Pass
   sont trouvés dans les fichiers de leurs lanceurs et lancés par eux (filtre « Autres lanceurs »). Journal, mesures,

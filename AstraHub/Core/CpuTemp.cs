@@ -30,6 +30,9 @@ public static class CpuTemp
     public static string Status { get; private set; } = "";
 
     private static Process? _helper;
+
+    /// <summary>Le module de mesure tourne (lancé par les mesures en jeu, l'incrustation ou le contrôle technique).</summary>
+    public static bool Running { get { lock (Gate) return _helper is { HasExited: false }; } }
     private static int _restarts;
     private static long _lastLine;
     private static readonly object Gate = new();

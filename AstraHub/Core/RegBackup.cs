@@ -2,8 +2,15 @@ using Microsoft.Win32;
 
 namespace AstraHub.Core;
 
-/// <summary>Valeur de registre à appliquer (DWORD ou chaîne).</summary>
+/// <summary>Valeur de registre à appliquer (DWORD ou chaîne, ou <see cref="RegDelete.Value"/> pour la supprimer).</summary>
 public record RegValue(string Hive, string Key, string Name, object Value);
+
+/// <summary>Marque « supprimer cette valeur » (la sauvegarde permet de la remettre).</summary>
+public sealed class RegDelete
+{
+    public static readonly RegDelete Value = new();
+    private RegDelete() { }
+}
 
 /// <summary>Sauvegarde d'une valeur de registre avant modification, pour restauration exacte.</summary>
 public class RegBackup
@@ -51,6 +58,12 @@ public class RegBackup
     public static void Write(RegValue value)
     {
         using var root = Base(value.Hive);
+        if (value.Value is RegDelete)
+        {
+            using var existing = root.OpenSubKey(value.Key, true);
+            existing?.DeleteValue(value.Name, false);
+            return;
+        }
         using var k = root.CreateSubKey(value.Key, true);
         if (value.Value is int i) k.SetValue(value.Name, i, RegistryValueKind.DWord);
         else k.SetValue(value.Name, value.Value.ToString() ?? "", RegistryValueKind.String);
