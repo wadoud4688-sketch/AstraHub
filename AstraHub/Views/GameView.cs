@@ -402,29 +402,25 @@ public sealed class GameView : UserControl
         return card;
     }
 
-    /// <summary>Super Boost sur ce jeu : moyenne des parties mesurées avec et sans, pondérée par leur durée.</summary>
+    /// <summary>Super Boost sur ce jeu : moyenne des parties mesurées avec et sans, pondérée par leur durée, à réglages graphiques égaux.</summary>
     private void ShowBoost(List<PlaySession> sessions)
     {
         _boostBody.Children.Clear();
-        var measured = sessions.Where(s => s.Perf is { Fps: > 0, Minutes: > 0 }).Select(s => s.Perf!).ToList();
-        PerfReport? Avg(bool boost)
+        var measured = sessions.Where(s => s.Perf is { Fps: > 0, Minutes: > 0 }).ToList();
+        var (pair, why, _) = PerfEffect.Compare("", measured, p => p.Boost, "Super Boost");
+        if (pair == null)
         {
-            var list = measured.Where(p => p.Boost == boost).ToList();
-            if (list.Count == 0) return null;
-            PerfReport? r = null;
-            foreach (var p in list) r = PerfReport.Merge(r, p);
-            return r;
-        }
-        var off = Avg(false);
-        var on = Avg(true);
-        if (off == null || on == null)
-        {
+            bool with = measured.Any(s => s.Perf!.Boost), without = measured.Any(s => !s.Perf!.Boost);
             _boostBody.Children.Add(Dim(measured.Count == 0
                 ? "Aucune partie mesurée pour l'instant. Jouez une fois avec et une fois sans Super Boost : la différence s'affichera ici."
-                : on == null ? "Mesuré seulement sans Super Boost : faites une partie avec pour voir la différence."
-                             : "Mesuré seulement avec Super Boost : faites une partie sans pour voir la différence.", 12));
+                : !with ? "Mesuré seulement sans Super Boost : faites une partie avec pour voir la différence."
+                : !without ? "Mesuré seulement avec Super Boost : faites une partie sans pour voir la différence."
+                : $"Comparaison écartée : {why}. Les parties jouées avec d'autres réglages graphiques ou une autre génération d'images ne sont pas comparées, "
+                  + "l'écart viendrait du jeu et pas du Super Boost. Le test précis (page Super Boost) mesure les deux au même endroit, avec les mêmes réglages.", 12));
             return;
         }
+        var off = pair.Off;
+        var on = pair.On;
         double max = Math.Max(on.Fps, off.Fps) * 1.15;
         _boostBody.Children.Add(CompareRow("Sans", off.Fps / max, $"{off.Fps:0} FPS", null, muted: true));
         _boostBody.Children.Add(CompareRow("Avec", on.Fps / max, $"{on.Fps:0} FPS", PerfGrade.Key(PerfGrade.Fps(on.Fps).Item1), muted: false));

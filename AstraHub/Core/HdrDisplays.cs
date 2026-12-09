@@ -6,8 +6,11 @@ namespace AstraHub.Core;
 /// <summary>
 /// Écran actif et son état HDR réel. <paramref name="Path"/> identifie l'écran de façon stable ; l'adaptateur et la source
 /// changent d'un démarrage à l'autre. <paramref name="SdrWhite"/> : luminance du blanc SDR réglée dans Windows (nits).
+/// <paramref name="WideSupported"/> / <paramref name="WideActive"/> : gestion automatique des couleurs en SDR (Windows 11 24H2
+/// et suivants) possible / activée par l'utilisateur ; <paramref name="Target"/> : identifiant de l'écran pour la modifier.
 /// </summary>
-public record HdrDisplay(string Device, string Name, string Path, uint AdapterLow, int AdapterHigh, uint SourceId, bool Supported, bool Active, double SdrWhite);
+public record HdrDisplay(string Device, string Name, string Path, uint AdapterLow, int AdapterHigh, uint SourceId, bool Supported, bool Active, double SdrWhite,
+    bool WideSupported = false, bool WideActive = false, byte[]? Target = null);
 
 /// <summary>Luminances et couleurs primaires annoncées par Windows aux jeux (DXGI) pour un écran.</summary>
 public record HdrRange(double Min, double Peak, double FullFrame, float[] Red, float[] Green, float[] Blue, float[] White);
@@ -48,12 +51,15 @@ public static unsafe class HdrDisplays
                 var sn = Query(1, 84, source, sourceId);          // nom GDI (\\.\DISPLAY1)
                 var tn = Query(2, 420, target, targetId);         // nom et chemin de l'écran
                 if (sn == null || tn == null) continue;
-                bool supported, active;
+                bool supported, active, wide = false, wideOn = false;
                 // Windows 11 24H2 et suivants distinguent le vrai HDR de la gestion automatique des couleurs (SDR étendu).
                 if (Query(15, 36, target, targetId) is byte[] v2)
                 {
-                    supported = (BitConverter.ToUInt32(v2, 20) & 0x10) != 0;
-                    active = BitConverter.ToUInt32(v2, 32) == 2;
+                    uint bits = BitConverter.ToUInt32(v2, 20), mode = BitConverter.ToUInt32(v2, 32);
+                    supported = (bits & 0x10) != 0;
+                    active = mode == 2;
+                    wide = (bits & 0x40) != 0;      // wideColorSupported
+                    wideOn = (bits & 0x80) != 0;    // wideColorUserEnabled (effectif en SDR)
                 }
                 else if (Query(9, 32, target, targetId) is byte[] v1)
                 {
@@ -65,7 +71,8 @@ public static unsafe class HdrDisplays
                 double white = Query(11, 24, target, targetId) is byte[] w ? BitConverter.ToUInt32(w, 20) * 80.0 / 1000 : 80;
                 string name = Text(tn, 36, 128);
                 list.Add(new HdrDisplay(Text(sn, 20, 64), name.Length > 0 ? name : "Écran", Text(tn, 164, 256),
-                    BitConverter.ToUInt32(source, 0), BitConverter.ToInt32(source, 4), sourceId, supported, active, white < 40 ? 80 : white));
+                    BitConverter.ToUInt32(source, 0), BitConverter.ToInt32(source, 4), sourceId, supported, active, white < 40 ? 80 : white,
+                    wide, wideOn, target.Concat(BitConverter.GetBytes(targetId)).ToArray()));
             }
         }
         catch (Exception e) { Log.Error("État HDR des écrans", e); }

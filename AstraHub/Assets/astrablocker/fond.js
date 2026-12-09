@@ -286,7 +286,35 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
     }
     return;
   }
-  if (m.appris && sender.tab) { learnHosts([m.appris.host], siteOfTab(sender.tab), !!m.appris.fort); return; }
+  if (m.appris && sender.tab) {
+    const site = siteOfTab(sender.tab), host = String(m.appris.host || ''), fort = !!m.appris.fort;
+    if (!sender.frameId) { learnHosts([host], site, fort); return; } // page principale : déjà vérifié par relais.js
+    // Cadre secondaire : il ne voit pas la page principale, qui dit si ce domaine sert le site lui-même (CDN maison).
+    chrome.tabs.sendMessage(sender.tab.id, { partenaire: host }, { frameId: 0 })
+      .then((p) => p === true, () => false)
+      .then((p) => { if (!p) learnHosts([host], site, fort); });
+    return;
+  }
+  // Domaines qui servent la mise en page ou le code d'origine de ce site : s'ils ont été appris par erreur, ils sont
+  // oubliés et la page est rechargée une fois (ses propres scripts n'y sont plus bloqués).
+  if (m.partenaires && sender.tab && !sender.frameId) {
+    const site = siteOfTab(sender.tab), tabId = sender.tab.id;
+    const clean = (x) => (Array.isArray(x) ? x.filter((s) => typeof s === 'string' && s.length < 254 && SITE_RX.test(s)).slice(0, 80) : []);
+    const sites = clean(m.partenaires.sites), hosts = clean(m.partenaires.hosts);
+    if (!site || !sites.length) return;
+    run(async () => {
+      const { appris = {} } = await chrome.storage.local.get('appris');
+      let gone = 0;
+      for (const [h, v] of Object.entries(appris)) {
+        if (hosts.includes(h) || (sites.includes(siteOf(h)) && v.s.includes(site))) { delete appris[h]; gone++; }
+      }
+      if (!gone) return;
+      await chrome.storage.local.set({ appris });
+      await apply();
+      chrome.tabs.reload(tabId).catch(() => {});
+    });
+    return;
+  }
   // Élément bloqué à la main : masqué sur ce site, et ses régies apprises pour ce site.
   if (m.cacher && sender.tab && typeof m.cacher.selector === 'string' && m.cacher.selector.length < 600) {
     const site = siteOfTab(sender.tab);

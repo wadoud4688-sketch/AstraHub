@@ -199,6 +199,25 @@ public static class Screens
         return done;
     }
 
+    /// <summary>
+    /// Gestion automatique des couleurs de Windows sur un écran en SDR (DISPLAYCONFIG_SET_WCG_STATE, Windows 11 24H2 et
+    /// suivants) : sur un écran à large gamut, les couleurs sRGB des jeux et des applications sont affichées telles quelles
+    /// au lieu d'être étirées. <paramref name="target"/> : <see cref="HdrDisplay.Target"/>.
+    /// </summary>
+    public static bool SetWideColor(byte[] target, bool enable)
+    {
+        try
+        {
+            byte[] packet = new byte[24];
+            BitConverter.GetBytes(17).CopyTo(packet, 0);       // DISPLAYCONFIG_DEVICE_INFO_SET_WCG_STATE
+            BitConverter.GetBytes(24).CopyTo(packet, 4);
+            target.CopyTo(packet, 8);
+            BitConverter.GetBytes(enable ? 1u : 0u).CopyTo(packet, 20);
+            return DisplayConfigSetDeviceInfo(packet) == 0;
+        }
+        catch (Exception e) { Log.Error("Gestion automatique des couleurs", e); return false; }
+    }
+
     // ───────────── Fréquence d'affichage ─────────────
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct DEVMODE

@@ -78,6 +78,7 @@ public static class PerfReportCard
         var tags = new List<string>();
         if (p.Boost) tags.Add("Super Boost");
         if (p.Latency) tags.Add("mode Latency");
+        if (p.SettingsChanged) tags.Add("réglages du jeu changés en cours de partie");
         // Temps total sur ce jeu (journal), partie comprise.
         double total = sessions.Where(x => x.Key == s.Key && !ReferenceEquals(x, s)).Sum(x => x.Minutes) + s.Minutes;
         string sub = $"{Duration(s.Minutes)} de jeu" + (total >= s.Minutes + 1 ? $" · {Duration(total)} au total" : "")

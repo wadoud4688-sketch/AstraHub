@@ -32,6 +32,12 @@ public class PerfReport
     public float[]? FtMax { get; set; }
     /// <summary>Saccades par tranche de la courbe.</summary>
     public int[]? Hitches { get; set; }
+    /// <summary>Empreinte des réglages graphiques du jeu en fin de partie (<see cref="GameConfig"/>) ; null : inconnus (aucun fichier de réglages trouvé, ou partie d'avant la 2.13).</summary>
+    public string? Settings { get; set; }
+    /// <summary>Empreinte de la génération d'images (réglage du jeu, AFMF du pilote AMD) ; null : inconnue.</summary>
+    public string? FrameGen { get; set; }
+    /// <summary>Réglages graphiques ou génération d'images changés pendant la partie : elle n'est comparée à aucune autre.</summary>
+    public bool SettingsChanged { get; set; }
 
     public const int SeriesPoints = 120;
 
@@ -52,6 +58,8 @@ public class PerfReport
             CpuTempMax = Max(a.CpuTempMax, b.CpuTempMax), GpuTempMax = Max(a.GpuTempMax, b.GpuTempMax),
             Boost = b.Boost, Latency = b.Latency, Display = b.Display.Length > 0 ? b.Display : a.Display,
             Stutters = a.Stutters + b.Stutters, StutterCauses = causes,
+            Settings = b.Settings ?? a.Settings, FrameGen = b.FrameGen ?? a.FrameGen,
+            SettingsChanged = a.SettingsChanged || b.SettingsChanged || GameConfig.Differs(a.Settings, b.Settings) || GameConfig.Differs(a.FrameGen, b.FrameGen),
         };
         if (a.FtAvg != null && b.FtAvg != null && a.FtMax != null && b.FtMax != null)
         {
@@ -136,6 +144,8 @@ public sealed class GameStats : IDisposable
         public readonly List<int> SecHitch = new();
         public string? LastCause;
         public DateTime LastStutter;
+        /// <summary>Réglages du jeu au début de la partie (lus en arrière-plan).</summary>
+        public volatile GameConfig.Print? Start;
     }
     private readonly Dictionary<string, Acc> _acc = new();
     private readonly object _gate = new();
@@ -238,7 +248,7 @@ public sealed class GameStats : IDisposable
                 lock (_gate)
                     foreach (var g in games)
                     {
-                        if (!_acc.TryGetValue(g.Key, out var acc)) _acc[g.Key] = acc = new Acc();
+                        if (!_acc.TryGetValue(g.Key, out var acc)) { _acc[g.Key] = acc = new Acc(); ReadStart(acc, g.Key); }
                         int gp = active.FirstOrDefault(a => g.Pids.Contains(a.Pid)).Pid;
                         if (gp == 0 && games.Count == 1 && pid > 0 && pid == ProcessUtil.ForegroundPid()) gp = pid;
                         if (gp == 0) continue;
@@ -281,12 +291,34 @@ public sealed class GameStats : IDisposable
     private static int Bin(double ms) => Math.Clamp((int)(Math.Log(Math.Max(ms, 0.1) / 0.1) / Math.Log(1.01)), 0, 999);
     private static double BinMs(int i) => 0.1 * Math.Pow(1.01, i + 0.5);
 
-    /// <summary>Rapport de la partie qui se termine (appelé par le journal de jeu).</summary>
+    /// <summary>Réglages du jeu au début de la partie, comparés à ceux de la fin (<see cref="Report"/>).</summary>
+    private static void ReadStart(Acc acc, string key) => Task.Run(async () =>
+    {
+        try
+        {
+            // Index de la liste publique sans téléchargement : relu une seule fois s'il date d'avant les emplacements de réglages.
+            await SaveFinder.PrepareAsync(App.Library.Games.ToList(), allowDownload: false);
+            acc.Start = GameConfig.Read(key);
+        }
+        catch (Exception e) { Log.Error("Réglages du jeu au début de la partie", e); }
+    });
+
+    /// <summary>Rapport de la partie qui se termine (appelé par le journal de jeu), avec l'empreinte des réglages du jeu.</summary>
     private PerfReport? Report(PlaySession s)
     {
         Acc? acc;
         lock (_gate) { _acc.Remove(s.Key, out acc); }
-        return acc == null ? null : Build(acc);
+        if (acc == null || Build(acc) is not { } report) return null;
+        try
+        {
+            var end = GameConfig.Read(s.Key);
+            report.Settings = end.Settings;
+            report.FrameGen = end.FrameGen;
+            report.SettingsChanged = acc.Start is { } start && (GameConfig.Differs(start.Settings, end.Settings) || GameConfig.Differs(start.FrameGen, end.FrameGen));
+            if (report.SettingsChanged) Log.Info($"Réglages de {s.Name} changés pendant la partie : elle ne sera comparée à aucune autre.");
+        }
+        catch (Exception e) { Log.Error("Réglages du jeu en fin de partie", e); }
+        return report;
     }
 
     /// <summary>

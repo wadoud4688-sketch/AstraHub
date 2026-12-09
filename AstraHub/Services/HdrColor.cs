@@ -289,6 +289,24 @@ public static class HdrColor
     private static LUID Adapter(HdrDisplay d) => new() { Low = d.AdapterLow, High = d.AdapterHigh };
     private static string ColorFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "spool", "drivers", "color");
 
+    /// <summary>
+    /// Étalonnage HDR de Windows de l'écran (application « Étalonnage HDR » ou profil du fabricant), qu'il soit seul ou sous
+    /// la correction d'AstraHub : crête en nits et nom du profil. Null si l'écran n'en a pas. Lecture seule.
+    /// </summary>
+    public static (double Peak, string Name)? Calibrated(HdrDisplay d, List<HdrAssociation> saved)
+    {
+        try
+        {
+            var (_, current) = Current(d);
+            string profile = IsOurs(current) ? saved.FirstOrDefault(a => a.Path == d.Path)?.Previous ?? "" : current;
+            if (profile.Length == 0 || !File.Exists(FullName(profile))) return null;
+            var tags = ReadTags(File.ReadAllBytes(FullName(profile)));
+            return tags != null && tags.TryGetValue("MHC2", out var raw) && ReadMhc2(raw) is { Peak: > 80 } cal
+                ? (cal.Peak, Path.GetFileNameWithoutExtension(profile)) : null;
+        }
+        catch (Exception e) { Log.Error("Étalonnage HDR", e); return null; }
+    }
+
     /// <summary>Profil HDR par défaut de l'écran (vide : aucun), et portée utilisée par Windows (−1 : API absente).</summary>
     public static (int Scope, string Profile) Current(HdrDisplay d)
     {

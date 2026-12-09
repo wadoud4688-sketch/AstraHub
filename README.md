@@ -180,6 +180,27 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 2.13 — Image fidèle, comparaisons honnêtes, anti-cookie intelligent
+- **Profil d'image « Fidèle »** (Médias › Dolby Vision) : l'image voulue par les développeurs des jeux, réglée
+  d'après l'écran détecté. AstraHub lit ce que l'écran annonce (luminosité maximale, noir, couleurs) et l'étalonnage
+  HDR de Windows, puis : HDR sur un vrai écran HDR (600 nits et plus, ou OLED dès 400 nits), SDR sur un écran HDR
+  d'entrée de gamme ; aucune retouche (gamma, contraste, couleurs et blanc d'origine, étalonnage de Windows
+  conservé) ; HDR automatique de Windows et netteté Radeon coupés ; en SDR sur un écran à large gamut, gestion
+  automatique des couleurs de Windows. Tout est rétabli en revenant au profil Défaut ou en changeant de profil.
+- **Analyse de l'écran** (profil Fidèle) : modèle, luminances, part du DCI-P3, étalonnage Windows, raisons du choix
+  et valeurs à reporter dans l'étalonnage HDR des jeux (luminosité maximale, blanc papier 203 nits, noir au plus
+  bas). Sans sonde, AstraHub se fie à ce que l'écran annonce et ne règle pas les menus des jeux.
+- **Super Boost et Latency : comparaison honnête** : chaque partie note les réglages graphiques du jeu (fichiers de
+  configuration connus, jeux Unreal et Unity) et la génération d'images (celle du jeu et AFMF du pilote AMD). Les
+  parties avec et sans le mode ne sont comparées qu'à réglages identiques, et un écart de plus de 25 % est écarté ;
+  la raison est affichée (« génération d'images différente », « réglages graphiques différents »…).
+- **AstraBlocker 1.3.1, anti-cookie intelligent** : tout bandeau de cookies est refusé tout seul, même hors des
+  gestionnaires connus : bouton « Tout refuser » ou « Continuer sans accepter » trouvé par son texte (7 langues),
+  sinon paramètres ouverts et cases décochées, et bandeau masqué s'il n'y a aucun moyen de refuser. Jamais
+  « Accepter » ; la page figée par le bandeau est débloquée.
+- **AstraBlocker, About You** : le choix de la taille fonctionne de nouveau. Les domaines du site sont relevés dès
+  le chargement, et un domaine du site pris par erreur pour une régie est oublié.
+
 ### Version 2.12 — Contrôle technique complet
 - **Contrôle technique** (Entretien › Contrôle) : 69 points en 12 familles, pour jouer comme pour travailler :
   affichage, carte graphique, processeur et alimentation, mémoire, températures et charge, disques, réseau, Windows,

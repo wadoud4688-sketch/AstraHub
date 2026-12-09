@@ -15,6 +15,10 @@ public class PictureState
     public bool? Hdr { get; set; }                                     // état HDR d'origine, si AstraHub l'a changé
     public bool? HdrSet { get; set; }                                  // état HDR mis par AstraHub (différent ensuite : changé par l'utilisateur)
     public List<HdrAssociation> HdrProfiles { get; set; } = new();     // profils de couleur HDR posés, et ceux d'origine
+    // Profil « Fidèle »
+    public string? AutoHdr { get; set; }                               // AutoHDREnable d'origine ("" : absente), si AstraHub l'a changée
+    public Dictionary<string, int> Sharpening { get; set; } = new();   // carte AMD → netteté Radeon d'origine
+    public Dictionary<string, bool> Wide { get; set; } = new();        // écran → gestion automatique des couleurs d'origine
 }
 
 /// <summary>
@@ -32,6 +36,8 @@ public class PictureService : IDisposable
     {
         new("defaut", "Défaut", "", "Image d'origine de l'écran, sans aucune correction.",
             new PictureValues()),
+        new(Faithful, "Fidèle", "\uE790", "L'image voulue par les développeurs des jeux : HDR ou SDR choisi d'après votre écran, aucune retouche (gamma, contraste, couleurs, blanc d'origine), étalonnage de Windows conservé, HDR automatique et netteté du pilote coupés.",
+            new PictureValues()),
         new("film", "Film", "", "HDR activé si l'écran le permet, tons moyens plus denses, couleurs un peu plus riches, blanc neutre 6500 K.",
             new PictureValues { Gamma = 108, Contrast = 104, Saturation = 106, Temperature = 6500, Hdr = 1 }),
         new("shopping", "Shopping", "", "Image claire et précise pour examiner un produit : plus lumineuse, tons moyens éclaircis, contraste relevé, blanc neutre.",
@@ -44,6 +50,9 @@ public class PictureService : IDisposable
             // un peu plus vives (« vibrance » modérée), HDR laissé tel quel : le profil s'applique en SDR comme en HDR.
             new PictureValues { Backlight = 100, Shadows = 28, Gamma = 96, Contrast = 106, Saturation = 115, Temperature = 6500 }),
     };
+
+    /// <summary>Profil réglé automatiquement d'après l'écran (voir <see cref="PictureFidelity"/>) : pas de curseurs.</summary>
+    public const string Faithful = "fidele";
 
     private readonly object _gate = new();
     private PictureState? _state;
@@ -60,6 +69,8 @@ public class PictureService : IDisposable
     private static PictureOptions Opt => App.Settings.Picture;
     public event Action? Changed;
     public List<string> LastReport { get; private set; } = new();
+    /// <summary>Dernière analyse des écrans pour le profil Fidèle.</summary>
+    public List<FidelityPlan> LastPlans { get; private set; } = new();
 
     /// <summary>Saturation et nuance disponibles (pilote AMD présent et écran pris en charge).</summary>
     public bool HasAmdColor => _amdColor ??= Amd.Read(AmdSetting.Saturation).Count > 0;
@@ -211,9 +222,83 @@ public class PictureService : IDisposable
     public List<string> Apply(string id)
     {
         Opt.Active = Profile(id).Id;
-        var report = ApplyValues(ValuesOf(Opt.Active));
+        var report = ApplyActive();
         Changed?.Invoke();
         return report;
+    }
+
+    private List<string> ApplyActive(bool keepHdr = false) =>
+        Opt.Active == Faithful ? ApplyFaithful(keepHdr) : ApplyValues(ValuesOf(Opt.Active), keepHdr);
+
+    // ───────────── Profil Fidèle ─────────────
+    /// <summary>Analyse de chaque écran actif (EDID, étalonnage HDR de Windows, DXGI). Lecture seule.</summary>
+    public List<FidelityPlan> AnalyzeFidelity()
+    {
+        List<HdrAssociation> saved;
+        lock (_gate) saved = _state?.HdrProfiles.ToList() ?? new();
+        var plans = new List<FidelityPlan>();
+        foreach (var d in HdrDisplays.List().GroupBy(x => x.Path).Select(g => g.First()))
+        {
+            var cal = d.Supported ? HdrColor.Calibrated(d, saved) : null;
+            plans.Add(PictureFidelity.Analyze(d, Edid.Parse(Edid.Read(d.Path)), HdrDisplays.Range(d.Device), cal?.Peak, cal?.Name ?? ""));
+        }
+        LastPlans = plans;
+        return plans;
+    }
+
+    private List<string> ApplyFaithful(bool keepHdr)
+    {
+        var plans = AnalyzeFidelity();
+        bool on = plans.Any(p => p.Hdr == true), off = plans.Any(p => p.Hdr == false);
+        // Les profils basculent le HDR de tous les écrans à la fois : sans accord entre eux, il reste tel quel.
+        var report = ApplyValues(new PictureValues { Hdr = on && !off ? 1 : off && !on ? 2 : 0 }, keepHdr, plans);
+        if (on && off) report.Insert(0, "• HDR laissé tel quel : vos écrans demandent des choix différents");
+        return report;
+    }
+
+    private const string DirectXKey = @"Software\Microsoft\DirectX\UserGpuPreferences", DirectXValue = "DirectXUserGlobalSettings";
+
+    /// <summary>Valeur AutoHDREnable des préférences DirectX de Windows (null : jamais réglée, Windows décide).</summary>
+    public static string? AutoHdrValue() => Checkup.Setting(RegBackup.Capture("HKCU", DirectXKey, DirectXValue).Data ?? "", "AutoHDREnable");
+
+    /// <summary>HDR automatique possiblement actif : bit 0 de AutoHDREnable (ou jamais réglé, Windows décide).</summary>
+    public static bool AutoHdrMaybeOn(string? value) => value == null || !int.TryParse(value, out int n) || (n & 1) != 0;
+
+    /// <summary>Écrit AutoHDREnable (null : retire l'entrée) sans toucher aux autres préférences DirectX.</summary>
+    private static void SetAutoHdr(string? value)
+    {
+        string all = RegBackup.Capture("HKCU", DirectXKey, DirectXValue).Data ?? "";
+        string next = value != null ? Checkup.MergeSetting(all, "AutoHDREnable", value)
+            : string.Concat(all.Split(';', StringSplitOptions.RemoveEmptyEntries).Where(p => p.Split('=', 2)[0].Trim() != "AutoHDREnable").Select(p => p + ";"));
+        RegBackup.Write(new RegValue("HKCU", DirectXKey, DirectXValue, next.Length == 0 ? RegDelete.Value : next));
+    }
+
+    /// <summary>Gestion automatique des couleurs, HDR automatique et netteté Radeon remis comme avant le profil Fidèle.</summary>
+    private bool RestoreExtras(PictureState st)
+    {
+        bool ok = true;
+        if (st.Wide.Count > 0)
+        {
+            var now = HdrDisplays.List();
+            foreach (var (path, on) in st.Wide.ToList())
+            {
+                var d = now.FirstOrDefault(x => x.Path == path);
+                if (d?.Target == null) continue;   // écran débranché : à refaire quand il reviendra
+                if (d.WideActive != on && !Screens.SetWideColor(d.Target, on)) { ok = false; continue; }
+                st.Wide.Remove(path);
+            }
+        }
+        if (st.AutoHdr != null)
+        {
+            try { SetAutoHdr(st.AutoHdr.Length == 0 ? null : st.AutoHdr); st.AutoHdr = null; }
+            catch (Exception e) { Log.Error("HDR automatique", e); ok = false; }
+        }
+        foreach (var (key, value) in st.Sharpening.ToList())
+        {
+            Amd.Write(AmdSetting.ImageSharpening, value, key);
+            st.Sharpening.Remove(key);
+        }
+        return ok;
     }
 
     /// <summary>Application différée pendant le déplacement d'un curseur : seule la dernière valeur compte.</summary>
@@ -240,13 +325,14 @@ public class PictureService : IDisposable
         HdrDisplays.List().GroupBy(d => d.Device).ToDictionary(g => g.Key, g => g.Any(d => d.Active));
 
     /// <param name="keepHdr">Réapplication après un changement d'état HDR venu d'ailleurs : ne pas y toucher.</param>
-    public List<string> ApplyValues(PictureValues v, bool keepHdr = false)
+    /// <param name="faithful">Profil Fidèle : image neutre, sans correction HDR d'AstraHub, réglages annexes d'après l'analyse.</param>
+    public List<string> ApplyValues(PictureValues v, bool keepHdr = false, List<FidelityPlan>? faithful = null)
     {
         var report = new List<string>();
         lock (_gate)
         {
             _guardRetries = 0;
-            if (v.IsNeutral)
+            if (v.IsNeutral && faithful == null)
             {
                 RestoreCore(report);
                 if (report.Count == 0) report.Add("Image d'origine : aucune correction appliquée.");
@@ -254,6 +340,13 @@ public class PictureService : IDisposable
                 return report;
             }
             var st = _state ??= new PictureState();
+
+            // 0) Autre profil après Fidèle : ses réglages annexes sont rendus avant tout changement de mode HDR.
+            if (faithful == null && (st.Wide.Count > 0 || st.AutoHdr != null || st.Sharpening.Count > 0))
+            {
+                if (!RestoreExtras(st)) report.Add("✗ réglages du profil Fidèle pas tous rétablis : nouvel essai plus tard");
+                Persist();
+            }
 
             // 1) HDR (change tout le pipeline d'affichage : en premier)
             var hdr = Screens.GetHdr();
@@ -270,10 +363,37 @@ public class PictureService : IDisposable
             }
             else if (v.Hdr == 1 && !hdr.Supported) report.Add("• HDR non pris en charge par cet écran");
 
+            // 1 bis) Fidèle : gestion automatique des couleurs sur les écrans à large gamut restés en SDR
+            if (faithful != null)
+            {
+                var now = HdrDisplays.List();
+                foreach (var plan in faithful.Where(p => p.WideGamut && p.Display != null))
+                {
+                    var d = now.FirstOrDefault(x => x.Path == plan.Display!.Path);
+                    if (d?.Target == null || d.Active || !d.WideSupported || d.WideActive) continue;
+                    if (!st.Wide.ContainsKey(d.Path)) { st.Wide[d.Path] = false; Persist(); }
+                    bool asked = Screens.SetWideColor(d.Target, true);
+                    if (asked) Thread.Sleep(1500);   // l'écran change de mode
+                    bool done = asked && HdrDisplays.List().FirstOrDefault(x => x.Path == d.Path)?.WideActive == true;
+                    if (!asked) { st.Wide.Remove(d.Path); Persist(); }
+                    report.Add(done ? $"✓ {d.Name} : gestion automatique des couleurs de Windows activée (couleurs SDR des jeux fidèles)"
+                                    : $"✗ {d.Name} : Windows a refusé la gestion automatique des couleurs");
+                }
+            }
+
             // 2) Écrans en HDR : profil de couleur matériel (la table gamma et le pilote AMD n'y agissent plus)
             var corrected = new List<HdrDisplay>();
             var displays = HdrDisplays.List();
-            foreach (var d in displays.Where(d => d.Active))
+            if (faithful != null)
+            {
+                // Fidèle : aucune correction d'AstraHub, l'étalonnage HDR d'origine de l'écran reprend sa place.
+                bool restored = HdrColor.Restore(st.HdrProfiles);
+                Persist();
+                foreach (var d in displays.Where(d => d.Active))
+                    report.Add(restored ? $"✓ HDR ({d.Name}) : aucune correction, étalonnage d'origine de l'écran"
+                                        : $"✗ HDR ({d.Name}) : la correction d'AstraHub n'a pas pu être retirée{(Admin.IsElevated ? "" : " (droits administrateur requis)")}");
+            }
+            else foreach (var d in displays.Where(d => d.Active))
             {
                 var (done, message) = HdrColor.Apply(d, v, st.HdrProfiles, Persist);
                 if (done) corrected.Add(d);
@@ -302,18 +422,22 @@ public class PictureService : IDisposable
                     _applied[device] = ramp;
                     continue;
                 }
+                // Fidèle : table d'origine ; déjà en place, elle n'est pas réécrite (refusée en gestion automatique des couleurs).
+                if (faithful != null && Screens.GetRamp(device) is { } now && Same(now, ramp)) { _applied[device] = ramp; rampsOk++; continue; }
                 if (Screens.SetRamp(device, ramp)) { _applied[device] = ramp; rampsOk++; }
                 else rampsRefused++;
             }
-            if (rampsRefused > 0) report.Add("✗ Windows a refusé la table gamma (réglage trop éloigné de la normale) : rapprochez les curseurs du centre");
-            else if (rampsOk > 0) report.Add($"✓ luminosité, contraste, gamma, ombres et température appliqués sur {rampsOk} écran(s)");
+            if (rampsRefused > 0) report.Add(faithful != null ? "✗ Windows a refusé de remettre la table gamma d'origine"
+                : "✗ Windows a refusé la table gamma (réglage trop éloigné de la normale) : rapprochez les curseurs du centre");
+            else if (rampsOk > 0) report.Add(faithful != null ? $"✓ table gamma d'origine sur {rampsOk} écran(s) : ni luminosité, ni contraste, ni gamma retouchés"
+                : $"✓ luminosité, contraste, gamma, ombres et température appliqués sur {rampsOk} écran(s)");
 
             // 4) Écrans en SDR, saturation et nuance : pilote AMD (remis à l'origine sur un écran HDR, déjà corrigé)
             int amd = ApplyAmd(AmdSetting.Saturation, v.Saturation, st.Saturation, corrected, displays.Count)
                     + ApplyAmd(AmdSetting.Hue, v.Hue, st.Hue, corrected, displays.Count);
             if (corrected.Count < displays.Count || displays.Count == 0)
             {
-                if (amd >= 0) report.Add("✓ saturation et nuance réglées par le pilote AMD");
+                if (amd >= 0) report.Add(faithful != null ? "✓ couleurs du pilote AMD au neutre (saturation 100 %, nuance 0°)" : "✓ saturation et nuance réglées par le pilote AMD");
                 else if (v.Saturation != 100 || v.Hue != 0) report.Add("• saturation et nuance ignorées (pilote AMD requis)");
             }
 
@@ -332,6 +456,34 @@ public class PictureService : IDisposable
                     report.Add(now == wanted
                         ? $"✓ luminosité du moniteur {m.Name} : {wanted}"
                         : $"• le moniteur {m.Name} a ignoré le réglage de luminosité (verrouillée par l'écran, souvent le cas en HDR)");
+                }
+            }
+
+            // 6) Fidèle : HDR automatique de Windows (en HDR) et netteté Radeon coupés
+            if (faithful != null)
+            {
+                if (HdrDisplays.List().Any(d => d.Active))
+                {
+                    try
+                    {
+                        string? auto = AutoHdrValue();
+                        if (AutoHdrMaybeOn(auto))
+                        {
+                            st.AutoHdr ??= auto ?? "";
+                            Persist();
+                            SetAutoHdr(int.TryParse(auto, out int n) ? (n & ~1).ToString() : "0");
+                            report.Add("✓ HDR automatique de Windows coupé : les jeux SDR restent tels que prévus (au prochain lancement)");
+                        }
+                        else report.Add("✓ HDR automatique de Windows : déjà coupé");
+                    }
+                    catch (Exception e) { Log.Error("HDR automatique", e); report.Add("✗ HDR automatique de Windows : réglage refusé"); }
+                }
+                foreach (var sharp in Amd.Read(AmdSetting.ImageSharpening).Where(x => x.Value != 0))
+                {
+                    if (!st.Sharpening.ContainsKey(sharp.Key)) { st.Sharpening[sharp.Key] = sharp.Value; Persist(); }
+                    report.Add(Amd.Write(AmdSetting.ImageSharpening, 0, sharp.Key) > 0
+                        ? "✓ netteté Radeon coupée (filtre ajouté par le pilote, absent de l'image prévue)"
+                        : "✗ le pilote AMD a refusé de couper la netteté Radeon");
                 }
             }
             Persist();
@@ -386,6 +538,7 @@ public class PictureService : IDisposable
         foreach (var (key, value) in st.Saturation) Amd.Write(AmdSetting.Saturation, value, key);
         foreach (var (key, value) in st.Hue) Amd.Write(AmdSetting.Hue, value, key);
         foreach (var (key, value) in st.Backlight) Screens.SetBrightness(value, key);
+        ok &= RestoreExtras(st);
         if (ok)
         {
             try { File.Delete(AppPaths.PictureState); } catch { }
@@ -400,10 +553,10 @@ public class PictureService : IDisposable
             return;
         }
         _state = null;
-        if (ok && st.HdrProfiles.Count > 0)
+        if (ok && (st.HdrProfiles.Count > 0 || st.Wide.Count > 0))
         {
-            // Écran HDR débranché : son profil d'origine reste à remettre quand il reviendra.
-            _state = new PictureState { HdrProfiles = st.HdrProfiles };
+            // Écran débranché : son profil HDR et sa gestion des couleurs d'origine restent à remettre quand il reviendra.
+            _state = new PictureState { HdrProfiles = st.HdrProfiles, Wide = st.Wide };
             Persist();
         }
     }
@@ -429,7 +582,7 @@ public class PictureService : IDisposable
                 else
                 {
                     Log.Info("Image : état HDR changé, profil réappliqué.");
-                    ApplyValues(ValuesOf(Opt.Active), keepHdr: true);
+                    ApplyActive(keepHdr: true);
                     ThreadPool.QueueUserWorkItem(_ => Changed?.Invoke());
                     return;
                 }

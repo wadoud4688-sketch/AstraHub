@@ -25,15 +25,52 @@
     if (p.length <= 2) return p.join('.');
     return p.slice(p[p.length - 2].length <= 3 && p[p.length - 1].length <= 2 ? -3 : -2).join('.');
   };
-  const partner = (host) => {
-    if (window.top !== window) return false;
-    const s = siteOf(host);
-    if (s === siteOf(location.hostname)) return true;
-    const of = (u) => { try { return siteOf(new URL(u, location.href).hostname); } catch (_) { return ''; } };
-    for (const l of document.querySelectorAll('link[rel~="stylesheet"][href]:not([data-astra-by])')) if (of(l.href) === s) return true;
-    for (const e of performance.getEntriesByType('resource')) if (e.initiatorType === 'css' && /\.(woff2?|ttf|otf|eot)(\?|#|$)/i.test(e.name) && of(e.name) === s) return true;
-    return false;
+  // Preuves relevées dès le début du chargement et gardées : un site qui remplace ensuite ses feuilles de style par
+  // script (React…) ou qui vide la liste des ressources chargées reste reconnu. Les cadres secondaires ne voient pas
+  // la page principale : le service de fond lui pose la question (« partenaire »).
+  const top = window.top === window;
+  const mine = siteOf(location.hostname);
+  const partners = { sites: new Set(), hosts: new Set() };
+  const ORIGIN = 'link[rel~="stylesheet"][href]:not([data-astra-by]),link[rel="modulepreload"][href]:not([data-astra-by]),script[type="module"][src]:not([data-astra-by])';
+  const note = (u) => {
+    let h = '';
+    try { const x = new URL(u, location.href); if (/^https?:$/.test(x.protocol)) h = x.hostname.toLowerCase(); } catch (_) { return; }
+    if (!h || siteOf(h) === mine) return;
+    partners.hosts.add(h);
+    partners.sites.add(siteOf(h));
   };
+  const collect = () => {
+    for (const e of document.querySelectorAll(ORIGIN)) note(e.href || e.src);
+    for (const e of performance.getEntriesByType('resource')) if (e.initiatorType === 'css' && /\.(woff2?|ttf|otf|eot)(\?|#|$)/i.test(e.name)) note(e.name);
+  };
+  const partner = (host) => {
+    if (!top) return false;
+    const s = siteOf(host);
+    if (s === mine) return true;
+    if (!partners.sites.has(s)) collect();
+    return partners.sites.has(s);
+  };
+  if (top) {
+    // Balises écrites dans la page elle-même (jamais marquées : seules les insertions par script le sont).
+    const mo = new MutationObserver((recs) => {
+      for (const r of recs) for (const n of r.addedNodes) if (n.nodeType === 1 && (n.tagName === 'LINK' || n.tagName === 'SCRIPT') && n.matches(ORIGIN)) note(n.href || n.src);
+    });
+    mo.observe(document, { childList: true, subtree: true });
+    const ready = () => {
+      mo.disconnect();
+      collect();
+      // Un domaine du site appris par erreur (avant cette protection) est oublié : le service de fond recharge alors
+      // la page une fois, ses scripts n'étant plus bloqués.
+      setTimeout(() => {
+        collect();
+        if (!partners.sites.size) return;
+        const msg = { partenaires: { sites: [...partners.sites].slice(0, 40), hosts: [...partners.hosts].slice(0, 80) } };
+        try { chrome.runtime.sendMessage(msg).catch(() => {}); } catch (_) { /* extension rechargée */ }
+      }, 2000);
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ready, { once: true }); else ready();
+    window.__astraPartenaire = partner; // pour le détecteur de pubs (même monde isolé)
+  }
   const learned = new Set();
   const add = (k) => {
     const m = /^appris:([a-z0-9.-]+)(:fort)?$/.exec(k);
@@ -52,7 +89,8 @@
   document.addEventListener('astrablocker', (e) => add(String(e.detail)));
 
   // ───────── Cadres et images de pub bloqués ─────────
-  chrome.runtime.onMessage.addListener((m) => {
+  chrome.runtime.onMessage.addListener((m, _s, reply) => {
+    if (m && typeof m.partenaire === 'string') { if (top) reply(partner(m.partenaire)); return; }
     if (!m || typeof m.masquer !== 'string') return;
     const hide = () => {
       for (const el of document.querySelectorAll('iframe,frame,img,embed,object')) {

@@ -51,6 +51,10 @@ public sealed class PictureView : UserControl
     private readonly UniformGrid _cardsGrid = new() { Rows = 1, Margin = new Thickness(0, 14, -12, 14) };
     private readonly Dictionary<string, (RadioButton Card, Border Thumb, Border Check, Border Tag)> _cards = new();
     private readonly Border _hdrNote;
+    private readonly Border _fidelity;
+    private readonly StackPanel _fidelityBody = new();
+    private bool _faithfulShown;
+    private int _fidelityRun;
     private readonly TextBlock _hdrNoteText = new() { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0), FontSize = 12 };
     private readonly TextBlock _slidersTitle = new() { FontSize = 11, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center };
     private readonly List<(SliderDef Def, Slider Slider, TextBlock Value, Border Row)> _sliders = new();
@@ -130,6 +134,16 @@ public sealed class PictureView : UserControl
         _hdrNote.SetResourceReference(Border.BorderBrushProperty, "Accent2Line");
         _hdrNoteText.SetResourceReference(TextBlock.ForegroundProperty, "InfoText");
 
+        // ── Analyse du profil Fidèle ──
+        var source = Dim("d'après ce que l'écran annonce", 11);
+        source.TextWrapping = TextWrapping.NoWrap;
+        source.VerticalAlignment = VerticalAlignment.Center;
+        var fidelityHeader = Header("Analyse de l'écran · profil Fidèle", null);
+        DockPanel.SetDock(source, Dock.Right);
+        fidelityHeader.Children.Insert(0, source);
+        _fidelity = Card(fidelityHeader, _fidelityBody, new Thickness(0, 0, 0, 12));
+        _fidelity.Visibility = Visibility.Collapsed;
+
         // ── Curseurs ──
         var sliders = new List<UIElement>();
         foreach (var def in Defs) sliders.Add(BuildSlider(def));
@@ -178,6 +192,7 @@ public sealed class PictureView : UserControl
         var page = new StackPanel { Margin = new Thickness(0, 0, 10, 16) };
         page.Children.Add(_hero);
         page.Children.Add(_cardsGrid);
+        page.Children.Add(_fidelity);
         page.Children.Add(_hdrNote);
         page.Children.Add(lower);
         Content = new ScrollViewer { Content = page, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false };
@@ -342,6 +357,10 @@ public sealed class PictureView : UserControl
         _hero.Title.Text = profile.Name;
         _hero.Desc.Text = profile.Description;
         _afterTag.Text = "AVEC " + profile.Name.ToUpperInvariant();
+        bool faithful = profile.Id == PictureService.Faithful;
+        _fidelity.Visibility = faithful ? Visibility.Visible : Visibility.Collapsed;
+        if (faithful) RefreshFidelity();
+        if (faithful != _faithfulShown) { _faithfulShown = faithful; RefreshCaps(); }
         UpdateCards();
         RenderMain();
         _loading = false;
@@ -360,6 +379,14 @@ public sealed class PictureView : UserControl
             ("Couleurs", v.Saturation + " %", "Réglées par le pilote AMD"),
             ("Blanc", v.Temperature + " K", null),
         };
+        if (Opt.Active == PictureService.Faithful)
+        {
+            meta = new() { ("Réglé d'après l'écran", null, "Choix fait sur ce que l'écran annonce (EDID) et sur votre étalonnage HDR de Windows") };
+            foreach (var plan in App.Picture.LastPlans) meta.Add((plan.Screen, plan.Sdr ? "SDR" : "HDR", null));
+            meta.Add(("Aucune retouche", null, "Gamma, contraste, couleurs et blanc d'origine"));
+            _hero.SetMeta(meta);
+            return;
+        }
         if (v.Hdr == 1) meta.Add(("HDR demandé", null, "Le profil active le HDR de Windows si l'écran le permet"));
         if (custom) meta.Add(("Modifié par vous", null, "« Réinitialiser le profil » remet ses valeurs prévues"));
         _hero.SetMeta(meta);
@@ -383,21 +410,110 @@ public sealed class PictureView : UserControl
             if (hdr.Supported) AddCap(hdrCap.Ok, "Tous ces réglages en HDR", hdrCap.Ok && !Admin.IsElevated ? "droits administrateur requis" : hdrCap.Detail);
             AddCap(backlight, "Luminosité du moniteur", backlight ? "DDC/CI" : "l'écran ne répond pas en DDC/CI");
             AddCap(hdr.Supported, "HDR de Windows", !hdr.Supported ? "écran non HDR" : hdr.Enabled ? "actuellement activé" : "actuellement désactivé");
+            bool faithful = Opt.Active == PictureService.Faithful;
             foreach (var (def, slider, _, row) in _sliders)
             {
-                bool ok = def.Needs switch { "amd" => amd || hdrReady, "backlight" => backlight && Opt.UseBacklight, _ => true };
+                bool ok = !faithful && (def.Needs switch { "amd" => amd || hdrReady, "backlight" => backlight && Opt.UseBacklight, _ => true });
                 slider.IsEnabled = ok;
-                row.ToolTip = ok ? def.Hint : def.Needs == "amd" ? "Indisponible : pilote AMD Radeon requis." : backlight ? "Désactivé dans les options." : "Indisponible : l'écran ne répond pas en DDC/CI.";
+                row.ToolTip = faithful ? "Profil Fidèle : aucune retouche, tout est réglé d'après l'écran."
+                    : ok ? def.Hint : def.Needs == "amd" ? "Indisponible : pilote AMD Radeon requis." : backlight ? "Désactivé dans les options." : "Indisponible : l'écran ne répond pas en DDC/CI.";
                 row.Opacity = ok ? 1 : 0.6;
             }
-            _hdrCombo.IsEnabled = hdr.Supported;
-            _hdrHint.Text = hdr.Supported ? "L'écran clignote une seconde au changement." : "Cet écran n'est pas HDR.";
-            _hdrNote.Visibility = hdr.Enabled ? Visibility.Visible : Visibility.Collapsed;
+            _hdrCombo.IsEnabled = hdr.Supported && !faithful;
+            _hdrHint.Text = faithful ? "Choisi automatiquement d'après l'écran." : hdr.Supported ? "L'écran clignote une seconde au changement." : "Cet écran n'est pas HDR.";
+            _hdrNote.Visibility = hdr.Enabled && !faithful ? Visibility.Visible : Visibility.Collapsed;
             _hdrNoteText.Text = hdrReady
                 ? "HDR actif : les profils sont appliqués par la carte graphique (jeux plein écran compris), par-dessus votre étalonnage HDR. L'effet est complet jusqu'au blanc SDR de Windows et s'efface dans les hautes lumières. La plupart des écrans verrouillent leur luminosité matérielle en HDR."
                 : "HDR actif, mais " + (hdrCap.Detail.Length > 0 ? hdrCap.Detail : "correction indisponible") + " : les profils ne peuvent pas agir sur cet écran tant qu'il est en HDR.";
         }
         catch (Exception e) { Log.Error("Image / capacités", e); }
+    }
+
+    /// <summary>Analyse des écrans (EDID, étalonnage HDR de Windows) en arrière-plan, affichée sous les profils.</summary>
+    private async void RefreshFidelity()
+    {
+        int run = ++_fidelityRun;
+        try
+        {
+            var plans = await Task.Run(App.Picture.AnalyzeFidelity);
+            if (run != _fidelityRun || Opt.Active != PictureService.Faithful) return;
+            ShowFidelity(plans);
+            bool on = plans.Any(p => p.Hdr == true), off = plans.Any(p => p.Hdr == false);
+            _loading = true;
+            _hdrCombo.SelectedIndex = on && !off ? 1 : off && !on ? 2 : 0;
+            _loading = false;
+            UpdateCards();
+        }
+        catch (Exception e) { Log.Error("Image / profil Fidèle", e); }
+    }
+
+    private void ShowFidelity(List<FidelityPlan> plans)
+    {
+        _fidelityBody.Children.Clear();
+        foreach (var plan in plans)
+        {
+            // Écran et choix
+            var name = new TextBlock { Text = plan.Screen, FontSize = 15, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+            name.SetResourceReference(TextBlock.ForegroundProperty, "Text");
+            string mode = plan.Hdr == true ? "HDR" : plan.Hdr == false ? "SDR" : plan.Sdr ? "SDR (inchangé)" : "HDR (inchangé)";
+            var modeText = new TextBlock { Text = mode, FontSize = 10.5, FontWeight = FontWeights.ExtraBold, Foreground = Brushes.White };
+            var badge = new Border { CornerRadius = new CornerRadius(9), Padding = new Thickness(9, 2, 9, 3), Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Child = modeText };
+            badge.SetResourceReference(Border.BackgroundProperty, "AccentGradient");
+            var top = Row(name, badge);
+            top.Margin = new Thickness(0, _fidelityBody.Children.Count == 0 ? 2 : 14, 0, 8);
+            _fidelityBody.Children.Add(top);
+
+            // Ce que l'écran annonce
+            var facts = new WrapPanel();
+            if (plan.Peak is double peak) facts.Children.Add(Fact($"crête {peak:0} nits"));
+            if (plan.FullFrame is double full) facts.Children.Add(Fact($"plein écran {full:0} nits"));
+            if (plan.Black is double black && plan.Peak != null) facts.Children.Add(Fact(black < 0.001 ? "noir < 0,001 nit" : $"noir {black:0.###} nit"));
+            if (plan.Oled) facts.Children.Add(Fact("noirs profonds (OLED)"));
+            if (plan.P3 is double p3) facts.Children.Add(Fact($"≈ {Math.Min(p3, 1) * 100:0} % du DCI-P3"));
+            if (plan.Calibrated is double cal) facts.Children.Add(Fact($"étalonnage Windows « {plan.Calibration} » : {cal:0} nits"));
+            if (facts.Children.Count > 0) _fidelityBody.Children.Add(facts);
+
+            // Pourquoi
+            foreach (string why in plan.Why)
+            {
+                var mark = Glyph("\uE73E", 9);
+                mark.Margin = new Thickness(0, 3, 9, 0);
+                mark.VerticalAlignment = VerticalAlignment.Top;
+                mark.SetResourceReference(TextBlock.ForegroundProperty, "Good");
+                var text = new TextBlock { Text = why, FontSize = 12.3, TextWrapping = TextWrapping.Wrap };
+                text.SetResourceReference(TextBlock.ForegroundProperty, "Text");
+                DockPanel.SetDock(mark, Dock.Left);
+                _fidelityBody.Children.Add(new DockPanel { Margin = new Thickness(0, 2, 0, 3), Children = { mark, text } });
+            }
+
+            // À reporter dans les jeux (HDR)
+            if (plan.Advice != null)
+            {
+                var title = new TextBlock { Text = "DANS L'ÉTALONNAGE HDR DE VOS JEUX", FontSize = 10.5, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 0, 0, 3) };
+                title.SetResourceReference(TextBlock.ForegroundProperty, "Accent2");
+                var advice = new TextBlock { Text = plan.Advice, FontSize = 12.5, TextWrapping = TextWrapping.Wrap };
+                advice.SetResourceReference(TextBlock.ForegroundProperty, "InfoText");
+                var box = new Border { CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1), Padding = new Thickness(12, 8, 12, 9), Margin = new Thickness(0, 8, 0, 2),
+                    Child = new StackPanel { Children = { title, advice } } };
+                box.SetResourceReference(Border.BackgroundProperty, "Accent2Wash");
+                box.SetResourceReference(Border.BorderBrushProperty, "Accent2Line");
+                _fidelityBody.Children.Add(box);
+            }
+        }
+        if (plans.Count == 0) _fidelityBody.Children.Add(Dim("Aucun écran actif détecté.", 12));
+        var limits = Dim("AstraHub ne mesure pas l'écran (il faudrait une sonde colorimétrique) : il se fie à ce que l'écran annonce et à votre étalonnage HDR de Windows, et ne peut pas régler les menus des jeux à votre place. "
+            + "Dans le menu du moniteur, gardez un mode d'image neutre (Standard, ou sRGB en SDR) sans netteté ajoutée.", 11);
+        limits.Margin = new Thickness(0, 10, 0, 0);
+        _fidelityBody.Children.Add(limits);
+    }
+
+    private static Border Fact(string text)
+    {
+        var t = new TextBlock { Text = text, FontSize = 11.2 };
+        t.SetResourceReference(TextBlock.ForegroundProperty, "Text");
+        var b = new Border { CornerRadius = new CornerRadius(8), Padding = new Thickness(8, 3, 8, 4), Margin = new Thickness(0, 0, 6, 6), Child = t };
+        b.SetResourceReference(Border.BackgroundProperty, "Raise2");
+        return b;
     }
 
     private void AddCap(bool ok, string title, string detail)

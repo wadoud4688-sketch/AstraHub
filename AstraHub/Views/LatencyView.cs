@@ -178,8 +178,11 @@ public sealed class LatencyView : UserControl
         }
         else _stats.Children.Add(GameView.Stat("Latence", "—", sum.With == 0 ? "jouez une partie avec Latency" : "non mesurable dans ce mode d'affichage", null, null));
 
-        _stats.Children.Add(GameView.Stat("Parties mesurées", $"{sum.With + sum.Without}", $"{sum.With} avec · {sum.Without} sans Latency" + (sum.Test != null ? " · 1 test" : ""), null,
-            "Parties de 3 minutes et plus, mesurées par AstraHub. Il en faut avec et sans le mode, sur le même jeu, pour comparer."));
+        string explain = _effect.Explain(sum);
+        _stats.Children.Add(GameView.Stat("Parties mesurées", $"{sum.With + sum.Without}", $"{sum.With} avec · {sum.Without} sans Latency" + (sum.Test != null ? " · 1 test" : "")
+            + (sum.Skipped.Count > 0 ? $" · {sum.Skipped.Count} jeu{(sum.Skipped.Count > 1 ? "x" : "")} écarté{(sum.Skipped.Count > 1 ? "s" : "")}" : ""), null,
+            string.Join("\n\n", new[] { "Parties de 3 minutes et plus, mesurées par AstraHub. Il en faut avec et sans le mode, sur le même jeu et avec les mêmes réglages graphiques, pour comparer.",
+                PerfEffect.Trust(sum), explain }.Where(t => t.Length > 0))));
 
         bool fine = _live.Timer.StartsWith("0,") || _live.Timer.StartsWith("1 ") || _live.Timer.StartsWith("1,0");
         _stats.Children.Add(GameView.Stat("Minuteur Windows", _live.Timer, Opt.TimerResolution ? "lu en direct · 0,5 ms pendant les parties" : "lu en direct",

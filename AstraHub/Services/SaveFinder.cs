@@ -41,7 +41,13 @@ public static class SaveFinder
     private static string ListFile => Path.Combine(AppPaths.Root, "sauvegardes_liste.gz");
     private static string IndexFile => Path.Combine(AppPaths.Root, "sauvegardes_index.json");
 
-    public class IndexedGame { public string Title { get; set; } = ""; public List<string> Paths { get; set; } = new(); }
+    public class IndexedGame
+    {
+        public string Title { get; set; } = "";
+        public List<string> Paths { get; set; } = new();
+        /// <summary>Fichiers ou dossiers de réglages du jeu (étiquette « config » de la liste), pour <see cref="GameConfig"/>.</summary>
+        public List<string> Config { get; set; } = new();
+    }
     public class Index
     {
         public string ETag { get; set; } = "";
@@ -55,8 +61,9 @@ public static class SaveFinder
     private static readonly SemaphoreSlim Gate = new(1, 1);
 
     // ───────────── Liste publique ─────────────
+    // « cfg » : index qui garde aussi les emplacements de réglages (2.13) ; un index plus ancien est relu une fois.
     private static string Signature(IEnumerable<Game> games) =>
-        Fmt.ShortHash(string.Join("|", games.Select(g => g.Id + g.Name + g.SteamAppId + g.InstallDir).Order()));
+        Fmt.ShortHash("cfg|" + string.Join("|", games.Select(g => g.Id + g.Name + g.SteamAppId + g.InstallDir).Order()));
 
     /// <summary>
     /// Prépare l'index des jeux de la bibliothèque. Une fois toutes les deux semaines, la liste publique est actualisée
@@ -81,7 +88,7 @@ public static class SaveFinder
             index.Games = await Task.Run(() => { using var s = OpenList(); return Match(s, games); });
             index.Library = signature;
             Store.Save(IndexFile, index);
-            Log.Info($"Sauvegardes : {index.Games.Count} jeu(x) de la bibliothèque trouvés dans la liste publique.");
+            Log.Info($"Sauvegardes : {index.Games.Values.Count(g => g.Paths.Count > 0)} jeu(x) de la bibliothèque trouvés dans la liste publique, {index.Games.Values.Count(g => g.Config.Count > 0)} avec leurs réglages.");
         }
         catch (Exception e) { Log.Error("Index des sauvegardes", e); }
         finally { Gate.Release(); }
@@ -140,8 +147,9 @@ public static class SaveFinder
 
         string title = "", section = "", steam = "", path = "", sub = "";
         var paths = new List<string>();
+        var configs = new List<string>();
         var dirs = new List<string>();
-        bool save = false, anyWhen = false, whenOk = false, os = true;
+        bool save = false, config = false, anyWhen = false, whenOk = false, os = true;
         void EndWhen() { if (anyWhen && os) whenOk = true; os = true; }
         void EndPath()
         {
@@ -149,23 +157,24 @@ public static class SaveFinder
             {
                 if (sub == "when") EndWhen();
                 if (save && (!anyWhen || whenOk)) paths.Add(path);
+                if (config && (!anyWhen || whenOk)) configs.Add(path);
             }
-            path = ""; sub = ""; save = false; anyWhen = whenOk = false; os = true;
+            path = ""; sub = ""; save = config = false; anyWhen = whenOk = false; os = true;
         }
         void EndGame()
         {
             EndPath();
-            if (title.Length > 0 && paths.Count > 0)
+            if (title.Length > 0 && (paths.Count > 0 || configs.Count > 0))
             {
                 Game? match = null; int rank = 0;
                 if (steam.Length > 0 && bySteam.TryGetValue(steam, out var bs)) { match = bs; rank = 3; }
                 else if (byName.TryGetValue(Norm(title), out var bn)) { match = bn; rank = 2; }
                 else if (dirs.Select(Norm).FirstOrDefault(d => d.Length >= 6 && byName.ContainsKey(d)) is string dir) { match = byName[dir]; rank = 1; }
                 if (match != null && (!found.TryGetValue(match.Id, out var old) || old.Rank < rank))
-                    found[match.Id] = (new IndexedGame { Title = title, Paths = paths.Distinct().ToList() }, rank);
+                    found[match.Id] = (new IndexedGame { Title = title, Paths = paths.Distinct().ToList(), Config = configs.Distinct().ToList() }, rank);
             }
             title = section = steam = "";
-            paths = new(); dirs = new();
+            paths = new(); configs = new(); dirs = new();
         }
 
         while (reader.ReadLine() is string line)
@@ -189,6 +198,7 @@ public static class SaveFinder
                 case >= 8 when section == "files":
                     string v = line.Trim();
                     if (sub == "tags" && v == "- save") save = true;
+                    else if (sub == "tags" && v == "- config") config = true;
                     else if (sub == "when")
                     {
                         if (v.StartsWith("- ")) { if (anyWhen) EndWhen(); anyWhen = true; v = v[2..]; }
@@ -239,6 +249,13 @@ public static class SaveFinder
             foreach (var copy in emu.Copies)
                 foreach (string p in FromEmulator(copy.Emulator, copy.Rom, emu.Key)) Add(p, copy.Emulator.Name);
         return list;
+    }
+
+    /// <summary>Modèles d'emplacements des réglages du jeu d'après la liste publique (vide : inconnus ou liste jamais lue).</summary>
+    public static List<string> ConfigTemplates(Game g)
+    {
+        var index = _index ??= Store.Load<Index>(IndexFile);
+        return index.Games.TryGetValue(g.Id, out var known) ? known.Config.ToList() : new List<string>();
     }
 
     /// <summary>Jamais un dossier partagé entier : racine d'un lecteur, dossier personnel, Documents, dossier du jeu lui-même…</summary>

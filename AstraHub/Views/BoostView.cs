@@ -165,18 +165,23 @@ public sealed class BoostView : UserControl
         string Detail(Func<PerfReport, double> f, string unit) => sum.Pairs.Count == 1
             ? $"{f(sum.Pairs[0].On):0}{unit} avec, {f(sum.Pairs[0].Off):0} sans" : $"moyenne de {sum.Pairs.Count} comparaisons";
         (PerfGrade.Level, string) Gain(double g) => g >= 3 ? (PerfGrade.Level.Good, "Gain net") : g > -3 ? (PerfGrade.Level.Mid, "Peu d'écart") : (PerfGrade.Level.Bad, "Perte");
+        // Jeux joués avec et sans, mais avec d'autres réglages graphiques ou une autre génération d'images : pas comparés.
+        string? skip = sum.Skipped.Count > 0 ? "comparaison écartée : " + sum.Skipped[0].Why : null;
+        string explain = _effect.Explain(sum);
+        string More(string help) => string.Join("\n\n", new[] { help, PerfEffect.Trust(sum), explain }.Where(t => t.Length > 0));
 
         _stats.Children.Add(sum.FpsGain is double fps
-            ? GameView.Stat("Images / s", PerfEffect.Signed(fps, "%"), Detail(p => p.Fps, " FPS"), Gain(fps), "Moyenne des parties avec Super Boost, comparée aux parties sans, sur le même jeu.")
-            : GameView.Stat("Images / s", "—", none, null, "Il faut une partie avec et une sans le Super Boost sur le même jeu (3 min et plus), ou un test précis."));
+            ? GameView.Stat("Images / s", PerfEffect.Signed(fps, "%"), Detail(p => p.Fps, " FPS"), Gain(fps), More("Moyenne des parties avec Super Boost, comparée aux parties sans, sur le même jeu et avec les mêmes réglages graphiques."))
+            : GameView.Stat("Images / s", "—", skip ?? none, null, skip != null ? explain : "Il faut une partie avec et une sans le Super Boost sur le même jeu, avec les mêmes réglages graphiques (3 min et plus), ou un test précis."));
         _stats.Children.Add(sum.LowGain is double low
             ? GameView.Stat("1 % low", PerfEffect.Signed(low, "%"), Detail(p => p.Low1, ""), Gain(low), "Les images les plus lentes : plus c'est haut, moins il y a d'à-coups.")
-            : GameView.Stat("1 % low", "—", none, null, null));
+            : GameView.Stat("1 % low", "—", skip ?? none, null, skip != null ? explain : null));
         _stats.Children.Add(sum.LatencyDelta is double d
             ? GameView.Stat("Latence", PerfEffect.Signed(d, "ms", 1), "temps entre le clic et l'image", d <= -0.5 ? (PerfGrade.Level.Good, "Plus réactif") : d < 0.5 ? (PerfGrade.Level.Mid, "Pareil") : (PerfGrade.Level.Bad, "Moins réactif"), "Différence de latence d'affichage, avec moins sans le Super Boost.")
-            : GameView.Stat("Latence", "—", sum.Pairs.Count > 0 ? "non mesurable dans ce mode d'affichage" : none, null, null));
-        _stats.Children.Add(GameView.Stat("Parties mesurées", $"{sum.With + sum.Without}", $"{sum.With} avec · {sum.Without} sans le boost" + (sum.Test != null ? " · 1 test" : ""), null,
-            "Parties de 3 minutes et plus, mesurées par AstraHub. Il en faut avec et sans le Super Boost, sur le même jeu, pour comparer."));
+            : GameView.Stat("Latence", "—", sum.Pairs.Count > 0 ? "non mesurable dans ce mode d'affichage" : skip ?? none, null, skip != null ? explain : null));
+        _stats.Children.Add(GameView.Stat("Parties mesurées", $"{sum.With + sum.Without}", $"{sum.With} avec · {sum.Without} sans le boost" + (sum.Test != null ? " · 1 test" : "")
+            + (sum.Skipped.Count > 0 ? $" · {sum.Skipped.Count} jeu{(sum.Skipped.Count > 1 ? "x" : "")} écarté{(sum.Skipped.Count > 1 ? "s" : "")}" : ""), null,
+            More("Parties de 3 minutes et plus, mesurées par AstraHub. Il en faut avec et sans le Super Boost, sur le même jeu et avec les mêmes réglages graphiques, pour comparer.")));
     }
 
     private async void Test()

@@ -335,6 +335,39 @@ public static unsafe class Amd
         return found;
     }
 
+    // IADLX3DSettingsServices1 (I3DSettings1.h) : GetAMDFluidMotionFrames (17), après les 14 méthodes de IADLX3DSettingsServices.
+    // IADLX3DAMDFluidMotionFrames : IsSupported (3), IsEnabled (4).
+    private const int S31GetFluidMotion = 17, FluidSupported = 3, FluidEnabled = 4;
+
+    /// <summary>
+    /// Génération d'images du pilote (AMD Fluid Motion Frames) activée dans le réglage global d'Adrenalin. Lecture seule.
+    /// Null si le pilote ne la propose pas ou ne répond pas. Un profil de jeu propre à un jeu n'est pas visible ici.
+    /// </summary>
+    public static bool? FluidMotionFrames()
+    {
+        lock (Gate)
+        {
+            Init();
+            if (_system == IntPtr.Zero) return null;
+            IntPtr s3 = IntPtr.Zero, s31 = IntPtr.Zero, fmf = IntPtr.Zero;
+            try
+            {
+                if (GetObj(_system, SysGet3DServices, out s3) != 0 || s3 == IntPtr.Zero) return null;
+                fixed (char* iid = "IADLX3DSettingsServices1")
+                {
+                    IntPtr p = IntPtr.Zero;
+                    if (((delegate* unmanaged[Stdcall]<IntPtr, char*, IntPtr*, int>)Slot(s3, 2))(s3, iid, &p) != 0 || p == IntPtr.Zero) return null;
+                    s31 = p;
+                }
+                if (GetObj(s31, S31GetFluidMotion, out fmf) != 0 || fmf == IntPtr.Zero) return null;
+                if (!GetBool(fmf, FluidSupported, out bool supported) || !supported) return null;
+                return GetBool(fmf, FluidEnabled, out bool on) ? on : null;
+            }
+            catch (Exception e) { Log.Error("ADLX / AFMF", e); return null; }
+            finally { Release(fmf); Release(s31); Release(s3); }
+        }
+    }
+
     /// <summary>Diagnostic : écrans et cartes vus par ADLX, avec les codes de retour bruts.</summary>
     public static List<string> Diagnose()
     {

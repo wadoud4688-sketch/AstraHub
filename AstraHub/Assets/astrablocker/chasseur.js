@@ -50,21 +50,15 @@
     'jwplayer.com', 'jwpcdn.com', 'jwplatform.com', 'brightcove.net', 'brightcove.com', 'kaltura.com', 'wistia.com', 'wistia.net',
     'vidyard.com', 'dmcdn.net', 'rumble.com', 'ok.ru', 'vk.com', 'zoom.us', 'calendly.com', 'typeform.com']);
   const safe = (host) => !host || isContent(host) || WIDGET.has(siteOf(host));
-  // Domaines qui servent aussi la mise en page du site (feuilles de style d'origine, polices) : le site lui-même,
-  // sous un autre nom (CDN maison). Jamais appris ni traités comme une régie.
-  let partnerSet = null, partnerAt = 0;
+  // Domaines qui servent aussi la mise en page ou le code d'origine du site (feuilles de style, polices, modules) :
+  // le site lui-même, sous un autre nom (CDN maison). Jamais appris ni traités comme une régie. Les preuves sont
+  // relevées et gardées par relais.js (même monde isolé) ; dans un cadre secondaire, le service de fond demande
+  // à la page principale avant d'apprendre quoi que ce soit.
   const partner = (host) => {
     if (!top || !host) return false;
-    const s = siteOf(host);
-    if (s === mySite) return true;
-    if (!partnerSet || performance.now() - partnerAt > 2000) {
-      partnerSet = new Set();
-      partnerAt = performance.now();
-      const add = (u) => { const h = hostOf(u); if (h) partnerSet.add(siteOf(h)); };
-      for (const l of document.querySelectorAll('link[rel~="stylesheet"][href]:not([data-astra-by])')) add(l.href);
-      for (const e of performance.getEntriesByType('resource')) if (e.initiatorType === 'css' && /\.(woff2?|ttf|otf|eot)(\?|#|$)/i.test(e.name)) add(e.name);
-    }
-    return partnerSet.has(s);
+    if (siteOf(host) === mySite) return true;
+    const f = window.__astraPartenaire;
+    return typeof f === 'function' && f(host);
   };
 
   // Formats publicitaires standard (IAB), à 4 pixels près.
