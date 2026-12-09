@@ -52,6 +52,7 @@ public sealed class GameView : UserControl
     private readonly Button _play;
     private readonly TextBlock _playText = new() { Text = "Jouer", FontSize = 14, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
     private readonly System.Windows.Controls.Primitives.UniformGrid _stats = new() { Rows = 1, Columns = 5, Margin = new Thickness(0, 16, 0, 16) };
+    private readonly ContentControl _crash = new() { Margin = new Thickness(0, 0, 0, 16), Visibility = Visibility.Collapsed, Focusable = false };
     private readonly StackPanel _boostBody = new();
     private readonly StackPanel _savesBody = new();
     private readonly StackPanel _settingsBody = new();
@@ -134,6 +135,7 @@ public sealed class GameView : UserControl
         page.Children.Add(backButton);
         page.Children.Add(hero);
         page.Children.Add(_stats);
+        page.Children.Add(_crash);
         page.Children.Add(lower);
         Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false, Content = page };
 
@@ -346,6 +348,18 @@ public sealed class GameView : UserControl
         }
         var withWh = sessions.LastOrDefault(s => s.Wh > 0);
         _stats.Children.Add(Stat("Consommation", withWh != null ? $"{withWh.Wh:0} Wh" : "—", withWh != null ? "dernière partie mesurée" : "pas encore mesurée", null, null));
+
+        // Dernière partie terminée par un plantage : cause probable et conseil.
+        if (last?.Crash is { } crash)
+        {
+            int recent = sessions.TakeLast(10).Count(s => s.Crash != null);
+            var head = new TextBlock { FontSize = 12, Margin = new Thickness(2, 0, 0, 6), TextWrapping = TextWrapping.Wrap,
+                Text = $"Dernière partie fermée par un plantage, le {crash.When:d MMMM à HH:mm}" + (recent > 1 ? $" · {recent} plantages sur les 10 dernières parties" : "") };
+            head.SetResourceReference(TextBlock.ForegroundProperty, "TextDim");
+            _crash.Content = new StackPanel { Children = { head, PerfReportCard.CrashBox(crash) } };
+            _crash.Visibility = Visibility.Visible;
+        }
+        else _crash.Visibility = Visibility.Collapsed;
 
         ShowBoost(sessions);
         ShowSettings();

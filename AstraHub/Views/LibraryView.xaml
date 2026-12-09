@@ -165,6 +165,7 @@
             <WrapPanel VerticalAlignment="Center" Margin="0,6,0,0">
                 <RadioButton x:Name="FilterAll" Style="{StaticResource Chip}" GroupName="LibFilter" IsChecked="True" Click="Filter_Click"/>
                 <RadioButton x:Name="FilterSteam" Style="{StaticResource Chip}" GroupName="LibFilter" Click="Filter_Click"/>
+                <RadioButton x:Name="FilterStores" Style="{StaticResource Chip}" GroupName="LibFilter" Click="Filter_Click"/>
                 <RadioButton x:Name="FilterFolder" Style="{StaticResource Chip}" GroupName="LibFilter" Click="Filter_Click"/>
                 <RadioButton x:Name="FilterManual" Style="{StaticResource Chip}" GroupName="LibFilter" Click="Filter_Click"/>
                 <RadioButton x:Name="FilterHidden" Style="{StaticResource Chip}" GroupName="LibFilter" Click="Filter_Click"/>

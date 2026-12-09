@@ -54,15 +54,18 @@ public class LibraryService
         try
         {
             string steamPath = settings.ScanSteam ? SteamScanner.FindSteamPath(settings.SteamPath) : "";
+            bool stores = settings.ScanStores;
             var folders = settings.GameFolders.ToList();
             var found = await Task.Run(() =>
             {
                 var list = new List<Game>();
                 if (steamPath.Length > 0) list.AddRange(SteamScanner.Scan(steamPath));
-                var steamDirs = new HashSet<string>(list.Select(g => g.InstallDir), StringComparer.OrdinalIgnoreCase);
+                if (stores) list.AddRange(StoreScanner.Scan());
+                // Un jeu de Steam ou d'un autre lanceur n'est pas compté une seconde fois par l'analyse des dossiers.
+                var launcherDirs = list.Select(g => g.InstallDir).ToList();
                 foreach (string folder in folders)
                 {
-                    try { list.AddRange(ScanFolder(folder).Where(g => !steamDirs.Contains(g.InstallDir))); }
+                    try { list.AddRange(ScanFolder(folder).Where(g => !launcherDirs.Any(d => SameOrNested(d, g.InstallDir)))); }
                     catch (Exception e) { Log.Error("Analyse de " + folder, e); }
                 }
                 list = list.GroupBy(g => g.Id).Select(g => g.First()).ToList();
@@ -78,8 +81,8 @@ public class LibraryService
             // Fusion sur le fil d'interface : on conserve les réglages propres à chaque jeu.
             var byId = Games.ToDictionary(g => g.Id);
             var foundIds = new HashSet<string>(found.Select(g => g.Id));
-            foreach (var old in Games.Where(g => g.Source != GameSource.Manuel && !foundIds.Contains(g.Id)).ToList())
-                Games.Remove(old);
+            var removed = Games.Where(g => g.Source != GameSource.Manuel && !foundIds.Contains(g.Id)).ToList();
+            foreach (var old in removed) Games.Remove(old);
             foreach (var g in found)
             {
                 if (byId.TryGetValue(g.Id, out var existing))
@@ -89,11 +92,26 @@ public class LibraryService
                     existing.Executables = g.Executables;
                     if (!existing.CustomExe && g.ExePath.Length > 0) existing.ExePath = g.ExePath;
                     if (g.LastPlayed > existing.LastPlayed) existing.LastPlayed = g.LastPlayed;
+                    existing.StoreId = g.StoreId;
+                    existing.StoreArgs = g.StoreArgs;
                 }
-                else InsertSorted(g);
+                else
+                {
+                    // Jeu connu jusqu'ici par l'analyse des dossiers, désormais reconnu par son lanceur : ses réglages le suivent.
+                    if (g.IsStore && removed.FirstOrDefault(o => o.Source == GameSource.Dossier && SameOrNested(o.InstallDir, g.InstallDir)) is { } twin)
+                    {
+                        g.Settings = twin.Settings;
+                        g.Hidden = twin.Hidden;
+                        if (twin.LastPlayed > g.LastPlayed) g.LastPlayed = twin.LastPlayed;
+                        if (twin.CustomName) { g.Name = twin.Name; g.CustomName = true; }
+                        if (twin.CustomCover) { g.CoverPath = twin.CoverPath; g.CoverIsIcon = twin.CoverIsIcon; g.CustomCover = true; }
+                        if (twin.CustomExe) { g.ExePath = twin.ExePath; g.CustomExe = true; }
+                    }
+                    InsertSorted(g);
+                }
             }
             Save();
-            Log.Info($"Analyse : {found.Count} jeux détectés ({found.Count(g => g.Source == GameSource.Steam)} Steam).");
+            Log.Info($"Analyse : {found.Count} jeux détectés ({found.Count(g => g.Source == GameSource.Steam)} Steam, {found.Count(g => g.IsStore)} autres lanceurs).");
             await ResolveCoversAsync(steamPath, settings.DownloadCovers);
             Save();
         }
@@ -102,6 +120,14 @@ public class LibraryService
             IsScanning = false;
             Changed?.Invoke();
         }
+    }
+
+    /// <summary>Même dossier, ou l'un dans l'autre.</summary>
+    public static bool SameOrNested(string a, string b)
+    {
+        if (a.Length == 0 || b.Length == 0) return false;
+        string x = a.TrimEnd('\\', '/'), y = b.TrimEnd('\\', '/');
+        return x.Equals(y, StringComparison.OrdinalIgnoreCase) || ProcessUtil.IsUnder(x, y) || ProcessUtil.IsUnder(y, x);
     }
 
     private void InsertSorted(Game g)
@@ -244,15 +270,36 @@ public class LibraryService
     // ───────────── Pochettes ─────────────
     public async Task ResolveCoversAsync(string steamPath, bool allowDownload)
     {
-        var pending = Games.Where(g => !g.CustomCover && (g.CoverPath.Length == 0 || !File.Exists(g.CoverPath) || (g.CoverIsIcon && g.Source == GameSource.Steam))).ToList();
+        var now = DateTime.Now;
+        // Jeu installé hors de Steam : sa pochette Steam est cherchée par son nom, une fois par mois au plus.
+        bool Search(Game g) => allowDownload && g.Source != GameSource.Steam && !g.Id.StartsWith("emu_") && now - g.CoverSearched > TimeSpan.FromDays(30);
+        var pending = Games.Where(g => !g.CustomCover && (g.CoverPath.Length == 0 || !File.Exists(g.CoverPath)
+            || (g.CoverIsIcon && (g.Source == GameSource.Steam || Search(g))))).ToList();
         if (pending.Count == 0) return;
 
         using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(8) };
+        http.DefaultRequestHeaders.UserAgent.ParseAdd($"AstraHub/{App.VersionLabel} (Windows)");
         foreach (var g in pending)
         {
             try
             {
                 string? cover = null; bool isIcon = false;
+                if (g.Source != GameSource.Steam)
+                {
+                    // Pochette déjà téléchargée lors d'une analyse précédente.
+                    string saved = Path.Combine(AppPaths.Covers, g.Id + ".jpg");
+                    if (File.Exists(saved)) cover = saved;
+                    // Epic : la pochette indiquée par le catalogue que le lanceur garde sur ce PC.
+                    if (cover == null && g.Source == GameSource.Epic && allowDownload && StoreScanner.EpicCoverUrl(g) is string url)
+                        cover = await DownloadImageAsync(http, url, Path.Combine(AppPaths.Covers, g.Id + ".jpg"));
+                    if (cover == null && Search(g))
+                    {
+                        g.CoverSearched = now;
+                        cover = await SteamCoverByNameAsync(http, g);
+                    }
+                    // Xbox : le logo du paquet, à défaut.
+                    if (cover == null && g.Source == GameSource.Xbox && StoreScanner.XboxLogo(g) is string logo) { cover = logo; isIcon = true; }
+                }
                 if (g.Source == GameSource.Steam)
                 {
                     cover = SteamScanner.FindLocalCover(steamPath, g.SteamAppId);
@@ -290,6 +337,64 @@ public class LibraryService
             }
             catch (Exception e) { Log.Error("Pochette de " + g.Name, e); }
         }
+    }
+
+    private static async Task<string?> DownloadImageAsync(HttpClient http, string url, string target)
+    {
+        try
+        {
+            using var resp = await http.GetAsync(url);
+            if (!resp.IsSuccessStatusCode || !(resp.Content.Headers.ContentType?.MediaType ?? "").StartsWith("image")) return null;
+            byte[] data = await resp.Content.ReadAsByteArrayAsync();
+            if (data.Length < 1024) return null;
+            await File.WriteAllBytesAsync(target, data);
+            return target;
+        }
+        catch { return null; }   // hors ligne : l'icône du jeu reste
+    }
+
+    /// <summary>
+    /// Pochette Steam d'un jeu installé ailleurs (autre lanceur, dossier), si un jeu Steam porte exactement le même nom.
+    /// Seul le nom du jeu est envoyé à Steam.
+    /// </summary>
+    private static async Task<string?> SteamCoverByNameAsync(HttpClient http, Game g)
+    {
+        string? appId = await SteamAppIdByNameAsync(http, g.Name);
+        if (appId == null) return null;
+        Log.Info($"Pochette de {g.Name} : celle du jeu Steam {appId}.");
+        return await DownloadImageAsync(http, $"https://cdn.cloudflare.steamstatic.com/steam/apps/{appId}/library_600x900.jpg", Path.Combine(AppPaths.Covers, g.Id + ".jpg"));
+    }
+
+    /// <summary>Numéro du jeu Steam qui porte exactement ce nom (aux majuscules, accents de ponctuation et version près), ou null.</summary>
+    public static async Task<string?> SteamAppIdByNameAsync(HttpClient http, string gameName)
+    {
+        string clean = CleanName(gameName);
+        string want = Normalize(clean), raw = Normalize(gameName);
+        if (want.Length < 3) return null;
+        try
+        {
+            using var resp = await http.GetAsync("https://store.steampowered.com/api/storesearch/?l=english&cc=US&term=" + Uri.EscapeDataString(clean));
+            if (!resp.IsSuccessStatusCode) return null;
+            using var doc = System.Text.Json.JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+            if (doc.RootElement.TryGetProperty("items", out var items) && items.ValueKind == System.Text.Json.JsonValueKind.Array)
+                foreach (var it in items.EnumerateArray())
+                {
+                    string norm = Normalize(it.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "");
+                    if ((norm == want || norm == raw) && it.TryGetProperty("id", out var id) && id.TryGetInt64(out long app) && app > 0)
+                        return app.ToString();
+                }
+        }
+        catch { }   // hors ligne, réponse illisible : pas de pochette cette fois
+        return null;
+    }
+
+    /// <summary>Nom d'un jeu sans les mentions ajoutées au dossier : « [Repack] », « (GOG) », numéro de version final (« .v1.6.7 »).</summary>
+    public static string CleanName(string name)
+    {
+        string s = Regex.Replace(name, @"\[[^\]]*\]|\([^)]*\)", " ");
+        s = Regex.Replace(s, @"[\s._-]+v?\d+(?:[._]\d+)+[a-z]?\s*$", "", RegexOptions.IgnoreCase);
+        s = Regex.Replace(s, @"[._]+", " ");
+        return Regex.Replace(s, @"\s+", " ").Trim();
     }
 }
 

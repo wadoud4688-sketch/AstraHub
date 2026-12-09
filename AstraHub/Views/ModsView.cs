@@ -242,7 +242,7 @@ public sealed class ModsView : UserControl
         var (mods, active) = _counts.GetValueOrDefault(g.Id);
         var name = new TextBlock { Text = g.Name, FontSize = 12.8, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
         name.SetResourceReference(TextBlock.ForegroundProperty, "Text");
-        string where = g.Source == GameSource.Steam ? "Steam" : "PC";
+        string where = g.StoreName;
         var sub = Dim(mods == 0 ? where : $"{where} · {Plural(active, "mod actif", "mods actifs")}", 10.5);
         sub.TextWrapping = TextWrapping.NoWrap;
         var dock = new DockPanel { Children = { cover } };

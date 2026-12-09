@@ -13,7 +13,7 @@ public sealed class SaveTarget
     public required string Name { get; init; }
     public Game? Game { get; init; }
     public EmuGame? Emu { get; init; }
-    public string Where => Emu?.Console.Name ?? (Game?.Source == GameSource.Steam ? "Steam" : "PC");
+    public string Where => Emu?.Console.Name ?? Game?.StoreName ?? "PC";
     public string CoverPath => Game?.CoverPath ?? (Emu == null ? "" : RomCovers.Cached(Emu.Key) ?? "");
     public bool CoverIsIcon => Game?.CoverIsIcon ?? false;
 

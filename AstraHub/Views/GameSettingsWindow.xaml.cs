@@ -39,7 +39,8 @@ public partial class GameSettingsWindow : Window
         AdminCheck.IsChecked = s.RunAsAdmin;
 
         bool steam = game.Source == GameSource.Steam;
-        AdminRow.Visibility = steam ? Visibility.Collapsed : Visibility.Visible;   // Steam gère lui-même le lancement
+        // Steam et les autres lanceurs (Epic, Ubisoft, Battle.net, Xbox) gèrent eux-mêmes le lancement.
+        AdminRow.Visibility = steam || Services.StoreScanner.LaunchTarget(game) != null ? Visibility.Collapsed : Visibility.Visible;
         NameBox.IsEnabled = !steam;
         RemoveButton.Visibility = game.Source == GameSource.Manuel ? Visibility.Visible : Visibility.Collapsed;
 

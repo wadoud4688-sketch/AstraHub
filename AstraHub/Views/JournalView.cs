@@ -341,7 +341,7 @@ public sealed class JournalView : UserControl
         if (_rangeAll.IsChecked == true)
         {
             var known = sessions.GroupBy(s => s.Key).ToDictionary(g => g.Key, g => (g.Last().Name, g.Last().Where));
-            foreach (var g in App.Library.Games.Where(g => !g.Hidden)) known["pc:" + g.Id] = (g.Name, g.Source == GameSource.Steam ? "Steam" : "PC");
+            foreach (var g in App.Library.Games.Where(g => !g.Hidden)) known["pc:" + g.Id] = (g.Name, g.StoreName);
             foreach (var g in EmuLibrary.Last) known["emu:" + g.Key] = (g.Title, g.Console.Name);
             rows = known.Select(k => (k.Key, k.Value.Name, k.Value.Where, App.Play.TotalMinutes(k.Key))).ToList();
         }

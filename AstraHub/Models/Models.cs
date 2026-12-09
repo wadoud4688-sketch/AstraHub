@@ -19,7 +19,7 @@ public class Observable : INotifyPropertyChanged
     protected void Raise(string name) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 }
 
-public enum GameSource { Steam, Dossier, Manuel }
+public enum GameSource { Steam, Dossier, Manuel, Epic, Gog, Ubisoft, Ea, BattleNet, Xbox }
 public enum GamePriority { Normal, AboveNormal, High }
 /// <summary>Profil de lancement d'un jeu PC (None : les réglages de l'utilisateur).</summary>
 public enum LaunchProfile { None, Performance, Balanced, Quality }
@@ -55,6 +55,12 @@ public class Game : Observable
     /// <summary>Exécutables du jeu détectés (utilisés pour la préférence GPU du boost).</summary>
     public List<string> Executables { get; set; } = new();
     public string SteamAppId { get; set; } = "";
+    /// <summary>Identifiant du jeu chez son lanceur (Epic : espace:article:nom ; Ubisoft, GOG : numéro ; Battle.net : code du produit ; Xbox : paquet!application).</summary>
+    public string StoreId { get; set; } = "";
+    /// <summary>Arguments donnés par le lanceur (GOG), placés avant les options de l'utilisateur.</summary>
+    public string StoreArgs { get; set; } = "";
+    /// <summary>Dernière recherche de pochette par le nom (jeu installé hors de Steam) : une par mois au plus.</summary>
+    public DateTime CoverSearched { get; set; }
     public string CoverPath { get => _coverPath; set => Set(ref _coverPath, value); }
     public bool CoverIsIcon { get => _coverIsIcon; set => Set(ref _coverIsIcon, value); }
     public bool CustomCover { get; set; }
@@ -69,7 +75,19 @@ public class Game : Observable
     [JsonIgnore] public bool IsRunning { get => _isRunning; set { if (Set(ref _isRunning, value)) Raise(nameof(StatusText)); } }
     /// <summary>Jeu Steam dont les actualités peuvent être lues.</summary>
     [JsonIgnore] public bool HasNews => Source == GameSource.Steam && SteamAppId.Length > 0;
-    [JsonIgnore] public string SourceLabel => Source switch { GameSource.Steam => "STEAM", GameSource.Dossier => "DOSSIER", _ => "MANUEL" };
+    [JsonIgnore] public string SourceLabel => Source switch
+    {
+        GameSource.Steam => "STEAM", GameSource.Dossier => "DOSSIER", GameSource.Epic => "EPIC", GameSource.Gog => "GOG",
+        GameSource.Ubisoft => "UBISOFT", GameSource.Ea => "EA", GameSource.BattleNet => "BATTLE.NET", GameSource.Xbox => "XBOX", _ => "MANUEL",
+    };
+    /// <summary>Lanceur du jeu, pour le journal et les sauvegardes (« PC » : dossier ou ajout manuel).</summary>
+    [JsonIgnore] public string StoreName => Source switch
+    {
+        GameSource.Steam => "Steam", GameSource.Epic => "Epic Games", GameSource.Gog => "GOG", GameSource.Ubisoft => "Ubisoft Connect",
+        GameSource.Ea => "EA app", GameSource.BattleNet => "Battle.net", GameSource.Xbox => "Xbox", _ => "PC",
+    };
+    /// <summary>Jeu d'un autre lanceur que Steam (Epic, GOG, Ubisoft, EA, Battle.net, Xbox).</summary>
+    [JsonIgnore] public bool IsStore => Source is GameSource.Epic or GameSource.Gog or GameSource.Ubisoft or GameSource.Ea or GameSource.BattleNet or GameSource.Xbox;
     [JsonIgnore] public bool HasProfiles => Services.GameProfiles.Allowed(this);
     [JsonIgnore] public string ProfileText => Settings.Profile == LaunchProfile.None ? "Profil" : Services.GameProfiles.Name(Settings.Profile);
     [JsonIgnore] public string ProfileIcon => Services.GameProfiles.Icon(Settings.Profile);
@@ -426,6 +444,8 @@ public class AppSettings
     public bool FirstRunDone { get; set; }
     public string SteamPath { get; set; } = "";
     public bool ScanSteam { get; set; } = true;
+    /// <summary>Jeux des autres lanceurs : Epic Games, GOG, Ubisoft Connect, EA app, Battle.net, Xbox.</summary>
+    public bool ScanStores { get; set; } = true;
     public List<string> GameFolders { get; set; } = new();
     public bool AutoElevate { get; set; } = true;
     public bool DownloadCovers { get; set; } = true;

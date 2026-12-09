@@ -65,6 +65,14 @@
                     </DockPanel>
                     <TextBlock x:Name="SteamInfo" Style="{StaticResource Dim}" FontSize="11.5" Margin="0,6,0,0"/>
 
+                    <DockPanel Margin="0,18,0,0">
+                        <CheckBox x:Name="StoresToggle" DockPanel.Dock="Right" Style="{StaticResource Switch}" Click="StoresToggle_Click"/>
+                        <StackPanel>
+                            <TextBlock Text="Détecter les jeux des autres lanceurs" FontWeight="SemiBold"/>
+                            <TextBlock Style="{StaticResource Dim}" Margin="0,0,16,0" TextWrapping="Wrap" Text="Epic Games, GOG, Ubisoft Connect, EA app, Battle.net et Xbox (Game Pass) : lus dans les fichiers que ces lanceurs tiennent sur ce PC, rien n'est envoyé. Chaque jeu est lancé par son lanceur."/>
+                        </StackPanel>
+                    </DockPanel>
+
                     <DockPanel Margin="0,22,0,8">
                         <Button DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" Click="AddFolder_Click">
                             <StackPanel Orientation="Horizontal">
@@ -96,7 +104,7 @@
                         <CheckBox x:Name="CoversToggle" DockPanel.Dock="Right" Style="{StaticResource Switch}" Click="CoversToggle_Click"/>
                         <StackPanel>
                             <TextBlock Text="Télécharger les pochettes manquantes" FontWeight="SemiBold"/>
-                            <TextBlock Style="{StaticResource Dim}" Text="Depuis le CDN public de Steam, seulement si la pochette n'est pas déjà dans le cache local. Seul l'identifiant du jeu est transmis."/>
+                            <TextBlock Style="{StaticResource Dim}" TextWrapping="Wrap" Margin="0,0,16,0" Text="Depuis le CDN public de Steam (celui d'Epic pour ses jeux), seulement si la pochette n'est pas déjà sur ce PC. Seul l'identifiant du jeu est transmis ; pour un jeu installé hors de Steam, son nom, afin de trouver le même jeu sur Steam."/>
                         </StackPanel>
                     </DockPanel>
 

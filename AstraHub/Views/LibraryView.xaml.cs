@@ -38,6 +38,7 @@ public partial class LibraryView : UserControl
         {
             if (g.Hidden) return false;
             if (FilterSteam.IsChecked == true && g.Source != GameSource.Steam) return false;
+            if (FilterStores.IsChecked == true && !g.IsStore) return false;
             if (FilterFolder.IsChecked == true && g.Source != GameSource.Dossier) return false;
             if (FilterManual.IsChecked == true && g.Source != GameSource.Manuel) return false;
         }
@@ -50,7 +51,7 @@ public partial class LibraryView : UserControl
     private void RefreshState()
     {
         RescanButton.IsEnabled = !App.Library.IsScanning;
-        RescanButton.ToolTip = App.Library.IsScanning ? "Analyse de Steam et de vos dossiers en cours…" : "Analyser de nouveau Steam et vos dossiers";
+        RescanButton.ToolTip = App.Library.IsScanning ? "Analyse de Steam, des autres lanceurs et de vos dossiers en cours…" : "Analyser de nouveau Steam, les autres lanceurs et vos dossiers";
         RescanIcon.Opacity = App.Library.IsScanning ? 0.4 : 1;
         UpdateCount();
     }
@@ -61,9 +62,10 @@ public partial class LibraryView : UserControl
         var games = App.Library.Games.ToList();
         int total = games.Count(g => !g.Hidden), steam = games.Count(g => !g.Hidden && g.Source == GameSource.Steam);
         int folder = games.Count(g => !g.Hidden && g.Source == GameSource.Dossier), manual = games.Count(g => !g.Hidden && g.Source == GameSource.Manuel);
-        int hidden = games.Count(g => g.Hidden);
+        int hidden = games.Count(g => g.Hidden), stores = games.Count(g => !g.Hidden && g.IsStore);
         Chip(FilterAll, "Tous", total, true);
         Chip(FilterSteam, "Steam", steam, steam > 0);
+        Chip(FilterStores, "Autres lanceurs", stores, stores > 0);
         Chip(FilterFolder, "Dossiers", folder, folder > 0);
         Chip(FilterManual, "Ajouts manuels", manual, manual > 0);
         Chip(FilterHidden, "Masqués", hidden, hidden > 0);

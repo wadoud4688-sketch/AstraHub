@@ -288,6 +288,53 @@ public static unsafe class Amd
         }
     }
 
+    // IADLXGPU1 (ADLX 1.2) : PCIBusType (19), PCIBusLaneWidth (20). IADLXGPU : PNPString (9).
+    private const int GpuPnp = 9, Gpu1BusType = 19, Gpu1LaneWidth = 20;
+
+    /// <summary>
+    /// Liaison PCIe des cartes dédiées AMD selon le pilote : nombre de lignes et génération (3 = PCIe 3.0…), avec l'identifiant
+    /// Plug-and-Play de la carte. Lecture seule. Vide si le pilote ne le donne pas (ADLX antérieur à 1.2).
+    /// </summary>
+    public static List<(string Pnp, int Lanes, int Gen)> ReadPcie()
+    {
+        var found = new List<(string, int, int)>();
+        lock (Gate)
+        {
+            Init();
+            if (_system == IntPtr.Zero) return found;
+            IntPtr list = IntPtr.Zero;
+            try
+            {
+                if (GetObj(_system, SysGetGpus, out list) != 0 || list == IntPtr.Zero) return found;
+                uint count = ((delegate* unmanaged[Stdcall]<IntPtr, uint>)Slot(list, ListSize))(list);
+                for (uint i = 0; i < count && i < 16; i++)
+                {
+                    IntPtr gpu = IntPtr.Zero, gpu1 = IntPtr.Zero;
+                    try
+                    {
+                        if (((delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr*, int>)Slot(list, ListAt))(list, i, &gpu) != 0 || gpu == IntPtr.Zero) continue;
+                        if (!GetInt(gpu, GpuType, out int type) || type == 1 /*GPUTYPE_INTEGRATED*/) continue;
+                        fixed (char* iid = "IADLXGPU1")
+                        {
+                            IntPtr p = IntPtr.Zero;
+                            if (((delegate* unmanaged[Stdcall]<IntPtr, char*, IntPtr*, int>)Slot(gpu, 2))(gpu, iid, &p) != 0 || p == IntPtr.Zero) continue;
+                            gpu1 = p;
+                        }
+                        if (!GetInt(gpu1, Gpu1LaneWidth, out int lanes) || lanes is <= 0 or > 32) continue;
+                        GetInt(gpu1, Gpu1BusType, out int bus);
+                        // ADLX_PCI_BUS_TYPE : 3 PCIe, 4 PCIe 2.0, 5 PCIe 3.0, 6 PCIe 4.0, 7 PCIe 5.0
+                        int gen = bus switch { 3 => 1, >= 4 and <= 8 => bus - 2, _ => 0 };
+                        found.Add((GetString(gpu, GpuPnp), lanes, gen));
+                    }
+                    finally { Release(gpu1); Release(gpu); }
+                }
+            }
+            catch (Exception e) { Log.Error("ADLX / PCIe", e); }
+            finally { Release(list); }
+        }
+        return found;
+    }
+
     /// <summary>Diagnostic : écrans et cartes vus par ADLX, avec les codes de retour bruts.</summary>
     public static List<string> Diagnose()
     {

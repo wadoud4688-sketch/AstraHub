@@ -180,6 +180,28 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 2.11 — Autres lanceurs, contrôle technique, plantages et saccades
+- **Bibliothèque unifiée** : les jeux Epic Games, GOG Galaxy, Ubisoft Connect, EA app, Battle.net et Xbox / Game Pass
+  sont trouvés dans les fichiers de leurs lanceurs et lancés par eux (filtre « Autres lanceurs »). Journal, mesures,
+  rapport de partie, sauvegardes et profils de lancement fonctionnent aussi pour eux. Réglage :
+  Paramètres › Emplacements des jeux › « Détecter les jeux des autres lanceurs ».
+- **Jaquettes** : un jeu ajouté par dossier reçoit sa jaquette Steam en cherchant son nom (seul le nom du jeu est
+  envoyé à Steam).
+- **Contrôle technique** (Entretien › Contrôle, lecture seule) : écran branché sur la carte mère au lieu de la carte
+  graphique, fréquence d'affichage sous le maximum (corrigeable en un clic), mémoire vive sous sa vitesse prévue
+  (EXPO / XMP à activer soi-même dans le BIOS), carte graphique sur moins de lignes PCIe que prévu, santé et place
+  libre des disques. Sur les cartes AMD, le lien PCIe réel est lu par le pilote AMD.
+- **Diagnostic des plantages** : quand un jeu se ferme brutalement, AstraHub lit les journaux de Windows autour de
+  ce moment (environ 8 s après) et affiche la cause probable : pilote graphique relancé (TDR), erreur matérielle
+  WHEA, mémoire épuisée, disque illisible, logiciel incrusté (overlay), ou plantage du jeu lui-même avec le module
+  en cause. Aussi sur la page du jeu, avec le nombre de plantages des 10 dernières parties.
+- **Chasse aux saccades** : le rapport de partie montre la courbe du temps d'image, chaque saccade (image bien plus
+  longue que ses voisines) et ce qui se passait à ce moment-là, présenté comme probable : mémoire vidéo pleine,
+  mémoire vive saturée, un autre programme sur le disque ou le processeur (Defender, Steam…), processeur ou carte
+  graphique au maximum. Le compteur apparaît dans l'affichage en jeu et dans le panneau Mesures.
+- Limites : les causes des saccades sont des déductions (relevées une fois par seconde), pas des certitudes ; le
+  diagnostic des plantages dépend de ce que Windows a enregistré.
+
 ### Version 2.10 — AstraBlocker et AstraHub se parlent
 - **Liens nettoyés** : les traceurs ajoutés aux adresses (`utm_…`, `fbclid`, `gclid`, `msclkid`…) sont retirés avant
   l'ouverture de la page. Les autres paramètres de l'adresse ne sont pas touchés.

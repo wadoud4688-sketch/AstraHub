@@ -19,7 +19,8 @@ public sealed class StatsOverlay : Window
     public static StatsOverlay? Instance { get; private set; }
 
     private readonly TextBlock _fps = Big(), _low = Value(), _lat = Value(), _cpu = Value(), _gpu = Value();
-    private readonly TextBlock _cpuT = Value(), _gpuT = Value();
+    private readonly TextBlock _cpuT = Value(), _gpuT = Value(), _stut = Value();
+    private readonly UIElement _stutCell;
     private IntPtr _hwnd;
     private bool _shown;
 
@@ -68,6 +69,7 @@ public sealed class StatsOverlay : Window
         row.Children.Add(Cell("LATENCE", _lat));
         row.Children.Add(Cell("CPU", _cpu, _cpuT));
         row.Children.Add(Cell("GPU", _gpu, _gpuT));
+        row.Children.Add(_stutCell = Cell("SACCADES", _stut));
 
         Content = new Border
         {
@@ -143,6 +145,10 @@ public sealed class StatsOverlay : Window
         _gpu.Text = live.Gpu is double g ? $"{g:0} %" : "—";
         Temp(_cpuT, live.CpuTemp, 85, 95);
         Temp(_gpuT, live.GpuTemp, 83, 90);
+        // Saccades de la partie : rouge pendant 4 s après la dernière.
+        _stutCell.Visibility = live.Stutters >= 0 ? Visibility.Visible : Visibility.Collapsed;
+        _stut.Text = live.Stutters.ToString();
+        _stut.Foreground = Res(live.StutterAt != default && (DateTime.Now - live.StutterAt).TotalSeconds < 4 ? "Bad" : "Text");
         UpdateLayout();
         Place(fg);
         if (!_shown) { Opacity = 1; _shown = true; }

@@ -18,6 +18,8 @@ public class PlaySession
     public double Wh { get; set; }
     /// <summary>Rapport de performances (FPS, latence, températures) ; null : non mesurée.</summary>
     public PerfReport? Perf { get; set; }
+    /// <summary>Plantage détecté à la fin de la partie (cause probable) ; null : fermeture normale.</summary>
+    public CrashReport? Crash { get; set; }
 }
 
 public class JournalData { public List<PlaySession> Sessions { get; set; } = new(); }
@@ -36,6 +38,8 @@ public sealed class PlayTracker : IDisposable
         public int Misses;
         public double Watts; public int Samples;
         public bool Listed;
+        public DateTime Began = DateTime.Now;
+        public string Path = "";        // exécutable vu au premier plan (jeu lancé hors d'AstraHub)
     }
 
     private const int TickMs = 5000;
@@ -72,7 +76,7 @@ public sealed class PlayTracker : IDisposable
     // ───────────── Suivi ─────────────
     private static PlaySession SessionFor(Game g)
     {
-        if (!g.Id.StartsWith("emu_")) return new() { Key = "pc:" + g.Id, Name = g.Name, Where = g.Source == GameSource.Steam ? "Steam" : "PC", Start = DateTime.Now };
+        if (!g.Id.StartsWith("emu_")) return new() { Key = "pc:" + g.Id, Name = g.Name, Where = g.StoreName, Start = DateTime.Now };
         if (g.RomPath.Length > 0 && EmuLibrary.KnownRoms.TryGetValue(g.RomPath, out var rom))
         {
             string official = RomCovers.TitleOf(rom.Key);
@@ -151,7 +155,10 @@ public sealed class PlayTracker : IDisposable
                     if (++a.Misses >= 2) { _active.Remove(a); ended.Add(a); }
                 }
                 if (App.Settings.Journal && FindForeground() is var (pid, session) && session != null && !_active.Any(a => a.Session.Key == session.Key || a.Pid == pid))
-                    Begin(new Active { Session = Continue(session), Pid = pid });
+                {
+                    Begin(new Active { Session = Continue(session), Pid = pid, Path = ProcessUtil.GetPath(pid) ?? "" });
+                    CrashDiag.Watch(pid);
+                }
                 // Enregistrement régulier : une coupure ne fait perdre que deux minutes.
                 if (_active.Any(a => a.Listed) && now - _lastSave > TimeSpan.FromMinutes(2)) { Save(); changed = true; }
             }
@@ -164,7 +171,7 @@ public sealed class PlayTracker : IDisposable
 
     /// <summary>Fournit le rapport de performances d'une partie qui se termine (service de mesures).</summary>
     public Func<PlaySession, PerfReport?>? PerfAtEnd;
-    /// <summary>Rapport de fin de partie prêt (partie d'au moins 5 minutes mesurée).</summary>
+    /// <summary>Rapport de fin de partie prêt (partie d'au moins 5 minutes mesurée, ou plantage détecté).</summary>
     public event Action<PlaySession>? Reported;
 
     /// <summary>Parties en cours : clé, nom et processus connus du jeu.</summary>
@@ -177,18 +184,60 @@ public sealed class PlayTracker : IDisposable
 
     private void Finish(Active a)
     {
+        var ended = DateTime.Now;
         try { if (PerfAtEnd?.Invoke(a.Session) is { } perf) a.Session.Perf = PerfReport.Merge(a.Session.Perf, perf); }
         catch (Exception e) { Log.Error("Rapport de partie", e); }
+        bool listed;
         lock (_gate)
         {
-            if (!a.Listed) { if (a.Session.Minutes < 1) { Ended?.Invoke(a.Session.Key, a.Session.Name); return; } _data.Sessions.Add(a.Session); }
-            Save();
+            // Partie de moins d'une minute : gardée seulement si elle s'est terminée par un plantage (diagnostic ci-dessous).
+            listed = a.Listed || a.Session.Minutes >= 1;
+            if (!a.Listed && listed) _data.Sessions.Add(a.Session);
+            if (listed) Save();
             if (_active.Count == 0) _power = null;
         }
-        Log.Info($"Journal : {a.Session.Name}, {a.Session.Minutes:0} min.");
-        if (a.Session.Perf is { Minutes: >= 5 }) Reported?.Invoke(a.Session);
+        if (listed) Log.Info($"Journal : {a.Session.Name}, {a.Session.Minutes:0} min.");
         Ended?.Invoke(a.Session.Key, a.Session.Name);
-        Changed?.Invoke();
+        if (listed) Changed?.Invoke();
+        var (dirs, exes) = Targets(a);
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                // Le rapport d'erreur de Windows arrive quelques secondes après la fermeture du jeu.
+                await Task.Delay(CrashDiag.Delay);
+                if (dirs.Count + exes.Count > 0 && CrashDiag.Diagnose(a.Began, ended, dirs, exes) is { } crash)
+                {
+                    a.Session.Crash = crash;
+                    Log.Info($"Plantage de {a.Session.Name} : {crash.Title} ({crash.Evidence}).");
+                    lock (_gate)
+                    {
+                        if (!_data.Sessions.Contains(a.Session)) _data.Sessions.Add(a.Session);
+                        Save();
+                    }
+                    Changed?.Invoke();
+                }
+            }
+            catch (Exception e) { Log.Error("Diagnostic de plantage", e); }
+            if (a.Session.Perf is { Minutes: >= 5 } || a.Session.Crash?.When == ended) Reported?.Invoke(a.Session);
+        });
+    }
+
+    /// <summary>Dossier et exécutables du jeu d'une partie, pour reconnaître ses rapports d'erreur.</summary>
+    private static (List<string> Dirs, List<string> Exes) Targets(Active a)
+    {
+        var dirs = new List<string>();
+        var exes = new List<string>();
+        Game? g = a.Launched;
+        if (g == null && a.Session.Key.StartsWith("pc:"))
+            try { g = App.Library.Snapshot().FirstOrDefault(x => "pc:" + x.Id == a.Session.Key); } catch (InvalidOperationException) { }
+        if (g != null)
+        {
+            if (g.InstallDir.Length > 0 && ProcessUtil.IsSafeGameDir(g.InstallDir)) dirs.Add(g.InstallDir);
+            if (g.ExePath.Length > 0) exes.Add(System.IO.Path.GetFileName(g.ExePath));
+        }
+        if (a.Path.Length > 0) exes.Add(System.IO.Path.GetFileName(a.Path));
+        return (dirs, exes.Distinct(StringComparer.OrdinalIgnoreCase).ToList());
     }
 
     private static bool Alive(int pid) { try { using var p = Process.GetProcessById(pid); return !p.HasExited; } catch (System.ComponentModel.Win32Exception) { return true; } catch { return false; } }

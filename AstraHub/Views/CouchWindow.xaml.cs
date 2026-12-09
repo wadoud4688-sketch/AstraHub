@@ -980,7 +980,7 @@ public partial class CouchWindow : Window
     {
         if (Current is not { } item) return;
         int token = ++_shown;
-        Where.Text = (item.Emu?.Console.Name ?? (item.App != null ? item.App.Platform : item.Game!.Source == GameSource.Steam ? "Steam" : "PC")).ToUpper();
+        Where.Text = (item.Emu?.Console.Name ?? (item.App != null ? item.App.Platform : item.Game!.StoreName)).ToUpper();
         Dot.Fill = item.Emu?.AccentBrush ?? _dot;
         GameTitle.Text = item.Name;
         GameTitle.FontSize = item.Name.Length > 34 ? 58 : 74;
@@ -1285,7 +1285,7 @@ public partial class CouchWindow : Window
             ((ScaleTransform)_saverCover.RenderTransform).BeginAnimation(ScaleTransform.ScaleYProperty, lift);
         }
         _saverName.Text = item.Name;
-        var where = item.Emu?.Console.Name ?? (item.Game!.Source == GameSource.Steam ? "Steam" : "PC");
+        var where = item.Emu?.Console.Name ?? item.Game!.StoreName;
         _saverSub.Text = where + "  ·  " + (item.Last == default ? "jamais lancé" : EmuGame.Ago(item.Last));
         _saverText.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0, 1, fade)));
     }

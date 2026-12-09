@@ -23,6 +23,17 @@ public class PerfReport
     public bool Latency { get; set; }
     /// <summary>Mode d'affichage le plus vu (« Bascule immédiate », « VSync », « Composée par Windows »).</summary>
     public string Display { get; set; } = "";
+    /// <summary>Saccades : images bien plus longues que leurs voisines (plus de 2,5 fois la médiane et 10 ms de plus).</summary>
+    public int Stutters { get; set; }
+    /// <summary>Saccades par cause probable (voir <see cref="StutterProbe.Cause"/>).</summary>
+    public Dictionary<string, int>? StutterCauses { get; set; }
+    /// <summary>Courbe du temps d'image (ms) : moyenne et pire image par tranche, au plus 120 tranches ; null avant la 2.11 ou pour les anciennes parties.</summary>
+    public float[]? FtAvg { get; set; }
+    public float[]? FtMax { get; set; }
+    /// <summary>Saccades par tranche de la courbe.</summary>
+    public int[]? Hitches { get; set; }
+
+    public const int SeriesPoints = 120;
 
     /// <summary>Même partie reprise après une courte coupure : moyenne pondérée par la durée mesurée.</summary>
     public static PerfReport Merge(PerfReport? a, PerfReport b)
@@ -30,14 +41,46 @@ public class PerfReport
         if (a == null || a.Minutes <= 0) return b;
         double wa = a.Minutes, wb = b.Minutes, t = wa + wb;
         double W(double x, double y) => (x * wa + y * wb) / t;
-        return new PerfReport
+        var causes = a.StutterCauses == null && b.StutterCauses == null ? null : new Dictionary<string, int>();
+        foreach (var d in new[] { a.StutterCauses, b.StutterCauses })
+            if (d != null) foreach (var kv in d) causes![kv.Key] = causes.GetValueOrDefault(kv.Key) + kv.Value;
+        var r = new PerfReport
         {
             Minutes = t, Fps = W(a.Fps, b.Fps), Low1 = Math.Min(a.Low1, b.Low1),
             LatencyMs = a.LatencyMs > 0 && b.LatencyMs > 0 ? W(a.LatencyMs, b.LatencyMs) : Math.Max(a.LatencyMs, b.LatencyMs),
             CpuAvg = W(a.CpuAvg, b.CpuAvg), GpuAvg = a.GpuAvg != null && b.GpuAvg != null ? W(a.GpuAvg.Value, b.GpuAvg.Value) : b.GpuAvg ?? a.GpuAvg,
             CpuTempMax = Max(a.CpuTempMax, b.CpuTempMax), GpuTempMax = Max(a.GpuTempMax, b.GpuTempMax),
             Boost = b.Boost, Latency = b.Latency, Display = b.Display.Length > 0 ? b.Display : a.Display,
+            Stutters = a.Stutters + b.Stutters, StutterCauses = causes,
         };
+        if (a.FtAvg != null && b.FtAvg != null && a.FtMax != null && b.FtMax != null)
+        {
+            var avg = a.FtAvg.Concat(b.FtAvg).ToList();
+            var max = a.FtMax.Concat(b.FtMax).ToList();
+            var hit = (a.Hitches ?? new int[a.FtAvg.Length]).Concat(b.Hitches ?? new int[b.FtAvg.Length]).ToList();
+            (r.FtAvg, r.FtMax, r.Hitches) = Downsample(avg, max, hit, SeriesPoints);
+        }
+        else (r.FtAvg, r.FtMax, r.Hitches) = (b.FtAvg ?? a.FtAvg, b.FtMax ?? a.FtMax, b.Hitches ?? a.Hitches);
+        return r;
+    }
+
+    /// <summary>Résume une courbe en au plus <paramref name="points"/> tranches : moyenne des moyennes, pire des pires, somme des saccades.</summary>
+    public static (float[] Avg, float[] Max, int[] Hitches) Downsample(IReadOnlyList<float> avg, IReadOnlyList<float> max, IReadOnlyList<int> hitches, int points)
+    {
+        int n = avg.Count;
+        int size = Math.Max(1, (int)Math.Ceiling(n / (double)points));
+        int count = (n + size - 1) / size;
+        var a = new float[count]; var m = new float[count]; var h = new int[count];
+        for (int i = 0; i < count; i++)
+        {
+            int from = i * size, to = Math.Min(n, from + size);
+            double sum = 0; float worst = 0; int hits = 0;
+            for (int j = from; j < to; j++) { sum += avg[j]; worst = Math.Max(worst, max[j]); hits += j < hitches.Count ? hitches[j] : 0; }
+            a[i] = (float)Math.Round(sum / (to - from), 1);
+            m[i] = (float)Math.Round(worst, 1);
+            h[i] = hits;
+        }
+        return (a, m, h);
     }
 
     private static double? Max(double? a, double? b) => a == null ? b : b == null ? a : Math.Max(a.Value, b.Value);
@@ -50,7 +93,9 @@ public class PerfReport
 public sealed class GameStats : IDisposable
 {
     /// <summary>Relevé instantané pour l'affichage en jeu.</summary>
-    public record Live(int Pid, FrameTrace.Stats? Frames, double Cpu, double? CpuTemp, double? Gpu, double? GpuTemp);
+    /// <summary>Stutters : saccades de la partie en cours (-1 : pas de partie suivie) ; StutterCause / StutterAt : la dernière.</summary>
+    public record Live(int Pid, FrameTrace.Stats? Frames, double Cpu, double? CpuTemp, double? Gpu, double? GpuTemp,
+        int Stutters = -1, string? StutterCause = null, DateTime StutterAt = default);
 
     public event Action<Live>? Updated;
     public Live? Last { get; private set; }
@@ -80,9 +125,64 @@ public sealed class GameStats : IDisposable
         public double? CpuTempMax, GpuTempMax;
         public bool Boost, Latency;
         public readonly Dictionary<string, int> Modes = new();
+        // Saccades : temps d'image récents (médiane glissante), courbe par seconde, causes.
+        public readonly double[] Recent = new double[240];
+        public readonly double[] Sorted = new double[240];
+        public int RecentN, RecentPos;
+        public bool InStutter;
+        public int Stutters;
+        public readonly Dictionary<string, int> Causes = new();
+        public readonly List<float> SecAvg = new(), SecMax = new();
+        public readonly List<int> SecHitch = new();
+        public string? LastCause;
+        public DateTime LastStutter;
     }
     private readonly Dictionary<string, Acc> _acc = new();
     private readonly object _gate = new();
+    private StutterProbe? _probe;
+
+    /// <summary>
+    /// Ajoute les images d'une seconde : temps moyen, histogramme, latence, et saccades — image de plus de 2,5 fois la
+    /// médiane des 240 précédentes et d'au moins 10 ms de plus (au-delà d'une seconde : pause, chargement ou jeu réduit,
+    /// non compté). Une série d'images lentes d'affilée compte pour une saccade. Renvoie le nombre de saccades.
+    /// </summary>
+    private static int Feed(Acc acc, List<(double Ft, double Lat)> got)
+    {
+        double median = 0;
+        if (acc.RecentN >= 60)
+        {
+            Array.Copy(acc.Recent, acc.Sorted, acc.RecentN);
+            Array.Sort(acc.Sorted, 0, acc.RecentN);
+            median = acc.Sorted[acc.RecentN / 2];
+        }
+        int hitches = 0;
+        double sum = 0, worst = 0;
+        foreach (var (ft, lat) in got)
+        {
+            acc.Frames++; acc.FtSum += ft;
+            acc.Hist[Bin(ft)]++;
+            if (!double.IsNaN(lat)) { acc.LatSum += lat; acc.LatN++; }
+            sum += ft;
+            worst = Math.Max(worst, Math.Min(ft, 1000));
+            bool stutter = median > 0 && ft <= 1000 && ft > 2.5 * median && ft - median >= 10;
+            if (stutter && !acc.InStutter) hitches++;
+            acc.InStutter = stutter;
+            if (ft <= 1000)
+            {
+                acc.Recent[acc.RecentPos] = ft;
+                acc.RecentPos = (acc.RecentPos + 1) % acc.Recent.Length;
+                if (acc.RecentN < acc.Recent.Length) acc.RecentN++;
+            }
+        }
+        if (got.Count > 0)
+        {
+            acc.SecAvg.Add((float)(sum / got.Count));
+            acc.SecMax.Add((float)worst);
+            acc.SecHitch.Add(hitches);
+        }
+        acc.Stutters += hitches;
+        return hitches;
+    }
 
     public void Start()
     {
@@ -123,11 +223,18 @@ public sealed class GameStats : IDisposable
                 else if (games.Count > 0 && active.FirstOrDefault(a => a.Frames >= 20).Pid is int top and > 0 && top == fg) pid = top;
             }
             var frames = pid > 0 ? _trace.Read(pid, 1.0) : null;
-            Last = new Live(pid, frames, _cpu, CpuTemp.Value, _gpu, _gpuTemp);
-            Updated?.Invoke(Last);
 
             // Accumulation pour le rapport de la partie (une fois par seconde).
             if (_tick % 2 == 0)
+            {
+                SystemSecond? sec = null;
+                if (games.Count > 0)
+                {
+                    var pids = new HashSet<int>(games.SelectMany(g => g.Pids));
+                    if (pid > 0) pids.Add(pid);
+                    try { sec = (_probe ??= new StutterProbe()).Sample(pids, _cpu, _gpu); } catch (Exception e) { Log.Error("Sonde des saccades", e); }
+                }
+                else if (_probe != null) { _probe.Dispose(); _probe = null; }
                 lock (_gate)
                     foreach (var g in games)
                     {
@@ -138,11 +245,13 @@ public sealed class GameStats : IDisposable
                         if (gp != acc.Pid) { acc.Pid = gp; acc.Cursor = 0; }
                         var got = _trace.Take(gp, ref acc.Cursor);
                         if (got.Count == 0) continue;
-                        foreach (var (ft, lat) in got)
+                        int hitches = Feed(acc, got);
+                        if (hitches > 0 && sec != null)
                         {
-                            acc.Frames++; acc.FtSum += ft;
-                            acc.Hist[Bin(ft)]++;
-                            if (!double.IsNaN(lat)) { acc.LatSum += lat; acc.LatN++; }
+                            string cause = StutterProbe.Cause(sec);
+                            acc.Causes[cause] = acc.Causes.GetValueOrDefault(cause) + hitches;
+                            acc.LastCause = cause;
+                            acc.LastStutter = DateTime.Now;
                         }
                         acc.Seconds++;
                         acc.CpuSum += _cpu;
@@ -152,6 +261,15 @@ public sealed class GameStats : IDisposable
                         acc.Boost = App.Boost.IsActive; acc.Latency = App.Latency.IsActive;
                         if (frames?.Mode is { Length: > 0 } m && gp == pid) acc.Modes[m] = acc.Modes.GetValueOrDefault(m) + 1;
                     }
+            }
+
+            // Saccades de la partie affichée (pour l'affichage en jeu et le panneau Mesures).
+            int stutters = -1; string? lastCause = null; DateTime lastAt = default;
+            lock (_gate)
+                foreach (var acc in _acc.Values)
+                    if (acc.Pid == pid && pid > 0) { stutters = acc.Stutters; lastCause = acc.LastCause; lastAt = acc.LastStutter; break; }
+            Last = new Live(pid, frames, _cpu, CpuTemp.Value, _gpu, _gpuTemp, stutters, lastCause, lastAt);
+            Updated?.Invoke(Last);
         }
         catch (Exception e) { Log.Error("Mesures en jeu", e); }
         finally { _busy = 0; }
@@ -193,11 +311,7 @@ public sealed class GameStats : IDisposable
                 if (trace == null) return null;
                 var got = trace.Take(pid, ref acc.Cursor);
                 if (got.Count == 0) continue;
-                foreach (var (ft, lat) in got)
-                {
-                    acc.Frames++; acc.FtSum += ft; acc.Hist[Bin(ft)]++;
-                    if (!double.IsNaN(lat)) { acc.LatSum += lat; acc.LatN++; }
-                }
+                Feed(acc, got);
                 acc.Seconds++;
                 acc.CpuSum += _cpu;
                 if (_gpu is double gu) { acc.GpuSum += gu; acc.GpuN++; }
@@ -218,8 +332,12 @@ public sealed class GameStats : IDisposable
         long target = (long)Math.Ceiling(acc.Frames * 0.99), seen = 0;
         double p99 = 0;
         for (int i = 0; i < acc.Hist.Length; i++) { seen += acc.Hist[i]; if (seen >= target) { p99 = BinMs(i); break; } }
+        var (ftAvg, ftMax, hit) = PerfReport.Downsample(acc.SecAvg, acc.SecMax, acc.SecHitch, PerfReport.SeriesPoints);
         return new PerfReport
         {
+            Stutters = acc.Stutters,
+            StutterCauses = acc.Causes.Count > 0 ? new Dictionary<string, int>(acc.Causes) : null,
+            FtAvg = ftAvg.Length >= 2 ? ftAvg : null, FtMax = ftAvg.Length >= 2 ? ftMax : null, Hitches = ftAvg.Length >= 2 ? hit : null,
             Minutes = acc.Seconds / 60.0,
             Fps = acc.Frames * 1000.0 / acc.FtSum,
             Low1 = p99 > 0 ? 1000.0 / p99 : 0,
@@ -249,6 +367,8 @@ public sealed class GameStats : IDisposable
         if (_trace == null) return;
         _trace.Dispose();
         _trace = null;
+        _probe?.Dispose();
+        _probe = null;
         CpuTemp.Stop();
         Last = null;
         Log.Info("Mesure des images arrêtée.");

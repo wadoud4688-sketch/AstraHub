@@ -133,6 +133,7 @@ public partial class MainWindow : Window
                     new HubTab("audio", "\uE767", "Dolby Atmos", () => new AudioView())),
                 "care" => Hub("care",
                     new HubTab("dyson", "", "Dyson", () => new DysonView(), "VacuumIcon"),
+                    new HubTab("controle", "\uE95E", "Contrôle", () => new CheckupView()),
                     new HubTab("reseau", "\uE701", "Réseau", () => new NetworkView()),
                     new HubTab("drivers", "\uE950", "Drivers", () => new DriversView()),
                     new HubTab("security", "\uEA18", "Sécurité", () => new SecurityView())),
@@ -406,6 +407,10 @@ public partial class MainWindow : Window
             string name = "";
             try { name = System.Diagnostics.Process.GetProcessById(live.Pid).ProcessName; } catch { }
             StatsLive.Text = $"{name} : {f.Fps:0} FPS · 1 % low {f.Low1Fps:0}" + (double.IsNaN(f.LatencyMs) ? "" : $" · {f.LatencyMs:0.0} ms") + (f.Mode.Length > 0 ? "\n" + f.Mode : "");
+            if (live.Stutters >= 0)
+                StatsLive.Text += "\n" + (live.Stutters == 0 ? "Aucune saccade depuis le début de la partie"
+                    : $"{live.Stutters} saccade{(live.Stutters > 1 ? "s" : "")} depuis le début de la partie"
+                      + (live.StutterCause is { } c ? $" · dernière à {live.StutterAt:HH:mm:ss} : {Services.StutterProbe.Describe(c)} (probable)" : ""));
         }
         else StatsLive.Text = "Aucun jeu en cours : lancez un jeu pour voir ses mesures ici.";
         string cpu = CpuTemp.Value is double t ? $"Processeur {t:0} °C" : CpuTemp.Status.Length > 0 ? "Température du processeur : " + CpuTemp.Status.ToLowerInvariant() : "";

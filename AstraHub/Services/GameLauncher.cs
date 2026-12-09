@@ -25,8 +25,10 @@ public class GameLauncher
         if (game.IsRunning) { Status?.Invoke(game, $"{game.Name} est déjà en cours."); return false; }
         var s = game.Settings;
         bool isSteam = game.Source == GameSource.Steam && game.SteamAppId.Length > 0;
+        // Epic, Ubisoft, Battle.net, Xbox : lancé par son lanceur (connexion au compte, droits du jeu).
+        var store = isSteam ? null : StoreScanner.LaunchTarget(game);
 
-        if (!isSteam && (game.ExePath.Length == 0 || !File.Exists(game.ExePath)))
+        if (!isSteam && store == null && (game.ExePath.Length == 0 || !File.Exists(game.ExePath)))
         {
             Status?.Invoke(game, $"Exécutable introuvable pour {game.Name}. Indiquez-le dans les réglages du jeu.");
             return false;
@@ -47,7 +49,7 @@ public class GameLauncher
         }
 
         // Profil de lancement (jeux PC) : réglages du jeu, puis du pilote pour la durée de la partie.
-        bool tracked = isSteam || Path.GetExtension(game.ExePath).Equals(".exe", StringComparison.OrdinalIgnoreCase);
+        bool tracked = isSteam || store != null || Path.GetExtension(game.ExePath).Equals(".exe", StringComparison.OrdinalIgnoreCase);
         try
         {
             string prepared = await Task.Run(() => GameProfiles.Prepare(game, tracked));
@@ -67,10 +69,12 @@ public class GameLauncher
                     ? Admin.StartUnelevated(steamExe, $"-applaunch {game.SteamAppId} {s.LaunchArgs}".Trim(), Path.GetDirectoryName(steamExe))
                     : Admin.StartNormal("steam://rungameid/" + game.SteamAppId, null, null, false);
             }
+            if (store is { } t) return Admin.StartUnelevated(t.File, t.Args, null);
             string dir = Path.GetDirectoryName(game.ExePath) ?? game.InstallDir;
+            string args = $"{game.StoreArgs} {s.LaunchArgs}".Trim();
             return s.RunAsAdmin
-                ? Admin.StartNormal(game.ExePath, s.LaunchArgs, dir, true)
-                : Admin.StartUnelevated(game.ExePath, s.LaunchArgs, dir);
+                ? Admin.StartNormal(game.ExePath, args, dir, true)
+                : Admin.StartUnelevated(game.ExePath, args, dir);
         });
 
         if (!ok)
@@ -82,7 +86,7 @@ public class GameLauncher
         }
 
         game.LastPlayed = DateTime.Now;
-        if (!isSteam && !Path.GetExtension(game.ExePath).Equals(".exe", StringComparison.OrdinalIgnoreCase))
+        if (!isSteam && store == null && !Path.GetExtension(game.ExePath).Equals(".exe", StringComparison.OrdinalIgnoreCase))
         {
             // Raccourci ou script : impossible de savoir quel processus est le jeu.
             Status?.Invoke(game, $"{game.Name} lancé. Suivi, priorité et affinité indisponibles pour un raccourci ou un script"
@@ -113,7 +117,7 @@ public class GameLauncher
                 foreach (int pid in pids)
                 {
                     RunningPids[pid] = game.Id;
-                    if (tuned.Add(pid)) Tune(pid, game);
+                    if (tuned.Add(pid)) { Tune(pid, game); CrashDiag.Watch(pid); }
                 }
                 foreach (var gone in RunningPids.Where(kv => kv.Value == game.Id && !pids.Contains(kv.Key)).ToList())
                     RunningPids.TryRemove(gone.Key, out _);

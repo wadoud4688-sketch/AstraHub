@@ -57,6 +57,7 @@ public partial class SettingsView : UserControl
         var s = App.Settings;
         RefreshUpdates();
         SteamToggle.IsChecked = s.ScanSteam;
+        StoresToggle.IsChecked = s.ScanStores;
         SteamPathBox.Text = SteamScanner.FindSteamPath(s.SteamPath);
         RefreshSteamInfo();
         RefreshFolders();
@@ -98,6 +99,12 @@ public partial class SettingsView : UserControl
     private async void SteamToggle_Click(object sender, RoutedEventArgs e)
     {
         App.Settings.ScanSteam = SteamToggle.IsChecked == true;
+        await RescanAsync();
+    }
+
+    private async void StoresToggle_Click(object sender, RoutedEventArgs e)
+    {
+        App.Settings.ScanStores = StoresToggle.IsChecked == true;
         await RescanAsync();
     }
 
