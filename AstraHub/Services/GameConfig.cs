@@ -83,6 +83,37 @@ public static class GameConfig
         return new Print(settings, frameGen.Count == 0 ? null : Hash(frameGen), entries.Count, files);
     }
 
+    /// <summary>
+    /// HDR choisi dans les réglages du jeu lui-même : vrai / faux, null si ses fichiers n'en disent rien. Lecture seule.
+    /// </summary>
+    public static bool? HdrSetting(Game game)
+    {
+        var entries = new List<string>();
+        try { Collect(game, entries, new List<string>()); }
+        catch (Exception e) { Log.Error("Réglages du jeu " + game.Name, e); return null; }
+        return HdrFromEntries(entries);
+    }
+
+    // Réglages voisins du HDR qui ne disent pas s'il est activé (luminosité, étalonnage, HDR10+…).
+    private static readonly Regex HdrDetail = new(@"10.?plus|nits|paper|white|peak|lumin|calib|contrast|satur|tone|mid|max|min|scale|bright|gamma|ui|hud|range|black|exposure|level|curve", RegexOptions.Compiled);
+
+    /// <summary>Lignes « fichier:clé=valeur » : une clé HDR activée l'emporte ; sinon une clé coupée ; sinon inconnu.</summary>
+    public static bool? HdrFromEntries(IEnumerable<string> entries)
+    {
+        bool on = false, off = false;
+        foreach (string line in entries)
+        {
+            int colon = line.IndexOf(':'), eq = colon < 0 ? -1 : line.IndexOf('=', colon + 1);
+            if (eq < 0) continue;
+            string key = line[(colon + 1)..eq].ToLowerInvariant();
+            if (!key.Contains("hdr") || HdrDetail.IsMatch(key)) continue;
+            string value = line[(eq + 1)..].Trim().Trim('"', '\'').ToLowerInvariant();
+            if (value is "true" or "1" or "on" or "yes" or "enabled" or "enable" or "hdr" || value.Contains("hdr10") || value.Contains("scrgb") || value is "pq" or "hdr_pq") on = true;
+            else if (value is "false" or "0" or "off" or "no" or "disabled" or "disable" or "none" or "sdr") off = true;
+        }
+        return on ? true : off ? false : null;
+    }
+
     private static string Hash(IEnumerable<string> lines) => Fmt.ShortHash(string.Join("\n", lines.OrderBy(l => l, StringComparer.Ordinal)));
 
     // ───────────── Où le jeu range ses réglages ─────────────

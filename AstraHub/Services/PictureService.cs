@@ -19,6 +19,7 @@ public class PictureState
     public string? AutoHdr { get; set; }                               // AutoHDREnable d'origine ("" : absente), si AstraHub l'a changée
     public Dictionary<string, int> Sharpening { get; set; } = new();   // carte AMD → netteté Radeon d'origine
     public Dictionary<string, bool> Wide { get; set; } = new();        // écran → gestion automatique des couleurs d'origine
+    public Dictionary<string, uint> Vcp { get; set; } = new();         // « moniteur|code VCP » → réglage d'origine du moniteur
 }
 
 /// <summary>
@@ -36,7 +37,7 @@ public class PictureService : IDisposable
     {
         new("defaut", "Défaut", "", "Image d'origine de l'écran, sans aucune correction.",
             new PictureValues()),
-        new(Faithful, "Fidèle", "\uE790", "L'image voulue par les développeurs des jeux : HDR ou SDR choisi d'après votre écran, aucune retouche (gamma, contraste, couleurs, blanc d'origine), étalonnage de Windows conservé, HDR automatique et netteté du pilote coupés.",
+        new(Faithful, "Auto IA", "\uE790", "Suit tout seul ce qui est à l'écran : bureau et jeux SDR en SDR exact, HDR dès qu'un jeu HDR démarre (AstraHub, Steam ou ailleurs) et SDR à sa fermeture. Moniteur remis à 6500 K et gamma 2.2, aucune retouche de l'image, du pilote ni de Windows.",
             new PictureValues()),
         new("film", "Film", "", "HDR activé si l'écran le permet, tons moyens plus denses, couleurs un peu plus riches, blanc neutre 6500 K.",
             new PictureValues { Gamma = 108, Contrast = 104, Saturation = 106, Temperature = 6500, Hdr = 1 }),
@@ -62,6 +63,27 @@ public class PictureService : IDisposable
     private Timer? _guard;
     private int _guardRetries;
     private string? _beforeGame;
+    private DateTime _hdrSwitched;    // dernier changement HDR fait par AstraHub
+
+    /// <summary>Auto IA : un jeu PC en cours (lancé par AstraHub, Steam ou ailleurs), ou une appli au HDR retenu.</summary>
+    private sealed class Playing
+    {
+        public required string Id;                        // identifiant du jeu, ou « app:exécutable »
+        public required string Name;
+        public Game? Game;                                // null : appli
+        public string Path = "";                          // appli : exécutable (minuscules)
+        public bool Hdr;                                  // HDR voulu pour ce jeu
+        public bool Launched;                             // lancé par AstraHub : sa fin vient du lanceur
+        public bool Initial;                              // déjà ouvert quand la surveillance a commencé (outil toujours ouvert…)
+        public readonly HashSet<int> Pids = new();
+        public DateTime Since = DateTime.UtcNow, Seen = DateTime.UtcNow;
+    }
+    private readonly object _playGate = new();
+    private readonly Dictionary<string, Playing> _playing = new();
+    private readonly Dictionary<int, string> _seenPids = new();   // processus déjà examinés → jeu ("" : aucun)
+    private Timer? _watch;
+    private int _watching;
+    private bool _watchedOnce;
     private PictureValues? _pending;
     private bool _working;
     private bool? _amdColor, _backlight;
@@ -143,6 +165,8 @@ public class PictureService : IDisposable
         // n'était plus jamais rétabli jusqu'au redémarrage d'AstraHub.
         int ticks = 0;
         _guard = new Timer(_ => { if (++ticks % 40 == 0) _guardRetries = 0; Guard(); }, null, 3000, 3000);
+        // Auto IA : jeux qui démarrent ou se ferment, d'où qu'ils soient lancés (une liste de processus par seconde).
+        _watch = new Timer(_ => Watch(), null, 2000, 1000);
     }
 
     /// <summary>
@@ -211,12 +235,14 @@ public class PictureService : IDisposable
     {
         _guard?.Dispose();
         _guard = null;
+        _watch?.Dispose();
+        _watch = null;
         if (Opt.KeepAfterExit) return;
         RestoreOriginal();
         Opt.Active = "defaut";
     }
 
-    public void Dispose() => _guard?.Dispose();
+    public void Dispose() { _guard?.Dispose(); _watch?.Dispose(); }
 
     // ───────────── Application ─────────────
     public List<string> Apply(string id)
@@ -231,29 +257,291 @@ public class PictureService : IDisposable
         Opt.Active == Faithful ? ApplyFaithful(keepHdr) : ApplyValues(ValuesOf(Opt.Active), keepHdr);
 
     // ───────────── Profil Fidèle ─────────────
-    /// <summary>Analyse de chaque écran actif (EDID, étalonnage HDR de Windows, DXGI). Lecture seule.</summary>
+    /// <summary>
+    /// Analyse de chaque écran actif et de toute la chaîne d'affichage : EDID, étalonnage HDR de Windows, signal de la
+    /// carte graphique, HDR automatique, pilote AMD, réglages du moniteur (DDC/CI). Lecture seule, lente (DDC/CI).
+    /// </summary>
     public List<FidelityPlan> AnalyzeFidelity()
     {
         List<HdrAssociation> saved;
-        lock (_gate) saved = _state?.HdrProfiles.ToList() ?? new();
+        Dictionary<string, uint> vcp;
+        Dictionary<string, bool> wide;
+        bool autoFixed, sharpFixed;
+        lock (_gate)
+        {
+            saved = _state?.HdrProfiles.ToList() ?? new();
+            vcp = new(_state?.Vcp ?? new());
+            wide = new(_state?.Wide ?? new());
+            autoFixed = _state?.AutoHdr != null;
+            sharpFixed = _state?.Sharpening.Count > 0;
+        }
+        string? auto = null;
+        try { auto = AutoHdrValue(); } catch (Exception e) { Log.Error("HDR automatique", e); }
+        var sharpening = Amd.Read(AmdSetting.ImageSharpening);
+        var saturation = Amd.Read(AmdSetting.Saturation);
+        var hue = Amd.Read(AmdSetting.Hue);
+        var monitors = Screens.ReadVcp(PictureFidelity.VcpPreset, PictureFidelity.VcpGamma, PictureFidelity.VcpSharpness);
         var plans = new List<FidelityPlan>();
         foreach (var d in HdrDisplays.List().GroupBy(x => x.Path).Select(g => g.First()))
         {
             var cal = d.Supported ? HdrColor.Calibrated(d, saved) : null;
-            plans.Add(PictureFidelity.Analyze(d, Edid.Parse(Edid.Read(d.Path)), HdrDisplays.Range(d.Device), cal?.Peak, cal?.Name ?? ""));
+            var plan = PictureFidelity.Analyze(d, Edid.Parse(Edid.Read(d.Path)), HdrDisplays.Range(d.Device), cal?.Cal.Peak, cal?.Name ?? "");
+            var monitor = monitors.FirstOrDefault(m => m.Key.StartsWith(d.Device + "#", StringComparison.OrdinalIgnoreCase));
+            var before = new Dictionary<byte, uint>();
+            if (monitor != null)
+                foreach (var (id, value) in vcp)
+                    if (id.StartsWith(monitor.Key + "|") && byte.TryParse(id[(monitor.Key.Length + 1)..], System.Globalization.NumberStyles.HexNumber, null, out byte code))
+                        before[code] = value;
+            AmdValue? Mine(List<AmdValue> list) => list.FirstOrDefault(a => a.Target.Contains(d.Name, StringComparison.OrdinalIgnoreCase)) ?? (list.Count == 1 ? list[0] : null);
+            var facts = new FidelityFacts(cal?.Cal, cal?.Name ?? "", auto, autoFixed,
+                sharpening.Count == 0 ? -1 : sharpening.FirstOrDefault(x => x.Value != 0)?.Value ?? 0, sharpFixed,
+                Mine(saturation)?.Value, Mine(hue)?.Value, wide.ContainsKey(d.Path), monitor, before);
+            plans.Add(plan with { Checks = PictureFidelity.Checks(plan, facts) });
         }
         LastPlans = plans;
         return plans;
     }
 
+    /// <summary>HDR voulu par Fidèle pour tous les écrans : 1 activé (jeu HDR), 2 coupé, 0 laissé tel quel.</summary>
+    public static int FaithfulHdr(List<FidelityPlan> plans, bool hdrGame)
+    {
+        // Les profils basculent le HDR de tous les écrans à la fois : un écran non jugé, ou des écrans en désaccord
+        // pour un jeu HDR, et il reste tel quel.
+        var capable = plans.Where(p => p.Display?.Supported == true).ToList();
+        if (capable.Count == 0 || capable.Any(p => p.Hdr == null)) return 0;
+        if (!hdrGame) return 2;
+        return capable.All(p => p.Hdr == true) ? 1 : capable.All(p => p.Hdr == false) ? 2 : 0;
+    }
+
     private List<string> ApplyFaithful(bool keepHdr)
     {
         var plans = AnalyzeFidelity();
-        bool on = plans.Any(p => p.Hdr == true), off = plans.Any(p => p.Hdr == false);
-        // Les profils basculent le HDR de tous les écrans à la fois : sans accord entre eux, il reste tel quel.
-        var report = ApplyValues(new PictureValues { Hdr = on && !off ? 1 : off && !on ? 2 : 0 }, keepHdr, plans);
-        if (on && off) report.Insert(0, "• HDR laissé tel quel : vos écrans demandent des choix différents");
+        Playing? hdrGame, sdrGame;
+        lock (_playGate)
+        {
+            var now = _playing.Values.OrderByDescending(p => p.Since).ToList();
+            hdrGame = now.FirstOrDefault(p => p.Hdr);
+            sdrGame = now.FirstOrDefault(p => p.Launched);
+        }
+        int hdr = FaithfulHdr(plans, hdrGame != null);
+        var report = ApplyValues(new PictureValues { Hdr = hdr }, keepHdr, plans);
+        if (hdrGame != null)
+            report.Insert(0, hdr == 1 ? $"• {hdrGame.Name} : {(hdrGame.Game != null ? "jeu" : "appli")} HDR, affiché en HDR"
+                : hdr == 2 ? $"• {hdrGame.Name} : HDR demandé, gardé en SDR (le HDR de cet écran l'abîmerait)"
+                : $"• {hdrGame.Name} : HDR demandé, laissé tel quel (vos écrans demandent des choix différents)");
+        else if (sdrGame != null) report.Insert(0, $"• {sdrGame.Name} : jeu SDR, affiché en SDR exact");
         return report;
+    }
+
+    // ───────────── Fidèle : HDR selon le jeu ─────────────
+    /// <summary>HDR voulu pour un jeu : le choix retenu (HDR basculé pendant une partie), sinon ses propres réglages.</summary>
+    public static bool? WantsHdr(Game game) =>
+        Opt.HdrGames.TryGetValue(game.Id, out bool on) ? on : GameConfig.HdrSetting(game);
+
+    /// <summary>
+    /// Juste avant le lancement d'un jeu PC suivi par AstraHub : HDR pour un jeu HDR, SDR pour les autres (le jeu lit le
+    /// mode de l'écran à son démarrage). Message pour la barre d'état ("" : rien à changer).
+    /// </summary>
+    public string BeforeGame(Game game)
+    {
+        if (Opt.Active != Faithful || !GameProfiles.Allowed(game)) return "";
+        bool? wants = WantsHdr(game);
+        lock (_playGate)
+        {
+            if (!_playing.TryGetValue(game.Id, out var p)) _playing[game.Id] = p = new Playing { Id = game.Id, Name = game.Name, Game = game };
+            p.Hdr = wants == true;
+            p.Launched = true;
+            p.Since = DateTime.UtcNow;
+        }
+        var (changed, hdr) = Reconcile();
+        if (!changed) return "";
+        bool done = LastReport.Any(r => r.StartsWith("✓ HDR activé") || r.StartsWith("✓ HDR désactivé"));
+        return !done ? "Auto IA : Windows a refusé de changer le mode HDR."
+            : hdr == 1 ? $"Auto IA : HDR activé pour {game.Name} (jeu HDR{(Opt.HdrGames.ContainsKey(game.Id) ? ", votre choix" : "")})."
+            : $"Auto IA : SDR pour {game.Name} ({(wants == true ? "le HDR de cet écran l'abîmerait" : wants == false ? "HDR coupé dans le jeu" : "jeu SDR")}).";
+    }
+
+    /// <summary>Fin d'une partie lancée par AstraHub : retour au SDR exact du bureau si plus aucun jeu HDR ne tourne.</summary>
+    public void AfterGame(Game game)
+    {
+        lock (_playGate) { if (!_playing.Remove(game.Id)) return; }
+        Reconcile();
+    }
+
+    /// <summary>
+    /// Met l'écran dans le mode voulu par ce qui tourne : HDR tant qu'un jeu HDR est en cours, SDR exact sinon.
+    /// Ne fait rien si l'écran y est déjà. (changé, HDR voulu : 1 activé, 2 coupé, 0 tel quel)
+    /// </summary>
+    private (bool Changed, int Hdr) Reconcile()
+    {
+        if (Opt.Active != Faithful) return (false, 0);
+        bool hdrGame;
+        lock (_playGate) hdrGame = _playing.Values.Any(p => p.Hdr);
+        var plans = LastPlans.Count > 0 ? LastPlans : AnalyzeFidelity();
+        int hdr = FaithfulHdr(plans, hdrGame);
+        if (hdr == 0 || (hdr == 1) == Screens.GetHdr().Enabled) return (false, hdr);
+        Apply(Faithful);
+        return (true, hdr);
+    }
+
+    /// <summary>
+    /// Auto IA, chaque seconde : repère les jeux de la bibliothèque qui démarrent ou se ferment, même lancés par Steam,
+    /// Epic ou un raccourci. Seuls les nouveaux processus sont examinés (chemin de l'exécutable).
+    /// </summary>
+    private void Watch()
+    {
+        if (Interlocked.Exchange(ref _watching, 1) == 1) return;
+        try
+        {
+            if (Opt.Active != Faithful)
+            {
+                if (_watchedOnce) lock (_playGate) { _playing.Clear(); _seenPids.Clear(); _watchedOnce = false; }
+                return;
+            }
+            var alive = ProcessUtil.Pids();
+            if (alive.Count == 0) return;
+            bool changed = false;
+            Game[]? games = null;
+            var found = new List<(int Pid, string Id, string Name, Game? Game, string Path)>();
+            bool first;
+            lock (_playGate)
+            {
+                first = !_watchedOnce;
+                _watchedOnce = true;
+                foreach (int pid in _seenPids.Keys.Where(p => !alive.Contains(p)).ToList()) _seenPids.Remove(pid);
+                foreach (int pid in alive)
+                {
+                    if (_seenPids.ContainsKey(pid) || pid <= 4 || pid == Environment.ProcessId) continue;
+                    _seenPids[pid] = "";
+                    string? path = ProcessUtil.GetPath(pid);
+                    if (path == null) continue;
+                    try { games ??= App.Library.Snapshot().Where(g => !g.Hidden && GameProfiles.Allowed(g)).ToArray(); }
+                    catch (InvalidOperationException) { _seenPids.Remove(pid); continue; }   // bibliothèque en cours d'actualisation
+                    var game = games.FirstOrDefault(g => g.ExePath.Equals(path, StringComparison.OrdinalIgnoreCase)
+                        || ProcessUtil.IsSafeGameDir(g.InstallDir) && ProcessUtil.IsUnder(path, g.InstallDir));
+                    string key = path.ToLowerInvariant();
+                    if (game != null) found.Add((pid, game.Id, game.Name, game, key));
+                    else if (Opt.HdrApps.ContainsKey(key)) found.Add((pid, "app:" + key, AppName(path), null, key));
+                    else continue;
+                    _seenPids[pid] = found[^1].Id;
+                }
+            }
+            // Réglages du jeu lus hors du verrou (fichiers) ; puis le jeu ou l'appli est ajouté à ce qui tourne.
+            var wants = found.DistinctBy(f => f.Id).Where(f => { lock (_playGate) return !_playing.ContainsKey(f.Id); })
+                .ToDictionary(f => f.Id, f => f.Game != null ? WantsHdr(f.Game) == true : Opt.HdrApps.GetValueOrDefault(f.Path));
+            var now = DateTime.UtcNow;
+            lock (_playGate)
+            {
+                foreach (var (pid, id, name, game, path) in found)
+                {
+                    if (!_playing.TryGetValue(id, out var p))
+                    {
+                        _playing[id] = p = new Playing { Id = id, Name = name, Game = game, Path = path, Hdr = wants.GetValueOrDefault(id), Initial = first };
+                        changed = true;
+                        Log.Info($"Auto IA : {name} a démarré ({(p.Hdr ? "HDR" : "SDR")}).");
+                    }
+                    p.Pids.Add(pid);
+                }
+                foreach (var p in _playing.Values.ToList())
+                {
+                    p.Pids.RemoveWhere(x => !alive.Contains(x));
+                    if (p.Pids.Count > 0) { p.Seen = now; continue; }
+                    // Fermé : plus aucun processus depuis 4 s (le temps qu'un lanceur passe la main au jeu).
+                    // Lancé par AstraHub : c'est le lanceur qui signale la fin.
+                    if (!p.Launched && now - p.Seen > TimeSpan.FromSeconds(4))
+                    {
+                        _playing.Remove(p.Id);
+                        changed = true;
+                        Log.Info($"Auto IA : {p.Name} est fermé.");
+                    }
+                }
+            }
+            if (changed)
+            {
+                Reconcile();
+                ThreadPool.QueueUserWorkItem(_ => Changed?.Invoke());
+            }
+        }
+        catch (Exception e) { Log.Error("Auto IA / jeux en cours", e); }
+        finally { _watching = 0; }
+    }
+
+    /// <summary>Jeux et applis en cours vus par Auto IA, avec le HDR voulu pour chacun.</summary>
+    public List<(string Name, bool Hdr, bool App)> NowPlaying()
+    {
+        lock (_playGate)
+            return _playing.Values.Where(p => (p.Pids.Count > 0 || p.Launched) && (!p.Initial || p.Hdr || p.Launched))
+                .OrderByDescending(p => p.Since).Select(p => (p.Name, p.Hdr, p.Game == null)).ToList();
+    }
+
+    /// <summary>Applis au HDR retenu (nom, HDR).</summary>
+    public static List<(string Name, bool Hdr)> AppsHdr() =>
+        Opt.HdrApps.ToList().Select(kv => (AppName(kv.Key), kv.Value)).OrderBy(a => a.Item1, StringComparer.CurrentCultureIgnoreCase).ToList();
+
+    // Lanceurs et messageries ouverts en permanence : leur retenir le HDR le laisserait allumé toute la journée.
+    private static readonly HashSet<string> AlwaysOpen = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "steam", "steamwebhelper", "EpicGamesLauncher", "EpicWebHelper", "upc", "UbisoftConnect", "Battle.net", "Agent", "EADesktop",
+        "EABackgroundService", "GalaxyClient", "GalaxyClient Helper", "Discord", "XboxPcApp", "GamingServices", "RiotClientServices",
+        "RiotClientUx", "RadeonSoftware", "AMDRSServ", "cncmd", "NVIDIA app", "Spotify", "Teams", "ms-teams", "WhatsApp", "Telegram",
+    };
+
+    private static string AppName(string path)
+    {
+        try
+        {
+            var info = System.Diagnostics.FileVersionInfo.GetVersionInfo(path);
+            if (!string.IsNullOrWhiteSpace(info.FileDescription)) return info.FileDescription.Trim();
+            if (!string.IsNullOrWhiteSpace(info.ProductName)) return info.ProductName.Trim();
+        }
+        catch { }
+        return Path.GetFileNameWithoutExtension(path);
+    }
+
+    /// <summary>
+    /// Jeu ou appli au premier plan. Une appli encore inconnue est ajoutée (pour retenir son HDR), sauf Windows lui-même
+    /// (bureau, explorateur…) et AstraHub. Null : rien à retenir.
+    /// </summary>
+    private Playing? ForegroundPlaying()
+    {
+        int pid = ProcessUtil.ForegroundPid();
+        if (pid <= 4 || pid == Environment.ProcessId) return null;
+        lock (_playGate)
+            if (_seenPids.TryGetValue(pid, out string? id) && id.Length > 0 && _playing.TryGetValue(id, out var known)) return known;
+        // Appli encore inconnue : retenue seulement quand le HDR vient d'être activé (le SDR est déjà son rendu par défaut).
+        if (!Screens.GetHdr().Enabled) return null;
+        string? path = ProcessUtil.GetPath(pid);
+        string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        if (path == null || ProcessUtil.IsUnder(path, windows) || path.Equals(Environment.ProcessPath, StringComparison.OrdinalIgnoreCase)
+            || AlwaysOpen.Contains(Path.GetFileNameWithoutExtension(path))) return null;
+        string key = path.ToLowerInvariant(), appId = "app:" + key;
+        var same = ProcessUtil.Pids().Where(p => ProcessUtil.GetPath(p)?.Equals(path, StringComparison.OrdinalIgnoreCase) == true).ToList();
+        lock (_playGate)
+        {
+            if (!_playing.TryGetValue(appId, out var p))
+                _playing[appId] = p = new Playing { Id = appId, Name = AppName(path), Path = key, Hdr = false };
+            foreach (int x in same.Append(pid)) { p.Pids.Add(x); _seenPids[x] = appId; }
+            return p;
+        }
+    }
+
+    /// <summary>Jeux PC de la bibliothèque et HDR voulu (choix retenu ou réglages du jeu). Lecture seule, lent.</summary>
+    public static List<(Game Game, bool? Hdr, bool Chosen)> GamesHdr() =>
+        App.Library.Games.ToList().Where(GameProfiles.Allowed)
+            .Select(g => (g, WantsHdr(g), Opt.HdrGames.ContainsKey(g.Id))).ToList();
+
+    /// <summary>Oublie les choix HDR retenus : chaque jeu suit de nouveau ses propres réglages, chaque appli reste en SDR.</summary>
+    public void ForgetHdrGames()
+    {
+        Opt.HdrGames.Clear();
+        Opt.HdrApps.Clear();
+        lock (_playGate)
+        {
+            foreach (var p in _playing.Values.Where(p => p.Game == null).ToList()) _playing.Remove(p.Id);
+            foreach (var p in _playing.Values) p.Hdr = p.Game != null && WantsHdr(p.Game) == true;
+            _seenPids.Clear();   // réexamen des processus au prochain relevé
+        }
+        Task.Run(() => Reconcile());
     }
 
     private const string DirectXKey = @"Software\Microsoft\DirectX\UserGpuPreferences", DirectXValue = "DirectXUserGlobalSettings";
@@ -297,6 +585,17 @@ public class PictureService : IDisposable
         {
             Amd.Write(AmdSetting.ImageSharpening, value, key);
             st.Sharpening.Remove(key);
+        }
+        if (st.Vcp.Count > 0)
+        {
+            var present = Screens.ReadVcp().Select(m => m.Key).ToHashSet();
+            foreach (var (id, value) in st.Vcp.ToList())
+            {
+                int bar = id.LastIndexOf('|');
+                if (bar < 0 || !byte.TryParse(id[(bar + 1)..], System.Globalization.NumberStyles.HexNumber, null, out byte code)) { st.Vcp.Remove(id); continue; }
+                if (!present.Contains(id[..bar])) continue;   // moniteur débranché : à refaire quand il reviendra
+                if (Screens.SetVcp(id[..bar], code, value)) st.Vcp.Remove(id); else ok = false;
+            }
         }
         return ok;
     }
@@ -342,9 +641,9 @@ public class PictureService : IDisposable
             var st = _state ??= new PictureState();
 
             // 0) Autre profil après Fidèle : ses réglages annexes sont rendus avant tout changement de mode HDR.
-            if (faithful == null && (st.Wide.Count > 0 || st.AutoHdr != null || st.Sharpening.Count > 0))
+            if (faithful == null && (st.Wide.Count > 0 || st.AutoHdr != null || st.Sharpening.Count > 0 || st.Vcp.Count > 0))
             {
-                if (!RestoreExtras(st)) report.Add("✗ réglages du profil Fidèle pas tous rétablis : nouvel essai plus tard");
+                if (!RestoreExtras(st)) report.Add("✗ réglages du profil Auto IA pas tous rétablis : nouvel essai plus tard");
                 Persist();
             }
 
@@ -359,6 +658,7 @@ public class PictureService : IDisposable
                 Persist();
                 bool ok = Screens.SetHdr(target);
                 if (ok) Thread.Sleep(1500);   // laisse l'écran changer de mode
+                _hdrSwitched = DateTime.UtcNow;
                 report.Add(ok ? $"✓ HDR {(target ? "activé" : "désactivé")}" : "✗ Windows a refusé le changement HDR");
             }
             else if (v.Hdr == 1 && !hdr.Supported) report.Add("• HDR non pris en charge par cet écran");
@@ -485,6 +785,27 @@ public class PictureService : IDisposable
                         ? "✓ netteté Radeon coupée (filtre ajouté par le pilote, absent de l'image prévue)"
                         : "✗ le pilote AMD a refusé de couper la netteté Radeon");
                 }
+
+                // 7) Moniteur (DDC/CI) en SDR : blanc 6500 K et gamma 2.2, les références des jeux et du bureau.
+                // En HDR, beaucoup de moniteurs verrouillent ces réglages ou en gardent d'autres : ils ne sont pas touchés.
+                var sdrDevices = HdrDisplays.List().Where(d => !d.Active).Select(d => d.Device).ToList();
+                foreach (var m in Screens.ReadVcp(PictureFidelity.VcpPreset, PictureFidelity.VcpGamma)
+                             .Where(m => sdrDevices.Any(dev => m.Key.StartsWith(dev + "#", StringComparison.OrdinalIgnoreCase))))
+                {
+                    foreach (var (code, value, label) in PictureFidelity.MonitorFixes(m))
+                    {
+                        string id = m.Key + "|" + code.ToString("X2");
+                        if (!st.Vcp.ContainsKey(id)) { st.Vcp[id] = m.Current[code]; Persist(); }
+                        bool asked = Screens.SetVcp(m.Key, code, value);
+                        if (asked) Thread.Sleep(300);   // le moniteur applique le réglage
+                        bool done = asked && Screens.ReadVcp(code).FirstOrDefault(x => x.Key == m.Key)?.Current.TryGetValue(code, out uint now) == true
+                                    && PictureFidelity.Same(code, now, value);
+                        if (!asked) { st.Vcp.Remove(id); Persist(); }
+                        string was = code == PictureFidelity.VcpPreset ? PictureFidelity.PresetName(m.Current[code]) : $"gamma {PictureFidelity.GammaOf(m.Current[code]):0.0}";
+                        report.Add(done ? $"✓ moniteur {m.Name} : {label} (au lieu de {was})"
+                                        : $"✗ le moniteur {m.Name} n'a pas pris le réglage {label} : réglez-le dans son menu");
+                    }
+                }
             }
             Persist();
             _hdrSeen = HdrState();
@@ -553,10 +874,10 @@ public class PictureService : IDisposable
             return;
         }
         _state = null;
-        if (ok && (st.HdrProfiles.Count > 0 || st.Wide.Count > 0))
+        if (ok && (st.HdrProfiles.Count > 0 || st.Wide.Count > 0 || st.Vcp.Count > 0))
         {
-            // Écran débranché : son profil HDR et sa gestion des couleurs d'origine restent à remettre quand il reviendra.
-            _state = new PictureState { HdrProfiles = st.HdrProfiles, Wide = st.Wide };
+            // Écran débranché : son profil HDR, sa gestion des couleurs et ses réglages d'origine restent à remettre quand il reviendra.
+            _state = new PictureState { HdrProfiles = st.HdrProfiles, Wide = st.Wide, Vcp = st.Vcp };
             Persist();
         }
     }
@@ -581,6 +902,17 @@ public class PictureService : IDisposable
                 }
                 else
                 {
+                    // Auto IA : HDR basculé par l'utilisateur (pas par AstraHub) avec un jeu ou une appli au premier plan :
+                    // retenu pour ce jeu ou cette appli (bureau et AstraHub exclus).
+                    bool on = hdr.Values.Any(x => x);
+                    if (Opt.Active == Faithful && DateTime.UtcNow - _hdrSwitched > TimeSpan.FromSeconds(10) && ForegroundPlaying() is { } g && g.Hdr != on)
+                    {
+                        lock (_playGate) g.Hdr = on;
+                        if (g.Game != null) Opt.HdrGames[g.Id] = on; else Opt.HdrApps[g.Path] = on;
+                        if (_state != null) _state.HdrSet = on;   // bascule voulue pour ce jeu : l'état HDR d'origine reste à rendre
+                        System.Windows.Application.Current?.Dispatcher.BeginInvoke(App.SaveSettings);
+                        Log.Info($"Auto IA : HDR {(on ? "activé" : "coupé")} avec {g.Name}, retenu.");
+                    }
                     Log.Info("Image : état HDR changé, profil réappliqué.");
                     ApplyActive(keepHdr: true);
                     ThreadPool.QueueUserWorkItem(_ => Changed?.Invoke());

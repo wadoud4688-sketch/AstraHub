@@ -138,6 +138,21 @@ public static class Admin
 
 public static class ProcessUtil
 {
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", EntryPoint = "K32EnumProcesses", SetLastError = true)]
+    private static extern bool EnumProcesses([System.Runtime.InteropServices.Out] uint[] ids, uint size, out uint needed);
+
+    /// <summary>Identifiants de tous les processus, sans les ouvrir (léger, appelable chaque seconde).</summary>
+    public static HashSet<int> Pids()
+    {
+        var ids = new uint[2048];
+        while (true)
+        {
+            if (!EnumProcesses(ids, (uint)ids.Length * 4, out uint needed)) return new HashSet<int>();
+            if (needed < ids.Length * 4u) return ids.Take((int)(needed / 4)).Select(x => (int)x).ToHashSet();
+            ids = new uint[ids.Length * 2];
+        }
+    }
+
     /// <summary>Chemin complet de l'exécutable d'un processus (null si inaccessible).</summary>
     public static string? GetPath(int pid)
     {

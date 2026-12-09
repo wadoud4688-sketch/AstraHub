@@ -57,6 +57,17 @@ public class GameLauncher
         }
         catch (Exception e) { Log.Error("Profil de lancement de " + game.Name, e); }
 
+        // Image fidèle : HDR pour un jeu HDR, SDR pour les autres, avant que le jeu lise le mode de l'écran.
+        if (tracked)
+        {
+            try
+            {
+                string picture = await Task.Run(() => App.Picture.BeforeGame(game));
+                if (picture.Length > 0) Status?.Invoke(game, picture);
+            }
+            catch (Exception e) { Log.Error("Auto IA pour " + game.Name, e); }
+        }
+
         // 2) Démarrage, hors du fil d'interface : lancer sans droits administrateur passe par un service de Windows
         // (ouverture de session secondaire) qui met souvent près d'une seconde à répondre ; l'interface ne se fige plus.
         string steamPath = isSteam ? SteamScanner.FindSteamPath(App.Settings.SteamPath) : "";
@@ -81,6 +92,7 @@ public class GameLauncher
         {
             Status?.Invoke(game, $"Impossible de lancer {game.Name}.");
             await Task.Run(() => GameProfiles.After(game));
+            try { await Task.Run(() => App.Picture.AfterGame(game)); } catch (Exception e) { Log.Error("Auto IA pour " + game.Name, e); }
             if (boostedByLaunch) await Task.Run(() => App.Boost.Restore());
             return false;
         }
@@ -144,6 +156,7 @@ public class GameLauncher
             foreach (var kv in RunningPids.Where(kv => kv.Value == game.Id).ToList()) RunningPids.TryRemove(kv.Key, out _);
             game.IsRunning = false;
             try { await Task.Run(() => GameProfiles.After(game)); } catch (Exception e) { Log.Error("Fin du profil de " + game.Name, e); }
+            try { await Task.Run(() => App.Picture.AfterGame(game)); } catch (Exception e) { Log.Error("Auto IA pour " + game.Name, e); }
             if (seen) { try { GameExited?.Invoke(game); } catch (Exception e) { Log.Error("GameExited", e); } }
             try { Finished?.Invoke(game, seen, seen ? lastSeen - firstSeen : TimeSpan.Zero); } catch (Exception e) { Log.Error("Finished", e); }
             if (boostedByLaunch && App.Boost.IsActive)

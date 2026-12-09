@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -55,6 +56,7 @@ public sealed class PictureView : UserControl
     private readonly StackPanel _fidelityBody = new();
     private bool _faithfulShown;
     private int _fidelityRun;
+    private StackPanel _fidelityGames = new();
     private readonly TextBlock _hdrNoteText = new() { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0), FontSize = 12 };
     private readonly TextBlock _slidersTitle = new() { FontSize = 11, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center };
     private readonly List<(SliderDef Def, Slider Slider, TextBlock Value, Border Row)> _sliders = new();
@@ -135,10 +137,10 @@ public sealed class PictureView : UserControl
         _hdrNoteText.SetResourceReference(TextBlock.ForegroundProperty, "InfoText");
 
         // ── Analyse du profil Fidèle ──
-        var source = Dim("d'après ce que l'écran annonce", 11);
+        var source = Dim("écran, signal, Windows, pilote et moniteur", 11);
         source.TextWrapping = TextWrapping.NoWrap;
         source.VerticalAlignment = VerticalAlignment.Center;
-        var fidelityHeader = Header("Analyse de l'écran · profil Fidèle", null);
+        var fidelityHeader = Header("Analyse de l'écran · Auto IA", null);
         DockPanel.SetDock(source, Dock.Right);
         fidelityHeader.Children.Insert(0, source);
         _fidelity = Card(fidelityHeader, _fidelityBody, new Thickness(0, 0, 0, 12));
@@ -381,9 +383,11 @@ public sealed class PictureView : UserControl
         };
         if (Opt.Active == PictureService.Faithful)
         {
-            meta = new() { ("Réglé d'après l'écran", null, "Choix fait sur ce que l'écran annonce (EDID) et sur votre étalonnage HDR de Windows") };
-            foreach (var plan in App.Picture.LastPlans) meta.Add((plan.Screen, plan.Sdr ? "SDR" : "HDR", null));
-            meta.Add(("Aucune retouche", null, "Gamma, contraste, couleurs et blanc d'origine"));
+            meta = new() { ("Selon le contenu", null, "Bureau et jeux SDR en SDR exact, jeux HDR en HDR, d'après l'analyse de l'écran") };
+            foreach (var plan in App.Picture.LastPlans)
+                meta.Add((plan.Screen, plan.Hdr == true ? "SDR · HDR en jeu" : plan.Sdr ? "SDR" : "HDR", null));
+            int fixes = App.Picture.LastPlans.Sum(p => p.Checks.Count(c => c.State == 1));
+            meta.Add(fixes > 0 ? ($"{fixes} réglage(s) corrigé(s)", null, "Remis sur la référence par Auto IA (voir l'analyse)") : ("Aucune retouche", null, "Gamma, contraste, couleurs et blanc d'origine"));
             _hero.SetMeta(meta);
             return;
         }
@@ -415,12 +419,12 @@ public sealed class PictureView : UserControl
             {
                 bool ok = !faithful && (def.Needs switch { "amd" => amd || hdrReady, "backlight" => backlight && Opt.UseBacklight, _ => true });
                 slider.IsEnabled = ok;
-                row.ToolTip = faithful ? "Profil Fidèle : aucune retouche, tout est réglé d'après l'écran."
+                row.ToolTip = faithful ? "Auto IA : aucune retouche, tout est réglé d'après l'écran et le jeu en cours."
                     : ok ? def.Hint : def.Needs == "amd" ? "Indisponible : pilote AMD Radeon requis." : backlight ? "Désactivé dans les options." : "Indisponible : l'écran ne répond pas en DDC/CI.";
                 row.Opacity = ok ? 1 : 0.6;
             }
             _hdrCombo.IsEnabled = hdr.Supported && !faithful;
-            _hdrHint.Text = faithful ? "Choisi automatiquement d'après l'écran." : hdr.Supported ? "L'écran clignote une seconde au changement." : "Cet écran n'est pas HDR.";
+            _hdrHint.Text = faithful ? "Automatique : SDR au bureau, HDR pendant les jeux HDR, d'où qu'ils soient lancés." : hdr.Supported ? "L'écran clignote une seconde au changement." : "Cet écran n'est pas HDR.";
             _hdrNote.Visibility = hdr.Enabled && !faithful ? Visibility.Visible : Visibility.Collapsed;
             _hdrNoteText.Text = hdrReady
                 ? "HDR actif : les profils sont appliqués par la carte graphique (jeux plein écran compris), par-dessus votre étalonnage HDR. L'effet est complet jusqu'au blanc SDR de Windows et s'efface dans les hautes lumières. La plupart des écrans verrouillent leur luminosité matérielle en HDR."
@@ -438,29 +442,40 @@ public sealed class PictureView : UserControl
             var plans = await Task.Run(App.Picture.AnalyzeFidelity);
             if (run != _fidelityRun || Opt.Active != PictureService.Faithful) return;
             ShowFidelity(plans);
-            bool on = plans.Any(p => p.Hdr == true), off = plans.Any(p => p.Hdr == false);
             _loading = true;
-            _hdrCombo.SelectedIndex = on && !off ? 1 : off && !on ? 2 : 0;
+            _hdrCombo.SelectedIndex = PictureService.FaithfulHdr(plans, false);
             _loading = false;
             UpdateCards();
+            if (plans.Any(p => p.Hdr == true))
+            {
+                var games = await Task.Run(PictureService.GamesHdr);
+                if (run == _fidelityRun && Opt.Active == PictureService.Faithful) ShowGames(games);
+            }
         }
-        catch (Exception e) { Log.Error("Image / profil Fidèle", e); }
+        catch (Exception e) { Log.Error("Image / Auto IA", e); }
     }
 
     private void ShowFidelity(List<FidelityPlan> plans)
     {
         _fidelityBody.Children.Clear();
+        // En ce moment : ce qu'Auto IA voit tourner, et le mode de l'écran
+        var playing = App.Picture.NowPlaying();
+        bool hdrNow = plans.Any(p => p.Display?.Active == true);
+        var nowRow = CheckRow(new("", playing.Count == 0 ? "En ce moment : bureau" : "En ce moment : " + string.Join(", ", playing.Select(p => $"{p.Name} ({(p.App ? "appli" : "jeu")} {(p.Hdr ? "HDR" : "SDR")})")), 0,
+            $"écran en {(hdrNow ? "HDR" : "SDR")}. Auto IA surveille les jeux et applis qui démarrent et se ferment, d'où qu'ils soient lancés."));
+        nowRow.Margin = new Thickness(0, 0, 0, 10);
+        _fidelityBody.Children.Add(nowRow);
         foreach (var plan in plans)
         {
             // Écran et choix
             var name = new TextBlock { Text = plan.Screen, FontSize = 15, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
             name.SetResourceReference(TextBlock.ForegroundProperty, "Text");
-            string mode = plan.Hdr == true ? "HDR" : plan.Hdr == false ? "SDR" : plan.Sdr ? "SDR (inchangé)" : "HDR (inchangé)";
+            string mode = plan.Hdr == true ? "SDR · HDR EN JEU" : plan.Hdr == false ? "SDR" : plan.Sdr ? "SDR (inchangé)" : "HDR (inchangé)";
             var modeText = new TextBlock { Text = mode, FontSize = 10.5, FontWeight = FontWeights.ExtraBold, Foreground = Brushes.White };
             var badge = new Border { CornerRadius = new CornerRadius(9), Padding = new Thickness(9, 2, 9, 3), Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Child = modeText };
             badge.SetResourceReference(Border.BackgroundProperty, "AccentGradient");
             var top = Row(name, badge);
-            top.Margin = new Thickness(0, _fidelityBody.Children.Count == 0 ? 2 : 14, 0, 8);
+            top.Margin = new Thickness(0, _fidelityBody.Children.Count <= 1 ? 2 : 14, 0, 8);
             _fidelityBody.Children.Add(top);
 
             // Ce que l'écran annonce
@@ -499,12 +514,77 @@ public sealed class PictureView : UserControl
                 box.SetResourceReference(Border.BorderBrushProperty, "Accent2Line");
                 _fidelityBody.Children.Add(box);
             }
+
+            // Chaîne d'affichage, maillon par maillon
+            if (plan.Checks.Count > 0)
+            {
+                var chain = new TextBlock { Text = "CHAÎNE D'AFFICHAGE", FontSize = 10.5, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 12, 0, 2) };
+                chain.SetResourceReference(TextBlock.ForegroundProperty, "TextDim");
+                _fidelityBody.Children.Add(chain);
+                foreach (var area in plan.Checks.GroupBy(c => c.Area))
+                {
+                    var head = new TextBlock { Text = area.Key, FontSize = 11.5, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 6, 0, 1) };
+                    head.SetResourceReference(TextBlock.ForegroundProperty, "Accent2");
+                    _fidelityBody.Children.Add(head);
+                    foreach (var check in area) _fidelityBody.Children.Add(CheckRow(check));
+                }
+            }
         }
         if (plans.Count == 0) _fidelityBody.Children.Add(Dim("Aucun écran actif détecté.", 12));
-        var limits = Dim("AstraHub ne mesure pas l'écran (il faudrait une sonde colorimétrique) : il se fie à ce que l'écran annonce et à votre étalonnage HDR de Windows, et ne peut pas régler les menus des jeux à votre place. "
-            + "Dans le menu du moniteur, gardez un mode d'image neutre (Standard, ou sRGB en SDR) sans netteté ajoutée.", 11);
+        _fidelityGames = new StackPanel();
+        _fidelityBody.Children.Add(_fidelityGames);
+        var limits = Dim("AstraHub ne mesure pas la lumière de l'écran (il faudrait une sonde colorimétrique) : il remet chaque maillon sur la référence d'après ce que l'écran annonce, votre étalonnage HDR de Windows "
+            + "et les réglages lus dans le moniteur. Il ne règle pas les menus des jeux à votre place. Lancé depuis AstraHub, un jeu HDR trouve l'écran déjà en HDR ; lancé ailleurs (Steam, Epic…), le HDR arrive une à deux secondes après son démarrage : si un jeu ne le voit pas, relancez-le. Le mode ne change pas quand vous passez d'un jeu au bureau avec Alt+Tab (le jeu perdrait son HDR) : seulement à son ouverture et à sa fermeture. Tout est annulé en choisissant un autre profil.", 11);
         limits.Margin = new Thickness(0, 10, 0, 0);
         _fidelityBody.Children.Add(limits);
+    }
+
+    /// <summary>Un maillon : ✓ bon, ✓ réglé par Fidèle, ! à faire soi-même, i information.</summary>
+    private static DockPanel CheckRow(FidelityCheck c)
+    {
+        var mark = Glyph(c.State switch { 2 => "\uE7BA", 3 => "\uE946", _ => "\uE73E" }, 10);
+        mark.Margin = new Thickness(0, 2, 9, 0);
+        mark.VerticalAlignment = VerticalAlignment.Top;
+        mark.SetResourceReference(TextBlock.ForegroundProperty, c.State switch { 0 => "Good", 1 => "Accent", 2 => "Warn", _ => "TextDim" });
+        var title = new Run(c.Title) { FontWeight = FontWeights.SemiBold };
+        var text = new TextBlock { FontSize = 12.2, TextWrapping = TextWrapping.Wrap };
+        text.Inlines.Add(title);
+        if (c.State == 1) text.Inlines.Add(new Run("  · réglé par Auto IA") { FontSize = 11, FontWeight = FontWeights.SemiBold });
+        text.Inlines.Add(new Run(" — " + c.Detail));
+        text.SetResourceReference(TextBlock.ForegroundProperty, c.State == 2 ? "WarnText" : "Text");
+        if (c.State == 1) ((Run)text.Inlines.ElementAt(1)).SetResourceReference(TextElement.ForegroundProperty, "Accent");
+        DockPanel.SetDock(mark, Dock.Left);
+        return new DockPanel { Margin = new Thickness(0, 2, 0, 2), Children = { mark, text } };
+    }
+
+    /// <summary>Jeux PC de la bibliothèque : ceux qui passeront en HDR à leur démarrage.</summary>
+    private void ShowGames(List<(Game Game, bool? Hdr, bool Chosen)> games)
+    {
+        _fidelityGames.Children.Clear();
+        var title = new TextBlock { Text = "JEUX", FontSize = 10.5, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 14, 0, 3) };
+        title.SetResourceReference(TextBlock.ForegroundProperty, "TextDim");
+        _fidelityGames.Children.Add(title);
+        string Names(IEnumerable<(Game Game, bool? Hdr, bool Chosen)> list) =>
+            string.Join(", ", list.Select(g => g.Game.Name + (g.Chosen ? " (votre choix)" : "")).OrderBy(n => n, StringComparer.CurrentCultureIgnoreCase));
+        var hdr = games.Where(g => g.Hdr == true).ToList();
+        var sdr = games.Where(g => g.Hdr == false).ToList();
+        var unknown = games.Where(g => g.Hdr == null).ToList();
+        _fidelityGames.Children.Add(CheckRow(new("Jeux", hdr.Count > 0 ? $"En HDR : {Names(hdr)}" : "Aucun jeu HDR reconnu", hdr.Count > 0 ? 0 : 3,
+            "HDR activé dès leur démarrage (AstraHub, Steam ou ailleurs), SDR exact rétabli à leur fermeture.")));
+        if (sdr.Count > 0)
+            _fidelityGames.Children.Add(CheckRow(new("Jeux", $"En SDR : {Names(sdr)}", 3, "HDR coupé dans leurs propres réglages : ils restent en SDR.")));
+        if (unknown.Count > 0)
+            _fidelityGames.Children.Add(CheckRow(new("Jeux", $"{unknown.Count} jeu(x) en SDR par défaut", 3,
+                "leurs réglages ne parlent pas de HDR. Pour un jeu HDR, basculez le HDR pendant la partie (Win + Alt + B) : AstraHub retient ce choix pour ce jeu.")));
+        var apps = PictureService.AppsHdr();
+        _fidelityGames.Children.Add(CheckRow(new("Applis", apps.Count(a => a.Hdr) > 0 ? $"Applis en HDR (votre choix) : {string.Join(", ", apps.Where(a => a.Hdr).Select(a => a.Name))}" : "Applis en SDR exact", 3,
+            "leur rendu prévu. Pour une appli vidéo ou photo HDR (Netflix, lecteur…), basculez le HDR une fois avec Win + Alt + B pendant qu'elle est au premier plan : Auto IA s'en souviendra à chaque ouverture.")));
+        if (games.Any(g => g.Chosen) || apps.Count > 0)
+        {
+            var forget = new Button { Content = "Oublier mes choix HDR", Style = Res<Style>("GhostButton"), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(19, 6, 0, 0) };
+            forget.Click += (_, _) => { App.Picture.ForgetHdrGames(); App.SaveSettings(); RefreshFidelity(); };
+            _fidelityGames.Children.Add(forget);
+        }
     }
 
     private static Border Fact(string text)

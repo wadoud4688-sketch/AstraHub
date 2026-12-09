@@ -243,6 +243,10 @@ public class PictureOptions
     public bool UseBacklight { get; set; } = true;
     public bool KeepApplied { get; set; } = true;
     public bool FpsOnGameLaunch { get; set; }
+    /// <summary>Profil Fidèle : HDR voulu par l'utilisateur pour un jeu (identifiant du jeu → HDR), retenu quand il bascule le HDR en jeu.</summary>
+    public Dictionary<string, bool> HdrGames { get; set; } = new();
+    /// <summary>Auto IA : HDR voulu pour une appli (exécutable en minuscules → HDR), retenu quand l'utilisateur bascule le HDR avec elle au premier plan.</summary>
+    public Dictionary<string, bool> HdrApps { get; set; } = new();
 }
 
 public class LatencyOptions

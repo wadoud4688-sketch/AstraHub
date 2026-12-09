@@ -291,9 +291,9 @@ public static class HdrColor
 
     /// <summary>
     /// Étalonnage HDR de Windows de l'écran (application « Étalonnage HDR » ou profil du fabricant), qu'il soit seul ou sous
-    /// la correction d'AstraHub : crête en nits et nom du profil. Null si l'écran n'en a pas. Lecture seule.
+    /// la correction d'AstraHub : luminances, matrice et courbes, et nom du profil. Null si l'écran n'en a pas. Lecture seule.
     /// </summary>
-    public static (double Peak, string Name)? Calibrated(HdrDisplay d, List<HdrAssociation> saved)
+    public static (Calibration Cal, string Name)? Calibrated(HdrDisplay d, List<HdrAssociation> saved)
     {
         try
         {
@@ -302,7 +302,7 @@ public static class HdrColor
             if (profile.Length == 0 || !File.Exists(FullName(profile))) return null;
             var tags = ReadTags(File.ReadAllBytes(FullName(profile)));
             return tags != null && tags.TryGetValue("MHC2", out var raw) && ReadMhc2(raw) is { Peak: > 80 } cal
-                ? (cal.Peak, Path.GetFileNameWithoutExtension(profile)) : null;
+                ? (cal, Path.GetFileNameWithoutExtension(profile)) : null;
         }
         catch (Exception e) { Log.Error("Étalonnage HDR", e); return null; }
     }

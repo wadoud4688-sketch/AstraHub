@@ -180,6 +180,22 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 2.14 — Auto IA : le bon mode d'image pour chaque jeu et chaque appli
+- **Le profil « Fidèle » devient « Auto IA »** (Médias › Dolby Vision) : il suit tout seul ce qui est à l'écran.
+  Bureau, vidéos et jeux SDR en SDR exact (Windows délave le SDR en HDR) ; HDR dès qu'un jeu HDR démarre, qu'il
+  soit lancé depuis AstraHub, Steam, Epic ou un raccourci, puis retour au SDR à sa fermeture. Exemple : bureau en
+  SDR, Cyberpunk en HDR, retour au bureau en SDR, Assassin's Creed Shadows en SDR (HDR coupé dans ses réglages).
+- **Jeux HDR reconnus** à leurs propres réglages (Cyberpunk 2077, The Witcher 3…). Basculer le HDR pendant une
+  partie (Win + Alt + B) est retenu pour ce jeu ; même chose pour une appli vidéo ou photo HDR. Les choix retenus
+  sont listés et peuvent être oubliés. Lancé depuis AstraHub, un jeu trouve l'écran déjà en HDR ; lancé ailleurs,
+  le HDR arrive une à deux secondes après son démarrage.
+- **Analyse complète de la chaîne d'affichage**, maillon par maillon : signal de la carte graphique (RVB ou YCbCr,
+  8 ou 10 bits), étalonnage HDR de Windows (couleurs modifiées ou neutres), HDR automatique, netteté et couleurs du
+  pilote AMD, réglages du moniteur lus en DDC/CI (blanc, gamma, netteté). Ce qui est bon, ce qu'Auto IA a corrigé et
+  ce qui reste à faire soi-même.
+- **Moniteur remis sur la référence** : blanc 6500 K et gamma 2.2 par DDC/CI s'ils sont décalés et que le moniteur
+  les propose (réglages personnels conservés). Tout est rétabli en changeant de profil.
+
 ### Version 2.13 — Image fidèle, comparaisons honnêtes, anti-cookie intelligent
 - **Profil d'image « Fidèle »** (Médias › Dolby Vision) : l'image voulue par les développeurs des jeux, réglée
   d'après l'écran détecté. AstraHub lit ce que l'écran annonce (luminosité maximale, noir, couleurs) et l'étalonnage

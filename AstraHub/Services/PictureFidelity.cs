@@ -3,34 +3,49 @@ using AstraHub.Core;
 namespace AstraHub.Services;
 
 /// <summary>
-/// Profil « Fidèle » pour un écran. Hdr : true activer, false couper, null laisser tel quel. WideGamut : couleurs plus
-/// larges que le sRGB (la gestion automatique des couleurs de Windows les ramène au sRGB des jeux SDR). Why : ce qui est
-/// choisi et pourquoi. Advice : réglages à reporter dans l'étalonnage HDR des jeux (null en SDR).
-/// Peak / Black / FullFrame : luminances annoncées par l'écran (EDID) ; Calibrated : crête de l'étalonnage HDR de Windows.
+/// Profil « Auto IA » pour un écran. Hdr : HDR pour les jeux HDR (true), SDR partout même pour eux (false), écran non jugé
+/// (null : HDR laissé tel quel). Le bureau et les jeux SDR sont toujours en SDR dès que l'écran est jugé (<see cref="Sdr"/>).
+/// WideGamut : couleurs plus larges que le sRGB. Why : le choix et sa raison. Advice : réglages à reporter dans
+/// l'étalonnage HDR des jeux HDR. Peak / Black / FullFrame : luminances annoncées par l'écran (EDID) ; Calibrated : crête
+/// de l'étalonnage HDR de Windows. Checks : bilan de chaque maillon de l'affichage.
 /// </summary>
 public sealed record FidelityPlan(string Screen, HdrDisplay? Display, bool? Hdr, bool WideGamut, List<string> Why, string? Advice,
     double? Peak, double? Black, double? FullFrame, double? Calibrated, string Calibration, double? P3, bool Oled)
 {
-    /// <summary>L'écran sera (ou restera) en SDR avec ce profil.</summary>
-    public bool Sdr => Hdr == false || Hdr == null && Display?.Active != true;
+    /// <summary>Bureau et jeux SDR en SDR : dès que l'écran est jugé, ou s'il est déjà en SDR.</summary>
+    public bool Sdr => Hdr != null || Display?.Active != true;
+    public List<FidelityCheck> Checks { get; init; } = new();
 }
 
+/// <summary>Un maillon de l'affichage. State : 0 bon, 1 réglé par Fidèle, 2 à faire soi-même, 3 information.</summary>
+public sealed record FidelityCheck(string Area, string Title, int State, string Detail);
+
 /// <summary>
-/// Profil « Fidèle » : l'image la plus proche de ce que les développeurs ont étalonné. AstraHub ne mesure pas l'écran (il
-/// faudrait une sonde) : il se fie à ce que l'écran annonce (EDID) et à l'étalonnage HDR de Windows s'il existe. Règles :
-///  • HDR seulement si l'écran peut vraiment le montrer (600 nits et plus, ou noirs profonds type OLED dès 400 nits) ;
-///    sur un écran HDR d'entrée de gamme, le HDR des jeux est écrasé et délavé : le SDR est plus fidèle ;
-///  • aucune retouche d'image (gamma, contraste, couleurs, température d'origine ; étalonnage de Windows conservé) ;
-///  • en SDR sur un écran à large gamut : gestion automatique des couleurs de Windows, qui affiche le sRGB des jeux tel
-///    quel au lieu de l'étirer (couleurs sursaturées) ;
-///  • en HDR : HDR automatique de Windows coupé (il invente un HDR que les jeux SDR n'ont pas) ;
-///  • netteté Radeon coupée (le pilote ajoute un filtre que l'image d'origine n'a pas).
+/// Ce qui a été lu pour le bilan : étalonnage HDR de Windows, HDR automatique, netteté et couleurs du pilote AMD (−1 / null :
+/// pas de pilote AMD), réglages du moniteur (null : pas de DDC/CI). *Fixed / MonitorBefore : changé par Fidèle (valeur d'avant).
+/// </summary>
+public sealed record FidelityFacts(HdrColor.Calibration? Cal, string CalName, string? AutoHdr, bool AutoHdrFixed,
+    int Sharpening, bool SharpeningFixed, int? Saturation, int? Hue, bool WideFixed, MonitorVcp? Monitor, Dictionary<byte, uint> MonitorBefore);
+
+/// <summary>
+/// Profil « Auto IA » (identifiant « fidele ») : chaque contenu affiché comme ses développeurs l'ont prévu, d'après ce que l'écran annonce (EDID),
+/// l'étalonnage HDR de Windows, le signal de la carte graphique et les réglages du moniteur (DDC/CI). Sans sonde, AstraHub
+/// ne mesure pas la lumière : il règle chaque maillon sur la référence.
+///  • Les jeux SDR et le bureau sont faits pour le SDR (sRGB, gamma 2.2, blanc D65) : en HDR, Windows les affiche avec
+///    une autre courbe (noirs délavés). Ils restent donc en SDR ; sur un écran à large gamut, la gestion automatique des
+///    couleurs de Windows les ramène au sRGB.
+///  • Les jeux HDR passent en HDR dès leur démarrage (avant, s'ils sont lancés depuis AstraHub ; sinon une à deux
+///    secondes après), si l'écran le montre vraiment (600 nits et plus, ou noirs profonds type OLED dès 400 nits). Un jeu
+///    HDR est reconnu à ses propres réglages, ou au choix retenu quand l'utilisateur bascule le HDR pendant la partie.
+///  • Aucune retouche : ni AstraHub, ni le pilote (couleurs neutres, netteté Radeon coupée), ni le HDR automatique.
+///  • Moniteur : préréglage 6500 K et gamma 2.2 (codes MCCS standard), s'ils sont décalés et que le moniteur les propose.
 /// </summary>
 public static class PictureFidelity
 {
     public const double TrueHdrNits = 600, DeepBlackNits = 0.005, OledHdrNits = 400;
     /// <summary>Blanc de référence des contenus HDR (ITU-R BT.2408).</summary>
     public const double PaperWhiteNits = 203;
+    public const byte VcpPreset = 0x14, VcpGamma = 0x72, VcpSharpness = 0x87;
 
     public static readonly double[][] Srgb = { new[] { 0.64, 0.33 }, new[] { 0.30, 0.60 }, new[] { 0.15, 0.06 } };
     public static readonly double[][] P3 = { new[] { 0.68, 0.32 }, new[] { 0.265, 0.69 }, new[] { 0.15, 0.06 } };
@@ -56,7 +71,7 @@ public static class PictureFidelity
         if (!d.Supported)
         {
             hdr = null;
-            why.Add("Écran SDR : l'image reste en SDR, comme les jeux la prévoient sur un écran classique.");
+            why.Add("Écran SDR : tout reste en SDR, l'affichage prévu par les jeux sur un écran classique.");
         }
         else if (peak is not double top)
         {
@@ -66,28 +81,18 @@ public static class PictureFidelity
         else if (top >= TrueHdrNits || oled && top >= OledHdrNits)
         {
             hdr = true;
-            why.Add($"Vrai HDR : {top:0} nits annoncés{(oled ? ", noirs profonds (OLED)" : "")}. Le HDR montre les jeux tels que leurs développeurs les ont étalonnés.");
+            why.Add($"Vrai HDR ({top:0} nits annoncés{(oled ? ", noirs profonds OLED" : "")}) : l'écran passe en HDR dès qu'un jeu HDR démarre (depuis AstraHub, Steam ou ailleurs) et revient en SDR à sa fermeture.");
+            why.Add("Le bureau, les vidéos et les jeux SDR restent en SDR : ils sont faits pour lui, et Windows les délave en HDR (noirs grisâtres).");
         }
         else
         {
             hdr = false;
-            why.Add($"HDR d'entrée de gamme ({top:0} nits{(oled ? "" : ", noirs grisâtres")}) : le HDR des jeux y serait écrasé et délavé. Le SDR est plus fidèle sur cet écran.");
+            why.Add($"HDR d'entrée de gamme ({top:0} nits{(oled ? "" : ", noirs grisâtres")}) : SDR partout, même pour les jeux HDR, dont le HDR serait écrasé et délavé sur cet écran.");
         }
-        why.Add("Aucune retouche : gamma, contraste, couleurs et blanc d'origine. Ni AstraHub ni le pilote AMD ne modifient l'image (netteté Radeon coupée).");
 
         var plan = new FidelityPlan(screen, d, hdr, wide, why, null, peak, black, full, calibrated, calibration, p3, oled);
-        string gamut = p3 is double c ? $" (≈ {Math.Min(c, 1) * 100:0} % du DCI-P3)" : "";
-        if (plan.Sdr && wide)
-            why.Add(d.WideSupported
-                ? $"Écran à large gamut{gamut} : gestion automatique des couleurs de Windows activée, les couleurs SDR des jeux sont affichées telles que prévues au lieu d'être sursaturées."
-                : $"Écran à large gamut{gamut} : en SDR, les couleurs restent un peu plus saturées que prévu (Windows ne propose pas ici la gestion automatique des couleurs). Le mode sRGB du moniteur, s'il en a un, les corrige.");
-        if (plan.Sdr) return plan;
-
-        why.Add("HDR automatique de Windows coupé : les jeux SDR restent tels que prévus.");
-        if (calibrated is double cal)
-            why.Add($"Votre étalonnage HDR de Windows « {calibration} » ({cal:0} nits) est conservé : c'est lui que Windows transmet aux jeux.");
         double? target = calibrated ?? peak;
-        if (target is double t)
+        if (hdr == true && target is double t)
         {
             string source = calibrated != null
                 ? peak is double p && Math.Abs(p - t) > 50 ? $" (votre étalonnage Windows ; l'écran annonce {p:0} nits)" : " (votre étalonnage Windows)"
@@ -99,6 +104,140 @@ public static class PictureFidelity
             };
         }
         return plan;
+    }
+
+    // ───────────── Bilan de la chaîne d'affichage ─────────────
+    public static List<FidelityCheck> Checks(FidelityPlan plan, FidelityFacts f)
+    {
+        var list = new List<FidelityCheck>();
+        var d = plan.Display;
+        if (d == null) return list;
+
+        // Signal envoyé par la carte graphique
+        if (d.Encoding >= 0 || d.Bits > 0)
+        {
+            string encoding = d.Encoding switch { 0 => "RVB 4:4:4", 1 => "YCbCr 4:4:4", 2 => "YCbCr 4:2:2", 3 => "YCbCr 4:2:0", _ => "format inconnu" };
+            bool sub = d.Encoding is 2 or 3, shallow = d.Active && d.Bits is > 0 and < 10;
+            list.Add(new("Signal", $"{encoding}{(d.Bits > 0 ? $", {d.Bits} bits" : "")}{(d.Active ? " en HDR" : " en SDR")}", sub || shallow ? 2 : 0,
+                sub ? "couleurs sous-échantillonnées (texte et détails colorés baveux) : choisissez RVB 4:4:4 dans AMD Software › Affichage › Format des pixels (souvent limité par le câble ou la fréquence)."
+                : shallow ? "8 bits en HDR : dégradés en escalier possibles. Choisissez 10 bits dans AMD Software › Affichage › Profondeur de couleur."
+                : "signal complet, sans perte de couleur."));
+        }
+
+        // Windows
+        if (d.Supported)
+        {
+            if (f.Cal == null)
+                list.Add(new("Windows", "Pas d'étalonnage HDR", 3, $"les jeux HDR reçoivent les valeurs annoncées par l'écran{(plan.Peak is double pk ? $" ({pk:0} nits)" : "")}."));
+            else if (!Identity(f.Cal.Matrix))
+                list.Add(new("Windows", $"Étalonnage HDR « {f.CalName} »", 2, "il modifie les couleurs (curseur de saturation de l'application Étalonnage HDR) : refaites l'étalonnage sans toucher à la saturation."));
+            else
+                list.Add(new("Windows", $"Étalonnage HDR « {f.CalName} »", 0, f.Cal.Luts != null && !f.Cal.Luts.All(IdentityCurve)
+                    ? $"couleurs neutres, courbe personnalisée conservée ; {f.Cal.Peak:0} nits transmis aux jeux HDR."
+                    : $"neutre : ni couleurs ni courbe modifiées ; {f.Cal.Peak:0} nits transmis aux jeux HDR."));
+            bool autoOn = PictureService.AutoHdrMaybeOn(f.AutoHdr);
+            list.Add(new("Windows", autoOn ? "HDR automatique actif" : "HDR automatique coupé", autoOn ? 2 : f.AutoHdrFixed ? 1 : 0,
+                autoOn ? "il invente un HDR aux jeux SDR : Windows a refusé de le couper." : f.AutoHdrFixed ? "coupé par Auto IA : les jeux SDR restent tels que prévus." : "les jeux SDR restent tels que prévus."));
+        }
+        if (plan.Sdr && !d.Active)
+        {
+            string gamut = plan.P3 is double c ? $" (≈ {Math.Min(c, 1) * 100:0} % du DCI-P3)" : "";
+            if (!plan.WideGamut)
+                list.Add(new("Windows", "Couleurs SDR", 0, "écran proche du sRGB : les couleurs des jeux s'affichent telles quelles."));
+            else if (d.WideSupported && d.WideActive)
+                list.Add(new("Windows", "Gestion automatique des couleurs", f.WideFixed ? 1 : 0, $"{(f.WideFixed ? "activée par Auto IA" : "activée")} : écran à large gamut{gamut} ramené au sRGB des jeux, sans couleurs sursaturées."));
+            else if (d.WideSupported)
+                list.Add(new("Windows", "Gestion automatique des couleurs", 2, $"écran à large gamut{gamut}, mais Windows a refusé de l'activer : couleurs SDR un peu sursaturées."));
+            else
+                list.Add(new("Windows", "Couleurs SDR un peu saturées", 2, $"écran à large gamut{gamut}, sans gestion automatique des couleurs ici : choisissez le mode sRGB dans le menu du moniteur."));
+        }
+
+        // Pilote de la carte graphique
+        if (f.Sharpening >= 0)
+            list.Add(new("Carte graphique", f.Sharpening == 0 ? "Netteté Radeon coupée" : "Netteté Radeon active", f.Sharpening != 0 ? 2 : f.SharpeningFixed ? 1 : 0,
+                f.Sharpening != 0 ? "le pilote a refusé de la couper." : f.SharpeningFixed ? "coupée par Auto IA : le pilote n'ajoute plus de filtre à l'image." : "le pilote n'ajoute pas de filtre à l'image."));
+        if (f.Saturation is int sat && f.Hue is int hue)
+            list.Add(sat == 100 && hue == 0
+                ? new("Carte graphique", "Couleurs du pilote neutres", 0, "saturation 100 %, nuance 0° : rien n'est ajouté.")
+                : new("Carte graphique", "Couleurs du pilote modifiées", 2, $"saturation {sat} %, nuance {hue}° : le pilote a refusé de les remettre au neutre."));
+
+        // Moniteur (DDC/CI)
+        var mon = f.Monitor;
+        if (mon == null)
+            list.Add(new("Moniteur", "Réglages du moniteur illisibles", 3, "il ne répond pas en DDC/CI : dans son menu, choisissez 6500 K (ou sRGB) et gamma 2.2, sans netteté ajoutée."));
+        else
+        {
+            string inHdr = d.Active ? " En HDR, le moniteur suit le signal." : "";
+            if (mon.Current.TryGetValue(VcpPreset, out uint preset))
+            {
+                bool good = preset is 1 or 5, user = preset is >= 0x0B and <= 0x0D;
+                string was = f.MonitorBefore.TryGetValue(VcpPreset, out uint before) ? $"remis par Auto IA (avant : {PresetName(before)}). " : "";
+                list.Add(new("Moniteur", $"Blanc : {PresetName(preset)}", good ? (was.Length > 0 ? 1 : 0) : user ? 3 : 2,
+                    good ? was + "le blanc de référence D65 des jeux et des vidéos." + inHdr
+                    : user ? "réglage personnel du moniteur, conservé (il peut s'agir d'un étalonnage)." + inHdr
+                    : "choisissez 6500 K dans le menu du moniteur : il ne le propose pas en DDC/CI." + inHdr));
+            }
+            if (mon.Current.TryGetValue(VcpGamma, out uint gamma))
+            {
+                double g = GammaOf(gamma);
+                bool good = Math.Abs(g - 2.2) < 0.05;
+                string was = f.MonitorBefore.TryGetValue(VcpGamma, out uint before) ? $"remis par Auto IA (avant : {GammaOf(before):0.0}). " : "";
+                list.Add(new("Moniteur", $"Gamma {g:0.0}", good ? (was.Length > 0 ? 1 : 0) : 2,
+                    good ? was + "la courbe des jeux et du bureau en SDR." + inHdr : "choisissez 2.2 dans le menu du moniteur." + inHdr));
+            }
+            if (mon.Current.TryGetValue(VcpSharpness, out uint sharp))
+            {
+                uint max = mon.Supported.TryGetValue(VcpSharpness, out var allowed) && allowed.Count > 0 ? allowed.Max() : 100;
+                list.Add(new("Moniteur", $"Netteté du moniteur : {sharp} sur {max}", 3, "sa valeur neutre dépend du modèle (souvent 0 ou le milieu) : vérifiez dans son menu qu'elle n'est pas poussée."));
+            }
+            if (list.Count(c => c.Area == "Moniteur") == 0)
+                list.Add(new("Moniteur", "Réglages d'image non exposés", 3, "le moniteur répond en DDC/CI mais ne donne ni son blanc ni son gamma : réglez 6500 K et gamma 2.2 dans son menu."));
+        }
+        return list;
+    }
+
+    /// <summary>Réglages du moniteur à remettre sur la référence : 6500 K et gamma 2.2, s'ils sont décalés et proposés.</summary>
+    public static List<(byte Code, uint Value, string Label)> MonitorFixes(MonitorVcp m)
+    {
+        var fixes = new List<(byte, uint, string)>();
+        // 02 couleurs natives, 03-04 et 06-0A autres températures ; 01 sRGB et 05 6500 K sont justes, 0B-0D réglages personnels.
+        if (m.Current.TryGetValue(VcpPreset, out uint preset) && preset is 2 or 3 or 4 or (>= 6 and <= 0x0A)
+            && m.Supported.TryGetValue(VcpPreset, out var presets) && presets.Contains(5))
+            fixes.Add((VcpPreset, 5, "blanc 6500 K"));
+        if (m.Current.TryGetValue(VcpGamma, out uint gamma) && Math.Abs(GammaOf(gamma) - 2.2) >= 0.05 && m.Supported.TryGetValue(VcpGamma, out var gammas))
+        {
+            uint want = gammas.Contains(0x7800) ? 0x7800u : gammas.Contains(0x78) ? 0x78u : 0;
+            if (want != 0) fixes.Add((VcpGamma, want, "gamma 2.2"));
+        }
+        return fixes;
+    }
+
+    /// <summary>Valeur relue égale à la valeur demandée (pour le gamma, seul l'octet de la valeur compte).</summary>
+    public static bool Same(byte code, uint read, uint wanted) => code == VcpGamma ? Math.Abs(GammaOf(read) - GammaOf(wanted)) < 0.05 : read == wanted;
+
+    /// <summary>Gamma MCCS (code 72) : octet haut = gamma × 100 − 100 (0x78 → 2.2).</summary>
+    public static double GammaOf(uint value) => ((value > 0xFF ? value >> 8 : value) + 100) / 100.0;
+
+    public static string PresetName(uint preset) => preset switch
+    {
+        1 => "sRGB", 2 => "couleurs natives", 3 => "4000 K", 4 => "5000 K", 5 => "6500 K", 6 => "7500 K", 7 => "8200 K", 8 => "9300 K",
+        9 => "10000 K", 0x0A => "11500 K", >= 0x0B and <= 0x0D => $"utilisateur {preset - 0x0A}", _ => $"préréglage {preset}",
+    };
+
+    private static bool Identity(double[,]? m)
+    {
+        if (m == null) return true;
+        for (int r = 0; r < 3; r++)
+            for (int c = 0; c < 3; c++)
+                if (Math.Abs(m[r, c] - (r == c ? 1 : 0)) > 0.01) return false;
+        return true;
+    }
+
+    private static bool IdentityCurve(double[] lut)
+    {
+        if (lut.Length < 2) return true;
+        for (int i = 0; i < lut.Length; i++) if (Math.Abs(lut[i] - i / (double)(lut.Length - 1)) > 0.01) return false;
+        return true;
     }
 
     // ───────────── Gamut (CIE xy) ─────────────

@@ -12,6 +12,9 @@ public record DisplayMode(string Device, int Width, int Height, int Hz, int MaxH
 /// Accès aux écrans par les API Windows : table gamma (GDI), luminosité du moniteur (DDC/CI),
 /// état HDR, fréquence d'affichage, accélération de la souris.
 /// </summary>
+/// <summary>Réglages d'un moniteur lus en DDC/CI : valeurs actuelles et valeurs permises (codes VCP MCCS).</summary>
+public record MonitorVcp(string Key, string Name, Dictionary<byte, uint> Current, Dictionary<byte, List<uint>> Supported);
+
 public static class Screens
 {
     // ───────────── Écrans actifs ─────────────
@@ -98,6 +101,11 @@ public static class Screens
 
     private static void ForEachPhysicalMonitor(Action<string, string, IntPtr> action)
     {
+        lock (DdcGate) EachPhysicalMonitor(action);   // un seul échange DDC/CI à la fois
+    }
+
+    private static void EachPhysicalMonitor(Action<string, string, IntPtr> action)
+    {
         var handles = new List<IntPtr>();
         EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (h, _, _, _) => { handles.Add(h); return true; }, IntPtr.Zero);
         foreach (IntPtr hMonitor in handles)
@@ -130,6 +138,88 @@ public static class Screens
         }
         catch (Exception e) { Log.Error("DDC/CI lecture", e); }
         return list;
+    }
+
+    // ───────────── Réglages du moniteur (DDC/CI, codes VCP de la norme MCCS) ─────────────
+    [DllImport("dxva2.dll")] private static extern bool GetCapabilitiesStringLength(IntPtr monitor, out uint length);
+    [DllImport("dxva2.dll", CharSet = CharSet.Ansi)] private static extern bool CapabilitiesRequestAndCapabilitiesReply(IntPtr monitor, System.Text.StringBuilder caps, uint length);
+    [DllImport("dxva2.dll")] private static extern bool GetVCPFeatureAndVCPFeatureReply(IntPtr monitor, byte code, IntPtr type, out uint current, out uint max);
+    [DllImport("dxva2.dll")] private static extern bool SetVCPFeature(IntPtr monitor, byte code, uint value);
+    private static readonly object DdcGate = new();
+    private static readonly Dictionary<string, Dictionary<byte, List<uint>>> CapsCache = new();
+
+    /// <summary>
+    /// Réglages lus dans le moniteur (code VCP → valeur) et codes qu'il annonce dans ses capacités (code → valeurs
+    /// permises, vide si libres). Lecture seule ; lent (requêtes DDC/CI, capacités gardées en mémoire).
+    /// </summary>
+    public static List<MonitorVcp> ReadVcp(params byte[] codes)
+    {
+        var list = new List<MonitorVcp>();
+        try
+        {
+            ForEachPhysicalMonitor((key, name, handle) =>
+                {
+                    if (!CapsCache.TryGetValue(key + "|" + name, out var caps))
+                    {
+                        caps = new();
+                        if (GetCapabilitiesStringLength(handle, out uint length) && length is > 0 and < 65536)
+                        {
+                            var text = new System.Text.StringBuilder((int)length + 1);
+                            if (CapabilitiesRequestAndCapabilitiesReply(handle, text, length)) caps = ParseCaps(text.ToString());
+                        }
+                        CapsCache[key + "|" + name] = caps;
+                    }
+                    var current = new Dictionary<byte, uint>();
+                    foreach (byte code in codes)
+                        if (GetVCPFeatureAndVCPFeatureReply(handle, code, IntPtr.Zero, out uint value, out _)) current[code] = value;
+                    if (current.Count > 0 || caps.Count > 0) list.Add(new MonitorVcp(key, name, current, caps));
+                });
+        }
+        catch (Exception e) { Log.Error("DDC/CI lecture", e); }
+        return list;
+    }
+
+    /// <summary>Écrit un réglage VCP sur un moniteur précis. Vrai si le moniteur a accepté la commande.</summary>
+    public static bool SetVcp(string key, byte code, uint value)
+    {
+        bool done = false;
+        try
+        {
+            ForEachPhysicalMonitor((k, _, handle) => { if (k == key && SetVCPFeature(handle, code, value)) done = true; });
+        }
+        catch (Exception e) { Log.Error("DDC/CI écriture", e); }
+        return done;
+    }
+
+    /// <summary>Codes VCP annoncés dans la chaîne de capacités « …vcp(10 12 14(05 08 0B) 72(7800 8C00)…)… ».</summary>
+    public static Dictionary<byte, List<uint>> ParseCaps(string caps)
+    {
+        var result = new Dictionary<byte, List<uint>>();
+        var m = System.Text.RegularExpressions.Regex.Match(caps, @"(?<![a-z_])vcp\(", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        if (!m.Success) return result;
+        int i = m.Index + m.Length, depth = 0;
+        byte? last = null;
+        var token = new System.Text.StringBuilder();
+        List<uint>? values = null;
+        void Flush()
+        {
+            if (token.Length == 0) return;
+            if (uint.TryParse(token.ToString(), System.Globalization.NumberStyles.HexNumber, null, out uint v))
+            {
+                if (depth == 0 && v <= 0xFF) { last = (byte)v; result[last.Value] = new List<uint>(); }
+                else if (depth == 1) values?.Add(v);
+            }
+            token.Clear();
+        }
+        for (; i < caps.Length; i++)
+        {
+            char c = caps[i];
+            if (Uri.IsHexDigit(c)) { token.Append(c); continue; }
+            Flush();
+            if (c == '(') { depth++; if (depth == 1 && last is byte code) values = result[code]; }
+            else if (c == ')') { if (depth == 0) break; depth--; if (depth == 0) values = null; }
+        }
+        return result;
     }
 
     /// <summary>Règle la luminosité (valeur brute du moniteur) d'un moniteur précis ou de tous (key null).</summary>
