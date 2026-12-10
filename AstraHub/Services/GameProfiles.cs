@@ -1,5 +1,9 @@
+using System.Buffers;
 using System.Globalization;
 using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using AstraHub.Core;
 using AstraHub.Models;
@@ -70,6 +74,8 @@ public static class GameProfiles
 
     // ───────────── Documents de réglages ─────────────
     public interface IDoc { string? Get(string section, string key); bool Set(string section, string key, string? value); void Save(); }
+    /// <summary>Document qui connaît la liste des valeurs permises d'un réglage (de la plus légère à la plus lourde).</summary>
+    public interface IValues { List<string>? Values(string section, string key); }
 
     /// <summary>Essais : travaille sur une copie au lieu de l'emplacement réel.</summary>
     public static Func<string, string>? Redirect { get; set; }
@@ -80,6 +86,7 @@ public static class GameProfiles
         if (place.StartsWith("HKCU\\")) { var k = Registry.CurrentUser.OpenSubKey(place[5..], true); return k == null ? null : new RegDoc(k); }
         if (!File.Exists(place) || (File.GetAttributes(place) & FileAttributes.ReadOnly) != 0) return null;
         if (place.EndsWith(".tldc", StringComparison.OrdinalIgnoreCase)) return NrbfDoc.Load(place);
+        if (place.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) return SettingsJsonDoc.Load(place);
         return new TextDoc(place);
     }
 
@@ -319,6 +326,87 @@ public static class GameProfiles
         }
     }
 
+    /// <summary>
+    /// Réglages en JSON à la façon de CD Projekt RED (UserSettings.json de Cyberpunk 2077) : groupes « group_name »
+    /// (section) et réglages « name » (clé), avec leur liste de valeurs permises (« values ») et leur position (« index »),
+    /// tenues ensemble. Le reste du fichier est réécrit tel quel : nombres d'origine, indentation de 4, fins de ligne d'origine.
+    /// </summary>
+    private sealed class SettingsJsonDoc : IDoc, IValues
+    {
+        private readonly string _path, _newline;
+        private readonly JsonNode _root;
+        private bool _changed;
+
+        private SettingsJsonDoc(string path, JsonNode root, string newline) { _path = path; _root = root; _newline = newline; }
+
+        public static SettingsJsonDoc? Load(string path)
+        {
+            try
+            {
+                string text = File.ReadAllText(path);
+                var root = JsonNode.Parse(text);
+                return root?["data"] is JsonArray ? new SettingsJsonDoc(path, root, text.Contains("\r\n") ? "\r\n" : "\n") : null;
+            }
+            catch (Exception e) { Log.Error("Réglages " + path, e); return null; }
+        }
+
+        private JsonObject? Find(string group, string name) =>
+            (_root["data"] as JsonArray)?.OfType<JsonObject>().FirstOrDefault(g => (string?)g["group_name"] == group)?["options"] is JsonArray options
+                ? options.OfType<JsonObject>().FirstOrDefault(o => (string?)o["name"] == name) : null;
+
+        private static string Text(JsonNode? v) => v?.GetValueKind() switch
+        {
+            JsonValueKind.String => v.GetValue<string>(),
+            JsonValueKind.True => "true",
+            JsonValueKind.False => "false",
+            null => "",
+            _ => v.ToJsonString(),
+        };
+
+        public string? Get(string section, string key) => Find(section, key) is { } o && o.ContainsKey("value") ? Text(o["value"]) : null;
+
+        public List<string>? Values(string section, string key) => Find(section, key)?["values"] is JsonArray a ? a.Select(Text).ToList() : null;
+
+        public bool Set(string section, string key, string? value)
+        {
+            if (value == null || Find(section, key) is not { } o || o["value"] is not JsonNode current) return false;
+            JsonNode? next;
+            if (o["values"] is JsonArray values)
+            {
+                int i = values.Select(Text).ToList().IndexOf(value);
+                if (i < 0) return false;
+                next = values[i]?.DeepClone();
+                if (o.ContainsKey("index")) o["index"] = i;
+            }
+            else next = current.GetValueKind() switch
+            {
+                JsonValueKind.True or JsonValueKind.False => value is "true" or "false" ? JsonValue.Create(value == "true") : null,
+                JsonValueKind.Number => double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out _) ? JsonNode.Parse(value) : null,
+                _ => JsonValue.Create(value),
+            };
+            if (next == null) return false;
+            o["value"] = next;
+            _changed = true;
+            return true;
+        }
+
+        public void Save()
+        {
+            if (!_changed) return;
+            var buffer = new ArrayBufferWriter<byte>();
+            using (var w = new Utf8JsonWriter(buffer, new JsonWriterOptions { Indented = true, IndentSize = 4, NewLine = _newline, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
+                _root.WriteTo(w);
+            byte[] data = buffer.WrittenSpan.ToArray();
+            string tmp = _path + ".astrahub";
+            File.WriteAllBytes(tmp, data);
+            try { File.Move(tmp, _path, true); }
+            catch (Exception) { File.WriteAllBytes(_path, data); try { File.Delete(tmp); } catch { } }
+        }
+    }
+
+    /// <summary>Valeurs permises d'un réglage, d'après son fichier (null si le format ne les donne pas).</summary>
+    public static List<string>? ValuesOf(string place, string section, string key) => Open(place) is IValues v ? v.Values(section, key) : null;
+
     // ───────────── Réglages connus de chaque jeu ─────────────
     private static string Local => Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
     private static string Documents => Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
@@ -484,6 +572,7 @@ public static class GameProfiles
     /// <summary>Écrit les réglages du profil du jeu (ou remet ceux d'origine). Jeu fermé.</summary>
     public static Report Apply(Game g, LaunchProfile p)
     {
+        if (p != LaunchProfile.None && Allowed(g)) Labo.BeforeProfile(g);   // un essai du Labo en cours est d'abord remis
         lock (Gate)
         {
             if (!Allowed(g)) return new(0, 0, "Profils réservés aux jeux PC.");

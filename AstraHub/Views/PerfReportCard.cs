@@ -95,7 +95,7 @@ public static class PerfReportCard
 
     /// <summary>
     /// Saccades de la partie : nombre, courbe du temps d'image (moyenne et pire image, points rouges aux saccades)
-    /// et causes probables. Null pour les parties mesurées avant la 2.11 (pas de courbe).
+    /// et ce que l'Enquêteur de saccades a trouvé. Null pour les parties mesurées avant la 2.11 (pas de courbe).
     /// </summary>
     public static FrameworkElement? StutterBox(PerfReport p, double width)
     {
@@ -120,19 +120,8 @@ public static class PerfReportCard
             Text = $"Temps d'image : {sorted[sorted.Length / 2]:0.0} ms en général, pire image {max.Max():0} ms",
             FontSize = 10.5, Foreground = Res("TextDim"), Margin = new Thickness(0, 4, 0, 0),
         });
-        if (p.StutterCauses is { Count: > 0 } causes && p.Stutters > 0)
-        {
-            var top = causes.OrderByDescending(kv => kv.Key == "unknown" ? -1 : kv.Value).Take(3).ToList();
-            stack.Children.Add(new TextBlock { Text = "Ce qui se passait (probable) :", FontSize = 11, Foreground = Res("Text"), Margin = new Thickness(0, 7, 0, 1) });
-            foreach (var (cause, n) in top)
-                stack.Children.Add(new TextBlock
-                {
-                    Text = $"• {Capital(StutterProbe.Describe(cause))} — {n} fois", FontSize = 11, Foreground = Res(cause == "unknown" ? "TextDim" : "Text"),
-                    TextWrapping = TextWrapping.Wrap, Margin = new Thickness(4, 0, 0, 0),
-                });
-            if (StutterProbe.Advice(top[0].Key) is { } tip)
-                stack.Children.Add(new TextBlock { Text = tip, FontSize = 10.5, Foreground = Res("TextDim"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 5, 0, 0) });
-        }
+        // Enquêteur de saccades : épisodes et leur cause, saccades à intervalle fixe, événements de Windows.
+        if (LaboPanel.Findings(p, 3, 2) is { } findings) { findings.Margin = new Thickness(0, 7, 0, 0); stack.Children.Add(findings); }
         return stack;
     }
 

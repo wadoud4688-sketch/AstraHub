@@ -1,0 +1,426 @@
+using System.Globalization;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
+using System.Windows.Shapes;
+using AstraHub.Controls;
+using AstraHub.Core;
+using AstraHub.Models;
+using AstraHub.Services;
+
+namespace AstraHub.Views;
+
+/// <summary>Ce qu'il faut pour dessiner le Labo d'un jeu (lu hors du fil d'interface).</summary>
+public sealed record LaboData(Game Game, LaboGame State, IReadOnlyList<PlaySession> Sessions, IReadOnlyList<Knob> Knobs, string? SettingsNow, int ScreenHz)
+{
+    /// <summary>Lit l'état du Labo, les réglages du jeu et l'écran. <paramref name="sessions"/> : parties de ce jeu.</summary>
+    public static LaboData Read(Game g, IReadOnlyList<PlaySession> sessions)
+    {
+        var knobs = Labo.Knobs(g);
+        string? now = null;
+        try { now = Labo.ReadPrint(g)?.Settings; } catch (Exception e) { Log.Error("Labo / empreinte des réglages", e); }
+        int hz = 0;
+        try { hz = PcEnv.RefreshHz(); } catch { }
+        return new LaboData(g, Labo.StateOf(g), sessions, knobs, now, hz);
+    }
+}
+
+/// <summary>
+/// Le Labo et l'Enquêteur de saccades dans la fiche d'un jeu : objectif, essai en cours ou prochain essai, résultats,
+/// ce que le Labo surveille pour que les comparaisons restent honnêtes, et les saccades de la dernière partie avec leur
+/// cause. Construit à partir de données passées en paramètre (vérifiable hors écran).
+/// </summary>
+public static class LaboPanel
+{
+    private static readonly CultureInfo Fr = CultureInfo.GetCultureInfo("fr-FR");
+    private static readonly int[] Targets = { 60, 90, 120, 144, 165, 240 };
+
+    private static Brush Res(string key) => (Brush)Application.Current.FindResource(key);
+
+    private static TextBlock Text(string text, double size = 12, string brush = "Text", FontWeight? weight = null) => new()
+    {
+        Text = text, FontSize = size, Foreground = Res(brush), TextWrapping = TextWrapping.Wrap, FontWeight = weight ?? FontWeights.Normal,
+    };
+
+    private static TextBlock Caps(string text, string brush = "TextDim") => new()
+    {
+        Text = text.ToUpperInvariant(), FontSize = 10.5, FontWeight = FontWeights.Bold, Foreground = Res(brush),
+    };
+
+    private static Ellipse Dot(string brush, double size = 7) => new()
+    {
+        Width = size, Height = size, Fill = Res(brush), VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 5, 8, 0),
+    };
+
+    private static T With<T>(this T e, Thickness margin) where T : FrameworkElement { e.Margin = margin; return e; }
+
+    private static Border Box(UIElement child, string wash, string line) => new()
+    {
+        CornerRadius = new CornerRadius(10), Padding = new Thickness(12, 9, 12, 10), BorderThickness = new Thickness(1),
+        Background = Res(wash), BorderBrush = Res(line), Child = child,
+    };
+
+    private static Border CardFrame(UIElement child)
+    {
+        var b = new Border { Padding = new Thickness(18, 16, 18, 18), Child = child };
+        b.SetResourceReference(FrameworkElement.StyleProperty, "CardBorder");
+        return b;
+    }
+
+    /// <summary>Parties mesurées utilisables (au moins 3 min), de la plus ancienne à la plus récente.</summary>
+    private static List<PerfReport> Measured(IReadOnlyList<PlaySession> sessions) =>
+        sessions.Where(s => s.Perf is { Fps: > 0, Minutes: >= 3 }).OrderBy(s => s.Start).Select(s => s.Perf!).ToList();
+
+    private static string Day(DateTime d) => d.ToString("d MMM", Fr);
+
+    /// <summary>Nom lisible d'un programme : « l'antivirus Microsoft Defender », « Discord ».</summary>
+    private static string Program(string exe)
+    {
+        string f = StutterProbe.Friendly(exe);
+        return f.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? f[..^4] : f;
+    }
+
+    // ───────────── Carte du Labo ─────────────
+    public static Border Card(LaboData d)
+    {
+        var root = new StackPanel();
+
+        // En-tête : icône, titre, objectif.
+        var head = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
+        var targets = new WrapPanel { Margin = new Thickness(48, 0, 0, 10) };
+        targets.Children.Add(Text("Objectif (images/s)", 11.5, "TextDim").With(new Thickness(0, 0, 10, 6)).Also(t => t.VerticalAlignment = VerticalAlignment.Center));
+        var values = Targets.Where(v => d.ScreenHz <= 0 || v <= d.ScreenHz).ToList();
+        if (d.ScreenHz > 0 && !values.Contains(d.ScreenHz)) values.Add(d.ScreenHz);
+        if (d.State.Target > 0 && !values.Contains(d.State.Target)) values.Add(d.State.Target);
+        foreach (int v in values.OrderBy(v => v))
+        {
+            var chip = new ToggleButton { Content = $"{v}", IsChecked = d.State.Target == v, Padding = new Thickness(10, 5, 10, 5),
+                ToolTip = v == d.ScreenHz ? $"{v} images par seconde : la fréquence de votre écran" : $"{v} images par seconde, stables" };
+            chip.SetResourceReference(FrameworkElement.StyleProperty, "Chip");
+            int value = v;
+            chip.Click += (_, _) => { chip.IsChecked = true; Labo.SetTarget(d.Game, value); };
+            targets.Children.Add(chip);
+        }
+        var icon = LabIcon.Create(36).With(new Thickness(0, 0, 12, 0));
+        icon.VerticalAlignment = VerticalAlignment.Top;
+        DockPanel.SetDock(icon, Dock.Left);
+        head.Children.Add(icon);
+        var title = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        title.Children.Add(Text("Le Labo", 16, "Text", FontWeights.Bold));
+        title.Children.Add(Text("Un réglage du jeu à la fois, jugé sur vos vraies parties. Pire ou sans effet : il est remis tout seul.", 11.5, "TextDim"));
+        head.Children.Add(title);
+        root.Children.Add(head);
+        root.Children.Add(targets);
+
+        // Alerte : performances changées après une mise à jour.
+        if (d.State.Alert is { } alert && (DateTime.Now - alert.When).TotalDays < 30)
+        {
+            var body = new DockPanel();
+            var ok = new Button { Content = "OK", Padding = new Thickness(12, 3, 12, 4), VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(10, 0, 0, 0), ToolTip = "Fermer cette alerte" };
+            ok.SetResourceReference(FrameworkElement.StyleProperty, "GhostButton");
+            ok.Click += (_, _) => Labo.DismissAlert(d.Game);
+            DockPanel.SetDock(ok, Dock.Right);
+            body.Children.Add(ok);
+            var text = new StackPanel();
+            text.Children.Add(Caps(alert.Bad ? "Baisse après une mise à jour" : "Mieux depuis une mise à jour", alert.Bad ? "Bad" : "Good"));
+            text.Children.Add(Text(alert.Text, 12).With(new Thickness(0, 2, 0, 0)));
+            if (alert.Bad) text.Children.Add(Text("Vos réglages n'y sont pour rien : la comparaison est faite à réglages et conditions égaux. Si la baisse se confirme, revenir à la version précédente du pilote règle souvent le problème.", 11, "TextDim").With(new Thickness(0, 4, 0, 0)));
+            body.Children.Add(text);
+            root.Children.Add(Box(body, alert.Bad ? "BadWash" : "AccentWash", alert.Bad ? "BadLine" : "Stroke").With(new Thickness(0, 0, 0, 14)));
+        }
+
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.25, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(18) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var left = Status(d);
+        var right = Watch(d.Sessions);
+        Grid.SetColumn(right, 2);
+        grid.Children.Add(left);
+        grid.Children.Add(right);
+        root.Children.Add(grid);
+        return CardFrame(root);
+    }
+
+    private static T Also<T>(this T t, Action<T> a) { a(t); return t; }
+
+    /// <summary>Essai en cours, prochain essai ou raison de ne rien proposer, puis les derniers résultats.</summary>
+    private static StackPanel Status(LaboData d)
+    {
+        var st = d.State;
+        var p = new StackPanel();
+        var (r, why) = Labo.Baseline(d.Sessions, d.SettingsNow);
+        if (st.Trial is { } t)
+        {
+            p.Children.Add(Caps("Essai en cours", "Accent2"));
+            p.Children.Add(Text($"{t.Label} : {Labo.Show(t.Section, t.Original)} → {Labo.Show(t.Section, t.Written)}", 15, "Text", FontWeights.SemiBold).With(new Thickness(0, 3, 0, 8)));
+            double done = Math.Clamp(t.TestMinutes / Labo.MinMinutes, 0, 1);
+            p.Children.Add(Progress(done));
+            p.Children.Add(Text($"{t.TestMinutes:0} / {Labo.MinMinutes:0} min de jeu comparables" + (t.TestSessions > 0 ? $" ({t.TestSessions} partie{(t.TestSessions > 1 ? "s" : "")})" : "")
+                + ". Jouez normalement : le verdict tombe tout seul.", 11.5, "TextDim").With(new Thickness(0, 5, 0, 0)));
+            p.Children.Add(Text($"Référence : {t.Baseline.Fps:0} images/s, 1 % low {t.Baseline.Low1:0} ({t.BaselineSessions} partie{(t.BaselineSessions > 1 ? "s" : "")}, {t.BaselineMinutes:0} min, écart habituel ±{t.Noise:0} %).", 11.5, "TextDim").With(new Thickness(0, 3, 0, 0)));
+            if (t.PendingRestore)
+                p.Children.Add(Text($"Le réglage d'origine (« {Labo.Show(t.Section, t.Original)} ») sera remis dès que le fichier du jeu sera libre.", 11.5, "WarnText").With(new Thickness(0, 6, 0, 0)));
+            if (t.Ignored.Count > 0)
+            {
+                p.Children.Add(Text("Parties écartées (pas comparables) :", 11.5, "Text").With(new Thickness(0, 8, 0, 2)));
+                foreach (var line in t.Ignored.TakeLast(3))
+                    p.Children.Add(Row("Warn", Text(line, 11, "TextDim")));
+            }
+            var cancel = new Button { Content = $"Annuler l'essai (remettre « {Labo.Show(t.Section, t.Original)} »)", Padding = new Thickness(12, 5, 12, 6), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 10, 0, 0) };
+            cancel.SetResourceReference(FrameworkElement.StyleProperty, "GhostButton");
+            cancel.Click += (_, _) => Run(cancel, () => Labo.Cancel(d.Game), "Essai annulé : réglage d'origine remis.");
+            p.Children.Add(cancel);
+        }
+        else if (r == null)
+        {
+            p.Children.Add(Caps("Référence"));
+            p.Children.Add(Text(why, 12.5).With(new Thickness(0, 4, 0, 0)));
+            if (d.Knobs.Count == 0)
+                p.Children.Add(Text("Ce jeu n'a pas de réglages que le Labo sait changer : il surveille quand même ses performances après chaque mise à jour.", 11.5, "TextDim").With(new Thickness(0, 6, 0, 0)));
+        }
+        else
+        {
+            p.Children.Add(Text($"Vos parties : {r.Perf.Fps:0} images/s, 1 % low {r.Perf.Low1:0} · {r.Sessions} partie{(r.Sessions > 1 ? "s" : "")} ({r.Minutes:0} min), "
+                + (r.NoiseKnown ? $"écart habituel ±{r.Noise:0} %" : "écart entre parties encore inconnu"), 11.5, "TextDim").With(new Thickness(0, 0, 0, 8)));
+            var (prop, whyNot) = Labo.Propose(st, d.Knobs, r);
+            if (prop == null)
+            {
+                bool met = st.Target > 0 && Labo.Met(r.Perf, st.Target);
+                p.Children.Add(Row(met ? "Good" : st.Target > 0 ? "Warn" : "TextDim", Text(whyNot, 12.5)));
+                if (d.Knobs.Count == 0)
+                    p.Children.Add(Text("Le Labo surveille quand même ce jeu : il vous prévient si ses performances baissent après une mise à jour du pilote, de Windows ou du jeu.", 11.5, "TextDim").With(new Thickness(15, 6, 0, 0)));
+            }
+            else
+            {
+                p.Children.Add(Caps(prop.Raise ? "Prochain essai · plus beau" : "Prochain essai · plus fluide", "Accent2"));
+                p.Children.Add(Text($"{prop.Knob.Label} : {Labo.Show(prop.Knob, prop.From)} → {Labo.Show(prop.Knob, prop.ToValue)}", 15, "Text", FontWeights.SemiBold).With(new Thickness(0, 3, 0, 4)));
+                p.Children.Add(Text(prop.Why, 11.5, "TextDim"));
+                if (d.Game.Settings.Profile != LaunchProfile.None)
+                    p.Children.Add(Text("Le Labo travaille sur vos propres réglages : choisissez « Mes réglages » comme profil de lancement pour l'utiliser.", 11.5, "WarnText").With(new Thickness(0, 8, 0, 0)));
+                else
+                {
+                    var go = new Button { Content = "Essayer ce réglage", Padding = new Thickness(16, 7, 16, 8), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 10, 0, 0), Tag = 10,
+                        IsEnabled = !d.Game.IsRunning, ToolTip = d.Game.IsRunning ? "Fermez le jeu pour lancer l'essai" : null };
+                    go.SetResourceReference(FrameworkElement.StyleProperty, "PrimaryButton");
+                    go.Click += (_, _) => Run(go, () => Labo.Apply(d.Game, prop, r), $"Essai lancé : {prop.Knob.Label} à « {Labo.Show(prop.Knob, prop.ToValue)} ». Jouez normalement.");
+                    p.Children.Add(go);
+                    p.Children.Add(Text("Écrit dans le fichier de réglages du jeu (copie d'origine gardée). Jugé sur vos prochaines parties dans les mêmes conditions.", 10.5, "TextDim").With(new Thickness(0, 6, 0, 0)));
+                }
+            }
+        }
+
+        // Derniers résultats.
+        if (st.History.Count > 0)
+        {
+            p.Children.Add(Caps("Résultats").With(new Thickness(0, 16, 0, 4)));
+            foreach (var h in st.History.AsEnumerable().Reverse().Take(4))
+            {
+                string brush = h.Verdict == "gardé" ? "Good" : h.Verdict == "remis" ? "Warn" : "TextDim";
+                var line = new DockPanel { Margin = new Thickness(0, 2, 0, 2) };
+                if (h.FpsGain is double gain)
+                {
+                    // Coloré seulement quand le gain est retenu : un « +1 % » dans le bruit n'est pas un succès.
+                    var v = Text($"{gain:+0;−0} %", 12, h.Verdict == "gardé" ? "Good" : "TextDim", FontWeights.Bold).With(new Thickness(8, 0, 0, 0));
+                    v.ToolTip = h.LowGain is double low ? $"Images/s {gain:+0.#;−0.#} % · 1 % low {low:+0.#;−0.#} %" : null;
+                    DockPanel.SetDock(v, Dock.Right);
+                    line.Children.Add(v);
+                }
+                var text = new StackPanel();
+                text.Children.Add(Text($"{h.Label} : {Labo.Show(SectionOf(h.Id), h.From)} → {Labo.Show(SectionOf(h.Id), h.To)} · {h.Verdict}", 12));
+                text.Children.Add(Text($"{Day(h.When)} · {h.Note}", 10.5, "TextDim"));
+                line.Children.Add(Row(brush, text));
+                p.Children.Add(line);
+            }
+        }
+        return p;
+    }
+
+    private static string SectionOf(string id) => id.Split('|') is { Length: >= 3 } parts ? parts[1] : "";
+
+    private static Border Progress(double fraction)
+    {
+        var bar = new Border { CornerRadius = new CornerRadius(4), HorizontalAlignment = HorizontalAlignment.Left, Background = Res("AccentGradient") };
+        var track = new Border { Height = 8, CornerRadius = new CornerRadius(4), Background = Res("Raise2"), Child = bar, ClipToBounds = true };
+        track.SizeChanged += (_, _) => bar.Width = Math.Max(fraction > 0 ? 8 : 0, track.ActualWidth * fraction);
+        return track;
+    }
+
+    private static DockPanel Row(string brush, UIElement content)
+    {
+        var row = new DockPanel { Margin = new Thickness(0, 1, 0, 1) };
+        var dot = Dot(brush);
+        DockPanel.SetDock(dot, Dock.Left);
+        row.Children.Add(dot);
+        row.Children.Add(content);
+        return row;
+    }
+
+    private static async void Run(Button b, Func<string> act, string ok)
+    {
+        b.IsEnabled = false;
+        string msg;
+        try { msg = await Task.Run(act); }
+        catch (Exception e) { Log.Error("Labo", e); msg = e.Message; }
+        App.Toast(msg.Length == 0 ? ok : msg, msg.Length > 0);
+        b.IsEnabled = true;
+    }
+
+    // ───────────── Ce que le Labo surveille ─────────────
+    /// <summary>
+    /// Ce qui pourrait fausser une comparaison, relevé pendant la dernière partie et comparé à celle d'avant : génération
+    /// d'images, charge du PC, affichage, Super Boost et Latency, pilote, Windows, version du jeu, chauffe, batterie.
+    /// </summary>
+    public static StackPanel Watch(IReadOnlyList<PlaySession> sessions)
+    {
+        var p = new StackPanel();
+        p.Children.Add(Caps("Ce que le Labo surveille"));
+        var measured = Measured(sessions);
+        if (measured.Count == 0)
+        {
+            p.Children.Add(Text("Relevé pendant chaque partie : génération d'images (jeu, AFMF, Lossless Scaling), charge du PC, affichage, pilote, Windows, version du jeu, chauffe. Une partie où l'un d'eux change n'est jamais comparée.", 11.5, "TextDim").With(new Thickness(0, 4, 0, 0)));
+            return p;
+        }
+        var last = measured[^1];
+        var prev = measured.Count > 1 ? measured[^2] : null;
+        p.Children.Add(Text(prev != null ? "Dernière partie, comparée à celle d'avant. Orange : changé, la partie n'est pas comparée à l'autre." : "Dernière partie mesurée.", 10.5, "TextDim").With(new Thickness(0, 2, 0, 8)));
+        bool fresh = last.Driver != null || last.OtherCpu != null;
+        const string later = "relevé dès la prochaine partie";
+        void Item(string name, string value, string brush, string tip)
+        {
+            var row = new DockPanel { Margin = new Thickness(0, 2, 0, 2), ToolTip = tip, Background = Brushes.Transparent };
+            var dot = Dot(brush, 6);
+            DockPanel.SetDock(dot, Dock.Left);
+            row.Children.Add(dot);
+            var n = Text(name, 11.5, "TextDim").With(new Thickness(0, 0, 10, 0));
+            n.TextWrapping = TextWrapping.NoWrap;
+            DockPanel.SetDock(n, Dock.Left);
+            row.Children.Add(n);
+            row.Children.Add(new TextBlock { Text = value, FontSize = 11.5, FontWeight = FontWeights.SemiBold, Foreground = Res(brush == "Warn" ? "WarnText" : "Text"),
+                TextAlignment = TextAlignment.Right, TextWrapping = TextWrapping.Wrap });
+            p.Children.Add(row);
+        }
+        static string Level(bool changed) => changed ? "Warn" : "Good";
+
+        bool fg = prev != null && (GameConfig.Differs(last.FrameGen, prev.FrameGen) || last.FrameGenOn != null && prev.FrameGenOn != null && last.FrameGenOn != prev.FrameGenOn);
+        Item("Génération d'images", last.FrameGenOn == null && last.FrameGen == null ? "inconnue" : Labo.FrameGenShort(last.FrameGenOn) + (fg ? " · changée" : ""),
+            last.FrameGenOn == null && last.FrameGen == null ? "TextDim" : Level(fg),
+            "Génération d'images du jeu (FSR, DLSS, XeSS), AFMF du pilote AMD ou Lossless Scaling : elle peut doubler les images par seconde affichées. Le Labo ne compare que des parties avec la même.");
+        if (last.OtherCpu is double oc)
+        {
+            bool busy = oc > 15 || prev?.OtherCpu is double po && Math.Abs(po - oc) > 8;
+            Item("Charge du PC", $"{oc:0} % ailleurs" + (last.OtherTop is { } top ? $" ({Program(top)})" : ""), Level(busy),
+                "Processeur pris par les autres programmes pendant la partie (et leurs accès disque). Écart de plus de 8 points entre deux parties : pas comparées.");
+        }
+        else Item("Charge du PC", later, "TextDim", "Processeur et disque pris par les autres programmes pendant la partie.");
+        bool display = prev != null && (last.Display.Length > 0 && prev.Display.Length > 0 && last.Display != prev.Display || last.Hz > 0 && prev.Hz > 0 && last.Hz != prev.Hz);
+        Item("Affichage", (last.Display.Length > 0 ? last.Display.ToLowerInvariant() : "inconnu") + (last.Hz > 0 ? $" · {last.Hz} Hz" : ""), Level(display),
+            "Mode d'affichage du jeu et fréquence de l'écran : ils changent la façon dont les images sont limitées et comptées.");
+        bool tools = prev != null && (last.Boost != prev.Boost || last.Latency != prev.Latency);
+        Item("Super Boost / Latency", last.Boost && last.Latency ? "les deux" : last.Boost ? "Super Boost" : last.Latency ? "Latency" : "aucun", Level(tools),
+            "Le Super Boost et le mode Latency changent les performances : une partie avec et une partie sans ne sont pas comparées.");
+        string Env(string? now, string? before, Func<string, string> show) => now == null ? later : show(now) + (before != null && before != now ? " · mis à jour" : "");
+        string EnvLevel(string? now, string? before) => now == null ? "TextDim" : Level(before != null && before != now);
+        Item("Pilote graphique", Env(last.Driver, prev?.Driver, Labo.DriverVersion), EnvLevel(last.Driver, prev?.Driver),
+            "Une mise à jour du pilote change souvent les performances : le Labo le signale à part, sans l'attribuer à vos réglages.");
+        Item("Windows", Env(last.Os, prev?.Os, v => v), EnvLevel(last.Os, prev?.Os), "Numéro de version de Windows (mises à jour comprises).");
+        Item("Version du jeu", Env(last.Build, prev?.Build, v => v), EnvLevel(last.Build, prev?.Build), "Version installée du jeu (numéro de Steam, ou version du fichier).");
+        Item("Chauffe", !fresh ? later : last.Throttled ? "le PC a bridé" : "pas de bridage", !fresh ? "TextDim" : Level(last.Throttled),
+            "Processeur bridé par la température ou l'alimentation pendant au moins 30 s : les performances baissent sans lien avec les réglages.");
+        if (last.Battery) Item("Alimentation", "sur batterie", "Warn", "Sur batterie, Windows limite les performances.");
+        if (last.AwayMinutes >= 0.5) Item("Hors du jeu", $"{last.AwayMinutes:0} min non comptées", "Good", "Temps passé sur une autre fenêtre pendant la partie : il n'entre pas dans les mesures.");
+        return p;
+    }
+
+    // ───────────── Enquêteur de saccades ─────────────
+    /// <summary>Carte de l'Enquêteur de saccades : la dernière partie mesurée de ce jeu, saccade par saccade.</summary>
+    public static Border DetectiveCard(IReadOnlyList<PlaySession> sessions)
+    {
+        var p = new StackPanel();
+        var head = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
+        var icon = new TextBlock { Text = "", FontFamily = (FontFamily)Application.Current.FindResource("IconFont"), FontSize = 17, Foreground = Res("Accent2"), Margin = new Thickness(0, 1, 10, 0) };
+        DockPanel.SetDock(icon, Dock.Left);
+        head.Children.Add(icon);
+        head.Children.Add(Text("Enquêteur de saccades", 16, "Text", FontWeights.Bold));
+        p.Children.Add(head);
+        var s = sessions.Where(x => x.Perf is { Fps: > 0, Minutes: >= 2 }).OrderBy(x => x.Start).LastOrDefault();
+        if (s == null)
+        {
+            p.Children.Add(Text("Jouez une partie avec les mesures activées : chaque saccade sera reliée à ce que faisait le PC à cette seconde-là (disque, antivirus, mises à jour, pilote, programmes lancés, mémoire), et aux événements notés par Windows.", 12, "TextDim"));
+            return CardFrame(p);
+        }
+        var perf = s.Perf!;
+        double perMin = perf.Minutes > 0 ? perf.Stutters / perf.Minutes : 0;
+        string level = perf.Stutters == 0 ? "Good" : perMin >= 2 ? "Bad" : perMin >= 0.5 ? "Warn" : "Good";
+        p.Children.Add(Text($"Dernière partie, le {s.Start.ToString("d MMMM à HH:mm", Fr)}", 11.5, "TextDim"));
+        p.Children.Add(Text(perf.Stutters == 0 ? "Aucune saccade" : $"{perf.Stutters} saccade{(perf.Stutters > 1 ? "s" : "")}" + (perMin >= 0.1 ? $" · {perMin:0.#} par minute" : ""),
+            15, level, FontWeights.SemiBold).With(new Thickness(0, 2, 0, 8)));
+        if (Findings(perf, 5, 4) is { } f) p.Children.Add(f);
+        else if (perf.Stutters > 0) p.Children.Add(Text("Le détail de chaque saccade est relevé depuis AstraHub 2.17 : il s'affichera après votre prochaine partie.", 11.5, "TextDim"));
+        else p.Children.Add(Text("Rien n'a freiné le jeu pendant cette partie.", 11.5, "TextDim"));
+        return CardFrame(p);
+    }
+
+    private static string Capital(string s) => s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s[1..];
+
+    /// <summary>Gravité d'une cause : rouge quand un autre programme ou Windows a gêné le jeu, orange quand c'est le PC lui-même.</summary>
+    private static string CauseBrush(string cause) => cause switch
+    {
+        "unknown" => "TextDim",
+        "gpu" or "cpu" or "load" or "save" or "shader" or "heat" => "Warn",
+        _ => "Bad",
+    };
+
+    /// <summary>
+    /// Ce que l'Enquêteur a trouvé : épisodes de saccades avec leur cause et ce qui a été relevé, saccades à intervalle
+    /// fixe, conseil, et ce que Windows a noté pendant la partie. Parties d'avant la 2.17 : les causes seules. Null : rien.
+    /// </summary>
+    public static StackPanel? Findings(PerfReport p, int maxIncidents, int maxEvents)
+    {
+        if (p.Stutters <= 0) return null;
+        var st = new StackPanel();
+        if (p.Incidents is { Count: > 0 } incidents)
+        {
+            var (explained, total) = StutterDetective.Explained(p);
+            if (total > 0)
+                st.Children.Add(Text(explained == 0 ? "Aucune cause extérieure au jeu trouvée :" : $"{explained} sur {total} ont une cause précise :", 11, "Text").With(new Thickness(0, 0, 0, 3)));
+            foreach (var i in incidents.OrderByDescending(i => i.Count * Math.Max(1, i.WorstMs)).Take(maxIncidents).OrderBy(i => i.At))
+                st.Children.Add(Row(CauseBrush(i.Cause), Text(StutterDetective.Line(i), 11, i.Cause == "unknown" ? "TextDim" : "Text")));
+        }
+        else if (p.StutterCauses is { Count: > 0 } causes)
+        {
+            st.Children.Add(Text("Ce qui se passait (probable) :", 11, "Text").With(new Thickness(0, 0, 0, 1)));
+            foreach (var (cause, n) in causes.OrderByDescending(kv => kv.Key == "unknown" ? -1 : kv.Value).Take(3))
+                st.Children.Add(Row(CauseBrush(cause), Text($"{Capital(StutterProbe.Describe(cause))} — {n} fois", 11, cause == "unknown" ? "TextDim" : "Text")));
+        }
+        if (p.Periodic is double period)
+            st.Children.Add(Box(Text(StutterDetective.PeriodText(period), 11, "Text"), "WarnWash", "WarnLine").With(new Thickness(0, 7, 0, 0)));
+        var main = p.StutterCauses?.Where(kv => kv.Key != "unknown").OrderByDescending(kv => kv.Value).Select(kv => kv.Key).FirstOrDefault()
+            ?? p.Incidents?.Where(i => i.Cause != "unknown").OrderByDescending(i => i.Count).Select(i => i.Cause).FirstOrDefault();
+        if (main != null && StutterProbe.Advice(main) is { } tip)
+            st.Children.Add(Text(tip, 10.5, "TextDim").With(new Thickness(0, 6, 0, 0)));
+        if (maxEvents > 0 && p.WinEvents is { Count: > 0 } events)
+        {
+            st.Children.Add(Text("Noté par Windows pendant la partie :", 11, "Text").With(new Thickness(0, 8, 0, 1)));
+            foreach (var e in events.Take(maxEvents))
+                st.Children.Add(Row("Accent2", Text(e, 10.5, "TextDim")));
+        }
+        return st.Children.Count > 0 ? st : null;
+    }
+
+    // ───────────── Résumé (panneau Mesures) ─────────────
+    /// <summary>Une ligne pour le panneau Mesures : essai en cours, alerte, objectif.</summary>
+    public static string Summary(Game g, IReadOnlyList<PlaySession> sessions)
+    {
+        var st = Labo.StateOf(g);
+        if (st.Trial is { } t)
+            return $"{g.Name} : essai en cours, {t.Label.ToLowerInvariant()} ({t.TestMinutes:0} / {Labo.MinMinutes:0} min de jeu).";
+        if (st.Alert is { Bad: true } a && (DateTime.Now - a.When).TotalDays < 30)
+            return $"{g.Name} : performances en baisse depuis une mise à jour. Ouvrez la fiche du jeu pour le détail.";
+        var last = Measured(sessions).LastOrDefault();
+        if (st.Target <= 0) return $"{g.Name} : choisissez un objectif d'images par seconde, le Labo cherche les bons réglages.";
+        if (last == null) return $"{g.Name} : objectif {st.Target} images/s, en attente d'une partie mesurée.";
+        return $"{g.Name} : objectif {st.Target} images/s · dernière partie {last.Fps:0}, 1 % low {last.Low1:0}" + (Labo.Met(last, st.Target) ? " · atteint." : ".");
+    }
+}

@@ -29,7 +29,7 @@ public partial class App : Application
     /// <summary>Mesures en jeu : images, processeur, carte graphique.</summary>
     public static GameStats Perf { get; } = new();
     public static bool RecoveredBoost { get; private set; }
-    public const string VersionLabel = "2.16";
+    public const string VersionLabel = "2.17";
     /// <summary>Sous le logo de la barre latérale : suit toujours le numéro de version.</summary>
     public const string SidebarVersion = "CENTRE DE JEU · V" + VersionLabel;
 
@@ -283,6 +283,7 @@ public partial class App : Application
         Play.Start();
         Play.Ended += (key, name) => _ = SaveBackup.AfterPlayAsync(key, name);
         Play.Reported += AstraHub.Views.PerfReportCard.OnReport;
+        AstraHub.Services.Labo.Attach();
         Perf.Start();
         NetworkService.StartGamePriority();
         UpdateMonitoring();   // démarrage dans la zone de notification : mesures en pause tout de suite

@@ -21,7 +21,8 @@ public static class GameConfig
     /// Settings : empreinte des réglages graphiques (null : aucun réglage trouvé). FrameGen : empreinte de la génération
     /// d'images, réglages du jeu et AFMF (null : inconnue). Entries / Files : réglages et fichiers lus.
     /// </summary>
-    public sealed record Print(string? Settings, string? FrameGen, int Entries, int Files);
+    /// <summary>FrameGenOn : génération d'images activée, en clair (« dans le jeu (FSR3) », « AFMF du pilote ») ; « » : coupée ; null : inconnue.</summary>
+    public sealed record Print(string? Settings, string? FrameGen, int Entries, int Files, string? FrameGenOn = null);
 
     /// <summary>Deux empreintes connues et différentes.</summary>
     public static bool Differs(string? a, string? b) => a != null && b != null && a != b;
@@ -80,7 +81,38 @@ public static class GameConfig
         }
         if (afmf is bool on) frameGen.Add("pilote:afmf=" + (on ? 1 : 0));
         string? settings = entries.Count == 0 ? null : Hash(entries.Concat(afmf is bool a ? new[] { "pilote:afmf=" + (a ? 1 : 0) } : Array.Empty<string>()));
-        return new Print(settings, frameGen.Count == 0 ? null : Hash(frameGen), entries.Count, files);
+        return new Print(settings, frameGen.Count == 0 ? null : Hash(frameGen), entries.Count, files, FrameGenText(frameGen));
+    }
+
+    private static readonly Regex FrameGenName = new(@"^(fsr|dlss|xess|afmf|amd|nvidia|intel|lossless|[2-8]x)", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    // Réglages voisins de la génération d'images qui ne disent pas si elle est activée (netteté, images visées, interface…).
+    private static readonly Regex FrameGenDetail = new(@"sharp|target|fps|limit|ui|hud|scale|quality|preset|unsupported|supported|available|backend", RegexOptions.Compiled);
+
+    /// <summary>
+    /// Génération d'images en clair d'après les lignes « fichier:clé=valeur » : « dans le jeu (FSR3) », « AFMF du pilote »,
+    /// les deux, « » si tout est coupé, null si aucune ligne.
+    /// </summary>
+    public static string? FrameGenText(IReadOnlyCollection<string> lines)
+    {
+        if (lines.Count == 0) return null;
+        bool driver = false, game = false;
+        string? name = null;
+        foreach (string line in lines)
+        {
+            int colon = line.IndexOf(':'), eq = colon < 0 ? -1 : line.IndexOf('=', colon + 1);
+            if (eq < 0) continue;
+            string key = line[(colon + 1)..eq], value = line[(eq + 1)..].Trim().Trim('"');
+            string v = value.ToLowerInvariant();
+            if (line.StartsWith("pilote:afmf=")) { driver |= v == "1"; continue; }
+            string leaf = key[(key.LastIndexOfAny(new[] { '/', '.', '@', '\\' }) + 1)..];   // nom du réglage, sans sa section
+            if (FrameGenDetail.IsMatch(leaf.ToLowerInvariant())) continue;
+            if (v is "true" or "1" or "on" or "yes" or "enabled" or "enable") game = true;
+            else if (FrameGenName.IsMatch(v)) { game = true; name ??= value; }
+        }
+        var parts = new List<string>();
+        if (game) parts.Add(name != null ? $"dans le jeu ({name})" : "dans le jeu");
+        if (driver) parts.Add("AFMF du pilote");
+        return string.Join(" + ", parts);
     }
 
     /// <summary>

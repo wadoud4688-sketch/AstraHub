@@ -388,6 +388,7 @@ public partial class MainWindow : Window
             StatsCorners.Children.Add(b);
         }
         RefreshStatsLive();
+        RefreshLaboRow();
         StatsPopup.IsOpen = true;
         if (_statsLive == null)
         {
@@ -395,6 +396,30 @@ public partial class MainWindow : Window
             _statsLive.Tick += (_, _) => { if (StatsPopup.IsOpen) RefreshStatsLive(); else { _statsLive.Stop(); App.Perf.Release(); } };
         }
         if (!_statsLive.IsEnabled) { App.Perf.Want(); _statsLive.Start(); }
+    }
+
+    private Game? _laboGame;
+
+    /// <summary>Le Labo du dernier jeu PC joué, dans le panneau Mesures.</summary>
+    private void RefreshLaboRow()
+    {
+        try
+        {
+            var sessions = App.Play.Sessions;
+            _laboGame = sessions.Where(s => s.Key.StartsWith("pc:")).OrderByDescending(s => s.Start)
+                .Select(s => App.Library.Games.FirstOrDefault(g => "pc:" + g.Id == s.Key)).FirstOrDefault(g => g != null && g.HasProfiles);
+            if (_laboGame == null) { LaboRow.Visibility = Visibility.Collapsed; return; }
+            LaboRowIcon.Content ??= AstraHub.Controls.LabIcon.Create(28);
+            LaboRowText.Text = Views.LaboPanel.Summary(_laboGame, sessions.Where(s => s.Key == "pc:" + _laboGame.Id).ToList());
+            LaboRow.Visibility = Visibility.Visible;
+        }
+        catch (Exception ex) { Log.Error("Labo / panneau Mesures", ex); LaboRow.Visibility = Visibility.Collapsed; }
+    }
+
+    private void LaboRow_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        StatsPopup.IsOpen = false;
+        if (_laboGame != null) Navigate("library", _laboGame);
     }
 
     private void RefreshStatsLive()

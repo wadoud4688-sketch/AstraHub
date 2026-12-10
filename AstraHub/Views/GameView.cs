@@ -53,6 +53,9 @@ public sealed class GameView : UserControl
     private readonly TextBlock _playText = new() { Text = "Jouer", FontSize = 14, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
     private readonly System.Windows.Controls.Primitives.UniformGrid _stats = new() { Rows = 1, Columns = 5, Margin = new Thickness(0, 16, 0, 16) };
     private readonly ContentControl _crash = new() { Margin = new Thickness(0, 0, 0, 16), Visibility = Visibility.Collapsed, Focusable = false };
+    /// <summary>Le Labo et l'Enquêteur de saccades (jeux PC seulement).</summary>
+    private readonly Grid _labo = new() { Margin = new Thickness(0, 0, 0, 16), Visibility = Visibility.Collapsed };
+    private int _laboRound;
     private readonly StackPanel _boostBody = new();
     private readonly StackPanel _savesBody = new();
     private readonly StackPanel _settingsBody = new();
@@ -136,10 +139,12 @@ public sealed class GameView : UserControl
         page.Children.Add(hero);
         page.Children.Add(_stats);
         page.Children.Add(_crash);
+        page.Children.Add(_labo);
         page.Children.Add(lower);
         Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false, Content = page };
 
         this.Bind<Action>(h => App.Play.Changed += h, h => App.Play.Changed -= h, () => Dispatcher.BeginInvoke(Refresh));
+        this.Bind<Action<string>>(h => Labo.Changed += h, h => Labo.Changed -= h, id => { if (id == _game.Id) Dispatcher.BeginInvoke(Refresh); });
         _game.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(Game.IsRunning)) Dispatcher.BeginInvoke(ShowRunning); };
         Refresh();
         LoadArtAsync();
@@ -364,6 +369,29 @@ public sealed class GameView : UserControl
         ShowBoost(sessions);
         ShowSettings();
         ShowSavesAsync();
+        ShowLaboAsync(sessions);
+    }
+
+    /// <summary>Le Labo (objectif, essai, ce qu'il surveille) et l'Enquêteur de saccades. Fichiers du jeu lus hors du fil d'interface.</summary>
+    private async void ShowLaboAsync(List<PlaySession> sessions)
+    {
+        if (!_game.HasProfiles) { _labo.Visibility = Visibility.Collapsed; return; }
+        int round = ++_laboRound;
+        LaboData data;
+        try { data = await Task.Run(() => LaboData.Read(_game, sessions)); }
+        catch (Exception e) { Log.Error("Labo de " + _game.Name, e); return; }
+        if (round != _laboRound) return;
+        _labo.Children.Clear();
+        _labo.ColumnDefinitions.Clear();
+        _labo.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.75, GridUnitType.Star) });
+        _labo.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var card = LaboPanel.Card(data);
+        card.Margin = new Thickness(0, 0, 12, 0);
+        var detective = LaboPanel.DetectiveCard(sessions);
+        Grid.SetColumn(detective, 1);
+        _labo.Children.Add(card);
+        _labo.Children.Add(detective);
+        _labo.Visibility = Visibility.Visible;
     }
 
     internal static string Duration(double minutes) => minutes < 60 ? $"{Math.Max(1, Math.Round(minutes)):0} min" : $"{Math.Floor(minutes / 60):0} h {Math.Round(minutes % 60):00}";

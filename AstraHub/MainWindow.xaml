@@ -391,6 +391,17 @@
                                         <Button x:Name="StatsLicense" Content="Activer la température du processeur" Style="{StaticResource GhostButton}" Margin="0,8,0,0" HorizontalAlignment="Left" Click="StatsLicense_Click"/>
                                     </StackPanel>
                                 </Border>
+                                <!-- Le Labo : dernier jeu PC joué (objectif, essai en cours, alerte) ; un clic ouvre sa fiche -->
+                                <Border x:Name="LaboRow" Background="{DynamicResource CardAlt}" CornerRadius="10" Padding="12,10" Margin="0,10,0,0" Cursor="Hand" Visibility="Collapsed"
+                                        MouseLeftButtonUp="LaboRow_Click" ToolTip="Ouvrir la fiche du jeu : Le Labo et l'Enquêteur de saccades">
+                                    <DockPanel>
+                                        <ContentControl x:Name="LaboRowIcon" DockPanel.Dock="Left" Width="28" Height="28" Margin="0,0,10,0" VerticalAlignment="Top" Focusable="False"/>
+                                        <StackPanel>
+                                            <TextBlock Text="Le Labo" FontWeight="Bold"/>
+                                            <TextBlock x:Name="LaboRowText" Style="{StaticResource Dim}" FontSize="11.5" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
                             </StackPanel>
                         </Border>
                     </Popup>

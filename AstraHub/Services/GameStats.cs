@@ -38,6 +38,33 @@ public class PerfReport
     public string? FrameGen { get; set; }
     /// <summary>Réglages graphiques ou génération d'images changés pendant la partie : elle n'est comparée à aucune autre.</summary>
     public bool SettingsChanged { get; set; }
+    /// <summary>Génération d'images en clair (« dans le jeu (FSR3) », « AFMF du pilote », « Lossless Scaling ») ; « » : coupée ; null : inconnue.</summary>
+    public string? FrameGenOn { get; set; }
+
+    // ───── Enquêteur de saccades (2.17) ─────
+    /// <summary>Épisodes de saccades avec leur cause (les plus marquants, dans l'ordre de la partie).</summary>
+    public List<StutterIncident>? Incidents { get; set; }
+    /// <summary>Saccades qui reviennent à intervalle fixe : période (s), sinon null.</summary>
+    public double? Periodic { get; set; }
+    /// <summary>Ce que Windows a noté pendant la partie (mises à jour, antivirus, disque…), lignes « 21:07 · … ».</summary>
+    public List<string>? WinEvents { get; set; }
+
+    // ───── Conditions de la partie, pour des comparaisons honnêtes (Labo, 2.17) ─────
+    /// <summary>Processeur pris par les autres programmes (% moyen) et leurs accès disque (Mo/s moyens) ; OtherTop : le plus gourmand.</summary>
+    public double? OtherCpu { get; set; }
+    public double? OtherDisk { get; set; }
+    public string? OtherTop { get; set; }
+    /// <summary>Minutes hors du jeu (autre fenêtre au premier plan), non comptées dans les mesures.</summary>
+    public double AwayMinutes { get; set; }
+    /// <summary>Le PC a chauffé ou s'est bridé pendant au moins 10 % de la partie.</summary>
+    public bool Throttled { get; set; }
+    /// <summary>Pilote graphique, version de Windows et version du jeu pendant la partie (null : inconnus).</summary>
+    public string? Driver { get; set; }
+    public string? Os { get; set; }
+    public string? Build { get; set; }
+    /// <summary>Fréquence de l'écran principal (Hz, 0 : inconnue) et PC sur batterie.</summary>
+    public int Hz { get; set; }
+    public bool Battery { get; set; }
 
     public const int SeriesPoints = 120;
 
@@ -60,6 +87,17 @@ public class PerfReport
             Stutters = a.Stutters + b.Stutters, StutterCauses = causes,
             Settings = b.Settings ?? a.Settings, FrameGen = b.FrameGen ?? a.FrameGen,
             SettingsChanged = a.SettingsChanged || b.SettingsChanged || GameConfig.Differs(a.Settings, b.Settings) || GameConfig.Differs(a.FrameGen, b.FrameGen),
+            FrameGenOn = b.FrameGenOn ?? a.FrameGenOn,
+            Incidents = a.Incidents == null && b.Incidents == null ? null : (a.Incidents ?? new()).Concat(b.Incidents ?? new()).OrderByDescending(i => i.Count * Math.Max(1, i.WorstMs)).Take(12).OrderBy(i => i.At).ToList(),
+            Periodic = b.Periodic ?? a.Periodic,
+            WinEvents = a.WinEvents == null && b.WinEvents == null ? null : (a.WinEvents ?? new()).Concat(b.WinEvents ?? new()).Distinct().Take(8).ToList(),
+            OtherCpu = a.OtherCpu != null && b.OtherCpu != null ? W(a.OtherCpu.Value, b.OtherCpu.Value) : b.OtherCpu ?? a.OtherCpu,
+            OtherDisk = a.OtherDisk != null && b.OtherDisk != null ? W(a.OtherDisk.Value, b.OtherDisk.Value) : b.OtherDisk ?? a.OtherDisk,
+            OtherTop = b.OtherTop ?? a.OtherTop,
+            AwayMinutes = a.AwayMinutes + b.AwayMinutes,
+            Throttled = a.Throttled || b.Throttled,
+            Driver = b.Driver ?? a.Driver, Os = b.Os ?? a.Os, Build = b.Build ?? a.Build,
+            Hz = b.Hz > 0 ? b.Hz : a.Hz, Battery = a.Battery || b.Battery,
         };
         if (a.FtAvg != null && b.FtAvg != null && a.FtMax != null && b.FtMax != null)
         {
@@ -117,7 +155,7 @@ public sealed class GameStats : IDisposable
     private int _busy, _tick;
     private long _prevIdle, _prevKernel, _prevUser;
     private double _cpu;
-    private double? _gpu, _gpuTemp;
+    private double? _gpu, _gpuTemp, _gpuHot;
     private int _wanted;   // demandes explicites (affichage en jeu, test)
 
     // Partie en cours : accumulation pour le rapport de fin.
@@ -144,6 +182,13 @@ public sealed class GameStats : IDisposable
         public readonly List<int> SecHitch = new();
         public string? LastCause;
         public DateTime LastStutter;
+        public double LastWorst;
+        // Enquêteur et conditions de la partie.
+        public readonly List<StutterDetective.Mark> Marks = new();
+        public double OtherCpuSum, OtherDiskSum;
+        public int CtxN, AwaySeconds, HotSeconds, ExternalSeconds;
+        public string? External;
+        public readonly Dictionary<string, double> OtherTop = new();
         /// <summary>Réglages du jeu au début de la partie (lus en arrière-plan).</summary>
         public volatile GameConfig.Print? Start;
     }
@@ -184,6 +229,7 @@ public sealed class GameStats : IDisposable
                 if (acc.RecentN < acc.Recent.Length) acc.RecentN++;
             }
         }
+        acc.LastWorst = worst;
         if (got.Count > 0)
         {
             acc.SecAvg.Add((float)(sum / got.Count));
@@ -242,9 +288,10 @@ public sealed class GameStats : IDisposable
                 {
                     var pids = new HashSet<int>(games.SelectMany(g => g.Pids));
                     if (pid > 0) pids.Add(pid);
-                    try { sec = (_probe ??= new StutterProbe()).Sample(pids, _cpu, _gpu); } catch (Exception e) { Log.Error("Sonde des saccades", e); }
+                    try { sec = (_probe ??= new StutterProbe()).Sample(pids, _cpu, _gpu, CpuTemp.Value, _gpuTemp, _gpuHot); } catch (Exception e) { Log.Error("Sonde des saccades", e); }
                 }
                 else if (_probe != null) { _probe.Dispose(); _probe = null; }
+                int fg = ProcessUtil.ForegroundPid();
                 lock (_gate)
                     foreach (var g in games)
                     {
@@ -255,6 +302,8 @@ public sealed class GameStats : IDisposable
                         if (gp != acc.Pid) { acc.Pid = gp; acc.Cursor = 0; }
                         var got = _trace.Take(gp, ref acc.Cursor);
                         if (got.Count == 0) continue;
+                        // Hors du jeu (autre fenêtre au premier plan) : ni mesures ni saccades, le jeu tourne souvent au ralenti.
+                        if (fg != 0 && fg != gp && !g.Pids.Contains(fg) && _probe?.Related(fg, gp) != true) { acc.AwaySeconds++; continue; }
                         int hitches = Feed(acc, got);
                         if (hitches > 0 && sec != null)
                         {
@@ -262,6 +311,16 @@ public sealed class GameStats : IDisposable
                             acc.Causes[cause] = acc.Causes.GetValueOrDefault(cause) + hitches;
                             acc.LastCause = cause;
                             acc.LastStutter = DateTime.Now;
+                            if (acc.Marks.Count < 4000) acc.Marks.Add(new StutterDetective.Mark(DateTime.Now, hitches, acc.LastWorst, cause, StutterDetective.Detail(sec, cause)));
+                        }
+                        if (sec != null)
+                        {
+                            acc.CtxN++;
+                            acc.OtherCpuSum += sec.OtherCpuPercent;
+                            acc.OtherDiskSum += sec.OtherDiskMBps;
+                            if (sec.TopCpuName != null && sec.TopCpuPercent >= 2) acc.OtherTop[sec.TopCpuName] = acc.OtherTop.GetValueOrDefault(sec.TopCpuName) + sec.TopCpuPercent;
+                            if (StutterProbe.Hot(sec)) acc.HotSeconds++;
+                            if (sec.ExternalFrameGen != null) { acc.ExternalSeconds++; acc.External = sec.ExternalFrameGen; }
                         }
                         acc.Seconds++;
                         acc.CpuSum += _cpu;
@@ -314,10 +373,24 @@ public sealed class GameStats : IDisposable
             var end = GameConfig.Read(s.Key);
             report.Settings = end.Settings;
             report.FrameGen = end.FrameGen;
+            report.FrameGenOn = end.FrameGenOn;
+            if (acc.External != null && acc.ExternalSeconds * 4 >= Math.Max(1, acc.Seconds))
+                report.FrameGenOn = string.IsNullOrEmpty(report.FrameGenOn) ? acc.External : report.FrameGenOn + " + " + acc.External;
             report.SettingsChanged = acc.Start is { } start && (GameConfig.Differs(start.Settings, end.Settings) || GameConfig.Differs(start.FrameGen, end.FrameGen));
             if (report.SettingsChanged) Log.Info($"Réglages de {s.Name} changés pendant la partie : elle ne sera comparée à aucune autre.");
         }
         catch (Exception e) { Log.Error("Réglages du jeu en fin de partie", e); }
+        try
+        {
+            report.Driver = PcEnv.GpuDriver();
+            report.Os = PcEnv.OsBuild();
+            report.Hz = PcEnv.RefreshHz();
+            report.Battery = PcEnv.OnBattery();
+            if (s.Key.StartsWith("pc:") && App.Library.Games.ToList().FirstOrDefault(g => "pc:" + g.Id == s.Key) is { } game) report.Build = PcEnv.GameBuild(game);
+            var events = StutterDetective.WindowsEvents(s.Start, DateTime.Now);
+            report.WinEvents = events.Count > 0 ? events : null;
+        }
+        catch (Exception e) { Log.Error("Conditions de la partie", e); }
         return report;
     }
 
@@ -379,6 +452,13 @@ public sealed class GameStats : IDisposable
             CpuTempMax = acc.CpuTempMax, GpuTempMax = acc.GpuTempMax,
             Boost = acc.Boost, Latency = acc.Latency,
             Display = acc.Modes.Count > 0 ? acc.Modes.MaxBy(m => m.Value).Key : "",
+            Incidents = acc.Marks.Count > 0 ? StutterDetective.Group(acc.Marks) : null,
+            Periodic = StutterDetective.Period(acc.Marks),
+            OtherCpu = acc.CtxN > 0 ? Math.Round(acc.OtherCpuSum / acc.CtxN, 1) : null,
+            OtherDisk = acc.CtxN > 0 ? Math.Round(acc.OtherDiskSum / acc.CtxN, 1) : null,
+            OtherTop = acc.OtherTop.Count > 0 ? acc.OtherTop.MaxBy(kv => kv.Value).Key : null,
+            AwayMinutes = Math.Round(acc.AwaySeconds / 60.0, 1),
+            Throttled = acc.HotSeconds >= 30 && acc.HotSeconds * 10 >= acc.Seconds,
         };
     }
 
@@ -414,9 +494,9 @@ public sealed class GameStats : IDisposable
             if (_prevKernel != 0 && dTotal > 0) _cpu = Math.Clamp((dTotal - dIdle) * 100.0 / dTotal, 0, 100);
             _prevIdle = idle; _prevKernel = kernel; _prevUser = user;
         }
-        if (Amd.ReadGpuSensors() is { } amd) { _gpu = amd.Usage; _gpuTemp = amd.Temp; return; }
-        if (Nvml.Read() is { } nv) { _gpu = nv.Usage; _gpuTemp = nv.Temp; return; }
-        _gpu = null; _gpuTemp = null;
+        if (Amd.ReadGpuSensors() is { } amd) { _gpu = amd.Usage; _gpuTemp = amd.Temp; _gpuHot = amd.Hotspot; return; }
+        if (Nvml.Read() is { } nv) { _gpu = nv.Usage; _gpuTemp = nv.Temp; _gpuHot = null; return; }
+        _gpu = null; _gpuTemp = null; _gpuHot = null;
     }
 
     public void Dispose()

@@ -180,6 +180,25 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 2.17 — Le Labo et l'Enquêteur de saccades
+- **Le Labo** (fiche de chaque jeu PC, et dans le panneau Mesures) : choisissez un objectif d'images par seconde.
+  AstraHub propose de changer un seul réglage du jeu à la fois, l'écrit dans le fichier de réglages du jeu (jeu
+  fermé, copie d'origine gardée), puis le juge sur vos parties suivantes. Pire ou sans effet mesurable : l'ancien
+  réglage est remis tout seul. Avec de la marge, il propose au contraire une plus belle image. Réglages connus :
+  Cyberpunk 2077 et les jeux qui ont des profils de lancement.
+- **Des comparaisons honnêtes** : chaque partie relève ce qui fausserait une comparaison sans dépendre des réglages
+  du jeu : génération d'images (dans le jeu, AFMF du pilote, Lossless Scaling), autres programmes qui chargent le
+  processeur ou le disque, mode d'affichage et fréquence de l'écran, Super Boost et Latency, pilote graphique,
+  Windows, version du jeu, bridage par la chauffe, batterie. Une partie où l'un d'eux change n'est pas comparée, et
+  la raison est affichée. Le temps passé hors du jeu n'est plus compté dans les mesures.
+- **Alerte après une mise à jour** : si un jeu tourne nettement moins bien depuis une mise à jour du pilote, de
+  Windows ou du jeu, à réglages et conditions égaux, le Labo le signale.
+- **Enquêteur de saccades** : chaque saccade est reliée à ce que faisait le PC à cette seconde-là (antivirus,
+  mise à jour, programme qui vient de démarrer, compilation de shaders, pilote qui bloque le processeur, disque
+  lent, mémoire pleine, chauffe). Les saccades qui reviennent à intervalle fixe sont repérées, et ce que Windows a
+  noté pendant la partie (mises à jour, analyses de l'antivirus, erreurs de disque) est affiché. Dans la fiche du
+  jeu et dans le rapport de fin de partie.
+
 ### Version 2.16 — Un seul raccourci sur le Bureau
 - **Fini les deux icônes AstraHub sur le Bureau** : chaque mise à jour remettait un raccourci sur le Bureau commun à
   tous les comptes, en plus de celui déjà présent sur le Bureau de l'utilisateur. L'installeur n'en ajoute plus de
