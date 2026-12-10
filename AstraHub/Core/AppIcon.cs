@@ -93,6 +93,9 @@ public static class AppIcon
         string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
         yield return Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
         yield return Environment.GetFolderPath(Environment.SpecialFolder.Programs);
+        // Raccourcis posés par l'installeur pour tous les utilisateurs (modifiables seulement en administrateur).
+        yield return Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory);
+        yield return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms), "AstraHub");
         yield return Path.Combine(appData, @"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar");
         yield return Path.Combine(appData, @"Microsoft\Internet Explorer\Quick Launch\User Pinned\StartMenu");
     }

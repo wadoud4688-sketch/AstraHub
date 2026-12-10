@@ -180,6 +180,13 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 2.16 — Un seul raccourci sur le Bureau
+- **Fini les deux icônes AstraHub sur le Bureau** : chaque mise à jour remettait un raccourci sur le Bureau commun à
+  tous les comptes, en plus de celui déjà présent sur le Bureau de l'utilisateur. L'installeur n'en ajoute plus de
+  second, et une mise à jour automatique ne recrée plus un raccourci supprimé (une installation manuelle le crée
+  toujours si la case est cochée).
+- Les raccourcis posés par l'installeur prennent eux aussi l'icône du thème choisi.
+
 ### Version 2.15 — Nettoyage : plus fiable, plus léger
 - **Super Boost ne prend plus n'importe quoi pour un jeu** : l'Outil Capture, la Recherche Windows ou une appli
   IPTV passaient en « jeu » et mettaient une quarantaine d'applications de fond en retrait. Les programmes de

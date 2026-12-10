@@ -8,14 +8,14 @@
 [Setup]
 AppId={{6F0B7C1E-5B7A-4E0E-9B1B-A57A4B0C2D11}
 AppName=AstraHub
-AppVersion=2.15
+AppVersion=2.16
 AppPublisher=AstraHub
 DefaultDirName={autopf}\AstraHub
 DefaultGroupName=AstraHub
 DisableProgramGroupPage=yes
 OutputDir=Output
 OutputBaseFilename=AstraHub-Setup-{#SetupSetting("AppVersion")}
-VersionInfoVersion=2.1.5
+VersionInfoVersion=2.1.6
 UninstallDisplayName=AstraHub
 SetupIconFile=..\AstraHub\Assets\app.ico
 UninstallDisplayIcon={app}\AstraHub.exe
@@ -39,7 +39,7 @@ Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\AstraHub"; Filename: "{app}\AstraHub.exe"
-Name: "{autodesktop}\AstraHub"; Filename: "{app}\AstraHub.exe"; Tasks: desktopicon
+Name: "{autodesktop}\AstraHub"; Filename: "{app}\AstraHub.exe"; Tasks: desktopicon; Check: WantDesktopIcon
 
 [Registry]
 ; Pont AstraBlocker : AstraHub le déclare lui-même aux navigateurs (registre de l'utilisateur) ; retiré à la désinstallation.
@@ -53,6 +53,27 @@ Filename: "{app}\AstraHub.exe"; Description: "{cm:LaunchProgram,AstraHub}"; Flag
 Filename: "{app}\AstraHub.exe"; Flags: nowait runasoriginaluser; Check: WizardSilent
 
 [Code]
+// Un seul raccourci sur le Bureau. Une ancienne installation (install.ps1) en a mis un sur le Bureau de l'utilisateur :
+// on n'en ajoute pas un second sur le Bureau commun (avant, chaque mise à jour le recréait : deux icônes AstraHub).
+// Et une mise à jour automatique ne recrée pas un raccourci que l'utilisateur a supprimé.
+function DesktopIconWanted(UserLink, CommonLink: String; Silent: Boolean): Boolean;
+var
+  Uninstall: String;
+begin
+  if FileExists(UserLink) then
+    Result := False
+  else if Silent and RegQueryStringValue(HKLM,
+    'Software\Microsoft\Windows\CurrentVersion\Uninstall\{6F0B7C1E-5B7A-4E0E-9B1B-A57A4B0C2D11}_is1', 'UninstallString', Uninstall) then
+    Result := FileExists(CommonLink)
+  else
+    Result := True;
+end;
+
+function WantDesktopIcon(): Boolean;
+begin
+  Result := DesktopIconWanted(ExpandConstant('{userdesktop}\AstraHub.lnk'), ExpandConstant('{commondesktop}\AstraHub.lnk'), WizardSilent());
+end;
+
 // AstraHub tourne en administrateur : son exécutable ne doit être modifiable que par les administrateurs. Sinon, dans
 // un dossier ouvert en écriture à tous (C:\AstraHub hérite des droits de C:\), n'importe quel programme sans droits
 // pourrait le remplacer et obtenir l'administrateur au lancement suivant. Seul le fichier est verrouillé : le dossier
