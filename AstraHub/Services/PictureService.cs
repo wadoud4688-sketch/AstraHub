@@ -81,9 +81,12 @@ public class PictureService : IDisposable
     private readonly object _playGate = new();
     private readonly Dictionary<string, Playing> _playing = new();
     private readonly Dictionary<int, string> _seenPids = new();   // processus déjà examinés → jeu ("" : aucun)
+    // Ouverts dès le premier relevé (Wallpaper Engine…) : heure de fermeture, ou MaxValue tant qu'ils tournent.
+    private readonly Dictionary<string, DateTime> _background = new();
     private Timer? _watch;
     private int _watching;
     private bool _watchedOnce;
+    private static (DateTime At, List<(Game Game, bool? Hdr, bool Chosen)> Games)? _gamesCache;
     private PictureValues? _pending;
     private bool _working;
     private bool? _amdColor, _backlight;
@@ -395,13 +398,13 @@ public class PictureService : IDisposable
         {
             if (Opt.Active != Faithful)
             {
-                if (_watchedOnce) lock (_playGate) { _playing.Clear(); _seenPids.Clear(); _watchedOnce = false; }
+                if (_watchedOnce) lock (_playGate) { _playing.Clear(); _seenPids.Clear(); _background.Clear(); _watchedOnce = false; }
                 return;
             }
             var alive = ProcessUtil.Pids();
             if (alive.Count == 0) return;
-            bool changed = false;
-            Game[]? games = null;
+            bool changed = false, hdrChanged = false;
+            (Game Game, bool Safe)[]? games = null;
             var found = new List<(int Pid, string Id, string Name, Game? Game, string Path)>();
             bool first;
             lock (_playGate)
@@ -415,10 +418,11 @@ public class PictureService : IDisposable
                     _seenPids[pid] = "";
                     string? path = ProcessUtil.GetPath(pid);
                     if (path == null) continue;
-                    try { games ??= App.Library.Snapshot().Where(g => !g.Hidden && GameProfiles.Allowed(g)).ToArray(); }
+                    // Liste des jeux préparée une fois par relevé (dossier d'installation vérifié une seule fois par jeu).
+                    try { games ??= App.Library.Snapshot().Where(g => !g.Hidden && GameProfiles.Allowed(g)).Select(g => (g, ProcessUtil.IsSafeGameDir(g.InstallDir))).ToArray(); }
                     catch (InvalidOperationException) { _seenPids.Remove(pid); continue; }   // bibliothèque en cours d'actualisation
-                    var game = games.FirstOrDefault(g => g.ExePath.Equals(path, StringComparison.OrdinalIgnoreCase)
-                        || ProcessUtil.IsSafeGameDir(g.InstallDir) && ProcessUtil.IsUnder(path, g.InstallDir));
+                    var game = games.FirstOrDefault(x => x.Game.ExePath.Equals(path, StringComparison.OrdinalIgnoreCase)
+                        || x.Safe && ProcessUtil.IsUnder(path, x.Game.InstallDir)).Game;
                     string key = path.ToLowerInvariant();
                     if (game != null) found.Add((pid, game.Id, game.Name, game, key));
                     else if (Opt.HdrApps.ContainsKey(key)) found.Add((pid, "app:" + key, AppName(path), null, key));
@@ -436,9 +440,14 @@ public class PictureService : IDisposable
                 {
                     if (!_playing.TryGetValue(id, out var p))
                     {
-                        _playing[id] = p = new Playing { Id = id, Name = name, Game = game, Path = path, Hdr = wants.GetValueOrDefault(id), Initial = first };
-                        changed = true;
-                        Log.Info($"Auto IA : {name} a démarré ({(p.Hdr ? "HDR" : "SDR")}).");
+                        // Ouvert dès le premier relevé (Wallpaper Engine…) : il le reste s'il redémarre dans les 30 s (changement
+                        // de mode HDR) ; rouvert plus tard, c'est un vrai lancement.
+                        bool initial = first || _background.TryGetValue(id, out var gone) && now - gone < TimeSpan.FromSeconds(30);
+                        if (initial) _background[id] = DateTime.MaxValue;
+                        _playing[id] = p = new Playing { Id = id, Name = name, Game = game, Path = path, Hdr = wants.GetValueOrDefault(id), Initial = initial };
+                        changed |= !p.Initial || p.Hdr;
+                        hdrChanged |= p.Hdr;
+                        if (!p.Initial || p.Hdr) Log.Info($"Auto IA : {name} a démarré ({(p.Hdr ? "HDR" : "SDR")}).");
                     }
                     p.Pids.Add(pid);
                 }
@@ -451,16 +460,16 @@ public class PictureService : IDisposable
                     if (!p.Launched && now - p.Seen > TimeSpan.FromSeconds(4))
                     {
                         _playing.Remove(p.Id);
-                        changed = true;
-                        Log.Info($"Auto IA : {p.Name} est fermé.");
+                        if (p.Initial) _background[p.Id] = now;
+                        changed |= !p.Initial || p.Hdr;
+                        hdrChanged |= p.Hdr;
+                        if (!p.Initial || p.Hdr) Log.Info($"Auto IA : {p.Name} est fermé.");
                     }
                 }
             }
-            if (changed)
-            {
-                Reconcile();
-                ThreadPool.QueueUserWorkItem(_ => Changed?.Invoke());
-            }
+            // Seul un jeu ou une appli HDR change le mode de l'écran ; l'affichage suit ce qui est visible.
+            if (hdrChanged) Reconcile();
+            if (changed) ThreadPool.QueueUserWorkItem(_ => Changed?.Invoke());
         }
         catch (Exception e) { Log.Error("Auto IA / jeux en cours", e); }
         finally { _watching = 0; }
@@ -526,13 +535,20 @@ public class PictureService : IDisposable
     }
 
     /// <summary>Jeux PC de la bibliothèque et HDR voulu (choix retenu ou réglages du jeu). Lecture seule, lent.</summary>
-    public static List<(Game Game, bool? Hdr, bool Chosen)> GamesHdr() =>
-        App.Library.Games.ToList().Where(GameProfiles.Allowed)
+    /// <remarks>Gardé une minute : la page se rafraîchit à chaque jeu qui démarre ou se ferme, sans relire tous les réglages.</remarks>
+    public static List<(Game Game, bool? Hdr, bool Chosen)> GamesHdr()
+    {
+        if (_gamesCache is { } c && DateTime.UtcNow - c.At < TimeSpan.FromMinutes(1)) return c.Games;
+        var games = App.Library.Snapshot().Where(g => !g.Hidden && GameProfiles.Allowed(g))
             .Select(g => (g, WantsHdr(g), Opt.HdrGames.ContainsKey(g.Id))).ToList();
+        _gamesCache = (DateTime.UtcNow, games);
+        return games;
+    }
 
     /// <summary>Oublie les choix HDR retenus : chaque jeu suit de nouveau ses propres réglages, chaque appli reste en SDR.</summary>
     public void ForgetHdrGames()
     {
+        _gamesCache = null;
         Opt.HdrGames.Clear();
         Opt.HdrApps.Clear();
         lock (_playGate)
@@ -891,6 +907,8 @@ public class PictureService : IDisposable
             if (_applied.Count == 0 && (_state == null || Opt.Active == "defaut")) return;
             // HDR basculé (Win+Alt+B, jeu, Paramètres) : le profil passe d'un moyen à l'autre.
             var hdr = HdrState();
+            // Pas encore d'application (démarrage, analyse en cours) : état noté, rien à réappliquer.
+            if (_hdrSeen.Count == 0) _hdrSeen = hdr;
             if (hdr.Count > 0 && (hdr.Count != _hdrSeen.Count || hdr.Any(p => !_hdrSeen.TryGetValue(p.Key, out bool was) || was != p.Value)))
             {
                 var before = _hdrSeen;
@@ -909,6 +927,7 @@ public class PictureService : IDisposable
                     {
                         lock (_playGate) g.Hdr = on;
                         if (g.Game != null) Opt.HdrGames[g.Id] = on; else Opt.HdrApps[g.Path] = on;
+                        _gamesCache = null;
                         if (_state != null) _state.HdrSet = on;   // bascule voulue pour ce jeu : l'état HDR d'origine reste à rendre
                         System.Windows.Application.Current?.Dispatcher.BeginInvoke(App.SaveSettings);
                         Log.Info($"Auto IA : HDR {(on ? "activé" : "coupé")} avec {g.Name}, retenu.");

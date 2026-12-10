@@ -180,6 +180,23 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 2.15 — Nettoyage : plus fiable, plus léger
+- **Super Boost ne prend plus n'importe quoi pour un jeu** : l'Outil Capture, la Recherche Windows ou une appli
+  IPTV passaient en « jeu » et mettaient une quarantaine d'applications de fond en retrait. Les programmes de
+  Windows, les outils de capture, l'IPTV et les lecteurs multimédias sont exclus, et un programme inconnu doit rester
+  en plein écran au moins 3 secondes avant d'être boosté.
+- **Plantage du pilote graphique** (souvent pendant un jeu) : AstraHub pouvait ensuite ne plus réussir à s'afficher
+  et enchaîner des dizaines de notifications « mémoire insuffisante ». Il n'en affiche plus en rafale et se relance
+  tout seul, proprement, une seule fois (Super Boost, Latency et l'image sont repris).
+- **Auto IA plus discret** : l'image n'est plus réappliquée pour rien au démarrage ; les jeux et outils déjà ouverts
+  au lancement d'AstraHub (Wallpaper Engine…) ne remplissent plus le journal ; le mode HDR n'est recalculé que
+  lorsqu'un jeu ou une appli HDR démarre ou se ferme.
+- **Bilan Auto IA plus juste** : en HDR, il disait à tort que le moniteur ne propose pas 6500 K ou gamma 2.2 ; il
+  indique maintenant qu'Auto IA les remet au retour en SDR.
+- **Moins de processeur** : le fond animé de la page Émulateurs zoomait sans fin, même onglet fermé ou fenêtre
+  réduite. Il ne bouge plus que lorsqu'on le voit, à 30 images par seconde.
+- Code inutilisé du mode canapé retiré ; compilation sans aucun avertissement.
+
 ### Version 2.14 — Auto IA : le bon mode d'image pour chaque jeu et chaque appli
 - **Le profil « Fidèle » devient « Auto IA »** (Médias › Dolby Vision) : il suit tout seul ce qui est à l'écran.
   Bureau, vidéos et jeux SDR en SDR exact (Windows délave le SDR en HDR) ; HDR dès qu'un jeu HDR démarre, qu'il

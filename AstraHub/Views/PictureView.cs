@@ -98,8 +98,8 @@ public sealed class PictureView : UserControl
         _compare.Children.Add(_after);
         _compare.Children.Add(divider);
         _compare.Children.Add(handle);
-        _compare.Children.Add(Tag(_afterTag, HorizontalAlignment.Left));
-        _compare.Children.Add(Tag(new TextBlock { Text = "SANS" }, HorizontalAlignment.Right));
+        _compare.Children.Add(CornerTag(_afterTag, HorizontalAlignment.Left));
+        _compare.Children.Add(CornerTag(new TextBlock { Text = "SANS" }, HorizontalAlignment.Right));
         void Place()
         {
             double w = _compare.ActualWidth, h = _compare.ActualHeight, x = w * _split;
@@ -214,7 +214,7 @@ public sealed class PictureView : UserControl
         LoadPreviewAsync();
     }
 
-    private static Border Tag(TextBlock text, HorizontalAlignment side)
+    private static Border CornerTag(TextBlock text, HorizontalAlignment side)
     {
         text.FontSize = 10; text.FontWeight = FontWeights.ExtraBold; text.Foreground = Brushes.White;
         return new Border { Background = new SolidColorBrush(Color.FromArgb(0x8C, 0, 0, 0)), CornerRadius = new CornerRadius(6), Padding = new Thickness(8, 3, 8, 3), Margin = new Thickness(10),

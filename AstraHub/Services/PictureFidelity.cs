@@ -168,22 +168,28 @@ public static class PictureFidelity
         else
         {
             string inHdr = d.Active ? " En HDR, le moniteur suit le signal." : "";
+            // Réglage décalé mais proposé en DDC/CI : en HDR, Auto IA n'y touche pas (le moniteur suit le signal), il le
+            // remet au retour en SDR ; en SDR, s'il est encore décalé, c'est que le moniteur a refusé.
+            var fixable = MonitorFixes(mon).Select(x => x.Code).ToHashSet();
+            string Advice(byte code, string menu) => !fixable.Contains(code) ? menu + " : il ne le propose pas en DDC/CI." + inHdr
+                : d.Active ? "remis par Auto IA au retour en SDR ; en HDR, le moniteur suit le signal."
+                : menu + " : le moniteur a refusé le réglage DDC/CI.";
             if (mon.Current.TryGetValue(VcpPreset, out uint preset))
             {
                 bool good = preset is 1 or 5, user = preset is >= 0x0B and <= 0x0D;
                 string was = f.MonitorBefore.TryGetValue(VcpPreset, out uint before) ? $"remis par Auto IA (avant : {PresetName(before)}). " : "";
-                list.Add(new("Moniteur", $"Blanc : {PresetName(preset)}", good ? (was.Length > 0 ? 1 : 0) : user ? 3 : 2,
+                list.Add(new("Moniteur", $"Blanc : {PresetName(preset)}", good ? (was.Length > 0 ? 1 : 0) : user || d.Active && fixable.Contains(VcpPreset) ? 3 : 2,
                     good ? was + "le blanc de référence D65 des jeux et des vidéos." + inHdr
                     : user ? "réglage personnel du moniteur, conservé (il peut s'agir d'un étalonnage)." + inHdr
-                    : "choisissez 6500 K dans le menu du moniteur : il ne le propose pas en DDC/CI." + inHdr));
+                    : Advice(VcpPreset, "choisissez 6500 K dans le menu du moniteur")));
             }
             if (mon.Current.TryGetValue(VcpGamma, out uint gamma))
             {
                 double g = GammaOf(gamma);
                 bool good = Math.Abs(g - 2.2) < 0.05;
                 string was = f.MonitorBefore.TryGetValue(VcpGamma, out uint before) ? $"remis par Auto IA (avant : {GammaOf(before):0.0}). " : "";
-                list.Add(new("Moniteur", $"Gamma {g:0.0}", good ? (was.Length > 0 ? 1 : 0) : 2,
-                    good ? was + "la courbe des jeux et du bureau en SDR." + inHdr : "choisissez 2.2 dans le menu du moniteur." + inHdr));
+                list.Add(new("Moniteur", $"Gamma {g:0.0}", good ? (was.Length > 0 ? 1 : 0) : d.Active && fixable.Contains(VcpGamma) ? 3 : 2,
+                    good ? was + "la courbe des jeux et du bureau en SDR." + inHdr : Advice(VcpGamma, "choisissez 2.2 dans le menu du moniteur")));
             }
             if (mon.Current.TryGetValue(VcpSharpness, out uint sharp))
             {

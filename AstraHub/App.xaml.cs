@@ -29,7 +29,7 @@ public partial class App : Application
     /// <summary>Mesures en jeu : images, processeur, carte graphique.</summary>
     public static GameStats Perf { get; } = new();
     public static bool RecoveredBoost { get; private set; }
-    public const string VersionLabel = "2.14";
+    public const string VersionLabel = "2.15";
     /// <summary>Sous le logo de la barre latérale : suit toujours le numéro de version.</summary>
     public const string SidebarVersion = "CENTRE DE JEU · V" + VersionLabel;
 
@@ -109,6 +109,58 @@ public partial class App : Application
         w.Focus();
     });
 
+    private static readonly DateTime StartedAt = DateTime.UtcNow;
+    private static readonly Dictionary<string, DateTime> _errorsShown = new();
+    private static readonly HashSet<string> _errorsTraced = new();
+    private static readonly Queue<DateTime> _renderErrors = new();
+    private static bool _relaunched, _restarting;
+
+    /// <summary>
+    /// Erreur sur le fil d'interface : consignée (pile complète la première fois, dans le journal de secours) et signalée
+    /// au plus une fois par minute pour un même message. Après un plantage du pilote graphique, WPF peut ne plus réussir
+    /// à dessiner et lever OutOfMemoryException à chaque image (84 erreurs à la suite le 09-12) : une notification
+    /// redessinerait et échouerait encore. Dans ce cas, aucune notification, et AstraHub se relance une fois.
+    /// </summary>
+    private static void OnUiError(Exception ex)
+    {
+        Log.Error("Exception non gérée", ex);
+        if (_errorsTraced.Add(ex.GetType().FullName + "|" + ex.Message)) Log.Fallback($"Exception non gérée {VersionLabel} : {ex}");
+        if (ex is OutOfMemoryException || ex is System.Runtime.InteropServices.COMException && ex.StackTrace?.Contains("System.Windows.Media") == true)
+        {
+            var now = DateTime.UtcNow;
+            _renderErrors.Enqueue(now);
+            while (now - _renderErrors.Peek() > TimeSpan.FromSeconds(30)) _renderErrors.Dequeue();
+            if (_renderErrors.Count >= 3) RestartAfterRenderFailure();
+            return;
+        }
+        if (_errorsShown.TryGetValue(ex.Message, out var shown) && DateTime.UtcNow - shown < TimeSpan.FromMinutes(1)) return;
+        _errorsShown[ex.Message] = DateTime.UtcNow;
+        Toast("Erreur : " + ex.Message, true);
+    }
+
+    /// <summary>
+    /// Affichage hors service (pilote graphique relancé par Windows) : AstraHub se relance proprement, comme on le ferait
+    /// à la main. Super Boost, Latency et l'image sont rendus à la fermeture puis repris au démarrage. Une seule fois :
+    /// si l'affichage échoue encore dans les 5 minutes qui suivent une relance, on n'insiste pas.
+    /// </summary>
+    private static void RestartAfterRenderFailure()
+    {
+        if (_restarting || _relaunched && DateTime.UtcNow - StartedAt < TimeSpan.FromMinutes(5)) return;
+        _restarting = true;
+        Log.Info("Affichage d'AstraHub en échec (pilote graphique relancé ?) : AstraHub se relance.");
+        try
+        {
+            // Même niveau de droits que l'instance actuelle, sans nouvelle invite UAC.
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!)
+            {
+                UseShellExecute = false,
+                Arguments = "--relance " + (Admin.IsElevated ? "--elevated" : "--no-elevate"),
+            })?.Dispose();
+        }
+        catch (Exception e) { Log.Error("Relance d'AstraHub", e); return; }
+        Quit();
+    }
+
     /// <summary>Quitte complètement AstraHub. Dolby Vision et Dolby Atmos restent actifs (voir OnExit).</summary>
     public static void Quit()
     {
@@ -152,9 +204,8 @@ public partial class App : Application
         };
         DispatcherUnhandledException += (_, args) =>
         {
-            Log.Error("Exception non gérée", args.Exception);
-            Toast("Erreur : " + args.Exception.Message, true);
             args.Handled = true;
+            OnUiError(args.Exception);
         };
 
         if (e.Args.Contains("--gardien-image")) { RunImageKeeper(); return; }
@@ -162,6 +213,14 @@ public partial class App : Application
         if (e.Args.Contains("--quitter")) { if (InstanceSignal.MainRunning()) InstanceSignal.AskToQuit(); Shutdown(); return; }
 
         Settings = Store.Load<AppSettings>(AppPaths.Settings);
+
+        // Relance après un affichage en échec : l'instance précédente finit de se fermer.
+        if (e.Args.Contains("--relance"))
+        {
+            _relaunched = true;
+            var closing = System.Diagnostics.Stopwatch.StartNew();
+            while (InstanceSignal.MainRunning() && closing.Elapsed.TotalSeconds < 20) Thread.Sleep(250);
+        }
 
         // Déjà ouvert (fenêtre ou zone de notification) : on réaffiche la fenêtre existante, sans nouvelle invite UAC.
         if (InstanceSignal.MainRunning())

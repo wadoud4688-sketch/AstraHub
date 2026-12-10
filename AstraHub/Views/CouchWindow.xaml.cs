@@ -25,9 +25,8 @@ public partial class CouchWindow : Window
     {
         public Game? Game;
         public EmuGame? Emu;
-        public Emulator? App;   // l'émulateur lui-même
-        public string Key => Game != null ? "pc:" + Game.Id : Emu != null ? "emu:" + Emu.Key : "app:emu_" + App!.Id;
-        public string Name => Game?.Name ?? Emu?.Title ?? App!.Name;
+        public string Key => Game != null ? "pc:" + Game.Id : "emu:" + Emu!.Key;
+        public string Name => Game?.Name ?? Emu!.Title;
         public DateTime Last;
         public SaveTarget Target => Game != null ? SaveTarget.Of(Game) : SaveTarget.Of(Emu!);
     }
@@ -945,8 +944,8 @@ public partial class CouchWindow : Window
 
     private FrameworkElement MakeCover(Item item, int index)
     {
-        ImageSource? source = item.Emu?.Cover ?? (ImageSource?)((System.Windows.Data.IValueConverter)Application.Current.FindResource("Cover")).Convert(item.Game?.CoverPath ?? item.App?.IconPath ?? "", typeof(ImageSource), null!, null!);
-        bool icon = item.Game?.CoverIsIcon == true || item.App != null || source == null;
+        ImageSource? source = item.Emu?.Cover ?? (ImageSource?)((System.Windows.Data.IValueConverter)Application.Current.FindResource("Cover")).Convert(item.Game?.CoverPath ?? "", typeof(ImageSource), null!, null!);
+        bool icon = item.Game?.CoverIsIcon == true || source == null;
         double aspect = icon || source == null ? 2 / 3.0 : Math.Clamp(source.Width / source.Height, 0.5, 1.2);
         double width = Math.Min(Slot - 24, CoverHeight * aspect), height = icon ? CoverHeight : Math.Min(CoverHeight, width / aspect);
         var grid = new Grid { Width = width, Height = height, RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = new ScaleTransform(1, 1), Opacity = 0.62, Cursor = Cursors.Hand };
@@ -980,28 +979,20 @@ public partial class CouchWindow : Window
     {
         if (Current is not { } item) return;
         int token = ++_shown;
-        Where.Text = (item.Emu?.Console.Name ?? (item.App != null ? item.App.Platform : item.Game!.StoreName)).ToUpper();
+        Where.Text = (item.Emu?.Console.Name ?? item.Game!.StoreName).ToUpper();
         Dot.Fill = item.Emu?.AccentBrush ?? _dot;
         GameTitle.Text = item.Name;
         GameTitle.FontSize = item.Name.Length > 34 ? 58 : 74;
         GameTitle.LineHeight = item.Name.Length > 34 ? 67 : 84;
         var copy = item.Emu?.PlayCopy();
-        PlayButton.Content = item.App != null ? "Ouvrir" : item.Game?.IsRunning == true ? "En cours" : item.Last == default ? "Jouer" : "Reprendre";
-        PlayButton.IsEnabled = item.Game != null || item.App != null || copy != null;
+        PlayButton.Content = item.Game?.IsRunning == true ? "En cours" : item.Last == default ? "Jouer" : "Reprendre";
+        PlayButton.IsEnabled = item.Game != null || copy != null;
         // Une seule ligne sous le titre : temps de jeu, dernière partie, profil ou émulateur. Le reste va dans le menu du jeu (Y).
         var meta = new List<string>();
         _details.Clear();
         double total = App.Play.TotalMinutes(item.Key);
         if (total >= 1) meta.Add(PlayTracker.Duration(total));
-        if (item.App is { } app)
-        {
-            int count = _emu.Count(g => g.Copies.Any(c => c.Emulator.Id == app.Id));
-            meta.Add(count == 1 ? "1 jeu" : $"{count} jeux");
-            var built = EmuLibrary.BuildDate(app.ExePath);
-            if (built != DateTime.MinValue) _details.Add("Version du " + built.ToString("d MMM yyyy"));
-            if (EmuTuning.Supports(app) && App.Settings.Emu.Optimize) _details.Add("Réglages optimisés");
-        }
-        else meta.Add(item.Last == default ? "jamais lancé" : EmuGame.Ago(item.Last));
+        meta.Add(item.Last == default ? "jamais lancé" : EmuGame.Ago(item.Last));
         if (item.Game is { } pc && GameProfiles.Allowed(pc) && pc.Settings.Profile != LaunchProfile.None) meta.Add("profil " + GameProfiles.Name(pc.Settings.Profile));
         if (copy != null) meta.Add("avec " + copy.Emulator.Name);
         if (item.Emu != null && App.Settings.Emu.AutoBest && item.Emu.Copies.Where(c => c.Emulator.Exists).Select(c => c.Emulator.Id).Distinct().Count() > 1) _details.Add(item.Emu.Best().Reason);
@@ -1018,7 +1009,6 @@ public partial class CouchWindow : Window
             if (token != _shown || Current != item) return;
             ShowBackdrop(item, token);
             ShowColors(item, token);
-            if (item.App != null) return;
             var target = item.Target;
             Task.Run(() => SaveBackup.Versions(target).FirstOrDefault()).ContinueWith(t => Dispatcher.BeginInvoke(() =>
             {
@@ -1092,7 +1082,7 @@ public partial class CouchWindow : Window
     private async void ShowColors(Item item, int token)
     {
         (Color, Color)? tint = null;
-        if (App.Settings.Couch.GameColors && item.App == null)
+        if (App.Settings.Couch.GameColors)
         {
             if (!_tints.TryGetValue(item.Key, out tint))
             {
@@ -1212,9 +1202,9 @@ public partial class CouchWindow : Window
     private void StartSaver()
     {
         _slides.Clear();
-        _slides.AddRange(_shelves.SelectMany(s => s.Items).Where(i => i.App == null).GroupBy(i => i.Key).Select(g => g.First())
+        _slides.AddRange(_shelves.SelectMany(s => s.Items).GroupBy(i => i.Key).Select(g => g.First())
             .OrderByDescending(i => i.Last).Take(16));
-        if (Current is { App: null } now && _slides.Remove(now)) _slides.Insert(0, now);
+        if (Current is { } now && _slides.Remove(now)) _slides.Insert(0, now);
         _slide = -1;
 
         Image Layer() => new() { Stretch = Stretch.UniformToFill, Opacity = 0, RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = new ScaleTransform(), IsHitTestVisible = false };
@@ -1327,14 +1317,14 @@ public partial class CouchWindow : Window
 
     private void ShowBox(Item item)
     {
-        bool icon = item.App != null || item.Game is { } g && (g.CoverIsIcon || g.CoverPath.Length == 0 || !File.Exists(g.CoverPath));
+        bool icon = item.Game is { } g && (g.CoverIsIcon || g.CoverPath.Length == 0 || !File.Exists(g.CoverPath));
         IconBox.Visibility = icon ? Visibility.Visible : Visibility.Collapsed;
         Box.Visibility = icon ? Visibility.Collapsed : Visibility.Visible;
         Box.ResetView();
         if (icon)
         {
             BoxHost.Width = 374;
-            string path = item.Game?.CoverPath ?? item.App?.IconPath ?? "";
+            string path = item.Game?.CoverPath ?? "";
             IconImage.Source = path.Length > 0 ? (ImageSource?)((System.Windows.Data.IValueConverter)Application.Current.FindResource("Cover")).Convert(path, typeof(ImageSource), null!, null!) : null;
             return;
         }
@@ -1617,7 +1607,7 @@ public partial class CouchWindow : Window
         else
         {
             // Trois aides seulement ; X (profil, boîte) et Start (menu rapide) marchent toujours, et sont rappelés dans le menu.
-            Add("A", "✕", "Entrée", Current?.App != null ? "Ouvrir" : "Jouer");
+            Add("A", "✕", "Entrée", "Jouer");
             Add("Y", "△", "M", "Options");
             Add("B", "○", "Échap", "Quitter");
         }
@@ -1731,7 +1721,6 @@ public partial class CouchWindow : Window
     private void OpenGameMenu()
     {
         if (Current is not { } item) return;
-        if (item.App is { } app) { OpenEmulatorMenu(item, app); return; }
         var items = new List<(string, string, Action)> { ("\uE768", item.Last == default ? "Jouer" : "Reprendre", () => { CloseMenu(); _ = PlayAsync(null); }) };
         if (item.Emu is { } emu)
         {
@@ -1781,18 +1770,6 @@ public partial class CouchWindow : Window
             OpenMenu(GameProfiles.Name(p), string.Join("\n", lines.Take(16)), () => OpenProfileMenu(item, game),
                 ("\uE73E", "Choisir ce profil", () => { CloseMenu(); SetProfile(item, p); }), ("\uE72B", "Retour", () => OpenProfileMenu(item, game)));
         }))).ToArray());
-
-    private void OpenEmulatorMenu(Item item, Emulator app) => OpenMenu(app.Name, string.Join("\n", _details.Prepend(app.Platform)), null,
-        ("\uE768", "Ouvrir l'émulateur", () => { CloseMenu(); _ = PlayAsync(null); }),
-        ("\uE7FC", "Voir ses jeux", () =>
-        {
-            CloseMenu();
-            var first = _emu.FirstOrDefault(g => g.Copies.Any(c => c.Emulator.Id == app.Id));
-            int shelf = first == null ? -1 : _shelves.FindIndex(s => s.Name == first.Console.Name);
-            if (shelf >= 0) GoTo(shelf, 0, true); else Note("Aucun jeu trouvé pour cet émulateur.");
-        }),
-        ("\uE713", "Menu rapide", OpenQuickMenu),
-        ("\uE8BB", "Fermer ce menu", CloseMenu));
 
     // ───────────── Menu rapide ─────────────
     private void OpenQuickMenu()
@@ -1885,7 +1862,7 @@ public partial class CouchWindow : Window
                         if (!emu.RomFolders.Contains(folder, StringComparer.OrdinalIgnoreCase)) emu.RomFolders.Add(folder);
                 App.SaveSettings();
                 await LoadEmuAsync();
-                int console = _shelves.FindIndex(x => x.Items.Any(i => i.Emu != null || i.App != null));
+                int console = _shelves.FindIndex(x => x.Items.Any(i => i.Emu != null));
                 if (console >= 0) GoTo(console, 0, true);
             }
             Note(found.Count == 0 ? "Aucun nouvel émulateur trouvé." : $"{found.Count} émulateur{(found.Count > 1 ? "s" : "")} : {string.Join(", ", found.Select(f => f.Name))}.");
@@ -1948,7 +1925,6 @@ public partial class CouchWindow : Window
         try
         {
             if (item.Game is { } game) ok = await App.Launcher.LaunchAsync(game);
-            else if (item.App is { } app) ok = await EmulatorsView.LaunchAsync(app, null);
             else
             {
                 var emu = item.Emu!;

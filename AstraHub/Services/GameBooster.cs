@@ -158,9 +158,22 @@ public sealed class GameBooster
         bool library = App.Library.Snapshot().Any(g => g.ExePath.Equals(path, StringComparison.OrdinalIgnoreCase)
             || g.Executables.Any(e => e.Equals(path, StringComparison.OrdinalIgnoreCase)));
         if (library) return (pid, name);
-        if (NotGames.Contains(name)) return null;
-        return IsFullscreen() ? (pid, name) : null;
+        // Plein écran seul (ni lancé par AstraHub, ni jeu de la bibliothèque) : jamais un programme de Windows, et
+        // retenu seulement s'il dure deux relevés de suite (3 s et plus). Sinon une fenêtre plein écran passagère
+        // (capture d'écran, superposition) était boostée et mettait les applications de fond en retrait.
+        if (NotGames.Contains(name) || ProcessUtil.IsUnder(path, Environment.GetFolderPath(Environment.SpecialFolder.Windows)) || !IsFullscreen())
+        {
+            _fullscreenPid = 0;
+            return null;
+        }
+        long now = Environment.TickCount64;
+        if (_fullscreenPid != pid || now - _fullscreenAt > 4500) { _fullscreenPid = pid; _fullscreenAt = now; return null; }
+        return (pid, name);
     }
+
+    // Programme vu en plein écran au relevé précédent (toutes les 3 s), et quand.
+    private static int _fullscreenPid;
+    private static long _fullscreenAt;
 
     /// <summary>Plein écran sans être un jeu : navigateurs, lecteurs vidéo, diaporamas.</summary>
     private static readonly HashSet<string> NotGames = new(StringComparer.OrdinalIgnoreCase)
@@ -168,6 +181,12 @@ public sealed class GameBooster
         "chrome", "msedge", "firefox", "opera", "opera_gx", "brave", "vivaldi", "arc", "librewolf", "zen",
         "vlc", "mpc-hc64", "mpc-be64", "PotPlayerMini64", "mpv", "Video.UI", "Microsoft.Media.Player", "wmplayer", "netflix",
         "POWERPNT", "Photos", "PhotosApp", "AcroRd32", "Acrobat", "Teams", "ms-teams", "Zoom",
+        // Télé, IPTV et centres multimédias
+        "KIPTV", "IPTVSmarters", "IPTV Smarters Pro", "MyIPTV", "Kodi", "Plex", "Plex HTPC", "PlexHTPC", "JellyfinMediaPlayer",
+        "Jellyfin Media Player", "Stremio", "smplayer", "mpc-hc", "PotPlayerMini", "Spotify", "obs64",
+        // Captures d'écran et superpositions plein écran
+        "SnippingTool", "ScreenSketch", "ScreenClippingHost", "ShareX", "Greenshot", "Lightshot", "Snagit32", "SnagitCapture",
+        "flameshot", "PowerToys.MeasureTool", "PowerToys.ScreenRuler", "PowerToys.TextExtractor",
     };
 
     private static bool IsFullscreen()

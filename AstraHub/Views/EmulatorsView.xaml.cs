@@ -36,8 +36,10 @@ public partial class EmulatorsView : UserControl
         {
             if (e.Key == Key.Escape && Inspector.Visibility == Visibility.Visible) { CloseInspector(); e.Handled = true; }
         };
+        HeroBackdrop.IsVisibleChanged += (_, _) => HeroMotion();
         Loaded += async (_, _) =>
         {
+            HeroMotion();
             RefreshEmpty();
             if (_emulators.Count > 0 && EmuList.SelectedIndex < 0) EmuList.SelectedIndex = 0;
             foreach (var e in _emulators.ToList()) { await EmulatorService.EnsureIconAsync(e); e.Refresh(); }
@@ -247,10 +249,36 @@ public partial class EmulatorsView : UserControl
             HeroCaseHost.BeginAnimation(OpacityProperty, fade);
             HeroTitle.BeginAnimation(OpacityProperty, fade);
             var zoom = new DoubleAnimation(1.12, 1.24, TimeSpan.FromSeconds(22)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } };
-            HeroZoom.BeginAnimation(ScaleTransform.ScaleXProperty, zoom);
-            HeroZoom.BeginAnimation(ScaleTransform.ScaleYProperty, zoom);
+            Timeline.SetDesiredFrameRate(zoom, 30);   // zoom de 22 s : 30 images par seconde suffisent
+            _heroZoom = zoom.CreateClock();
+            _heroPaused = false;
+            HeroZoom.ApplyAnimationClock(ScaleTransform.ScaleXProperty, _heroZoom);
+            HeroZoom.ApplyAnimationClock(ScaleTransform.ScaleYProperty, _heroZoom);
+            HeroMotion();
             HeroCover.Shine(0.35);
         }
+    }
+
+    private AnimationClock? _heroZoom;
+    private bool _heroPaused, _heroHooked;
+
+    /// <summary>
+    /// Le fond de la vitrine ne zoome que s'il est vu : onglet affiché et AstraHub au premier plan. Avant, l'animation
+    /// tournait sans fin une fois l'onglet ouvert, même sur un autre onglet ou fenêtre réduite.
+    /// </summary>
+    private void HeroMotion()
+    {
+        if (!_heroHooked && Window.GetWindow(this) is { } w)
+        {
+            _heroHooked = true;
+            w.Activated += (_, _) => HeroMotion();
+            w.Deactivated += (_, _) => HeroMotion();
+        }
+        if (_heroZoom?.Controller is not { } c) return;
+        bool pause = !(HeroBackdrop.IsVisible && Window.GetWindow(this)?.IsActive == true);
+        if (pause == _heroPaused) return;
+        _heroPaused = pause;
+        if (pause) c.Pause(); else c.Resume();
     }
 
     private void Hero_SizeChanged(object sender, SizeChangedEventArgs e) =>
