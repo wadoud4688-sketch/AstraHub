@@ -189,7 +189,7 @@ public static class BlockerBridge
         try
         {
             string? exe = Environment.ProcessPath;
-            if (!AstraBlocker.IsPrepared || exe == null || !Path.GetFileName(exe).Equals("AstraHub.exe", StringComparison.OrdinalIgnoreCase)) return;
+            if (exe == null || !AstraBlocker.IsInstalled || !Path.GetFileName(exe).Equals("AstraHub.exe", StringComparison.OrdinalIgnoreCase)) return;
             var browsers = AstraBlocker.Browsers();
             var ids = new SortedSet<string>(StringComparer.Ordinal) { IdForPath(AstraBlocker.Folder) };
             foreach (var b in browsers) foreach (string id in AstraBlocker.IdsIn(b)) ids.Add(id);

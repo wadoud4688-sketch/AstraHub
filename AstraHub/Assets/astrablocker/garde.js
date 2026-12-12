@@ -223,6 +223,18 @@
 
   // ───────── Décision : ouverture autorisée ? ─────────
   let lastTry = -1e9;
+  // Adresse sans l'ancre (#…).
+  const bare = (u) => { const x = urlOf(u); return x && /^https?:$/.test(x.protocol) ? x.origin + x.pathname + x.search : ''; };
+  // « Tab-under » : la page s'ouvre elle-même dans un nouvel onglet, demandé par un script d'un autre site ou par un
+  // écouteur posé sur toute la page, pour que la régie remplace l'onglet d'origine par sa pub. Un lien cliqué qui mène
+  // à cette même page, ou un bouton du site qui le fait lui-même, reste libre.
+  const selfCopy = (target) => {
+    const t = bare(target);
+    if (!t || t !== bare(location.href)) return false;
+    const link = act.hit && act.hit.closest('a[href]');
+    if (link && bare(link.href) === t) return false;
+    return inGlobal > 0 || !!culprit();
+  };
   // Refus : le script fautif est appris (« fort » quand le geste ne laisse aucun doute : clic dans le vide,
   // sur un calque, ou lien détourné).
   const allowed = (target, anchor) => {
@@ -233,6 +245,7 @@
     if (act.opens >= 1) { learn(false); return false; } // un clic, une fenêtre
     let ok;
     if (anchor && act.hit && (act.hit === anchor || act.hit.contains(anchor))) ok = true; // le lien cliqué lui-même
+    else if (!thirdParty && selfCopy(target)) { learn(true); ok = false; } // la page qui s'ouvre elle-même : tab-under
     else if (dest && dest === mySite && !thirdParty) ok = true;
     else if (act.cover || !act.hit) { learn(true); ok = false; } // clic sur un calque ou dans le vide
     else {
@@ -315,6 +328,7 @@
       const link = act && act.hit && act.hit.closest('a[href]');
       if (link && webSite(link.href) === dest) return;
       e.preventDefault();
+      learn(false);
       tell('popup');
     });
   }

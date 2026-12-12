@@ -180,6 +180,21 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 2.18 — AstraBlocker 1.4 : pop-ups, traceurs et trous de pub
+- **Pop-ups en nouvel onglet** : certaines régies rouvrent la page du site dans un nouvel onglet puis remplacent
+  l'onglet d'origine par leur pub (« tab-under », vu par exemple sur des sites de streaming). AstraBlocker le bloque
+  maintenant dès le premier clic et retient la régie : les clics suivants ne font plus rien. Un lien ou un bouton du
+  site qui ouvre vraiment la page dans un nouvel onglet reste libre.
+- **Traceurs bloqués** : la mesure d'audience, l'enregistrement des sessions et les pixels publicitaires (Google
+  Analytics, Meta, Hotjar, Clarity, LinkedIn, TikTok…) n'envoient plus rien. Leurs scripts dont les sites ont besoin
+  restent chargés, et leurs propres sites (tableaux de bord) restent utilisables, pour ne rien casser.
+- **35 régies de plus** bloquées d'office (régies françaises et européennes courantes).
+- **Trous de pub repliés** : les emplacements de pub restés vides (cadres gris « Publicité ») disparaissent, et
+  réapparaissent aussitôt si le site y met du contenu. Rapide même sur les très grosses pages.
+- **Dossier de l'extension déplacé** : si vous avez déplacé le dossier d'AstraBlocker (sur le Bureau, par exemple) et
+  l'avez chargé de là, AstraHub le retrouve tout seul, le tient à jour avec ses listes anti-pub et reçoit ses chiffres.
+  Après la mise à jour, ouvrez AstraHub une fois puis redémarrez le navigateur.
+
 ### Version 2.17 — Le Labo et l'Enquêteur de saccades
 - **Le Labo** (fiche de chaque jeu PC, et dans le panneau Mesures) : choisissez un objectif d'images par seconde.
   AstraHub propose de changer un seul réglage du jeu à la fois, l'écrit dans le fichier de réglages du jeu (jeu

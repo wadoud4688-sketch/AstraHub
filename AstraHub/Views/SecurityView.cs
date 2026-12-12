@@ -126,7 +126,7 @@ public sealed class SecurityView : UserControl
                 Feature("\uE7ED", "Notifications refusées", "Sauf si vous cliquez pour les demander"),
                 Feature("\uE9D9", "Détecteur qui apprend", "Reconnaît les pubs inconnues et bloque leur régie"),
                 Feature("\uE7A8", "Bloquer un élément", "Un clic sur ce qui reste, bloqué pour de bon"),
-                Feature("\uE71B", "Liens nettoyés", "Les traceurs (utm, fbclid, gclid…) retirés des adresses"),
+                Feature("\uE71B", "Traceurs bloqués", "Mesure d'audience et pixels coupés, liens nettoyés"),
                 Feature("\uE72E", "Cookies refusés", "« Tout refuser » cliqué pour vous sur les bandeaux courants"),
             } },
             Step(1, "Préparer l'extension", _ytStep1, new WrapPanel { Margin = new Thickness(0, 8, 0, 0), Children = { _ytPrepare, _ytFolder } }),
@@ -138,10 +138,11 @@ public sealed class SecurityView : UserControl
         {
             Limit("Ce que ça bloque", "Good", "YouTube : les pubs des vidéos, de l'accueil et de la recherche, les Shorts sponsorisés et les promos (Premium, produits, billets). "
                 + "Partout : les régies et les domaines de vos listes actives, sous-domaines compris, même avec le « DNS sécurisé » ; les emplacements de pub vides sont repliés. "
-                + "Pop-ups : fenêtres ouvertes sans vrai clic ou par un calque invisible, liens détournés, pop-unders, onglets de régies, redirection de l'onglet juste après un pop-up, "
+                + "Pop-ups : fenêtres ouvertes sans vrai clic ou par un calque invisible, liens détournés, pop-unders, onglets de régies, page rouverte en double par une régie (tab-under), redirection de l'onglet juste après un pop-up, "
                 + "fenêtres « désactivez votre bloqueur » et demandes de notifications sans clic. "
                 + "Détecteur : les pubs des régies inconnues sont reconnues à leur forme (formats de bannière, vignettes sponsorisées qui passent par un traceur, fausses notifications flottantes) et à leur comportement (pop-up forcé) ; "
                 + "la régie prise sur le fait est apprise et ne se charge plus sur ce site, puis partout dès qu'elle est vue sur deux sites. Ce qui reste se retire d'un clic avec « Bloquer un élément » dans l'icône AstraBlocker. "
+                + "Traceurs : la mesure d'audience, l'enregistrement des sessions et les pixels publicitaires (Google Analytics, Meta, Hotjar, Clarity…) n'envoient plus rien ; leurs scripts dont les sites ont besoin restent chargés, pour ne rien casser. "
                 + "Liens : les paramètres de pistage des campagnes, des clics de pub et des réseaux sociaux sont retirés de l'adresse avant l'ouverture de la page. "
                 + "Cookies : sur les bandeaux des gestionnaires courants (OneTrust, Didomi, Cookiebot, Sourcepoint, Quantcast, Usercentrics, Axeptio, tarteaucitron…), « Tout refuser » est cliqué pour vous ; jamais « Accepter ». "
                 + "Les chiffres de l'extension arrivent dans ce hub par le navigateur lui-même, sans passer par Internet.", 0),
@@ -520,10 +521,11 @@ public sealed class SecurityView : UserControl
     /// <summary>État de l'extension : dossier prêt, navigateurs installés et chargement (lecture seule des préférences).</summary>
     private async Task RefreshYouTubeAsync()
     {
-        bool prepared = AstraBlocker.IsPrepared;
+        // Dossier d'AstraHub, ou copie que l'utilisateur a déplacée et chargée ailleurs (tenue à jour elle aussi).
+        var (prepared, home) = await Task.Run(() => (AstraBlocker.IsInstalled, AstraBlocker.Home));
         var found = await Task.Run(() => AstraBlocker.Browsers().Select(b => (Browser: b, State: prepared ? AstraBlocker.StateIn(b) : AstraBlocker.State.Absent)).ToList());
 
-        _ytStep1.Text = prepared ? $"Prête (version {AstraBlocker.Version}) dans {AstraBlocker.Folder}" : "AstraHub écrit l'extension dans son dossier de données. Rien n'est téléchargé.";
+        _ytStep1.Text = prepared ? $"Prête (version {AstraBlocker.Version}) dans {home}" : "AstraHub écrit l'extension dans son dossier de données. Rien n'est téléchargé.";
         _ytStep1.SetResourceReference(TextBlock.ForegroundProperty, prepared ? "Good" : "TextDim");
         _ytPrepare.Visibility = prepared ? Visibility.Collapsed : Visibility.Visible;
         _ytFolder.Visibility = prepared ? Visibility.Visible : Visibility.Collapsed;
@@ -619,7 +621,7 @@ public sealed class SecurityView : UserControl
 
     private static void CopyYouTubeFolder()
     {
-        try { Clipboard.SetText(AstraBlocker.Folder); App.Toast("Chemin copié : collez-le dans la fenêtre « Charger l'extension non empaquetée »."); }
+        try { Clipboard.SetText(AstraBlocker.Home); App.Toast("Chemin copié : collez-le dans la fenêtre « Charger l'extension non empaquetée »."); }
         catch (Exception ex) { App.Toast("Copie impossible : " + ex.Message, true); }
     }
 

@@ -16,12 +16,16 @@ namespace AstraHub.Services;
 public static class AstraBlocker
 {
     private static readonly string[] Files = { "manifest.json", "fond.js", "garde.js", "relais.js", "chasseur.js", "picker.js", "cookies.js", "cosmetique.css", "page.js", "page.css",
-        "rules.json", "liens.json", "panneau.html", "panneau.css", "panneau.js", "icon48.png", "icon128.png" };
+        "rules.json", "traceurs.json", "liens.json", "panneau.html", "panneau.css", "panneau.js", "icon48.png", "icon128.png" };
     private const string ListsFile = "listes.json";
 
     // Dossier inchangé depuis « Pubs YouTube » : une extension déjà chargée continue de fonctionner sans rien refaire.
     public static string Folder => Path.Combine(AppPaths.Root, "extension-youtube");
     public static bool IsPrepared => File.Exists(Path.Combine(Folder, "manifest.json"));
+    /// <summary>Dossier à montrer : celui d'AstraHub, ou la copie que l'utilisateur a déplacée et chargée ailleurs.</summary>
+    public static string Home => IsPrepared ? Folder : Copies().FirstOrDefault() ?? Folder;
+    /// <summary>Extension présente : dossier d'AstraHub prêt, ou copie déplacée chargée dans un navigateur.</summary>
+    public static bool IsInstalled => IsPrepared || Copies().Count > 0;
     public static string Version { get; } = ReadVersion(Resource("manifest.json"));
 
     public enum State { Absent, Active, Disabled }
@@ -43,31 +47,50 @@ public static class AstraBlocker
         catch { return "?"; }
     }
 
-    /// <summary>Écrit (ou remet à jour) les fichiers de l'extension. Renvoie vrai si un fichier a changé.</summary>
-    public static bool Sync()
+    /// <summary>
+    /// Écrit (ou remet à jour) les fichiers de l'extension dans le dossier d'AstraHub, et dans chaque copie déplacée
+    /// que les navigateurs chargent. Renvoie vrai si un fichier a changé.
+    /// </summary>
+    public static bool Sync() => SyncAll(prepare: true);
+
+    private static bool SyncAll(bool prepare)
     {
-        Directory.CreateDirectory(Folder);
-        bool changed = false;
-        foreach (string name in Files) changed |= Write(name, Resource(name));
+        var dirs = new List<string>();
+        if (prepare || IsPrepared) dirs.Add(Folder);
+        dirs.AddRange(Copies());
+        if (dirs.Count == 0) return false;
         byte[] lists;
         try { lists = ListsJson(App.AdBlock, App.Settings.Security); }
         catch (Exception ex) { Log.Error("AstraBlocker : listes", ex); lists = Resource(ListsFile); }
-        changed |= Write(ListsFile, lists);
+        bool changed = false;
+        foreach (string dir in dirs)
+        {
+            try
+            {
+                if (dir == Folder) Directory.CreateDirectory(dir);
+                bool here = false;
+                foreach (string name in Files) here |= Write(dir, name, Resource(name));
+                here |= Write(dir, ListsFile, lists);
+                if (here && dir != Folder) Log.Info($"AstraBlocker mis à jour dans le dossier déplacé {dir}.");
+                changed |= here;
+            }
+            catch (Exception ex) when (dir != Folder) { Log.Error($"AstraBlocker : dossier déplacé {dir}", ex); }
+        }
         return changed;
     }
 
-    private static bool Write(string name, byte[] data)
+    private static bool Write(string dir, string name, byte[] data)
     {
-        string path = Path.Combine(Folder, name);
+        string path = Path.Combine(dir, name);
         if (File.Exists(path) && File.ReadAllBytes(path).AsSpan().SequenceEqual(data)) return false;
         File.WriteAllBytes(path, data);
         return true;
     }
 
-    /// <summary>Au démarrage d'AstraHub ou après un changement de listes : met l'extension à jour si elle est préparée.</summary>
+    /// <summary>Au démarrage d'AstraHub ou après un changement de listes : met l'extension à jour là où elle est.</summary>
     public static void UpdateIfPrepared()
     {
-        try { if (IsPrepared && Sync()) Log.Info($"AstraBlocker mis à jour ({Version})."); }
+        try { if (SyncAll(prepare: false)) Log.Info($"AstraBlocker mis à jour ({Version})."); }
         catch (Exception ex) { Log.Error("AstraBlocker", ex); }
     }
 
@@ -148,67 +171,96 @@ public static class AstraBlocker
 
     /// <summary>
     /// L'extension est-elle chargée dans ce navigateur ? Lecture seule des préférences de chaque profil : une extension
-    /// non empaquetée y est inscrite avec le chemin absolu de son dossier.
+    /// non empaquetée y est inscrite avec le chemin absolu de son dossier (celui d'AstraHub, ou une copie déplacée).
     /// </summary>
     public static State StateIn(Browser b)
     {
         var best = State.Absent;
-        if (!Directory.Exists(b.DataDir)) return best;
-        string folder = Normalize(Folder);
-        foreach (string profile in Directory.EnumerateDirectories(b.DataDir))
+        foreach (var x in Loaded(b))
         {
-            string n = Path.GetFileName(profile);
-            if (n != "Default" && !n.StartsWith("Profile ", StringComparison.Ordinal)) continue;
-            foreach (string file in new[] { "Secure Preferences", "Preferences" })
-            {
-                var s = Read(Path.Combine(profile, file), folder);
-                if (s == State.Active) return State.Active;
-                if (s == State.Disabled) best = State.Disabled;
-            }
+            if (!x.Ours) continue;
+            if (!x.Off) return State.Active;
+            best = State.Disabled;
         }
         return best;
     }
 
-    /// <summary>Identifiants que le navigateur a donnés à l'extension chargée depuis le dossier d'AstraHub (tous profils).</summary>
-    public static List<string> IdsIn(Browser b)
+    /// <summary>Identifiants que le navigateur a donnés à AstraBlocker (dossier d'AstraHub ou copie déplacée, tous profils).</summary>
+    public static List<string> IdsIn(Browser b) =>
+        Loaded(b).Where(x => x.Ours && IdRx.IsMatch(x.Id)).Select(x => x.Id).Distinct().ToList();
+
+    // L'utilisateur peut déplacer le dossier de l'extension (sur le Bureau, par exemple) et la recharger de là : le
+    // navigateur retient alors ce nouveau dossier. Une telle copie, reconnue au nom inscrit dans son manifeste, est
+    // tenue à jour comme le dossier d'AstraHub, et le pont l'accepte aussi.
+    /// <summary>Dossiers d'AstraBlocker chargés par les navigateurs ailleurs que dans le dossier d'AstraHub.</summary>
+    public static List<string> Copies()
     {
-        var ids = new List<string>();
-        if (!Directory.Exists(b.DataDir)) return ids;
-        string folder = Normalize(Folder);
-        foreach (string profile in Directory.EnumerateDirectories(b.DataDir))
+        var list = new List<string>();
+        try
         {
-            string n = Path.GetFileName(profile);
-            if (n != "Default" && !n.StartsWith("Profile ", StringComparison.Ordinal)) continue;
-            foreach (string file in new[] { "Secure Preferences", "Preferences" }) Read(Path.Combine(profile, file), folder, ids);
+            string folder = Normalize(Folder);
+            foreach (var b in Browsers())
+                foreach (var x in Loaded(b))
+                    if (x.Ours && Normalize(x.Path) != folder && !list.Any(d => Normalize(d) == Normalize(x.Path))) list.Add(x.Path);
         }
-        return ids.Distinct().ToList();
+        catch (Exception ex) { Log.Info("AstraBlocker : copies introuvables : " + ex.Message); }
+        return list;
     }
+
+    private sealed record Entry(string Id, string Path, bool Off, bool Ours);
 
     private static readonly Regex IdRx = new("^[a-p]{32}$", RegexOptions.Compiled);
 
-    private static State Read(string file, string folder, List<string>? ids = null)
+    /// <summary>Extensions non empaquetées inscrites dans les préférences des profils du navigateur (lecture seule).</summary>
+    private static List<Entry> Loaded(Browser b)
+    {
+        var list = new List<Entry>();
+        if (!Directory.Exists(b.DataDir)) return list;
+        string folder = Normalize(Folder);
+        foreach (string profile in Directory.EnumerateDirectories(b.DataDir))
+        {
+            string n = System.IO.Path.GetFileName(profile);
+            if (n != "Default" && !n.StartsWith("Profile ", StringComparison.Ordinal)) continue;
+            foreach (string file in new[] { "Secure Preferences", "Preferences" }) Read(System.IO.Path.Combine(profile, file), folder, list);
+        }
+        return list;
+    }
+
+    private static void Read(string file, string folder, List<Entry> list)
     {
         try
         {
-            if (!File.Exists(file)) return State.Absent;
+            if (!File.Exists(file)) return;
             using var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             using var doc = JsonDocument.Parse(fs);
             if (!doc.RootElement.TryGetProperty("extensions", out var ext) || !ext.TryGetProperty("settings", out var settings)
-                || settings.ValueKind != JsonValueKind.Object) return State.Absent;
+                || settings.ValueKind != JsonValueKind.Object) return;
             foreach (var e in settings.EnumerateObject())
             {
                 if (e.Value.ValueKind != JsonValueKind.Object || !e.Value.TryGetProperty("path", out var p) || p.ValueKind != JsonValueKind.String) continue;
                 string? path = p.GetString();
-                if (path == null || !Path.IsPathRooted(path) || Normalize(path) != folder) continue;
-                if (ids != null && IdRx.IsMatch(e.Name)) ids.Add(e.Name);
+                if (path == null || !System.IO.Path.IsPathRooted(path)) continue;
+                bool ours = Normalize(path) == folder || IsAstraBlocker(path);
                 bool off = e.Value.TryGetProperty("disable_reasons", out var r)
                            && ((r.ValueKind == JsonValueKind.Array && r.GetArrayLength() > 0) || (r.ValueKind == JsonValueKind.Number && r.GetInt32() != 0));
                 if (e.Value.TryGetProperty("state", out var st) && st.ValueKind == JsonValueKind.Number && st.GetInt32() == 0) off = true;
-                return off ? State.Disabled : State.Active;
+                list.Add(new Entry(e.Name, path, off, ours));
             }
         }
         catch (Exception ex) { Log.Info($"Préférences illisibles ({file}) : {ex.Message}"); }
-        return State.Absent;
+    }
+
+    /// <summary>Dossier d'extension dont le manifeste porte le nom « AstraBlocker ».</summary>
+    private static bool IsAstraBlocker(string dir)
+    {
+        try
+        {
+            string m = System.IO.Path.Combine(dir, "manifest.json");
+            if (!File.Exists(m)) return false;
+            using var doc = JsonDocument.Parse(File.ReadAllBytes(m));
+            return doc.RootElement.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String && n.GetString() == "AstraBlocker";
+        }
+        catch { return false; }
     }
 
     private static string Normalize(string p) => Path.GetFullPath(p).TrimEnd('\\', '/').ToLowerInvariant();
@@ -218,5 +270,5 @@ public static class AstraBlocker
         Process.Start(new ProcessStartInfo(b.Exe, b.Page) { UseShellExecute = false });
 
     public static void OpenFolder() =>
-        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{Folder}\"") { UseShellExecute = true });
+        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{Home}\"") { UseShellExecute = true });
 }

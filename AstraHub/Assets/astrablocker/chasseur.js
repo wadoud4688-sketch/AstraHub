@@ -231,6 +231,118 @@
     }
   };
 
+  // ───────── Emplacements restés vides ─────────
+  // La pub bloquée laisse son emplacement vide : un grand trou blanc, parfois surmonté de « Publicité ». Un bloc qui
+  // porte un nom de pub et ne contient rien d'autre qu'une étiquette est replié ; il réapparaît aussitôt si autre
+  // chose s'y écrit (le site s'en sert finalement). Ce n'est pas compté comme un blocage.
+  const SLOT_WORDS = new Set(['ad', 'ads', 'adv', 'advert', 'adverts', 'advertising', 'advertisement', 'advertisements', 'adslot',
+    'adslots', 'adunit', 'adbox', 'adcontainer', 'adwrapper', 'adzone', 'adplaceholder', 'dfp', 'gpt', 'pub', 'pubs', 'publicite',
+    'publicit', 'publicidad', 'pubblicita', 'werbung', 'anzeige', 'sponsor', 'sponsored', 'banner', 'banniere', 'habillage',
+    'megaban', 'pave', 'outbrain', 'taboola', 'teads']);
+  const SLOT_TAGS = /^(DIV|SECTION|ASIDE|INS|FIGURE)$/;
+  const NAMED = 'div[class],div[id],section[class],section[id],aside[class],aside[id],ins[class],ins[id],figure[class],figure[id]';
+  const HINT = /ad|pub|dfp|gpt|sponsor|banner|banniere|habillage|megaban|pave|outbrain|taboola|teads|werbung|anzeige/i;
+  const words = (s) => String(s || '').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/);
+  const slotNamed = (e) => words(e.id).some((w) => SLOT_WORDS.has(w))
+    || words(typeof e.className === 'string' ? e.className : '').some((w) => SLOT_WORDS.has(w));
+  const LABEL = /publicit[ée]s?|annonces?|advertisements?|advertising|sponsoris[ée]e?s?|sponsored|anzeigen?|werbung|publicidad|pubblicit[àa]|la suite (de l'article )?(apr[èe]s|ci-dessous)( cette| la)?( publicit[ée])?|(article|story|content) continues below( this)?( ad| advertisement)?|scroll (down )?to continue( with content)?|continue reading below|\bads?\b|\bpub\b/gi;
+  const textOf = (el) => {
+    let s = '';
+    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
+      acceptNode: (n) => (n.parentElement && n.parentElement.closest('script,style,noscript,template') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+    });
+    for (let n = w.nextNode(); n && s.length < 400; n = w.nextNode()) s += ' ' + n.data;
+    return s;
+  };
+  const shadowOf = (e) => { try { return e.shadowRoot || (chrome.dom && chrome.dom.openOrClosedShadowRoot ? chrome.dom.openOrClosedShadowRoot(e) : null); } catch (_) { return null; } };
+  // Vide : pas d'image, de vidéo, de cadre, de champ, de composant ni d'image de fond ; du texte, seulement l'étiquette.
+  const emptySlot = (el) => {
+    const all = el.getElementsByTagName('*');
+    if (all.length > 40) return false;
+    if (el.querySelector('img,picture,video,audio,canvas,iframe,frame,object,embed,input,select,textarea')) return false;
+    for (const e of [el, ...all]) {
+      if (e.tagName.includes('-') || shadowOf(e)) return false;
+      if (e.tagName.toLowerCase() === 'svg' && (parseFloat(e.getAttribute('width')) || 100) > 48) return false;
+      if (getComputedStyle(e).backgroundImage !== 'none') return false;
+    }
+    return textOf(el).replace(LABEL, '').replace(/[\s\-–—·|:•×✕]+/g, '').length < 3;
+  };
+  const folded = new Map(); // bloc replié -> style « display » d'origine et contenu au moment du repli
+  const given = new WeakSet(); // blocs rendus au site (il s'en sert) : plus jamais repliés
+  const sigOf = (el) => el.getElementsByTagName('*').length + ':' + el.textContent.length;
+  const fold = (el) => {
+    folded.set(el, [el.style.getPropertyValue('display'), el.style.getPropertyPriority('display'), sigOf(el)]);
+    el.style.setProperty('display', 'none', 'important');
+    el.setAttribute('data-astra-vide', '');
+  };
+  const unfold = (el) => {
+    const v = folded.get(el);
+    folded.delete(el);
+    el.removeAttribute('data-astra-vide');
+    if (v && v[0]) el.style.setProperty('display', v[0], v[1]); else el.style.removeProperty('display');
+    given.add(el);
+  };
+  // Emplacements candidats, trouvés une fois à leur arrivée dans la page puis regardés pendant 30 s au plus,
+  // seulement quand leur contenu change : le coût reste minime même sur une page énorme qui bouge sans arrêt.
+  const slots = new Map(); // bloc -> { sig, t }
+  let fresh = []; // éléments ajoutés depuis le dernier tour
+  let freshAll = true; // toute la page à parcourir (premier tour, ou trop d'ajouts d'un coup)
+  const consider = (e) => {
+    if (slots.has(e) || folded.has(e) || given.has(e)) return;
+    if (!HINT.test(e.id + ' ' + e.className) || !slotNamed(e)) return;
+    slots.set(e, { sig: '', t: performance.now() });
+  };
+  const discover = (root) => {
+    if (root.nodeType !== 1 || !root.isConnected) return;
+    if (SLOT_TAGS.test(root.tagName) && (root.id || typeof root.className === 'string' && root.className)) consider(root);
+    if (root.firstElementChild) for (const e of root.querySelectorAll(NAMED)) consider(e);
+  };
+  const noted = (records) => {
+    if (!top || freshAll) return;
+    for (const m of records) for (const n of m.addedNodes) if (n.nodeType === 1) fresh.push(n);
+    if (fresh.length > 3000) { fresh = []; freshAll = true; }
+  };
+  const emptySlots = (over) => {
+    for (const [el, v] of [...folded]) {
+      if (!el.isConnected) { folded.delete(el); continue; }
+      const sig = sigOf(el);
+      if (sig === v[2]) continue; // rien n'a changé dedans
+      v[2] = sig;
+      if (!emptySlot(el)) unfold(el);
+    }
+    if (freshAll) { freshAll = false; fresh = []; discover(document.documentElement); }
+    while (fresh.length && !over()) discover(fresh.pop());
+    // Lectures d'abord, écritures ensuite : replier un bloc entre deux mesures forcerait la page entière à se
+    // recalculer à chaque fois.
+    const now = performance.now();
+    const toFold = new Set();
+    for (const [el, s] of slots) {
+      if (over()) break;
+      if (!el.isConnected || folded.has(el) || now - s.t > 30000) { slots.delete(el); continue; }
+      const sig = sigOf(el);
+      if (s.sig && sig === s.sig) continue; // déjà vu avec du contenu, rien n'a changé
+      const r = el.getBoundingClientRect();
+      if (r.width < 20 || r.height < 20) continue; // sans taille pour l'instant : revu au prochain tour
+      s.sig = sig;
+      if (el.closest('[data-astra-vide]') || !emptySlot(el)) continue;
+      slots.delete(el);
+      toFold.add(el);
+    }
+    const gone = (c) => folded.has(c) || toFold.has(c) || c.offsetParent === null || /^(SCRIPT|STYLE|LINK|META)$/.test(c.tagName);
+    for (const el of [...toFold]) {
+      // Enveloppe qui ne contenait que ce bloc : repliée aussi.
+      for (let p = el.parentElement, i = 0; i < 2 && p && p !== document.body && /^(DIV|SECTION|ASIDE|FIGURE)$/.test(p.tagName); i++, p = p.parentElement) {
+        // Une enveloppe n'a que quelques enfants : inutile de parcourir une liste de milliers d'articles.
+        if (given.has(p) || toFold.has(p) || p.childElementCount > 8) break;
+        let only = true;
+        for (const c of p.children) if (!gone(c)) { only = false; break; }
+        if (!only || !emptySlot(p)) break;
+        toFold.add(p);
+      }
+    }
+    for (const el of toFold) fold(el);
+  };
+
   // Liens déjà jugés (même site, contenu intégré, lien sans image, image chargée hors format) : plus regardés,
   // jusqu'à ce qu'une nouvelle régie soit apprise. Les très grosses pages restent fluides.
   let settled = new WeakSet();
@@ -333,6 +445,8 @@
         learn(author);
       }
       if (waiting || blankWait) setTimeout(later, 1000);
+      // 6. Emplacements de pub restés vides : repliés.
+      emptySlots(over);
     }
     if (more) setTimeout(later, 100); // temps de passage dépassé : la suite au prochain tour
   };
@@ -348,7 +462,7 @@
   let started = false, watching = false;
   const mo = new MutationObserver((records) => {
     try { quick(records); } catch (_) { /* jamais bloquant */ }
-    if (started) later();
+    if (started) { noted(records); later(); }
   });
   const watch = () => {
     if (watching || !document.documentElement) return;
