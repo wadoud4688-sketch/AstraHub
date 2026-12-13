@@ -3,6 +3,8 @@
 //   a coupé AstraBlocker, et autorise tout sur ces sites (règle réseau prioritaire).
 // - Compte ce qui est bloqué, par onglet (pastille de l'icône) et au total.
 // - Ferme les onglets et fenêtres ouverts par une page qui mènent à une régie publicitaire connue.
+// - Retient les liens de pub du site lui-même (« murs de pubs » : /go/<jeton> renvoyé vers une régie), connus d'avance
+//   ou appris quand un tel onglet aboutit chez une régie, et les donne à l'anti pop-up de la page : ils n'ouvrent plus rien.
 // - Apprend les régies prises sur le fait par la page (pop-up refusé, cadre ou bloc de pub détecté, élément bloqué
 //   à la main) : leurs requêtes sont bloquées sur ce site, puis partout dès qu'elles sont vues sur deux sites
 //   (ou tout de suite pour un pop-up au clic dans le vide).
@@ -31,6 +33,16 @@ const NEVER = new Set(['youtube.com', 'youtube-nocookie.com', 'ytimg.com', 'goog
   'amazonaws.com', 'wp.com', 'wordpress.com', 'shopify.com', 'discord.com', 'steampowered.com', 'wikipedia.org', 'imgur.com']);
 const isGlobal = (v) => !!v.f || v.s.length >= 2;
 const MAX_HOSTS = 3000;
+
+// Liens de pub du site lui-même (« murs de pubs ») : un lien du site suivi d'un jeton (/go/<jeton>), ouvert dans un
+// nouvel onglet et aussitôt renvoyé vers une régie. Connus d'avance pour quelques sites, sinon appris. L'anti pop-up
+// de la page (garde.js) les empêche de s'ouvrir : ces sites comptent alors la pub comme bloquée par le navigateur.
+const REDIR_CONNUS = [{ site: /^senpai-stream\.[a-z]+$/, chemin: '/go/' }];
+const MAX_REDIRS = 200;
+const redirsOf = (site, redirs) => [...new Set([
+  ...REDIR_CONNUS.filter((k) => k.site.test(site)).map((k) => k.chemin),
+  ...((redirs[site] && redirs[site].p) || []),
+])];
 
 // ───────── Scripts de page et coupure par site ─────────
 const scriptsFor = (off) => {
@@ -117,6 +129,28 @@ function learnHosts(hosts, site, fort) {
     if (keys.length > MAX_HOSTS) keys.sort((a, b) => appris[a].t - appris[b].t).slice(0, keys.length - MAX_HOSTS).forEach((k) => delete appris[k]);
     await chrome.storage.local.set({ appris });
     if (changed) applySoon();
+  });
+}
+
+// Lien de pub du site lui-même pris sur le fait : un onglet ouvert par ce site est passé par /mot/<jeton> du site
+// avant d'aboutir chez une régie. Le début du chemin (/mot/) est retenu pour ce site, seulement suivi d'un jeton
+// (20 caractères au moins, lettres et chiffres mêlés) : ses liens ordinaires (/go/boutique) restent libres.
+function learnRedir(site, path, tabId) {
+  const m = /^(\/[\w-]{1,24}\/)([A-Za-z0-9_-]{20,})\/?$/.exec(path || '');
+  if (!m || !/\d/.test(m[2]) || !/[a-z]/i.test(m[2]) || !site || !SITE_RX.test(site)) return;
+  run(async () => {
+    const { redirs = {}, off = [] } = await chrome.storage.local.get(['redirs', 'off']);
+    if (offHere(site, off)) return;
+    const v = redirs[site] || { p: [], t: 0 };
+    const nouveau = !v.p.includes(m[1]);
+    if (nouveau) v.p = [...v.p, m[1]].slice(-4);
+    v.t = Date.now();
+    redirs[site] = v;
+    const keys = Object.keys(redirs);
+    if (keys.length > MAX_REDIRS) keys.sort((a, b) => redirs[a].t - redirs[b].t).slice(0, keys.length - MAX_REDIRS).forEach((k) => delete redirs[k]);
+    await chrome.storage.local.set({ redirs });
+    // La page qui l'a ouvert le sait tout de suite : le clic suivant n'ouvre déjà plus rien.
+    if (nouveau && tabId >= 0) chrome.tabs.sendMessage(tabId, { redirs: redirsOf(site, redirs) }, { frameId: 0 }).catch(() => {});
   });
 }
 
@@ -249,24 +283,31 @@ async function isAd(host) {
   return false;
 }
 
-const born = new Map(); // onglet ouvert par une page -> { t, src }
+const born = new Map(); // onglet ouvert par une page -> { t, src, srcHost, via }
 const hostOf = (u) => { try { return new URL(u).hostname; } catch (_) { return ''; } };
 const isOff = (host, off) => off.some((d) => host === d || host.endsWith('.' + d));
+// Lien direct de régie (« /4/<numéro de zone> ») dans un onglet qu'une page vient d'ouvrir.
+const DIRECT = /^\/4\/\d{6,9}\/?$/;
 
 async function verify(tabId, url) {
   const b = born.get(tabId);
   if (!b) return;
   if (Date.now() - b.t > 10000) { born.delete(tabId); return; }
   const host = hostOf(url);
-  if (!host || !(await isAd(host))) return;
+  if (!host) return;
   if (b.srcHost === undefined) {
     try { b.srcHost = hostOf((await chrome.tabs.get(b.src)).url || ''); } catch (_) { b.srcHost = ''; }
   }
+  let path = '';
+  try { path = new URL(url).pathname; } catch (_) { /* rien */ }
+  if (b.srcHost && siteOf(host) === siteOf(b.srcHost)) { b.via = path; return; } // encore sur le site : son lien de pub ?
+  if (!(await isAd(host)) && !DIRECT.test(path)) return;
   if (isOff(b.srcHost, await offList())) return;
   if (!born.has(tabId)) return;
   born.delete(tabId);
   chrome.tabs.remove(tabId).catch(() => {});
   bump(b.src, 'popup');
+  if (b.via) learnRedir(siteOf(b.srcHost), b.via, b.src);
 }
 
 chrome.webNavigation.onCreatedNavigationTarget.addListener((d) => {
@@ -275,6 +316,16 @@ chrome.webNavigation.onCreatedNavigationTarget.addListener((d) => {
 });
 chrome.webNavigation.onBeforeNavigate.addListener((d) => { if (d.frameId === 0 && born.has(d.tabId)) verify(d.tabId, d.url); });
 chrome.webNavigation.onCommitted.addListener((d) => { if (d.frameId === 0 && born.has(d.tabId)) verify(d.tabId, d.url); });
+// Onglet qu'une page vient d'ouvrir et dont l'adresse est bloquée (lien de pub du site, régie) : refermé au lieu de
+// rester sur une page d'erreur.
+chrome.webNavigation.onErrorOccurred.addListener((d) => {
+  if (d.frameId !== 0 || !born.has(d.tabId) || !/ERR_BLOCKED_BY_CLIENT/.test(d.error || '')) return;
+  const b = born.get(d.tabId);
+  born.delete(d.tabId);
+  if (Date.now() - b.t > 10000) return;
+  chrome.tabs.remove(d.tabId).catch(() => {});
+  bump(b.src, 'popup');
+});
 
 // ───────── Messages : relais de page et panneau ─────────
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
@@ -285,6 +336,12 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
       if (n > 0) bump(sender.tab.id, k, n);
     }
     return;
+  }
+  // Liens de pub du site lui-même connus pour la page (donnés à son anti pop-up).
+  if (m.redirs && sender.tab && !sender.frameId) {
+    const site = siteOf(hostOf(sender.url || ''));
+    chrome.storage.local.get('redirs').then(({ redirs = {} }) => reply(site ? redirsOf(site, redirs) : []), () => reply([]));
+    return true;
   }
   if (m.appris && sender.tab) {
     const site = siteOfTab(sender.tab), host = String(m.appris.host || ''), fort = !!m.appris.fort;
@@ -378,7 +435,7 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
   if (typeof m.oublier === 'string' && SITE_RX.test(m.oublier)) {
     const site = siteOf(m.oublier);
     run(async () => {
-      const { appris = {}, caches = {} } = await chrome.storage.local.get(['appris', 'caches']);
+      const { appris = {}, caches = {}, redirs = {} } = await chrome.storage.local.get(['appris', 'caches', 'redirs']);
       for (const [h, v] of Object.entries(appris)) {
         if (siteOf(h) === site) { delete appris[h]; continue; } // un domaine de ce site pris pour une régie ailleurs
         if (!v.s.includes(site)) continue;
@@ -386,9 +443,47 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
         else v.s = v.s.filter((s) => s !== site);
       }
       delete caches[site];
-      await chrome.storage.local.set({ appris, caches });
+      delete redirs[site];
+      await chrome.storage.local.set({ appris, caches, redirs });
       try { await apply(); } finally { reply({ ok: true }); }
     });
     return true;
   }
 });
+
+// ───────── Mise à jour par AstraHub ─────────
+// Le navigateur ne relit une extension non empaquetée qu'à son redémarrage. Quand AstraHub a réécrit ses fichiers
+// (nouvelle version d'AstraBlocker, ou listes anti-pub changées), elle se recharge d'elle-même, sans attendre.
+const RELUS = ['manifest.json', 'listes.json'];
+let reluA = 0;
+const lireDisque = async (f) => {
+  const r = await fetch(chrome.runtime.getURL(f), { cache: 'no-store' });
+  if (!r.ok) throw new Error(f);
+  return r.text();
+};
+const empreinte = (t) => {
+  let h = 5381;
+  for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0;
+  return t.length + ':' + (h >>> 0).toString(36);
+};
+async function relire() {
+  if (Date.now() - reluA < 60000) return; // une fois par minute au plus
+  reluA = Date.now();
+  try {
+    const textes = await Promise.all(RELUS.map(lireDisque));
+    const version = JSON.parse(textes[0]).version;
+    const sig = textes.map(empreinte).join(';');
+    const { relu } = await chrome.storage.session.get('relu'); // état des fichiers au chargement de l'extension
+    if (!relu) { await chrome.storage.session.set({ relu: sig }); if (version === chrome.runtime.getManifest().version) return; }
+    else if (relu === sig) return;
+    const { recharge = 0 } = await chrome.storage.local.get('recharge');
+    if (Date.now() - recharge < 300000) return; // jamais en boucle
+    await chrome.storage.local.set({ recharge: Date.now() });
+    await loaded; // compteurs gardés
+    clearTimeout(flushTimer);
+    await chrome.storage.local.set({ total });
+    chrome.runtime.reload();
+  } catch (_) { /* fichier en cours d'écriture ou illisible : revu plus tard */ }
+}
+relire();
+chrome.webNavigation.onCommitted.addListener((d) => { if (d.frameId === 0) relire(); });

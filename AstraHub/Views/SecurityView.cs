@@ -138,7 +138,7 @@ public sealed class SecurityView : UserControl
         {
             Limit("Ce que ça bloque", "Good", "YouTube : les pubs des vidéos, de l'accueil et de la recherche, les Shorts sponsorisés et les promos (Premium, produits, billets). "
                 + "Partout : les régies et les domaines de vos listes actives, sous-domaines compris, même avec le « DNS sécurisé » ; les emplacements de pub vides sont repliés. "
-                + "Pop-ups : fenêtres ouvertes sans vrai clic ou par un calque invisible, liens détournés, pop-unders, onglets de régies, page rouverte en double par une régie (tab-under), redirection de l'onglet juste après un pop-up, "
+                + "Pop-ups : fenêtres ouvertes sans vrai clic ou par un calque invisible, liens détournés, pop-unders, onglets de régies, page rouverte en double par une régie (tab-under), onglets des « murs de pubs » (« 5 publicités à passer » : le site compte la pub comme bloquée, rien ne s'ouvre), redirection de l'onglet juste après un pop-up, "
                 + "fenêtres « désactivez votre bloqueur » et demandes de notifications sans clic. "
                 + "Détecteur : les pubs des régies inconnues sont reconnues à leur forme (formats de bannière, vignettes sponsorisées qui passent par un traceur, fausses notifications flottantes) et à leur comportement (pop-up forcé) ; "
                 + "la régie prise sur le fait est apprise et ne se charge plus sur ce site, puis partout dès qu'elle est vue sur deux sites. Ce qui reste se retire d'un clic avec « Bloquer un élément » dans l'icône AstraBlocker. "
@@ -150,7 +150,7 @@ public sealed class SecurityView : UserControl
                 + "Si un site ne marche plus, coupez AstraBlocker sur ce site depuis son icône dans le navigateur, ou effacez ce qu'il y a appris (« Oublier ce qu'AstraBlocker a appris sur ce site »). "
                 + "Une pub d'une régie inconnue peut s'afficher une fois avant d'être apprise. Un lien sponsorisé ouvert dans un nouvel onglet est refermé. "
                 + "Un bandeau de cookies sans bouton de refus sur son premier écran reste affiché : à vous de choisir. "
-                + "Vos listes et les mises à jour sont prises en compte au prochain démarrage du navigateur. Sur YouTube, sauter loin dans les premières secondes d'une vidéo peut charger un court instant. "
+                + "Vos listes et les mises à jour sont prises en compte toutes seules dans la minute, pendant que vous naviguez (à partir d'AstraBlocker 1.4.1 ; avant, redémarrez une fois le navigateur). Sur YouTube, sauter loin dans les premières secondes d'une vidéo peut charger un court instant. "
                 + "Firefox n'est pas pris en charge : il n'accepte que les extensions signées.", 0).Tweak(s => s.Margin = new Thickness(0, 12, 0, 0)),
         } };
         var ytBody = new Grid { ColumnDefinitions = { new ColumnDefinition { Width = new GridLength(1.3, GridUnitType.Star) }, new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 300 } } };
@@ -432,7 +432,7 @@ public sealed class SecurityView : UserControl
     private async Task ListsChangedAsync()
     {
         App.SaveSettings();
-        _ = Task.Run(AstraBlocker.UpdateIfPrepared); // listes reprises par AstraBlocker au prochain démarrage du navigateur
+        _ = Task.Run(AstraBlocker.UpdateIfPrepared); // listes reprises par AstraBlocker dans la minute (il se recharge de lui-même)
         RefreshLists();
         RefreshHero();
         if (App.AdBlock.IsActive)

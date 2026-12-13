@@ -2,7 +2,8 @@
 // Une fenêtre ou un onglet ne s'ouvre que si l'on a vraiment cliqué sur ce qui le demande : rien au clic sur une
 // zone vide, sur un calque invisible posé sur la page, ni à la place du lien cliqué ; une seule fenêtre par clic.
 // Sont aussi stoppés : les pop-unders (fenêtre glissée derrière), la redirection de l'onglet juste après un pop-up,
-// les demandes de notifications sans clic et les rafales de boîtes d'alerte. Rien n'est envoyé nulle part.
+// les liens de pub du site lui-même (« murs de pubs »), les demandes de notifications sans clic et les rafales de
+// boîtes d'alerte. Rien n'est envoyé nulle part.
 (() => {
   'use strict';
   if (window.__astraGarde) return;
@@ -221,8 +222,41 @@
   window.addEventListener('click', trap, true);
   window.addEventListener('auxclick', trap, true);
 
+  // ───────── Liens de pub du site lui-même (« murs de pubs ») ─────────
+  // Avant une vidéo ou un téléchargement, certains sites font passer des pubs par leurs propres liens : un bouton
+  // « Continuer » qui ouvre dans un nouvel onglet /go/<jeton>, aussitôt renvoyé vers une régie. Ces liens (connus pour
+  // ce site, ou appris par le service de fond) n'ouvrent plus rien : le site compte alors la pub comme bloquée par le
+  // navigateur, et rien ne s'ouvre. Seuls les liens du site lui-même suivis d'un jeton sont concernés.
+  let redirs = [];
+  document.addEventListener('astrablocker-redirs', (e) => {
+    try {
+      const v = JSON.parse(String(e.detail));
+      if (Array.isArray(v)) redirs = v.filter((p) => typeof p === 'string' && /^\/[\w-]{1,24}\/$/.test(p)).slice(0, 8);
+    } catch (_) { /* rien */ }
+  });
+  const TOKEN = /^[A-Za-z0-9_-]{20,}/;
+  const adLink = (u) => {
+    if (!redirs.length || !u) return false;
+    const x = urlOf(u);
+    if (!x || !/^https?:$/.test(x.protocol) || siteOf(x.hostname) !== mySite) return false;
+    return redirs.some((p) => x.pathname.startsWith(p) && TOKEN.test(x.pathname.slice(p.length)));
+  };
+  const adClick = (e) => {
+    if (!e.isTrusted || !redirs.length) return;
+    const a = (e.composedPath ? e.composedPath() : [e.target]).find((n) => n instanceof HTMLAnchorElement);
+    if (!a || !adLink(a.href)) return;
+    e.preventDefault(); // le site garde son clic (il saura que rien ne s'est ouvert), l'onglet ne s'ouvre pas
+    if (act) act.ad = true;
+    tell('popup');
+  };
+  window.addEventListener('click', adClick, true);
+  window.addEventListener('auxclick', adClick, true);
+  const adGesture = () => !!act && !!act.ad && now() - act.t < 5000;
+
   // ───────── Décision : ouverture autorisée ? ─────────
   let lastTry = -1e9;
+  let quiet = false; // refus déjà compté (clic sur un lien de pub du site)
+  const refused = () => { if (!quiet) tell('popup'); quiet = false; };
   // Adresse sans l'ancre (#…).
   const bare = (u) => { const x = urlOf(u); return x && /^https?:$/.test(x.protocol) ? x.origin + x.pathname + x.search : ''; };
   // « Tab-under » : la page s'ouvre elle-même dans un nouvel onglet, demandé par un script d'un autre site ou par un
@@ -239,6 +273,8 @@
   // sur un calque, ou lien détourné).
   const allowed = (target, anchor) => {
     lastTry = now();
+    if (adGesture()) { quiet = true; return false; } // clic sur un lien de pub du site : rien ne s'ouvre
+    if (adLink(target)) return false;
     const dest = webSite(target || 'about:blank');
     const fresh = act && (navigator.userActivation ? navigator.userActivation.isActive : now() - act.t < 5000);
     if (!fresh) { learn(false); return false; } // aucun clic récent
@@ -272,7 +308,7 @@
     tell('popup');
   };
   const guardedOpen = native(function open(url) {
-    if (!allowed(url)) { tell('popup'); return null; }
+    if (!allowed(url)) { refused(); return null; }
     const w = realOpen.apply(window, arguments);
     if (w && webSite(url) !== mySite) {
       under = { w, t: now() };
@@ -303,24 +339,27 @@
   const newWindow = (a) => { const t = (a.target || '').toLowerCase(); return t && t !== '_self' && t !== '_top' && t !== '_parent'; };
   const anchorOk = (a) => {
     if (!(a instanceof HTMLAnchorElement) || !a.href || a.hasAttribute('download')) return true;
+    if (adLink(a.href)) { if (adGesture()) quiet = true; return false; }
     if (!newWindow(a) && webSite(a.href) === mySite) return true;
     if (!newWindow(a) && !thirdParty) return true; // même onglet : géré par la garde de navigation
     return allowed(a.href, a);
   };
   const realClick = HTMLElement.prototype.click;
   HTMLElement.prototype.click = native(function click() {
-    if (this instanceof HTMLAnchorElement && !anchorOk(this)) { tell('popup'); return; }
+    if (this instanceof HTMLAnchorElement && !anchorOk(this)) { refused(); return; }
     return realClick.apply(this, arguments);
   }, 'click');
   const realDispatch = EventTarget.prototype.dispatchEvent;
   EventTarget.prototype.dispatchEvent = native(function dispatchEvent(ev) {
-    if (this instanceof HTMLAnchorElement && ev && ev.type === 'click' && !anchorOk(this)) { tell('popup'); return false; }
+    if (this instanceof HTMLAnchorElement && ev && ev.type === 'click' && !anchorOk(this)) { refused(); return false; }
     return realDispatch.apply(this, arguments);
   }, 'dispatchEvent');
 
   // ───────── Redirection de l'onglet juste après un pop-up ─────────
   if (window.top === window && window.navigation) {
     navigation.addEventListener('navigate', (e) => {
+      // Lien de pub du site ouvert dans l'onglet même : la page reste où elle est.
+      if (e.cancelable && e.navigationType !== 'traverse' && adLink(e.destination.url)) { e.preventDefault(); if (!adGesture()) tell('popup'); return; }
       if (e.userInitiated || !e.cancelable || e.navigationType === 'traverse' || e.navigationType === 'reload') return;
       if (now() - lastTry > 2500) return;
       const dest = webSite(e.destination.url);

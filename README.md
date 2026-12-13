@@ -180,6 +180,18 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 2.19 — AstraBlocker 1.4.2 : murs de pubs et mises à jour automatiques
+- **Murs de pubs** : sur certains sites de streaming, la vidéo ne se lance qu'après « 5 publicités à passer », chacune
+  ouverte dans un nouvel onglet par le bouton « Continuer ». AstraBlocker empêche maintenant ces onglets de s'ouvrir :
+  le site compte alors la pub comme bloquée par le navigateur (« elle est comptée quand même ») et la vidéo se lance,
+  sans aucun onglet de pub. Un site inconnu qui fait pareil est reconnu dès son premier onglet de pub, refermé aussitôt.
+- **3 régies de plus** bloquées d'office (celles de ces murs de pubs).
+- **Mises à jour automatiques** : quand AstraHub met AstraBlocker à jour (nouvelle version ou listes anti-pub
+  changées), l'extension se recharge d'elle-même dans la minute, pendant que vous naviguez, sans redémarrer le
+  navigateur ni perdre ses compteurs. Le « Mode développeur » du navigateur doit rester activé.
+- **Après cette mise à jour**, une seule fois : dans `chrome://extensions` (ou `edge://extensions`), cliquez sur
+  « Recharger » sous AstraBlocker. Les mises à jour suivantes se feront toutes seules.
+
 ### Version 2.18 — AstraBlocker 1.4 : pop-ups, traceurs et trous de pub
 - **Pop-ups en nouvel onglet** : certaines régies rouvrent la page du site dans un nouvel onglet puis remplacent
   l'onglet d'origine par leur pub (« tab-under », vu par exemple sur des sites de streaming). AstraBlocker le bloque

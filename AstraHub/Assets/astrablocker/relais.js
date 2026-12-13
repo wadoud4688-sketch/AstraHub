@@ -1,6 +1,7 @@
 // AstraBlocker — relais (monde isolé de l'extension, chaque cadre).
 // - Transmet au service de fond ce que les scripts de la page ont bloqué (compteurs).
 // - Replie les cadres et images de pub bloqués par les règles réseau.
+// - Donne à l'anti pop-up de la page les liens de pub du site lui-même connus pour ce site (« murs de pubs »).
 // - Page principale : retire les fenêtres « désactivez votre bloqueur » et les fenêtres d'inscription à une lettre
 //   d'information qui s'ouvrent d'elles-mêmes, puis rend le défilement de la page. Rien n'est envoyé nulle part.
 (() => {
@@ -70,6 +71,17 @@
     };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ready, { once: true }); else ready();
     window.__astraPartenaire = partner; // pour le détecteur de pubs (même monde isolé)
+    // Liens de pub du site lui-même (« murs de pubs ») connus pour ce site : donnés à l'anti pop-up de la page.
+    try {
+      chrome.runtime.sendMessage({ redirs: 1 }).then((list) => {
+        if (!Array.isArray(list) || !list.length) return;
+        giveRedirs(list);
+        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => giveRedirs(list), { once: true });
+      }, () => {});
+    } catch (_) { /* extension rechargée */ }
+  }
+  function giveRedirs(list) {
+    try { document.dispatchEvent(new CustomEvent('astrablocker-redirs', { detail: JSON.stringify(list.slice(0, 8)) })); } catch (_) { /* rien */ }
   }
   const learned = new Set();
   const add = (k) => {
@@ -91,6 +103,7 @@
   // ───────── Cadres et images de pub bloqués ─────────
   chrome.runtime.onMessage.addListener((m, _s, reply) => {
     if (m && typeof m.partenaire === 'string') { if (top) reply(partner(m.partenaire)); return; }
+    if (m && Array.isArray(m.redirs)) { if (top) giveRedirs(m.redirs); return; } // lien de pub du site tout juste appris
     if (!m || typeof m.masquer !== 'string') return;
     const hide = () => {
       for (const el of document.querySelectorAll('iframe,frame,img,embed,object')) {

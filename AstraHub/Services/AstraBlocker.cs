@@ -11,7 +11,7 @@ namespace AstraHub.Services;
 /// AstraBlocker : l'extension de navigateur maison (Chrome, Edge, Brave), embarquée dans AstraHub et écrite dans le
 /// dossier de données. Pubs YouTube (retirées du lecteur), pubs de tous les sites (listes de l'anti-pub, y compris les
 /// sous-domaines), anti pop-up et demandes de notifications. Le navigateur la charge depuis ce dossier : une nouvelle
-/// version d'AstraHub, ou un changement de listes, la met à jour au prochain démarrage du navigateur.
+/// version d'AstraHub, ou un changement de listes, la met à jour : l'extension se recharge d'elle-même dans la minute (fond.js).
 /// </summary>
 public static class AstraBlocker
 {
@@ -69,8 +69,11 @@ public static class AstraBlocker
             {
                 if (dir == Folder) Directory.CreateDirectory(dir);
                 bool here = false;
-                foreach (string name in Files) here |= Write(dir, name, Resource(name));
+                // Le manifeste en dernier : l'extension se recharge d'elle-même quand il change (voir fond.js),
+                // jamais sur des fichiers à moitié copiés.
+                foreach (string name in Files) if (name != "manifest.json") here |= Write(dir, name, Resource(name));
                 here |= Write(dir, ListsFile, lists);
+                here |= Write(dir, "manifest.json", Resource("manifest.json"));
                 if (here && dir != Folder) Log.Info($"AstraBlocker mis à jour dans le dossier déplacé {dir}.");
                 changed |= here;
             }
