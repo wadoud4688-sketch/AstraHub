@@ -83,6 +83,8 @@ public class LatencyService
         // Arrêt brutal pendant une partie limitée : Radeon Chill et Anti-Lag retrouvent leurs valeurs d'avant la limite.
         SmartCap.Recover();
         if (File.Exists(AppPaths.LatencyState)) _state = Store.Load<LatencyState>(AppPaths.LatencyState);
+        // Profils AMD de jeux libérés par Latency intelligent : ils ne restent libérés que si le mode et l'option sont actifs.
+        if (_state == null || !Opt.SmartCap) AmdGameProfile.Restore();
         // Partie « en jeu » : elle ne vit qu'avec AstraHub, on la relance avec lui.
         if (_state != null && InGame) App.GameBoost.Start("latency");
     }
@@ -136,6 +138,7 @@ public class LatencyService
             ["FreeSyncOff"] = AmdText(AmdSetting.FreeSync, OnOff),
             ["VsrOff"] = AmdText(AmdSetting.Vsr, OnOff),
             ["AntiLagOn"] = AmdText(AmdSetting.AntiLag, OnOff),
+            ["AfmfOff"] = AmdText(AmdSetting.FluidMotion, OnOff),
             ["VSyncOff"] = AmdText(AmdSetting.VSyncMode, VSyncText),
             ["EnhancedSyncOff"] = AmdText(AmdSetting.EnhancedSync, OnOff),
             ["ChillOff"] = AmdText(AmdSetting.Chill, OnOff),
@@ -179,6 +182,7 @@ public class LatencyService
             if (o.FreeSyncOff) Step(report, "FreeSync / VRR (pilote AMD)", () => SetAmd(st, AmdSetting.FreeSync, 0, OnOff));
             if (o.VsrOff) Step(report, "Virtual Super Resolution", () => SetAmd(st, AmdSetting.Vsr, 0, OnOff));
             if (o.AntiLagOn) Step(report, "Radeon Anti-Lag", () => SetAmd(st, AmdSetting.AntiLag, 1, OnOff));
+            if (o.AfmfOff) Step(report, "AMD Fluid Motion Frames", () => SetAmd(st, AmdSetting.FluidMotion, 0, OnOff));
             if (o.VSyncOff) Step(report, "Synchronisation verticale", () => SetAmd(st, AmdSetting.VSyncMode, 0, VSyncText));
             if (o.EnhancedSyncOff) Step(report, "Enhanced Sync", () => SetAmd(st, AmdSetting.EnhancedSync, 0, OnOff));
             if (o.ChillOff) Step(report, "Radeon Chill", () => SetAmd(st, AmdSetting.Chill, 0, OnOff));
@@ -280,7 +284,7 @@ public class LatencyService
                 App.GameBoost.Start("latency");
                 return "✓ dès qu'un jeu est au premier plan : " + string.Join(", ", new[]
                 {
-                    o.SmartCap ? "limite d'images intelligente quand la carte graphique sature" : null,
+                    o.SmartCap ? "Latency intelligent (Chill réglé en continu quand la carte graphique sature)" : null,
                     o.GameFocus ? "jeu jamais bridé, applications de fond en retrait" : null,
                     o.TimerResolution ? "minuteur 0,5 ms" : null,
                     o.HardcoreNoIdle ? "⚠ processeur jamais en veille (mode hardcore)" : null,
@@ -341,6 +345,7 @@ public class LatencyService
             if (st == null) return report;
             bool allOk = true;
             App.GameBoost.Stop("latency");   // jeu, applications de fond et minuteur rendus (sauf ce que le Super Boost garde)
+            AmdGameProfile.Restore();        // profils AMD des jeux libérés par Latency intelligent : remis à l'identique
 
             // Ancien format (une seule sauvegarde, versions 1.35-1.36) repris dans la liste.
             if (Guid.TryParse(st.UsbScheme, out Guid legacy) && !st.UsbPlans.Any(u => u.Scheme == legacy.ToString()))

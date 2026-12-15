@@ -87,6 +87,16 @@ public sealed class GameBooster
     private bool WantCap => LatencyOn && App.Settings.Latency.SmartCap;
     private bool _timerSet;
 
+    /// <summary>Latency intelligent activé ou coupé en pleine partie : le réglage de Chill suit tout de suite.</summary>
+    public void SetCap(bool on)
+    {
+        lock (_gate)
+        {
+            if (on && WantCap && _gamePid != 0) Cap.Start(_gamePid, _gameName);
+            else if (!on) Cap.Stop();
+        }
+    }
+
     public void Start(string owner = "boost")
     {
         lock (_gate)

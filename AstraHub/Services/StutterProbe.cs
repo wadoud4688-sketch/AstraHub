@@ -321,6 +321,9 @@ public sealed class StutterProbe : IDisposable
         return "unknown";
     }
 
+    /// <summary>Saccade normale, due au jeu lui-même : compilation de shaders, chargement ou sauvegarde. Non comptée.</summary>
+    public static bool Normal(string cause) => cause is "shader" or "load" or "save";
+
     /// <summary>Texte d'une cause : « l'antivirus Microsoft Defender utilisait le disque ».</summary>
     public static string Describe(string cause)
     {

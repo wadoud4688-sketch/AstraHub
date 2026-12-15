@@ -13,7 +13,9 @@ public enum AmdSetting
     /// <summary>Radeon Chill : FPS minimum et maximum (égaux, ils font une limite d'images).</summary>
     ChillMin, ChillMax,
     /// <summary>Radeon Boost : lecture seule (exclusif avec Chill).</summary>
-    RadeonBoost
+    RadeonBoost,
+    /// <summary>AMD Fluid Motion Frames (génération d'images du pilote) : réglage global, cible « global ».</summary>
+    FluidMotion
 }
 
 /// <summary>Limite de puissance d'une carte dédiée (en % d'écart à la valeur d'usine) et plage autorisée par AMD.</summary>
@@ -141,6 +143,7 @@ public static unsafe class Amd
         {
             Init();
             if (_system == IntPtr.Zero) return;
+            if (setting == AmdSetting.FluidMotion) { ForGlobalFluidMotion(visit); return; }
             bool display = IsDisplaySetting(setting);
             IntPtr services = IntPtr.Zero, list = IntPtr.Zero, displayServices = IntPtr.Zero;
             try
@@ -205,6 +208,26 @@ public static unsafe class Amd
                 if (display) Release(displayServices); else Release(services);
             }
         }
+    }
+
+    /// <summary>AFMF : réglage global du pilote, par IADLX3DSettingsServices1 (IsSupported 3, IsEnabled 4, SetEnabled 5).</summary>
+    private static void ForGlobalFluidMotion(Visitor visit)
+    {
+        IntPtr s3 = IntPtr.Zero, s31 = IntPtr.Zero, fmf = IntPtr.Zero;
+        try
+        {
+            if (GetObj(_system, SysGet3DServices, out s3) != 0 || s3 == IntPtr.Zero) return;
+            fixed (char* iid = "IADLX3DSettingsServices1")
+            {
+                IntPtr p = IntPtr.Zero;
+                if (((delegate* unmanaged[Stdcall]<IntPtr, char*, IntPtr*, int>)Slot(s3, 2))(s3, iid, &p) != 0 || p == IntPtr.Zero) return;
+                s31 = p;
+            }
+            if (GetObj(s31, S31GetFluidMotion, out fmf) != 0 || fmf == IntPtr.Zero) return;
+            visit("global", "AMD Fluid Motion Frames", fmf);
+        }
+        catch (Exception e) { Log.Error("ADLX / AFMF", e); }
+        finally { Release(fmf); Release(s31); Release(s3); }
     }
 
     // Mesures (IPerformanceMonitoring.h) : services de suivi, puis relevé d'une carte.

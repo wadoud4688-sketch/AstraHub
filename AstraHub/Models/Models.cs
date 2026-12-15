@@ -266,10 +266,15 @@ public class LatencyOptions
     public bool HardcoreNoIdle { get; set; }
     /// <summary>FreeSync coupé : déconseillé (aucun gain mesuré, déchirures, image parfois recomposée par Windows).</summary>
     public bool FreeSyncOff { get; set; }
-    /// <summary>Limite d'images intelligente (Radeon Chill) quand la carte graphique sature pendant la partie.</summary>
+    /// <summary>
+    /// Latency intelligent : Radeon Chill réglé en continu sur la latence totale la plus basse quand la carte graphique
+    /// sature ; un profil AMD Software de jeu qui impose Chill est libéré tant que c'est activé.
+    /// </summary>
     public bool SmartCap { get; set; } = true;
     public bool VsrOff { get; set; } = true;
     public bool AntiLagOn { get; set; } = true;
+    /// <summary>AMD Fluid Motion Frames (génération d'images du pilote) coupé : elle retient une image, donc ajoute de la latence.</summary>
+    public bool AfmfOff { get; set; } = true;
     public bool VSyncOff { get; set; } = true;
     public bool EnhancedSyncOff { get; set; } = true;
     public bool ChillOff { get; set; } = true;

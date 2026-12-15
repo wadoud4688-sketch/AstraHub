@@ -22,7 +22,10 @@ public sealed class LatencyView : UserControl
 
     private readonly ModeHero _hero = new(true, "Latency");
     private readonly Button _toggle;
-    private readonly TextBlock _toggleText, _testText;
+    private readonly TextBlock _toggleText, _testText, _smartText;
+    private readonly Button _smart;
+    private string _smartStatus = "";
+    private bool _testing;
     private readonly UniformGrid _stats = new() { Rows = 1, Columns = 4, Margin = new Thickness(0, 14, -12, 14) };
     private readonly Dictionary<string, Option> _byKey = new();
     private readonly List<Option> _windows = new(), _amd = new();
@@ -43,7 +46,10 @@ public sealed class LatencyView : UserControl
         test.ToolTip = "Pendant une partie : 40 s sans le mode Latency, puis 40 s avec, au même endroit. Le mode est ensuite remis comme avant.";
         var report = PerfParts.Button("\uE9F9", "Dernier rapport", "GhostButton", ShowReport, out _);
         report.ToolTip = "Détail de ce qui a été modifié à la dernière activation.";
+        _smart = PerfParts.Button("\uE945", "Latency intelligent", "GhostButton", ToggleSmart, out _smartText);
+        ToolTipService.SetShowDuration(_smart, 30000);
         _hero.Buttons.Children.Add(_toggle);
+        _hero.Buttons.Children.Add(_smart);
         _hero.Buttons.Children.Add(test);
         _hero.Buttons.Children.Add(report);
 
@@ -68,19 +74,19 @@ public sealed class LatencyView : UserControl
             () => Opt.MouseAccelOff, v => Opt.MouseAccelOff = v);
 
         // ── Pilote AMD ──
-        Add(_amd, "SmartCap", "\uE9D9", "Limite d'images intelligente", "en jeu", "Quand la carte graphique est saturée (95 % et plus), les images attendent en file : c'est le délai qui s'ajoute entre votre action et l'image. Pendant la partie, AstraHub mesure le jeu chaque seconde et pose, par Radeon Chill, une limite juste sous ce que la carte tient (94 % des FPS) : la file disparaît. La limite suit la scène et reste sous la fréquence de l'écran.\n\nGain : quelques millisecondes de moins, au prix de quelques images. Aucune limite quand le jeu est limité par le processeur (rien à gagner), ni avec la génération d'images ou Radeon Boost. Chill remplace Anti-Lag pendant la partie ; les deux reviennent comme avant à la fin.",
-            () => Opt.SmartCap, v => Opt.SmartCap = v);
         Add(_amd, "FreeSyncOff", "\uE7F4", "FreeSync / VRR désactivé", null, "Fréquence fixe. Déconseillé : FreeSync n'ajoute pas de latence par lui-même, le couper n'a rien apporté en mesure, donne des déchirures, et une fenêtre posée sur le jeu (vidéo en incrustation) peut alors forcer Windows à recomposer l'image. L'écran clignote une seconde au changement. Coupé par défaut.\n\nLe réglage FreeSync du menu de l'écran ne peut pas être changé par un logiciel ; une fois FreeSync coupé dans le pilote, il n'a plus d'effet.",
             () => Opt.FreeSyncOff, v => Opt.FreeSyncOff = v);
         Add(_amd, "VsrOff", "\uE740", "Virtual Super Resolution désactivé", null, "Supprime le rendu en définition supérieure remis à l'échelle par la carte.",
             () => Opt.VsrOff, v => Opt.VsrOff = v);
-        Add(_amd, "AntiLagOn", "\uEC4A", "Radeon Anti-Lag activé", null, "Le pilote retient le processeur pour que l'image parte au plus près de votre dernière action. Quand la limite d'images intelligente se pose (carte graphique saturée), elle prend le relais pendant la partie : Chill et Anti-Lag ne peuvent pas être actifs ensemble. Anti-Lag revient à la fin.",
+        Add(_amd, "AntiLagOn", "\uEC4A", "Radeon Anti-Lag activé", null, "Le pilote retient le processeur pour que l'image parte au plus près de votre dernière action. Quand Latency intelligent pose Chill (carte graphique saturée), elle prend le relais pendant la partie : Chill et Anti-Lag ne peuvent pas être actifs ensemble. Anti-Lag revient à la fin.",
             () => Opt.AntiLagOn, v => Opt.AntiLagOn = v);
+        Add(_amd, "AfmfOff", "\uE9D9", "AMD Fluid Motion Frames désactivé", null, "La génération d'images du pilote garde une image en réserve pour en inventer une entre deux : la latence monte d'environ une image rendue. Elle est coupée tant que le mode est actif, et remise comme avant à la désactivation. La génération d'images réglée dans le jeu (FSR, XeSS) n'est pas touchée. Un profil de jeu dans AMD Software qui active AFMF garde la main sur ce jeu.",
+            () => Opt.AfmfOff, v => Opt.AfmfOff = v);
         Add(_amd, "VSyncOff", "\uE711", "Synchronisation verticale désactivée", null, "Aucune attente du rafraîchissement de l'écran, même si le jeu la demande.",
             () => Opt.VSyncOff, v => Opt.VSyncOff = v);
         Add(_amd, "EnhancedSyncOff", "\uE711", "Enhanced Sync désactivé", null, "Évite la file d'images supplémentaire de ce mode.",
             () => Opt.EnhancedSyncOff, v => Opt.EnhancedSyncOff = v);
-        Add(_amd, "ChillOff", "\uE916", "Radeon Chill désactivé", null, "Chill « variable » baisse le nombre d'images quand vous bougez peu, ce qui allonge le délai : il est coupé. La limite d'images intelligente utilise Chill autrement, en limite fixe (minimum = maximum), seulement pendant les parties où la carte graphique sature.",
+        Add(_amd, "ChillOff", "\uE916", "Radeon Chill désactivé", null, "Chill « variable » baisse le nombre d'images quand vous bougez peu, ce qui allonge le délai : il est coupé. Latency intelligent utilise Chill autrement, en limite fixe (minimum = maximum), seulement pendant les parties où la carte graphique sature.",
             () => Opt.ChillOff, v => Opt.ChillOff = v);
 
         var winCard = Card(Header("Windows et écran", _winCount, Glyph("\uE770", 13).Tweak(g => g.SetResourceReference(TextBlock.ForegroundProperty, "TextDim"))),
@@ -160,6 +166,7 @@ public sealed class LatencyView : UserControl
         _amdCount.Text = $"{a} / {_amd.Count}";
         if (_busy) return;
         _toggleText.Text = on ? "Désactiver" : "Activer";
+        ShowSmart();
         _hero.Title.Text = on ? $"Actif depuis le {App.Latency.ActiveSince:dd/MM à HH:mm}" : "Désactivé";
         if (on)
             _hero.SetMeta(($"{w}", true), (w > 1 ? " réglages Windows · " : " réglage Windows · ", false), ($"{a}", true), (a > 1 ? " réglages du pilote AMD · " : " réglage du pilote AMD · ", false),
@@ -214,9 +221,11 @@ public sealed class LatencyView : UserControl
                 return (App.Latency.Current(), Amd.Available, Amd.Status, l);
             });
             _live = live;
+            _smartStatus = values.TryGetValue("SmartCap", out string? smart) ? smart : "";
+            ShowSmart();
             foreach (var (key, o) in _byKey)
             {
-                string noun = key switch { "FreeSyncOff" => "FreeSync ", "VsrOff" => "VSR ", "AntiLagOn" => "Anti-Lag ", "EnhancedSyncOff" => "Enhanced Sync ", "ChillOff" => "Chill ", _ => "" };
+                string noun = key switch { "FreeSyncOff" => "FreeSync ", "VsrOff" => "VSR ", "AntiLagOn" => "Anti-Lag ", "AfmfOff" => "AFMF ", "EnhancedSyncOff" => "Enhanced Sync ", "ChillOff" => "Chill ", _ => "" };
                 string v = values.TryGetValue(key, out string? found) ? found : "inconnu";
                 o.SetCurrent(v.Contains(" : ") ? v : noun + v);
             }
@@ -232,8 +241,47 @@ public sealed class LatencyView : UserControl
     {
         if (_effect.Running) { _effect.Cancel(); return; }
         _testText.Text = "Arrêter le test";
+        _testing = true;
         try { await _effect.RunTest(s => _hero.Status.Text = s); }
-        finally { _testText.Text = "Test précis (≈ 2 min)"; RefreshState(); }
+        finally { _testing = false; _testText.Text = "Test précis (≈ 2 min)"; RefreshState(); ShowSmart(); }
+    }
+
+    /// <summary>
+    /// Latency intelligent : pendant la partie, Radeon Chill est réglé en continu sur la latence totale la plus basse
+    /// (<see cref="SmartCap"/>). Activé alors que le mode Latency est coupé : le mode s'active avec.
+    /// </summary>
+    private async void ToggleSmart()
+    {
+        if (_busy) return;
+        // Mode Latency coupé : le bouton l'active avec Latency intelligent.
+        bool on = !App.Latency.IsActive || !Opt.SmartCap;
+        Opt.SmartCap = on;
+        App.SaveSettings();
+        ShowSmart();
+        if (!App.Latency.IsActive) { Toggle(); return; }
+        await Task.Run(() =>
+        {
+            if (on && App.Latency.IsActive) App.GameBoost.Start("latency");
+            App.GameBoost.SetCap(on);
+            if (!on) AmdGameProfile.Restore();
+        });
+        App.Toast(on ? "Latency intelligent activé : Chill réglé en continu pendant vos parties." : "Latency intelligent désactivé : Chill, Anti-Lag et profils AMD des jeux remis comme avant.");
+        RefreshCurrent();
+    }
+
+    private void ShowSmart()
+    {
+        bool on = Opt.SmartCap, active = App.Latency.IsActive;
+        _smartText.Text = on && active ? "Latency intelligent · activé" : "Latency intelligent";
+        _smart.Style = PerfParts.Res<Style>(on && active ? "PrimaryButton" : "GhostButton");
+        _smart.ToolTip = "Pendant la partie, AstraHub règle Radeon Chill en continu pour la latence la plus basse dans chaque scène. "
+            + "Quand la carte graphique sature (95 % et plus), les images attendent en file : Chill posé juste au bon niveau vide cette file. "
+            + "AstraHub essaie quelques valeurs autour du nombre d'images et garde celle qui donne la latence totale la plus basse, en comptant l'attente d'image : "
+            + "un réglage qui coûte des images est donc écarté de lui-même. Il recommence quand la scène change, et laisse Anti-Lag quand la carte n'est pas saturée. "
+            + "Si un jeu a son propre profil dans AMD Software qui règle Chill, Anti-Lag ou Boost, AstraHub lui donne une copie de ce profil sans ces trois réglages "
+            + "(tous les autres restent), prise tout de suite par le pilote ; le profil d'origine revient à l'identique quand Latency intelligent ou le mode Latency est coupé. "
+            + "Avec la génération d'images, Chill compte les images rendues, AstraHub en tient compte.";
+        if (!_testing) _hero.Status.Text = on && active && _smartStatus.Length > 0 ? _smartStatus : "";
     }
 
     private static void ShowReport()

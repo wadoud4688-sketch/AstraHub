@@ -40,8 +40,12 @@ public sealed unsafe class FrameTrace : IDisposable
     private const int WTokenSurface = 201, WTokenState = 301;
 
     // ───────────── Résultats publics ─────────────
-    /// <summary>Statistiques d'un processus sur une fenêtre de temps.</summary>
-    public sealed record Stats(int Frames, double Fps, double FrameMs, double Low1Fps, double LatencyMs, int Displayed, string Mode);
+    /// <summary>
+    /// Statistiques d'un processus sur une fenêtre de temps. <paramref name="Jitter"/> : écart moyen entre deux temps d'image
+    /// successifs, rapporté au temps d'image moyen (0 : cadence parfaitement régulière ; une image sur deux en retard le fait
+    /// bondir, ce que le 1 % low voit mal).
+    /// </summary>
+    public sealed record Stats(int Frames, double Fps, double FrameMs, double Low1Fps, double LatencyMs, int Displayed, string Mode, double Jitter = 0);
 
     /// <summary>Événements reçus depuis le départ (diagnostic).</summary>
     public long Events => _events;
@@ -197,8 +201,18 @@ public sealed unsafe class FrameTrace : IDisposable
             }
             double avg = ft.Average();
             return new Stats(ft.Count, 1000.0 / avg, avg, Low1(ft), latN > 0 ? latSum / latN : double.NaN, latN,
-                modes.Count > 0 ? modes.MaxBy(m => m.Value).Key : "");
+                modes.Count > 0 ? modes.MaxBy(m => m.Value).Key : "", Jitter(ft));
         }
+    }
+
+    /// <summary>Régularité de la cadence : moyenne des écarts entre temps d'image successifs, rapportée au temps d'image moyen.</summary>
+    public static double Jitter(List<double> frameMs)
+    {
+        if (frameMs.Count < 3) return 0;
+        double sum = 0;
+        for (int i = 1; i < frameMs.Count; i++) sum += Math.Abs(frameMs[i] - frameMs[i - 1]);
+        double avg = frameMs.Average();
+        return avg > 0 ? sum / (frameMs.Count - 1) / avg : 0;
     }
 
     /// <summary>

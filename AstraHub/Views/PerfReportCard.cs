@@ -109,6 +109,8 @@ public static class PerfReportCard
             Text = p.Stutters == 0 ? "aucune" : p.Stutters + (perMin >= 0.1 ? $" · {perMin:0.#} par minute" : ""),
             FontSize = 11.5, FontWeight = FontWeights.SemiBold, Foreground = Res(level),
         };
+        if (p.Normal > 0)
+            count.ToolTip = $"{p.Normal} saccade{(p.Normal > 1 ? "s" : "")} normale{(p.Normal > 1 ? "s" : "")} non comptée{(p.Normal > 1 ? "s" : "")} : compilation de shaders, chargements, sauvegardes, menus, carte, cinématiques.";
         DockPanel.SetDock(count, Dock.Right);
         head.Children.Add(count);
         head.Children.Add(new TextBlock { Text = "SACCADES", FontSize = 9.5, FontWeight = FontWeights.Bold, Foreground = Res("TextDim"), VerticalAlignment = VerticalAlignment.Center });

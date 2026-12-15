@@ -184,6 +184,30 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 2.21 — Latency intelligent
+- **Latency intelligent** (nouveau bouton du bandeau Latency). Pendant la partie, AstraHub règle Radeon Chill en
+  continu pour la latence la plus basse dans chaque scène. Quand la carte graphique sature (95 % et plus), les images
+  attendent en file ; AstraHub essaie quelques limites autour des FPS du moment et garde celle qui donne la latence
+  totale la plus basse (latence mesurée plus l'attente d'image). Un réglage qui fait perdre plus de 3 % de FPS est
+  écarté, quel que soit le gain : le but est le moins de ms possible sans perdre d'images. Les images au-delà de ce
+  que l'écran affiche ne comptent pas. La recherche reprend quand la scène change ; Anti-Lag reste quand rien ne gagne.
+  Avec la génération d'images (FSR 3 / 4), Chill compte les images rendues : AstraHub en tient compte. Mesuré sur
+  Diablo IV avec FSR FG : 12,4 → 9,4 ms à 169 FPS sans perte d'images ; dans les scènes lourdes à 120 FPS, Chill
+  faisait chuter les FPS de 15 % : il est écarté et Anti-Lag gardé.
+- **Profils AMD Software des jeux** : un profil de jeu qui règle Chill, Anti-Lag ou Boost passe avant les réglages
+  généraux, et Chill n'y faisait rien. Latency intelligent donne au jeu une copie de son profil sans ces trois
+  réglages (tous les autres restent), prise tout de suite par le pilote, même en pleine partie. Le fichier des
+  profils est copié avant, chaque étape est vérifiée et tout est remis au moindre écart. Le profil d'origine revient
+  à l'octet près quand Latency intelligent ou le mode Latency est coupé.
+- **Latency : AMD Fluid Motion Frames désactivé** (nouvelle option, activée par défaut) : la génération d'images du
+  pilote retient une image et ajoute de la latence. Remise comme avant à la désactivation. La génération d'images
+  réglée dans le jeu n'est pas touchée.
+- **Saccades : seules les vraies comptent**. Les saccades dues au jeu lui-même (compilation de shaders, chargement,
+  sauvegarde) et les changements de rythme (menu, carte, cinématique, écran de chargement) ne sont plus comptés ; leur
+  nombre reste visible dans l'infobulle du rapport de partie.
+- Non proposé : Anti-Lag 2 et NVIDIA Reflex, qui ne s'activent que dans le jeu ; le mode faible latence du pilote
+  NVIDIA, qui n'a pas pu être testé sur une carte NVIDIA.
+
 ### Version 2.20 — Super Boost et Latency refaits d'après des mesures en jeu
 Mesuré sur Diablo IV (test précis, 15/12) : avec la carte graphique à 100 %, les deux modes ne gagnaient ni ne
 perdaient rien (243 → 243 FPS, 4,5 → 4,4 ms). Ils sont refaits pour agir là où un gain réel existe.

@@ -25,6 +25,11 @@ public class PerfReport
     public string Display { get; set; } = "";
     /// <summary>Saccades : images bien plus longues que leurs voisines (plus de 2,5 fois la médiane et 10 ms de plus).</summary>
     public int Stutters { get; set; }
+    /// <summary>
+    /// Saccades normales, non comptées dans <see cref="Stutters"/> : compilation de shaders, chargement ou sauvegarde du jeu,
+    /// et changements de cadence (menu, carte, cinématique, écran de chargement : les images suivantes gardent un autre rythme).
+    /// </summary>
+    public int Normal { get; set; }
     /// <summary>Saccades par cause probable (voir <see cref="StutterProbe.Cause"/>).</summary>
     public Dictionary<string, int>? StutterCauses { get; set; }
     /// <summary>Courbe du temps d'image (ms) : moyenne et pire image par tranche, au plus 120 tranches ; null avant la 2.11 ou pour les anciennes parties.</summary>
@@ -84,7 +89,7 @@ public class PerfReport
             CpuAvg = W(a.CpuAvg, b.CpuAvg), GpuAvg = a.GpuAvg != null && b.GpuAvg != null ? W(a.GpuAvg.Value, b.GpuAvg.Value) : b.GpuAvg ?? a.GpuAvg,
             CpuTempMax = Max(a.CpuTempMax, b.CpuTempMax), GpuTempMax = Max(a.GpuTempMax, b.GpuTempMax),
             Boost = b.Boost, Latency = b.Latency, Display = b.Display.Length > 0 ? b.Display : a.Display,
-            Stutters = a.Stutters + b.Stutters, StutterCauses = causes,
+            Stutters = a.Stutters + b.Stutters, Normal = a.Normal + b.Normal, StutterCauses = causes,
             Settings = b.Settings ?? a.Settings, FrameGen = b.FrameGen ?? a.FrameGen,
             SettingsChanged = a.SettingsChanged || b.SettingsChanged || GameConfig.Differs(a.Settings, b.Settings) || GameConfig.Differs(a.FrameGen, b.FrameGen),
             FrameGenOn = b.FrameGenOn ?? a.FrameGenOn,
@@ -176,7 +181,9 @@ public sealed class GameStats : IDisposable
         public readonly double[] Sorted = new double[240];
         public int RecentN, RecentPos;
         public bool InStutter;
-        public int Stutters;
+        public int Stutters, Normal;
+        /// <summary>Saccade en fin de seconde : médiane d'avant et durée lente déjà vue, la suite décide (0 : aucune).</summary>
+        public double Pending, PendingSlow;
         public readonly Dictionary<string, int> Causes = new();
         public readonly List<float> SecAvg = new(), SecMax = new();
         public readonly List<int> SecHitch = new();
@@ -199,10 +206,21 @@ public sealed class GameStats : IDisposable
     /// <summary>
     /// Ajoute les images d'une seconde : temps moyen, histogramme, latence, et saccades — image de plus de 2,5 fois la
     /// médiane des 240 précédentes et d'au moins 10 ms de plus (au-delà d'une seconde : pause, chargement ou jeu réduit,
-    /// non compté). Une série d'images lentes d'affilée compte pour une saccade. Renvoie le nombre de saccades.
+    /// non compté). Une série d'images lentes d'affilée compte pour une saccade. Changement de cadence (menu, carte,
+    /// cinématique, écran de chargement : les images qui suivent gardent un rythme 1,5 fois plus lent ou plus rapide) :
+    /// saccade normale, non comptée. Renvoie le nombre de saccades.
     /// </summary>
     private static int Feed(Acc acc, List<(double Ft, double Lat)> got)
     {
+        int hitches = 0;
+        if (acc.Pending > 0)
+        {
+            switch (Shift(got, 0, acc.Pending, ref acc.PendingSlow))
+            {
+                case true: acc.Normal++; acc.Pending = 0; break;
+                case false: hitches++; acc.Pending = 0; break;
+            }
+        }
         double median = 0;
         if (acc.RecentN >= 60)
         {
@@ -210,17 +228,26 @@ public sealed class GameStats : IDisposable
             Array.Sort(acc.Sorted, 0, acc.RecentN);
             median = acc.Sorted[acc.RecentN / 2];
         }
-        int hitches = 0;
         double sum = 0, worst = 0;
-        foreach (var (ft, lat) in got)
+        for (int i = 0; i < got.Count; i++)
         {
+            var (ft, lat) = got[i];
             acc.Frames++; acc.FtSum += ft;
             acc.Hist[Bin(ft)]++;
             if (!double.IsNaN(lat)) { acc.LatSum += lat; acc.LatN++; }
             sum += ft;
             worst = Math.Max(worst, Math.Min(ft, 1000));
             bool stutter = median > 0 && ft <= 1000 && ft > 2.5 * median && ft - median >= 10;
-            if (stutter && !acc.InStutter) hitches++;
+            if (stutter && !acc.InStutter)
+            {
+                double slow = ft;
+                switch (Shift(got, i + 1, median, ref slow))
+                {
+                    case true: acc.Normal++; break;
+                    case false: hitches++; break;
+                    default: acc.Pending = median; acc.PendingSlow = slow; break;   // la seconde suivante décide
+                }
+            }
             acc.InStutter = stutter;
             if (ft <= 1000)
             {
@@ -238,6 +265,38 @@ public sealed class GameStats : IDisposable
         }
         acc.Stutters += hitches;
         return hitches;
+    }
+
+    /// <summary>
+    /// Après une saccade, changement de cadence ? true si les images restent lentes plus de 1,5 s (menu ou cinématique
+    /// plus lents que le jeu, écran de chargement), ou si les 30 images qui suivent la série lente ont un autre rythme
+    /// qu'avant (médiane 1,5 fois plus lente ou plus rapide). null : pas encore assez d'images, <paramref name="slow"/>
+    /// garde la durée lente déjà vue.
+    /// </summary>
+    private static bool? Shift(List<(double Ft, double Lat)> got, int from, double median, ref double slow)
+    {
+        int i = from;
+        while (i < got.Count && got[i].Ft > 2.5 * median && got[i].Ft - median >= 10)
+        {
+            slow += Math.Min(got[i].Ft, 1000);
+            if (slow >= 1500) return true;
+            i++;
+        }
+        int n = Math.Min(30, got.Count - i);
+        if (n < 10) return null;
+        Span<double> next = stackalloc double[n];
+        for (int k = 0; k < n; k++) next[k] = got[i + k].Ft;
+        next.Sort();
+        double m = next[n / 2];
+        return m > median * 1.5 || m < median / 1.5;
+    }
+
+    /// <summary>Saccades de la seconde dues au jeu lui-même (shaders, chargement, sauvegarde) : retirées du compte.</summary>
+    private static void Normalize(Acc acc, int hitches)
+    {
+        acc.Stutters -= hitches;
+        acc.Normal += hitches;
+        if (acc.SecHitch.Count > 0) acc.SecHitch[^1] -= hitches;
     }
 
     public void Start()
@@ -317,6 +376,7 @@ public sealed class GameStats : IDisposable
                         // Hors du jeu (autre fenêtre au premier plan) : ni mesures ni saccades, le jeu tourne souvent au ralenti.
                         if (fg != 0 && fg != gp && !g.Pids.Contains(fg) && _probe?.Related(fg, gp) != true) { acc.AwaySeconds++; continue; }
                         int hitches = Feed(acc, got);
+                        if (hitches > 0 && sec != null && StutterProbe.Normal(StutterProbe.Cause(sec))) { Normalize(acc, hitches); hitches = 0; }
                         if (hitches > 0 && sec != null)
                         {
                             string cause = StutterProbe.Cause(sec);
@@ -453,6 +513,7 @@ public sealed class GameStats : IDisposable
         return new PerfReport
         {
             Stutters = acc.Stutters,
+            Normal = acc.Normal,
             StutterCauses = acc.Causes.Count > 0 ? new Dictionary<string, int>(acc.Causes) : null,
             FtAvg = ftAvg.Length >= 2 ? ftAvg : null, FtMax = ftAvg.Length >= 2 ? ftMax : null, Hitches = ftAvg.Length >= 2 ? hit : null,
             Minutes = acc.Seconds / 60.0,

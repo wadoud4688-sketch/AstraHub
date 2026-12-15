@@ -161,7 +161,7 @@ public sealed class PerfEffect
         {
             why = cap is int fps ? $" : limite de {fps} FPS posée par AstraHub, la file d'images d'une carte saturée est retirée."
                 + (latKnown && dLat < -SameLatency ? "" : " La latence mesurée ici (affichage) ne compte pas tout le délai retiré, qui se ressent surtout à la souris.")
-                : gpuBound ? (string.IsNullOrEmpty(note) ? " : la limite d'images intelligente est coupée, rien ne retire la file d'images." : $" : {note}.")
+                : gpuBound ? (string.IsNullOrEmpty(note) ? " : Latency intelligent est coupé, rien ne retire la file d'images." : $" : {note}.")
                 : cpuBound ? " : la carte n'est pas saturée, il n'y a pas de file d'images à retirer. La latence est déjà au plus bas que le jeu permet ; le mode ne peut gagner que des dixièmes de milliseconde."
                 : " : la carte n'a pas saturé assez longtemps pour qu'une limite soit utile.";
         }
@@ -216,7 +216,14 @@ public sealed class PerfEffect
             await _set(true);
             // Le temps que les réglages prennent effet ; en Latency, que la limite d'images se pose et que la carte se stabilise.
             await Task.Delay(_key == "latency" ? 10000 : 4000, ct);
-            var on = await App.Perf.MeasureAsync(40, s => Say($"Mesure avec le {_name} : {s}/40 s"), ct);
+            // Avec la génération d'images, la limite est d'abord vérifiée dans le jeu (jusqu'à une dizaine de secondes) :
+            // la mesure « avec » commence une fois la limite gardée ou retirée.
+            for (int i = 0; i < 20 && _key == "latency" && App.GameBoost.Cap.Checking; i++)
+            {
+                Say($"Vérification de la limite d'images avec la génération d'images…");
+                await Task.Delay(1000, ct);
+            }
+            var on =await App.Perf.MeasureAsync(40, s => Say($"Mesure avec le {_name} : {s}/40 s"), ct);
             if (on == null) { status(ct.IsCancellationRequested ? "Test arrêté." : "Le jeu n'affichait plus d'images : test incomplet."); return true; }
             string verdict = _key == "latency" ? Verdict(_key, off, on, App.GameBoost.Cap.Cap, App.GameBoost.Cap.Status) : Verdict(_key, off, on, null, PowerHint());
             var tests = App.Settings.Stats.Tests;
