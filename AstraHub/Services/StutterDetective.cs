@@ -42,6 +42,7 @@ public static class StutterDetective
             "slowdisk" => $"{s.DiskLatencyMs:0} ms par accès",
             "save" => $"{s.GameWriteMBps:0} Mo/s écrits",
             "load" => $"{s.GameReadMBps:0} Mo/s lus",
+            "purge" => s.GameReadMBps >= 30 ? $"{s.GameReadMBps:0} Mo/s relus juste après le vidage" : $"{s.GameHardFaults:0} pages relues/s juste après le vidage",
             "heat" => string.Join(", ", new[]
             {
                 s.CpuTemp is double c && c >= 90 ? $"processeur {c:0} °C" : null,

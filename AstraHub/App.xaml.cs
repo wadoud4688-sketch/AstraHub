@@ -29,7 +29,7 @@ public partial class App : Application
     /// <summary>Mesures en jeu : images, processeur, carte graphique.</summary>
     public static GameStats Perf { get; } = new();
     public static bool RecoveredBoost { get; private set; }
-    public const string VersionLabel = "2.19";
+    public const string VersionLabel = "2.20";
     /// <summary>Sous le logo de la barre latérale : suit toujours le numéro de version.</summary>
     public const string SidebarVersion = "CENTRE DE JEU · V" + VersionLabel;
 
@@ -56,9 +56,7 @@ public partial class App : Application
     /// <summary>Nettoyage RAM avec toutes les protections (jeux en cours, dossiers de jeux, exclusions).</summary>
     public static RamCleaner.Result CleanRam()
     {
-        List<string> dirs;
-        try { dirs = Library.InstallDirs(); } catch { dirs = new(); }
-        return RamCleaner.Clean(Settings.DeepClean, Launcher.RunningPids.Keys.ToList(), dirs, Settings.RamExclusions.ToList());
+        return RamCleaner.Clean(Settings.DeepClean, Launcher.RunningPids.Keys.ToList(), Library.InstallDirs(), Settings.RamExclusions.ToList());
     }
 
     public static void Toast(string message, bool error = false)
@@ -262,6 +260,10 @@ public partial class App : Application
         SaveSettings();
         Admin.EnablePrivileges();
 
+        // Bibliothèque chargée avant les services qui la lisent dès leur premier relevé (boost en jeu repris, Auto IA) :
+        // sinon un jeu déjà ouvert au démarrage était examiné face à une liste vide, puis jamais reconnu.
+        Library.Load();
+
         // Super Boost resté actif à la dernière fermeture : repris si l'option le demande, sinon annulé.
         if (Settings.Boost.KeepAfterExit) Boost.ResumeIfNeeded();
         else RecoveredBoost = Boost.RecoverIfNeeded();
@@ -276,7 +278,6 @@ public partial class App : Application
             _ = Task.Run(() => { try { Audio.Apply(soundTheme); } catch (Exception ex) { Log.Error("Thème sonore au démarrage", ex); } });
         Log.Fallback(StateSummary("État au démarrage"));
 
-        Library.Load();
         Sys.Start();
         Disk.Start();
         Power.Start();

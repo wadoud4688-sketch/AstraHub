@@ -108,7 +108,9 @@ règle les conflits (le dernier l'emporte). Les `.7z` et `.rar` doivent être ex
 Applique, puis **annule intégralement** : plan d'alimentation hautes performances (laissé tel quel si vous
 êtes déjà sur un plan de type performances), Mode Jeu, coupure de l'enregistrement en arrière-plan,
 préférence GPU hautes performances pour les exécutables de vos jeux, arrêt temporaire de services
-(liste modifiable), fermeture d'applications d'arrière-plan (liste modifiable), libération de RAM.
+(liste modifiable), fermeture d'applications d'arrière-plan (liste modifiable), libération de RAM (facultative).
+Pendant la partie : jeu jamais bridé par l'économie d'énergie, applications de fond en retrait. Mode hardcore :
+puissance maximale de la carte AMD Radeon dans la plage autorisée par AMD, remise comme avant ensuite.
 
 Sécurité : chaque valeur d'origine est écrite dans `boost_state.json` **avant** d'être modifiée. La
 restauration a lieu à la désactivation, à la fermeture du jeu (si le boost a été activé par le lancement),
@@ -163,14 +165,16 @@ peut l'ajouter. L'onglet applique de vrais réglages d'image, par quatre moyens 
 - Option : profil FPS automatique quand un jeu est lancé depuis AstraHub, retour au profil précédent ensuite.
 
 ### Latency (latence minimale) — version 1.01
-Un interrupteur, onze réglages au choix. Contrairement au Super Boost, le mode **reste en place après la
+Un interrupteur, des réglages au choix. Contrairement au Super Boost, le mode **reste en place après la
 fermeture d'AstraHub** ; les valeurs d'origine sont gardées dans `latency_state.json` jusqu'à la
 désactivation, qui remet tout comme avant.
 
-- **Pilote AMD (ADLX)** : FreeSync / VRR coupé, Virtual Super Resolution coupé, Radeon Anti-Lag activé,
-  synchronisation verticale « toujours désactivée », Enhanced Sync et Chill coupés. Ce sont les réglages
-  globaux d'Adrenalin ; un profil propre à un jeu dans Adrenalin garde la priorité.
-- **Windows** : fréquence de rafraîchissement variable coupée, optimisations des jeux fenêtrés activées
+- **Limite d'images intelligente** (pilote AMD, en jeu) : quand la carte graphique sature, une limite par Radeon
+  Chill juste sous ce qu'elle tient retire la file d'images ; elle suit la scène et reste sous la fréquence de l'écran.
+- **Pilote AMD (ADLX)** : Virtual Super Resolution coupé, Radeon Anti-Lag activé, synchronisation verticale
+  « toujours désactivée », Enhanced Sync et Chill variable coupés ; FreeSync coupé en option (déconseillé). Ce sont
+  les réglages globaux d'Adrenalin ; un profil propre à un jeu dans Adrenalin garde la priorité.
+- **Windows** : fréquence de rafraîchissement variable coupée en option (déconseillé), optimisations des jeux fenêtrés activées
   (les deux dans `DirectXUserGlobalSettings`), fréquence d'affichage au maximum, planificateur multimédia
   (réserve 10 %, réseau non bridé ; administrateur), accélération de la souris coupée (facultatif).
 - **Écran** : le réglage FreeSync / VRR du menu du moniteur ne peut pas être changé par logiciel. Une fois
@@ -179,6 +183,62 @@ désactivation, qui remet tout comme avant.
   et sans limite d'images, au prix de déchirures possibles.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
+
+### Version 2.20 — Super Boost et Latency refaits d'après des mesures en jeu
+Mesuré sur Diablo IV (test précis, 15/12) : avec la carte graphique à 100 %, les deux modes ne gagnaient ni ne
+perdaient rien (243 → 243 FPS, 4,5 → 4,4 ms). Ils sont refaits pour agir là où un gain réel existe.
+- **Latency : limite d'images intelligente** (pilote AMD). Quand la carte graphique sature (95 % et plus pendant
+  3 s), les images attendent en file : c'est le délai qui s'ajoute entre l'action et l'image. AstraHub pose alors par
+  Radeon Chill (minimum = maximum) une limite à 94 % des FPS du moment : la file disparaît, quelques millisecondes de
+  moins pour environ 6 % d'images en moins. La limite suit la scène (plus basse si la carte sature encore, plus haute
+  quand elle se repose, d'après sa charge ramenée à pleine fréquence) et ne dépasse jamais 97 % de la fréquence de
+  l'écran. Aucune limite dans un jeu limité par le processeur (rien à gagner), avec la génération d'images ou avec
+  Radeon Boost. Chill remplace Anti-Lag pendant la partie ; les deux reviennent comme avant à la fin de la partie, à
+  l'arrêt du mode, ou au démarrage suivant après un arrêt brutal. Si le pilote n'applique pas la limite à un jeu,
+  AstraHub le voit dans les FPS, remet tout et le dit.
+- **Latency : FreeSync et fréquence variable de Windows gardés** par défaut : les couper n'apportait aucun gain
+  mesurable et donnait des déchirures. Les deux options restent proposées (déconseillées).
+- **Super Boost : seulement ce qui sert**. Le jeu ne passe plus en priorité haute (aucune image de plus en mesure) ; il
+  reste « jamais bridé » par l'économie d'énergie. La libération de RAM et le vidage de la mémoire en attente sont
+  coupés par défaut : sans gain quand la mémoire ne manque pas, et le jeu pouvait devoir relire ses fichiers. L'arrêt
+  des services est gardé : l'indexation Windows et l'antivirus causaient des saccades disque en pleine partie.
+- **Super Boost : puissance maximale de la carte** (mode hardcore, avertissement et accord) : limite de puissance de la
+  carte AMD Radeon au maximum autorisé par AMD (souvent +15 %) pendant le boost, puis remise comme avant. C'est le seul
+  réglage qui ajoute des images quand la carte graphique est déjà à 100 %. Sans effet si elle y est déjà.
+- **Test précis : un verdict honnête**. Chaque test dit ce qui limitait le jeu (carte graphique, processeur) et pourquoi
+  le mode a gagné ou non, par exemple « limité par la carte graphique (100 %) : le Super Boost ne peut pas ajouter
+  d'images ». Le dernier verdict reste dans l'infobulle « Parties mesurées ».
+- **Réglages mis à niveau une seule fois** : FreeSync, fréquence variable, RAM et mémoire en attente repassent aux
+  nouvelles valeurs, la limite intelligente est activée. Un choix fait ensuite est respecté.
+- **Manette automatique dans les émulateurs** : au lancement d'un jeu PCSX2, RPCS3, Eden ou dérivé, la manette branchée
+  (DualSense, DualShock 4 ou Xbox) devient celle du joueur 1. Une manette cachée par HidHide (DSX, DS4Windows) est vue
+  comme l'émulateur la voit : c'est sa manette Xbox virtuelle qui est prise. Vos propres liaisons sont gardées et
+  remises par manette ; une manette jamais liée dans Eden doit l'être une fois. Rien n'est écrit pendant que
+  l'émulateur tourne.
+- **PCSX2** se lance en plein écran et se ferme avec le jeu : la partie se termine enfin pour AstraHub (journal, mesures).
+- **Émulateur déplacé** : sa fiche le suit (nom, historique, réglages) ; les anciennes fiches en double sont réunies.
+- **Mode canapé plus fluide** : jaquettes et boîtiers décodés hors du fil d'interface (plus d'à-coup à l'ouverture).
+- **Sauvegardes plus légères** : journaux, vidages mémoire, sons et vidéos rangés avec les sauvegardes ne sont plus copiés
+  (165 Mo de sons à chaque sauvegarde pour ROB RUN). Une sauvegarde automatique où seuls les réglages ont changé remplace
+  la précédente au lieu de pousser dehors une autre progression.
+- **Bibliothèque** : un jeu installé pendant qu'AstraHub tourne est reconnu sans redémarrer ; Proton et Steam Linux
+  Runtime ne sont plus comptés comme jeux ; un jeu Steam dont le manifeste est en cours de réécriture n'est plus retiré ;
+  la liste des jeux se lit sans erreur depuis tous les services (boost, journal, nettoyage RAM).
+- **Super Boost** : un boost resté actif après un plantage est remis au démarrage sans figer AstraHub (jusqu'à 10 s
+  avant) ; un lanceur qui passe la main au jeu (anti-triche) : le boost suit le jeu ; les applis du Store au premier plan
+  sont reconnues.
+- **Labo** : le bon fichier de réglages quand un jeu en a plusieurs (un par compte pour Counter-Strike 2, DirectX 11 et
+  12 pour The Witcher 3) ; jeux Unreal qui réimposent leurs réglages (UserSettings.ini). L'Enquêteur de saccades
+  reconnaît une saccade causée par un vidage de la mémoire en attente.
+- **Fichiers plus sûrs** : chaque enregistrement est forcé sur le disque avant de remplacer l'ancien (une coupure de
+  courant ne laisse plus un fichier vide de valeurs d'origine à remettre).
+- **Mises à jour** : les anciens setups téléchargés sont supprimés (2 Go chez un utilisateur), une seule notification
+  par version.
+- **Batterie** : une seule alerte par descente sous 15 % pour la souris et la manette, même si elles s'endorment.
+- **AstraBlocker 1.4.3 : mode « mur de pubs »**. Certains sites vérifient sur leur serveur que leur pub s'est vraiment
+  ouverte avant de lancer la vidéo. Sur ces sites, votre clic sur le bouton du site ouvre sa pub dans un vrai onglet ;
+  tous les autres pop-ups restent bloqués. Le site n'est jamais trompé : une pub comptée est une pub ouverte. Actif
+  d'office sur les sites connus, interrupteur « Mur de pubs du site » dans le panneau.
 
 ### Version 2.19 — AstraBlocker 1.4.2 : murs de pubs et mises à jour automatiques
 - **Murs de pubs** : sur certains sites de streaming, la vidéo ne se lance qu'après « 5 publicités à passer », chacune

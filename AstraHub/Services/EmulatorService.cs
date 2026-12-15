@@ -24,6 +24,14 @@ public class EmulatorService
     /// Émulateurs reconnus par le nom de leur exécutable. Les arguments sont ceux de la ligne de commande
     /// documentée de chaque émulateur ; ils restent modifiables dans l'onglet.
     /// </summary>
+    /// <summary>
+    /// PCSX2 : -batch ferme PCSX2 quand on quitte le jeu (sinon sa bibliothèque restait ouverte et la partie ne finissait
+    /// jamais pour AstraHub), -fullscreen le lance en plein écran comme les autres émulateurs, -- annonce le jeu.
+    /// </summary>
+    public const string Pcsx2Args = "-batch -fullscreen -- \"{rom}\"";
+    /// <summary>Arguments de PCSX2 avant la 2.20 : le jeu seul, dans une fenêtre ordinaire.</summary>
+    public const string Pcsx2OldArgs = "\"{rom}\"";
+
     public static readonly EmulatorKind[] Known =
     {
         new("RPCS3", "PlayStation 3", new[] { "rpcs3" }, "--no-gui \"{rom}\"", ".iso", "Les jeux en dossier (PS3_GAME) et les jeux installés dans dev_hdd0 sont aussi listés.", "rpcs3"),
@@ -35,7 +43,7 @@ public class EmulatorService
         new("Ryujinx", "Nintendo Switch", new[] { "ryujinx" }, "\"{rom}\"", ".nsp .xci .nca .nro .nso"),
         new("Cemu", "Wii U", new[] { "cemu" }, "-g \"{rom}\"", ".wua .wud .wux .rpx", "Jeux en .wua conseillés ; un jeu décompressé est lancé par son .rpx (dossier code).", "cemu"),
         new("Dolphin", "GameCube / Wii", new[] { "dolphin" }, "-b -e \"{rom}\"", ".iso .rvz .gcm .wbfs .ciso .gcz .wad", "-b : ferme Dolphin en quittant le jeu, -e : jeu à lancer.", "dolphin"),
-        new("PCSX2", "PlayStation 2", new[] { "pcsx2" }, "\"{rom}\"", ".iso .chd .cso .gz .bin", "", "pcsx2"),
+        new("PCSX2", "PlayStation 2", new[] { "pcsx2" }, Pcsx2Args, ".iso .chd .cso .gz .bin", "-batch : ferme PCSX2 en quittant le jeu, -fullscreen : plein écran.", "pcsx2"),
         new("DuckStation", "PlayStation", new[] { "duckstation" }, "\"{rom}\"", ".cue .chd .iso .pbp .m3u .bin"),
         new("PPSSPP", "PSP", new[] { "ppssppwindows64", "ppssppwindows" }, "\"{rom}\"", ".iso .cso .pbp .chd", "", "ppsspp"),
         new("Azahar", "Nintendo 3DS", new[] { "azahar" }, "\"{rom}\"", ".3ds .cci .cxi .cia .3dsx .app", "", "citra"),
@@ -414,6 +422,46 @@ public class EmulatorService
             Settings = new GameSettings { LaunchArgs = BuildArgs(e, rom?.Path), BoostOnLaunch = e.BoostOnLaunch }
         };
         return game;
+    }
+
+    /// <summary>
+    /// Ancienne fiche du même émulateur, restée à un emplacement disparu (dossier déplacé ou renommé) : même nom de fichier,
+    /// même famille, et exécutable introuvable alors que son disque est bien là (un disque externe débranché ne compte pas).
+    /// Le dossier du même nom est préféré s'il y en a plusieurs. Null s'il n'y en a pas.
+    /// </summary>
+    public static Emulator? MovedFrom(Emulator moved, IEnumerable<Emulator> candidates)
+    {
+        string file = Path.GetFileName(moved.ExePath), folder = Path.GetFileName(Path.GetDirectoryName(moved.ExePath)) ?? "";
+        return candidates.Where(e => !ReferenceEquals(e, moved) && e.ExePath.Length > 3 && e.Family == moved.Family
+                && Path.GetFileName(e.ExePath).Equals(file, StringComparison.OrdinalIgnoreCase) && !e.Exists
+                && Path.GetPathRoot(e.ExePath) is { Length: > 0 } drive && Directory.Exists(drive))
+            .OrderByDescending(e => string.Equals(Path.GetFileName(Path.GetDirectoryName(e.ExePath)), folder, StringComparison.OrdinalIgnoreCase))
+            .FirstOrDefault();
+    }
+
+    /// <summary>
+    /// Réunit l'ancienne fiche d'un émulateur déplacé (<paramref name="dead"/>) et celle de son nouvel emplacement : celle
+    /// qui marche reste, et reprend le nom d'origine, l'historique des parties (émulateur choisi pour chaque jeu, réussites
+    /// et échecs) et les dossiers de jeux encore présents de l'ancienne. L'ancienne fiche est retirée.
+    /// </summary>
+    public static void Merge(Emulator dead, Emulator live, AppSettings settings)
+    {
+        foreach (var play in settings.RomPlays.Values) if (play.EmulatorId == dead.Id) play.EmulatorId = live.Id;
+        foreach (string key in settings.Emu.Tracks.Keys.Where(k => k.EndsWith("|" + dead.Id, StringComparison.Ordinal)).ToList())
+        {
+            var old = settings.Emu.Tracks[key];
+            settings.Emu.Tracks.Remove(key);
+            string to = key[..^dead.Id.Length] + live.Id;
+            if (settings.Emu.Tracks.TryGetValue(to, out var t)) { t.Ok += old.Ok; t.Fail += old.Fail; t.Minutes += old.Minutes; if (old.Last > t.Last) t.Last = old.Last; }
+            else settings.Emu.Tracks[to] = old;
+        }
+        foreach (string f in dead.RomFolders)
+            if (Directory.Exists(f) && !live.RomFolders.Any(x => x.Equals(f, StringComparison.OrdinalIgnoreCase))) live.RomFolders.Add(f);
+        // « Eden (Eden) » : nom pris parce que l'ancienne fiche s'appelait déjà « Eden ».
+        if (live.Name.StartsWith(dead.Name + " (", StringComparison.OrdinalIgnoreCase) && live.Name.EndsWith(')')) live.Name = dead.Name;
+        live.BoostOnLaunch |= dead.BoostOnLaunch;
+        settings.Emulators.Remove(dead);
+        live.Refresh();
     }
 
     public static async Task EnsureIconAsync(Emulator e)

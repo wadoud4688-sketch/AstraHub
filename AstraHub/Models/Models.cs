@@ -108,17 +108,20 @@ public class NamedToggle : Observable
 
 public class BoostOptions
 {
-    /// <summary>Pendant une partie : jeu en priorité haute, jamais bridé par l'économie d'énergie.</summary>
+    /// <summary>Pendant une partie : jeu jamais bridé par l'économie d'énergie (sa priorité n'est pas changée).</summary>
     public bool GameFocus { get; set; } = true;
     /// <summary>Pendant une partie : applications de fond en priorité basse et mode efficacité.</summary>
     public bool BackgroundEco { get; set; } = true;
-    /// <summary>Pendant une partie : liste de mémoire en attente vidée quand la mémoire libre devient basse.</summary>
-    public bool StandbyPurge { get; set; } = true;
+    /// <summary>Pendant une partie : liste de mémoire en attente vidée quand la mémoire libre devient basse (sans gain mesuré quand la mémoire ne manque pas).</summary>
+    public bool StandbyPurge { get; set; }
+    /// <summary>Hardcore : limite de puissance de la carte AMD au maximum autorisé par AMD pendant le boost.</summary>
+    public bool GpuPower { get; set; }
     public bool PowerPlan { get; set; } = true;
     public bool GameMode { get; set; } = true;
     public bool DisableGameDvr { get; set; } = true;
     public bool GpuPreference { get; set; } = true;
-    public bool FreeRam { get; set; } = true;
+    /// <summary>Réduction de la mémoire des processus à l'activation (sans gain mesuré quand la mémoire ne manque pas).</summary>
+    public bool FreeRam { get; set; }
     public bool StopServices { get; set; } = true;
     public bool CloseApps { get; set; } = true;
     public bool RelaunchApps { get; set; } = true;
@@ -261,13 +264,16 @@ public class LatencyOptions
     public bool NagleOff { get; set; } = true;
     /// <summary>Mode hardcore : processeur jamais en veille pendant les parties (consommation et chaleur élevées).</summary>
     public bool HardcoreNoIdle { get; set; }
-    public bool FreeSyncOff { get; set; } = true;
+    /// <summary>FreeSync coupé : déconseillé (aucun gain mesuré, déchirures, image parfois recomposée par Windows).</summary>
+    public bool FreeSyncOff { get; set; }
+    /// <summary>Limite d'images intelligente (Radeon Chill) quand la carte graphique sature pendant la partie.</summary>
+    public bool SmartCap { get; set; } = true;
     public bool VsrOff { get; set; } = true;
     public bool AntiLagOn { get; set; } = true;
     public bool VSyncOff { get; set; } = true;
     public bool EnhancedSyncOff { get; set; } = true;
     public bool ChillOff { get; set; } = true;
-    public bool WindowsVrrOff { get; set; } = true;
+    public bool WindowsVrrOff { get; set; }
     public bool WindowedOptimizations { get; set; } = true;
     public bool Multimedia { get; set; } = true;
     public bool MaxRefresh { get; set; } = true;
@@ -324,6 +330,8 @@ public class PerfTest
     public DateTime Date { get; set; }
     public AstraHub.Services.PerfReport? Off { get; set; }
     public AstraHub.Services.PerfReport? On { get; set; }
+    /// <summary>Explication du résultat : ce qui limitait le jeu, et pourquoi le mode a gagné ou non.</summary>
+    public string? Verdict { get; set; }
 }
 
 public class CouchOptions
@@ -457,11 +465,17 @@ public class AppSettings
     public List<string> RamExclusions { get; set; } = new();
     public BoostOptions Boost { get; set; } = new();
     public SecurityOptions Security { get; set; } = new();
+    /// <summary>Révision des réglages : mises à niveau faites une seule fois (voir EnsureDefaults).</summary>
+    public int Revision { get; set; }
 
     /// <summary>Valeurs par défaut raisonnables au premier lancement (toutes modifiables dans l'application).</summary>
     public void EnsureDefaults()
     {
         Audio.Upgrade();
+        // PCSX2 ajouté avant la 2.20 : arguments d'origine remplacés (plein écran, PCSX2 fermé avec le jeu).
+        // Des arguments modifiés à la main ne sont pas touchés.
+        foreach (var e in Emulators)
+            if (e.Family == "pcsx2" && e.Args.Trim() == Services.EmulatorService.Pcsx2OldArgs) e.Args = Services.EmulatorService.Pcsx2Args;
         if (Boost.Services.Count == 0)
         {
             Boost.Services.AddRange(new[]
@@ -486,6 +500,18 @@ public class AppSettings
                 new NamedToggle { Name = "ms-teams", Enabled = false },
                 new NamedToggle { Name = "Skype", Enabled = false },
             });
+        }
+        // 2.20 : Super Boost et Latency revus d'après des mesures en jeu (une seule fois, ensuite les choix restent libres).
+        // Coupés : vidage de la mémoire (sans gain quand elle ne manque pas, risque de saccades), FreeSync et fréquence
+        // variable de Windows coupés (aucun gain, déchirures). Ajoutée : la limite d'images intelligente.
+        if (Revision < 1)
+        {
+            Revision = 1;
+            Boost.FreeRam = false;
+            Boost.StandbyPurge = false;
+            Latency.FreeSyncOff = false;
+            Latency.WindowsVrrOff = false;
+            Latency.SmartCap = true;
         }
         if (FirstRunDone) return;
         FirstRunDone = true;

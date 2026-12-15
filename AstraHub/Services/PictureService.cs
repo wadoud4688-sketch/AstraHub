@@ -419,8 +419,7 @@ public class PictureService : IDisposable
                     string? path = ProcessUtil.GetPath(pid);
                     if (path == null) continue;
                     // Liste des jeux préparée une fois par relevé (dossier d'installation vérifié une seule fois par jeu).
-                    try { games ??= App.Library.Snapshot().Where(g => !g.Hidden && GameProfiles.Allowed(g)).Select(g => (g, ProcessUtil.IsSafeGameDir(g.InstallDir))).ToArray(); }
-                    catch (InvalidOperationException) { _seenPids.Remove(pid); continue; }   // bibliothèque en cours d'actualisation
+                    games ??= App.Library.Snapshot().Where(g => !g.Hidden && GameProfiles.Allowed(g)).Select(g => (g, ProcessUtil.IsSafeGameDir(g.InstallDir))).ToArray();
                     var game = games.FirstOrDefault(x => x.Game.ExePath.Equals(path, StringComparison.OrdinalIgnoreCase)
                         || x.Safe && ProcessUtil.IsUnder(path, x.Game.InstallDir)).Game;
                     string key = path.ToLowerInvariant();

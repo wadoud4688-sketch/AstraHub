@@ -2,8 +2,8 @@
 // Une fenêtre ou un onglet ne s'ouvre que si l'on a vraiment cliqué sur ce qui le demande : rien au clic sur une
 // zone vide, sur un calque invisible posé sur la page, ni à la place du lien cliqué ; une seule fenêtre par clic.
 // Sont aussi stoppés : les pop-unders (fenêtre glissée derrière), la redirection de l'onglet juste après un pop-up,
-// les liens de pub du site lui-même (« murs de pubs »), les demandes de notifications sans clic et les rafales de
-// boîtes d'alerte. Rien n'est envoyé nulle part.
+// les liens de pub du site lui-même (« murs de pubs », sauf le clic de l'utilisateur sur ce lien en mode « mur de
+// pubs »), les demandes de notifications sans clic et les rafales de boîtes d'alerte. Rien n'est envoyé nulle part.
 (() => {
   'use strict';
   if (window.__astraGarde) return;
@@ -227,11 +227,16 @@
   // « Continuer » qui ouvre dans un nouvel onglet /go/<jeton>, aussitôt renvoyé vers une régie. Ces liens (connus pour
   // ce site, ou appris par le service de fond) n'ouvrent plus rien : le site compte alors la pub comme bloquée par le
   // navigateur, et rien ne s'ouvre. Seuls les liens du site lui-même suivis d'un jeton sont concernés.
+  // Mode « mur de pubs » (site qui vérifie que ses pubs s'ouvrent, sinon la vidéo reste bloquée) : le clic réel de
+  // l'utilisateur sur ce lien, visible, ouvre sa pub, une seule par clic ; tout autre moyen de l'ouvrir reste bloqué.
   let redirs = [];
+  let mur = false;
   document.addEventListener('astrablocker-redirs', (e) => {
     try {
       const v = JSON.parse(String(e.detail));
-      if (Array.isArray(v)) redirs = v.filter((p) => typeof p === 'string' && /^\/[\w-]{1,24}\/$/.test(p)).slice(0, 8);
+      const p = Array.isArray(v) ? v : v && Array.isArray(v.p) ? v.p : [];
+      redirs = p.filter((x) => typeof x === 'string' && /^\/[\w-]{1,24}\/$/.test(x)).slice(0, 8);
+      mur = !Array.isArray(v) && !!v && v.mur === true;
     } catch (_) { /* rien */ }
   });
   const TOKEN = /^[A-Za-z0-9_-]{20,}/;
@@ -245,6 +250,9 @@
     if (!e.isTrusted || !redirs.length) return;
     const a = (e.composedPath ? e.composedPath() : [e.target]).find((n) => n instanceof HTMLAnchorElement);
     if (!a || !adLink(a.href)) return;
+    // Mode « mur de pubs » : le lien cliqué ouvre sa pub (annoncé au service de fond, qui garde l'onglet), sauf s'il
+    // est posé en calque invisible sur la page.
+    if (mur && act && !act.cover) { act.wall = bare(a.href); tell('mur'); return; }
     e.preventDefault(); // le site garde son clic (il saura que rien ne s'est ouvert), l'onglet ne s'ouvre pas
     if (act) act.ad = true;
     tell('popup');
@@ -252,6 +260,8 @@
   window.addEventListener('click', adClick, true);
   window.addEventListener('auxclick', adClick, true);
   const adGesture = () => !!act && !!act.ad && now() - act.t < 5000;
+  // Le site ouvre lui-même, par script, le lien de pub que l'utilisateur vient de cliquer (mode « mur de pubs »).
+  const wallOk = (u) => mur && !!act && !!act.wall && !act.cover && act.opens < 1 && now() - act.t < 5000 && act.wall === bare(u);
 
   // ───────── Décision : ouverture autorisée ? ─────────
   let lastTry = -1e9;
@@ -273,6 +283,7 @@
   // sur un calque, ou lien détourné).
   const allowed = (target, anchor) => {
     lastTry = now();
+    if (wallOk(target)) { act.opens++; tell('mur'); return true; } // pub du mur demandée par le clic : ouverte
     if (adGesture()) { quiet = true; return false; } // clic sur un lien de pub du site : rien ne s'ouvre
     if (adLink(target)) return false;
     const dest = webSite(target || 'about:blank');
@@ -339,7 +350,11 @@
   const newWindow = (a) => { const t = (a.target || '').toLowerCase(); return t && t !== '_self' && t !== '_top' && t !== '_parent'; };
   const anchorOk = (a) => {
     if (!(a instanceof HTMLAnchorElement) || !a.href || a.hasAttribute('download')) return true;
-    if (adLink(a.href)) { if (adGesture()) quiet = true; return false; }
+    if (adLink(a.href)) {
+      if (wallOk(a.href)) { act.opens++; tell('mur'); return true; }
+      if (adGesture()) quiet = true;
+      return false;
+    }
     if (!newWindow(a) && webSite(a.href) === mySite) return true;
     if (!newWindow(a) && !thirdParty) return true; // même onglet : géré par la garde de navigation
     return allowed(a.href, a);

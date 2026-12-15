@@ -26,6 +26,8 @@ public record SystemSecond(double? VramPercent, double RamAvailPercent, double C
     public double OtherDiskMBps { get; init; }
     /// <summary>Programme lancé pendant cette seconde (hors programmes lancés par le jeu ou par AstraHub).</summary>
     public string? Started { get; init; }
+    /// <summary>AstraHub (Super Boost) a vidé la mémoire en attente dans les 20 secondes précédentes.</summary>
+    public bool AfterPurge { get; init; }
     /// <summary>Génération d'images externe en marche (« Lossless Scaling »), ou null.</summary>
     public string? ExternalFrameGen { get; init; }
     public double? CpuTemp { get; init; }
@@ -277,6 +279,7 @@ public sealed class StutterProbe : IDisposable
             PerfLimitPercent = c.Limit, CpuLimited = c.Limited, ShaderWrites = _shaders?.Take() ?? 0,
             GameCpuPercent = gameCpu, GameWriteMBps = gameWrite, OtherCpuPercent = Math.Min(100, otherCpu), OtherDiskMBps = otherDisk,
             Started = started, ExternalFrameGen = external, CpuTemp = cpuTemp, GpuTemp = gpuTemp, GpuHotspot = gpuHotspot,
+            AfterPurge = DateTime.UtcNow - GameBooster.LastPurgeUtc < TimeSpan.FromSeconds(20),
         };
     }
 
@@ -295,12 +298,15 @@ public sealed class StutterProbe : IDisposable
     /// <summary>
     /// Cause la plus probable d'une saccade d'après la seconde où elle a eu lieu : « vram », « ram », « shader » (compilation),
     /// « driver » (pilote, DPC), « disk:programme », « cpu:programme », « start:programme », « slowdisk », « save » (le jeu
-    /// écrivait), « load » (le jeu chargeait), « heat » (bridage), « cpu », « gpu » ou « unknown ».
+    /// écrivait), « load » (le jeu chargeait), « heat » (bridage), « cpu », « gpu » ou « unknown ». « purge » : AstraHub
+    /// venait de vider la mémoire en attente et le jeu relisait ses fichiers ; AstraHub se compte parmi les suspects.
     /// </summary>
     public static string Cause(SystemSecond s)
     {
         if (s.VramPercent >= 95) return "vram";
-        if (s.RamAvailPercent < 6 || s.GameHardFaults > 300) return "ram";
+        if (s.RamAvailPercent < 6) return "ram";
+        if (s.AfterPurge && (s.GameReadMBps >= 30 || s.GameHardFaults >= 50)) return "purge";
+        if (s.GameHardFaults > 300) return "ram";
         if (s.ShaderWrites > 0) return "shader";
         if (s.DriverSpike) return "driver";
         if (s.TopDiskName != null && s.TopDiskMBps >= 20) return "disk:" + s.TopDiskName;
@@ -333,6 +339,7 @@ public sealed class StutterProbe : IDisposable
             "slowdisk" => "le disque répondait lentement",
             "save" => "le jeu écrivait sur le disque (sauvegarde ?)",
             "load" => "le jeu chargeait des données",
+            "purge" => "AstraHub venait de vider la mémoire en attente : le jeu relisait ses fichiers",
             "heat" => "le PC chauffait (bridage)",
             "gpu" => "carte graphique au maximum",
             _ => "cause non identifiée",
@@ -361,6 +368,7 @@ public sealed class StutterProbe : IDisposable
             "heat" => "Conseil : le PC chauffait et s'est bridé. Dépoussiérez, améliorez la ventilation ou limitez les FPS.",
             "gpu" => "Conseil : la carte graphique était au maximum ; limiter les FPS un peu sous la moyenne rend les images plus régulières.",
             "load" => "Le jeu chargeait des données à ce moment-là (nouvelle zone) : souvent normal, et moins fréquent aux parties suivantes.",
+            "purge" => "Conseil : cette saccade suit un vidage de la mémoire en attente fait par le Super Boost ; le jeu a dû relire des fichiers qui étaient encore en mémoire. Si elle revient à chaque partie, désactivez « Mémoire en attente vidée » dans Super Boost.",
             _ => null,
         };
     }

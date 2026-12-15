@@ -373,6 +373,8 @@ public partial class CouchWindow : Window
         try
         {
             var games = await EmuLibrary.ScanAsync(App.Settings.Emulators.ToList());
+            await Task.Run(() => { foreach (var g in games) g.Warm(); });   // jaquettes décodées hors du fil d'interface
+            if (Instance != this) return;
             foreach (var g in games) { g.Prepare(); await Dispatcher.Yield(DispatcherPriority.Background); if (Instance != this) return; }
             _emu = games;
             _emuLoaded = true;
@@ -764,7 +766,9 @@ public partial class CouchWindow : Window
         {
             var hq = RomCovers.ResolveHqAsync(emu.Query);
             var found = RomCovers.SheetAsync(emu.Query);
-            if (await hq is string file && _sheet && Current == item && CoverArt.Load(file, 1400) is { } image) Box.Source = image;
+            // Grande jaquette (1400 px) décodée hors du fil d'interface : 25 à 80 ms, en plein zoom de la boîte sinon.
+            if (await hq is string file && _sheet && Current == item && await Task.Run(() => CoverArt.Load(file, 1400)) is { } image && _sheet && Current == item)
+                Box.Source = image;
             var sheet = await found;
             if (!_sheet || Current != item) return;
             SheetText.Text = sheet == null ? "Pas de fiche disponible pour ce jeu." : sheet.Synopsis.Length > 0 ? sheet.Synopsis : "Pas de résumé : retournez la boîte pour lire celui de la jaquette.";

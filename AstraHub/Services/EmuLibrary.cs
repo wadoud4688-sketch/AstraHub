@@ -111,6 +111,20 @@ public class EmuGame : Observable
 
     public void RefreshPlayed() { Raise(nameof(LastPlayed)); Raise(nameof(Subtitle)); }
 
+    /// <summary>
+    /// Décode à l'avance, hors du fil d'interface, les images que <see cref="Prepare"/> affichera (jaquette, tranche et dos
+    /// du boîtier) : Prepare les retrouve en mémoire au lieu de les décoder pendant l'animation d'ouverture du mode canapé.
+    /// </summary>
+    public void Warm()
+    {
+        try
+        {
+            CoverArt.Load(RomCovers.Cached(Key));
+            if (Console.Case != null && RomCovers.CachedCase(Key) is (string spine, var back)) { CoverArt.Load(spine); CoverArt.Load(back); }
+        }
+        catch { }
+    }
+
     public void Prepare()
     {
         var spine = new SolidColorBrush(CoverArt.ColorOf(Console.Spine)); spine.Freeze();

@@ -211,6 +211,26 @@ public static class ProcessUtil
         return (int)pid;
     }
 
+    /// <summary>
+    /// Processus de l'application au premier plan. Pour une appli du Store (fenêtre « ApplicationFrameWindow » tenue par
+    /// ApplicationFrameHost), celui qui l'affiche vraiment : sa fenêtre CoreWindow ; 0 s'il n'y en a pas.
+    /// </summary>
+    public static int ForegroundAppPid()
+    {
+        IntPtr w = Native.GetForegroundWindow();
+        if (w == IntPtr.Zero) return 0;
+        Native.GetWindowThreadProcessId(w, out uint pid);
+        var cls = new System.Text.StringBuilder(64);
+        if (Native.GetClassNameW(w, cls, cls.Capacity) > 0 && cls.ToString() == "ApplicationFrameWindow")
+        {
+            IntPtr core = Native.FindWindowExW(w, IntPtr.Zero, "Windows.UI.Core.CoreWindow", null);
+            if (core == IntPtr.Zero) return 0;
+            Native.GetWindowThreadProcessId(core, out uint app);
+            return (int)app;
+        }
+        return (int)pid;
+    }
+
     /// <summary>Exécute une commande console masquée et attend sa fin.</summary>
     public static int RunHidden(string file, string args, int timeoutMs = 15000)
     {

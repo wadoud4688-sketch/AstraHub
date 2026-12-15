@@ -545,7 +545,13 @@ public static class GameProfiles
         // Borderlands 4 : mise à l'échelle et textures ont leur propre liste.
         const string oak = "/Script/OakGame.OakUIGameUserSettings";
         list.Add(new(f, oak, "GraphicsSettings#Upscaling", "Mise à l'échelle", "Performance", "Balanced", "Quality"));
-        return Existing(f, list).ToList();
+        var tweaks = Existing(f, list).ToList();
+        // Module AutoSettings (UserSettings.ini à côté, section [Settings]) : le jeu y garde ses propres valeurs sg.* et les
+        // réimpose au démarrage, par-dessus GameUserSettings.ini. Ces réglages-là s'écrivent donc dans UserSettings.ini.
+        string auto = Path.Combine(Path.GetDirectoryName(f)!, "UserSettings.ini");
+        if (File.Exists(Redirect?.Invoke(auto) ?? auto) && Open(auto) is { } own)
+            tweaks = tweaks.Select(t => t.Section == "ScalabilityGroups" && own.Get("Settings", t.Key) != null ? t with { Place = auto, Section = "Settings", Insert = false } : t).ToList();
+        return tweaks;
     }
 
     // ───────────── Valeurs ─────────────

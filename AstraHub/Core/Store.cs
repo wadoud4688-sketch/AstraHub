@@ -55,7 +55,7 @@ public static class Store
     }
 
     /// <summary>
-    /// Écriture sûre : fichier temporaire puis remplacement. Si Windows refuse le remplacement, plusieurs
+    /// Écriture sûre : fichier temporaire écrit jusqu'au disque, puis remplacement. Si Windows refuse le remplacement, plusieurs
     /// solutions de repli sont tentées ; chaque échec est consigné (journal, ou journal de secours).
     /// Retourne vrai si le fichier contient bien la nouvelle valeur.
     /// </summary>
@@ -78,7 +78,14 @@ public static class Store
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllText(tmp, json);
+            // Contenu forcé sur le disque AVANT le renommage : sans cela, une coupure de courant ou un écran bleu juste
+            // après peut laisser un fichier à la bonne taille mais rempli de zéros (Windows écrit le renommage d'abord),
+            // et des valeurs d'origine à remettre (Super Boost, Latency, profils) seraient perdues. Environ 2 ms.
+            using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                fs.Write(Encoding.UTF8.GetBytes(json));   // UTF-8 sans BOM, comme File.WriteAllText
+                fs.Flush(flushToDisk: true);
+            }
         }
         catch (Exception e)
         {

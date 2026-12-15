@@ -24,8 +24,11 @@ public static class UpdatePrompt
         var shell = App.Shell;
         if (shell == null || !shell.IsVisible || shell.WindowState == WindowState.Minimized)
         {
+            // Une seule notification par version : AstraHub caché des jours entiers la répétait à chaque recherche (toutes les 6 h).
+            bool told = _pending?.Label == info.Label && _pendingAuto == auto;
             _pending = info;
             _pendingAuto = auto;
+            if (told) return;
             App.Tray.Notify($"AstraHub {info.Label} est disponible", auto ? "Elle s'installera à la réouverture d'AstraHub." : "Ouvrez AstraHub pour mettre à jour.");
             return;
         }

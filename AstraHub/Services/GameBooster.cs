@@ -7,10 +7,12 @@ namespace AstraHub.Services;
 /// <summary>
 /// Partie « en jeu » du Super Boost : tant qu'il est actif, AstraHub repère le jeu en cours et, pendant la partie seulement :
 /// <list type="bullet">
-/// <item>donne au jeu la priorité haute et lui interdit toute économie d'énergie (Windows ne bride jamais ses threads) ;</item>
+/// <item>interdit toute économie d'énergie au jeu (Windows ne bride jamais ses threads). Sa priorité n'est plus changée :
+/// mesurée en jeu (Diablo IV, 15/12), la priorité haute n'apportait rien ;</item>
 /// <item>met les applications de fond (navigateur, launchers, utilitaires…) en priorité basse et en mode efficacité
 /// (EcoQoS) : elles cèdent le processeur au jeu au lieu de lui voler des cycles au mauvais moment (1 % low) ;</item>
-/// <item>vide la liste de mémoire « en attente » quand la mémoire libre devient trop basse (saccades de chargement).</item>
+/// <item>vide la liste de mémoire « en attente » quand la mémoire libre devient trop basse (option, coupée par défaut) ;</item>
+/// <item>mode Latency : limite d'images intelligente quand la carte graphique sature (<see cref="SmartCap"/>).</item>
 /// </list>
 /// Tout est rendu à la fin de la partie ou à l'arrêt du Super Boost. Rien n'est écrit sur disque : ces réglages ne vivent
 /// que le temps des processus concernés (un redémarrage de l'application ou de Windows les efface de toute façon).
@@ -24,16 +26,26 @@ public sealed class GameBooster
     private Timer? _timer;
     private int _gamePid;
     private string _gameName = "";
+    /// <summary>Dossier du jeu boosté, lu une fois par partie : tout ce qui s'y trouve reste intact.</summary>
+    private string? _gameDir;
     private Saved? _game;
     private readonly Dictionary<int, Saved> _background = new();
     /// <summary>Processus examinés et laissés tels quels pendant la partie en cours.</summary>
     private readonly HashSet<int> _skipped = new();
     private DateTime _lastPurge;
+    /// <summary>Dernier vidage de la mémoire en attente fait en jeu (pour l'Enquêteur de saccades).</summary>
+    public static DateTime LastPurgeUtc { get; private set; }
     private int _purges;
 
     /// <summary>État lisible (« Jeu boosté : … »), vide sans jeu.</summary>
-    public string Status { get; private set; } = "";
+    public string Status => _status.Length == 0 ? "" : Cap.Status.Length > 0 ? _status + " · " + Cap.Status : _status;
+    private string _status = "";
     public event Action? Changed;
+
+    /// <summary>Limite d'images intelligente du mode Latency.</summary>
+    public SmartCap Cap { get; } = new();
+
+    public GameBooster() { Cap.Changed += () => Changed?.Invoke(); }
 
     private static Models.BoostOptions Opt => App.Settings.Boost;
 
@@ -46,6 +58,12 @@ public sealed class GameBooster
         // voix, musique, streaming, enregistrement
         "Discord", "obs64", "obs32", "obs", "Streamlabs OBS", "Streamlabs Desktop", "ts3client_win64", "TeamSpeak", "mumble", "Spotify",
         "XboxPcApp", "GameBar", "GameBarFTServer", "XboxGameBarWidgets",
+        // son traité en direct et capture vidéo : en retrait, le micro grésille et les clips perdent des images
+        "SteelSeriesGG", "SteelSeriesGGClient", "SteelSeriesSonar", "SteelSeriesEngine", "SteelSeriesMoments", "SteelSeriesCaptureSvc",
+        "Medal", "MedalEncoder", "voicemeeter", "voicemeeterpro", "voicemeeter8", "voicemeeter8x64", "voicemeeter_x64", "voicemeeterpro_x64",
+        "WaveLink", "NVIDIA Broadcast", "XSplit.Core", "TwitchStudio",
+        // jeu diffusé vers un autre appareil (Moonlight, Parsec)
+        "sunshine", "parsecd",
         // anti-triche
         "EasyAntiCheat", "EasyAntiCheat_EOS", "BEService", "BEService_x64", "vgtray", "vgc", "FACEIT", "FACEITClient", "faceitservice",
         "EAAntiCheat.GameServiceLauncher", "EAAntiCheat.GameService", "Battleye", "mhyprot2", "ACE-Tray", "GameGuard",
@@ -66,6 +84,7 @@ public sealed class GameBooster
     private bool WantPurge => BoostOn && Opt.StandbyPurge;
     private bool WantTimer => LatencyOn && App.Settings.Latency.TimerResolution;
     private bool WantNoIdle => LatencyOn && App.Settings.Latency.HardcoreNoIdle;
+    private bool WantCap => LatencyOn && App.Settings.Latency.SmartCap;
     private bool _timerSet;
 
     public void Start(string owner = "boost")
@@ -128,6 +147,29 @@ public sealed class GameBooster
             if (_gamePid == 0 && FindGame() is (int pid, string name))
             {
                 BoostGame(pid, name);
+                changed = true;
+            }
+            // Lanceur qui passe la main au jeu (anti-triche comme start_protected_game, lanceur maison) : il reste ouvert
+            // toute la partie, mais la fenêtre au premier plan vient d'un autre exécutable du même dossier de jeu.
+            // Le boost suit le jeu ; le lanceur retrouve son état d'origine.
+            else if (_gamePid != 0 && _gameDir is { Length: > 3 } dir && ProcessUtil.ForegroundPid() is int fg && fg > 4 && fg != _gamePid
+                && fg != Environment.ProcessId && IsFullscreen()   // une vraie fenêtre de jeu, pas un outil du dossier
+                && ProcessUtil.GetPath(fg) is string fgPath && ProcessUtil.IsUnder(fgPath, dir)
+                && !Untouchable.Contains(Path.GetFileNameWithoutExtension(fgPath))
+                && !Path.GetFileName(fgPath).Contains("crash", StringComparison.OrdinalIgnoreCase))   // fenêtre de plantage : pas un jeu
+            {
+                string from = _gameName, to = Path.GetFileNameWithoutExtension(fgPath);
+                if (_background.Remove(fg, out var quiet))   // mis en retrait comme application de fond : rendu d'abord
+                    try
+                    {
+                        using var q = Process.GetProcessById(fg);
+                        if (q.StartTime == quiet.Start) { if (q.PriorityClass == ProcessPriorityClass.BelowNormal) q.PriorityClass = quiet.Priority; if (quiet.Eco) ClearEco(q); }
+                    }
+                    catch { }
+                RestoreGame();
+                Log.Info($"Super Boost en jeu : {from} a passé la main à {to}, qui reçoit le boost.");
+                BoostGame(fg, to);
+                _gameDir = dir;   // le dossier où tourne le lanceur reste celui du jeu
                 changed = true;
             }
             if (_gamePid != 0)
@@ -203,6 +245,7 @@ public sealed class GameBooster
     // ───────────── Jeu ─────────────
     private void BoostGame(int pid, string name)
     {
+        _gameDir = GameDir(ProcessUtil.GetPath(pid), App.Library.Snapshot());
         try
         {
             using var p = Process.GetProcessById(pid);
@@ -215,21 +258,18 @@ public sealed class GameBooster
                 _timerSet = NtSetTimerResolution(5000, true, out _) == 0;
             }
             bool noIdle = WantNoIdle && NoIdleMode.Enable();
-            if (WantFocus)
-            {
-                // Haute (jamais « temps réel », qui peut bloquer la souris et l'audio).
-                if (p.PriorityClass is ProcessPriorityClass.Normal or ProcessPriorityClass.AboveNormal or ProcessPriorityClass.BelowNormal)
-                    p.PriorityClass = ProcessPriorityClass.High;
-                SetEco(p, false);   // aucune économie d'énergie pour le jeu, même en arrière-plan
-            }
+            // Aucune économie d'énergie pour le jeu, même en arrière-plan. La priorité reste celle du jeu : la priorité
+            // haute ne donnait rien de mesurable (test précis sur Diablo IV) et peut gêner le son et la souris.
+            if (WantFocus) SetEco(p, false);
             _gamePid = pid;
             _gameName = name;
             _game = saved;
             _purges = 0;
-            Status = $"Jeu boosté : {name}" + (WantFocus ? " (priorité haute, jamais bridé)" : "") + (_timerSet ? " · minuteur 0,5 ms" : "") + (noIdle ? " · ⚠ processeur jamais en veille" : "");
-            Log.Info($"En jeu : {name} (PID {pid}) — priorité {saved.Priority} → {p.PriorityClass}" + (_timerSet ? ", minuteur 0,5 ms" : "") + ".");
+            _status = $"Jeu boosté : {name}" + (WantFocus ? " (jamais bridé)" : "") + (_timerSet ? " · minuteur 0,5 ms" : "") + (noIdle ? " · ⚠ processeur jamais en veille" : "");
+            Log.Info($"En jeu : {name} (PID {pid})" + (WantFocus ? " — jamais bridé" : "") + (_timerSet ? ", minuteur 0,5 ms" : "") + ".");
         }
         catch (Exception e) { Log.Info($"Super Boost en jeu : {name} non modifiable ({e.Message})."); _gamePid = pid; _gameName = name; _game = null; }
+        if (WantCap) Cap.Start(pid, name);
     }
 
     // ───────────── Applications de fond ─────────────
@@ -237,7 +277,8 @@ public sealed class GameBooster
     private int QuietBackground()
     {
         int session = Process.GetCurrentProcess().SessionId, added = 0;
-        string? gameDir = Path.GetDirectoryName(ProcessUtil.GetPath(_gamePid) ?? "");
+        // Tout le dossier du jeu reste intact (lanceur, anti-triche, outil de plantage, compilateur de shaders).
+        string? gameDir = _gameDir;
         foreach (var p in Process.GetProcesses())
         {
             using (p)
@@ -267,7 +308,7 @@ public sealed class GameBooster
         }
         if (added > 0)
         {
-            Status = $"Jeu boosté : {_gameName}" + (WantFocus ? " (priorité haute, jamais bridé)" : "") + (_timerSet ? " · minuteur 0,5 ms" : "")
+            _status = $"Jeu boosté : {_gameName}" + (WantFocus ? " (jamais bridé)" : "") + (_timerSet ? " · minuteur 0,5 ms" : "")
                 + (NoIdleMode.Active ? " · ⚠ processeur jamais en veille" : "") + $" · {_background.Count} application(s) de fond en retrait";
             Log.Info($"Super Boost en jeu : {added} application(s) de fond en priorité basse et mode efficacité.");
         }
@@ -291,27 +332,42 @@ public sealed class GameBooster
         }
         _background.Clear();
         _skipped.Clear();
-        if (_gamePid != 0 && _game != null)
-        {
-            try
-            {
-                using var p = Process.GetProcessById(_gamePid);
-                if (p.StartTime == _game.Start)
-                {
-                    // La priorité haute choisie par l'utilisateur dans les réglages du jeu reste en place jusqu'à la fin de la partie.
-                    if (p.PriorityClass == ProcessPriorityClass.High && !WantsHigh(_gamePid)) p.PriorityClass = _game.Priority;
-                    ClearEco(p);
-                }
-            }
-            catch { }
-        }
+        RestoreGame();
         if (restored > 0) Log.Info($"En jeu : {restored} application(s) de fond rendue(s) à leur état d'origine.");
         if (_timerSet) { NtSetTimerResolution(5000, false, out _); _timerSet = false; }
         NoIdleMode.Restore();   // jamais de processeur bloqué éveillé hors partie
+        Cap.Stop();             // Radeon Chill et Anti-Lag remis comme avant la limite
         _gamePid = 0;
         _game = null;
         _gameName = "";
-        Status = "";
+        _gameDir = null;
+        _status = "";
+    }
+
+    /// <summary>Le processus boosté retrouve sa priorité d'origine et la gestion d'énergie de Windows.</summary>
+    private void RestoreGame()
+    {
+        if (_gamePid == 0 || _game == null) return;
+        try
+        {
+            using var p = Process.GetProcessById(_gamePid);
+            if (p.StartTime != _game.Start) return;
+            // La priorité haute choisie par l'utilisateur dans les réglages du jeu reste en place jusqu'à la fin de la partie.
+            if (p.PriorityClass == ProcessPriorityClass.High && !WantsHigh(_gamePid)) p.PriorityClass = _game.Priority;
+            ClearEco(p);
+        }
+        catch { }
+    }
+
+    /// <summary>
+    /// Dossier du jeu : dossier d'installation de la bibliothèque qui contient l'exécutable (le lanceur à la racine et
+    /// le jeu dans Binaries\Win64 sont alors du même jeu), sinon le dossier de l'exécutable.
+    /// </summary>
+    public static string? GameDir(string? exe, IEnumerable<Models.Game> games)
+    {
+        if (string.IsNullOrEmpty(exe)) return null;
+        var game = games.Where(g => g.InstallDir.Length > 3 && ProcessUtil.IsUnder(exe, g.InstallDir)).OrderByDescending(g => g.InstallDir.Length).FirstOrDefault();
+        return game?.InstallDir.TrimEnd('\\') ?? Path.GetDirectoryName(exe);
     }
 
     /// <summary>Jeu lancé par AstraHub avec « priorité haute » dans ses propres réglages.</summary>
@@ -319,8 +375,7 @@ public sealed class GameBooster
     private static bool WantsHigh(int pid)
     {
         if (!App.Launcher.RunningPids.TryGetValue(pid, out string? id)) return false;
-        try { return App.Library.Snapshot().FirstOrDefault(g => g.Id == id)?.Settings.Priority == Models.GamePriority.High; }
-        catch (Exception) { return false; }   // bibliothèque modifiée pendant la lecture (autre fil)
+        return App.Library.Snapshot().FirstOrDefault(g => g.Id == id)?.Settings?.Priority == Models.GamePriority.High;
     }
 
     private static bool Alive(int pid, DateTime? start)
@@ -350,9 +405,10 @@ public sealed class GameBooster
 
     // ───────────── Mémoire en attente ─────────────
     /// <summary>
-    /// Mémoire réellement libre (pages libres et à zéro) sous 1 Go, ou 5 % de la RAM, alors que la liste « en attente »
-    /// (cache de fichiers) dépasse 1 Go : Windows devrait recycler ce cache en plein jeu, ce qui provoque des saccades.
-    /// On la vide d'un coup (au plus toutes les 30 secondes). Administrateur requis.
+    /// Mémoire réellement libre (pages libres et à zéro) sous 1 Go, comme promis dans Super Boost, alors que la liste
+    /// « en attente » (cache de fichiers) dépasse 1 Go : Windows devrait recycler ce cache en plein jeu, ce qui provoque
+    /// des saccades. On la vide d'un coup (au plus toutes les 30 secondes). Administrateur requis. L'Enquêteur surveille
+    /// les secondes qui suivent : une saccade où le jeu relit ses fichiers est attribuée au vidage (cause « purge »).
     /// </summary>
     private void PurgeIfLow()
     {
@@ -368,14 +424,13 @@ public sealed class GameBooster
         long free = ((long)info[0] + (long)info[1]) * page;
         long standby = 0;
         for (int i = 5; i < 13; i++) standby += (long)info[i] * page;
-        var mem = new MEMORYSTATUSEX { dwLength = (uint)Marshal.SizeOf<MEMORYSTATUSEX>() };
-        if (!GlobalMemoryStatusEx(ref mem)) return;
-        long threshold = Math.Max(1L << 30, (long)(mem.ullTotalPhys * 0.05));
-        if (free >= threshold || standby < 1L << 30) return;
+        // Avant : 5 % de la mémoire sur les gros PC (1,55 Go avec 32 Go), au-delà du « sous 1 Go » annoncé.
+        if (free >= 1L << 30 || standby < 1L << 30) return;
         int cmd = Native.MemoryPurgeStandbyList;
         if (Native.NtSetSystemInformation(Native.SystemMemoryListInformation, ref cmd, sizeof(int)) == 0)
         {
             _lastPurge = DateTime.Now;
+            LastPurgeUtc = DateTime.UtcNow;
             _purges++;
             Log.Info($"Super Boost en jeu : mémoire en attente vidée ({Fmt.Bytes(standby)}, il restait {Fmt.Bytes(free)} de libre).");
         }
@@ -384,18 +439,11 @@ public sealed class GameBooster
     // ───────────── Windows ─────────────
     [StructLayout(LayoutKind.Sequential)] private struct RECT { public int Left, Top, Right, Bottom; }
     [StructLayout(LayoutKind.Sequential)] private struct MONITORINFO { public int cbSize; public RECT rcMonitor, rcWork; public uint dwFlags; }
-    [StructLayout(LayoutKind.Sequential)]
-    private struct MEMORYSTATUSEX
-    {
-        public uint dwLength, dwMemoryLoad;
-        public ulong ullTotalPhys, ullAvailPhys, ullTotalPageFile, ullAvailPageFile, ullTotalVirtual, ullAvailVirtual, ullAvailExtendedVirtual;
-    }
 
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
     [DllImport("user32.dll")] private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
     [DllImport("user32.dll")] private static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFO info);
-    [DllImport("kernel32.dll")] private static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX status);
     [DllImport("ntdll.dll")] private static extern int NtQuerySystemInformation(int infoClass, IntPtr info, int length, out int returned);
     [DllImport("ntdll.dll")] private static extern int NtSetTimerResolution(uint desired, bool set, out uint current);
 }

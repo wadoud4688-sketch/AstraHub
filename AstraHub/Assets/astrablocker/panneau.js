@@ -1,5 +1,5 @@
-// AstraBlocker — panneau de l'icône : compteurs de l'onglet, coupure sur le site courant,
-// « Bloquer un élément » et oubli de ce qui a été appris sur le site.
+// AstraBlocker — panneau de l'icône : compteurs de l'onglet, coupure sur le site courant, mode « mur de pubs » (sites
+// dont les pubs passent par leurs propres liens), « Bloquer un élément » et oubli de ce qui a été appris sur le site.
 'use strict';
 const $ = (id) => document.getElementById(id);
 const fmt = (n) => Number(n || 0).toLocaleString('fr-FR');
@@ -23,6 +23,15 @@ const fmt = (n) => Number(n || 0).toLocaleString('fr-FR');
     $('appris').textContent = fmt(s.appris);
     $('ici').textContent = fmt(s.ici);
     $('forget').hidden = !site || !(s.ici > 0 || s.caches > 0);
+    // Mode « mur de pubs » : seulement sur un site dont les liens de pub sont connus.
+    const wall = typeof s.mur === 'boolean' && !s.off;
+    $('murRow').hidden = !wall;
+    $('murNote').hidden = !wall;
+    $('mur').checked = !!s.mur;
+    $('murLabel').textContent = s.mur ? 'Mur de pubs : ouvert au clic' : 'Mur de pubs : bloqué';
+    $('murNote').textContent = s.mur
+      ? 'Seul votre clic sur le bouton du site (« Continuer ») ouvre sa pub, pour de vrai. Tous les autres pop-ups restent bloqués.'
+      : 'Les pubs du mur ne s\'ouvrent pas. Si le site vérifie qu\'elles s\'ouvrent, la vidéo reste bloquée.';
   };
   const state = (await chrome.runtime.sendMessage({ etat: tab.id, site }).catch(() => null)) || { pub: 0, popup: 0, total: { pub: 0, popup: 0 }, off: false, appris: 0, ici: 0, caches: 0 };
   show(state);
@@ -95,6 +104,12 @@ const fmt = (n) => Number(n || 0).toLocaleString('fr-FR');
     chrome.tabs.reload(tab.id);
     const s = await chrome.runtime.sendMessage({ etat: tab.id, site }).catch(() => null);
     if (s) show(s);
+  });
+  $('mur').addEventListener('change', async () => {
+    $('mur').disabled = true;
+    const r = await chrome.runtime.sendMessage({ murSite: site, on: $('mur').checked, tab: tab.id }).catch(() => null);
+    if (r) { state.mur = r.mur; show(state); }
+    $('mur').disabled = false;
   });
   $('on').addEventListener('change', async () => {
     $('on').disabled = true;

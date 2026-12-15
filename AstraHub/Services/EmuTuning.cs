@@ -316,17 +316,7 @@ public static class EmuTuning
                 return new(Path.Combine(cfg, "gameProfiles", meta.TitleId + ".ini"), "plain", true, File.Exists(seed) ? seed : null, "", false);
             }
             case "pcsx2":
-            {
-                // Pcsx2Config.cpp : portable.ini / portable.txt → dossier de l'exécutable (+ contenu de portable.txt), sinon Documents\PCSX2.
-                string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "PCSX2");
-                if (File.Exists(Path.Combine(exeDir, "portable.ini")) || File.Exists(Path.Combine(exeDir, "portable.txt")))
-                {
-                    string sub = File.Exists(Path.Combine(exeDir, "portable.txt")) ? File.ReadAllText(Path.Combine(exeDir, "portable.txt")).Trim() : "";
-                    root = sub.Length > 0 ? Path.Combine(exeDir, sub) : exeDir;
-                }
-                string ini = Path.Combine(root, "inis", "PCSX2.ini");
-                return File.Exists(ini) ? new(ini, "plain", false, null, "", true) : new(null, "plain", false, null, Missing(), true);
-            }
+                return Pcsx2Ini(e) is { } pcsx2Ini ? new(pcsx2Ini, "plain", false, null, "", true) : new(null, "plain", false, null, Missing(), true);
             case "ppsspp":
             {
                 // Windows/main.cpp : première ligne de installed.txt, sinon « memstick » à côté de l'exécutable, sinon Documents\PPSSPP.
@@ -348,6 +338,23 @@ public static class EmuTuning
     }
 
     // ───────────── Emplacements ─────────────
+    /// <summary>
+    /// PCSX2.ini (Pcsx2Config.cpp) : portable.ini / portable.txt → dossier de l'exécutable (+ contenu de portable.txt),
+    /// sinon Documents\PCSX2. Null tant que PCSX2 n'a pas été lancé une fois.
+    /// </summary>
+    public static string? Pcsx2Ini(Emulator e)
+    {
+        string exeDir = Path.GetDirectoryName(e.ExePath) ?? "";
+        string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "PCSX2");
+        if (File.Exists(Path.Combine(exeDir, "portable.ini")) || File.Exists(Path.Combine(exeDir, "portable.txt")))
+        {
+            string sub = File.Exists(Path.Combine(exeDir, "portable.txt")) ? File.ReadAllText(Path.Combine(exeDir, "portable.txt")).Trim() : "";
+            root = sub.Length > 0 ? Path.Combine(exeDir, sub) : exeDir;
+        }
+        string ini = Path.Combine(root, "inis", "PCSX2.ini");
+        return File.Exists(ini) ? ini : null;
+    }
+
     /// <summary>Dossier de configuration d'un émulateur de la famille Eden / yuzu (mode portable, puis AppData).</summary>
     public static string? YuzuConfigDir(Emulator e)
     {

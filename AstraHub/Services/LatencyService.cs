@@ -71,6 +71,8 @@ public class LatencyService
     public event Action? Changed;
 
     private static LatencyOptions Opt => App.Settings.Latency;
+    /// <summary>Le mode a une partie « en jeu » (surveillance du jeu en cours).</summary>
+    private static bool InGame => Opt.GameFocus || Opt.TimerResolution || Opt.HardcoreNoIdle || Opt.SmartCap;
     private void Persist() { if (_state != null) Store.Save(AppPaths.LatencyState, _state); }
 
     /// <summary>Au démarrage : le mode est resté actif d'une session à l'autre s'il n'a pas été désactivé.</summary>
@@ -78,9 +80,11 @@ public class LatencyService
     {
         // Arrêt brutal pendant une partie en mode hardcore : le processeur retrouve son repos tout de suite.
         try { NoIdleMode.Restore(); } catch (Exception e) { Log.Error("Latency hardcore / reprise", e); }
+        // Arrêt brutal pendant une partie limitée : Radeon Chill et Anti-Lag retrouvent leurs valeurs d'avant la limite.
+        SmartCap.Recover();
         if (File.Exists(AppPaths.LatencyState)) _state = Store.Load<LatencyState>(AppPaths.LatencyState);
         // Partie « en jeu » : elle ne vit qu'avec AstraHub, on la relance avec lui.
-        if (_state != null && (Opt.GameFocus || Opt.TimerResolution || Opt.HardcoreNoIdle)) App.GameBoost.Start("latency");
+        if (_state != null && InGame) App.GameBoost.Start("latency");
     }
 
     // ───────────── État actuel (affiché dans l'onglet) ─────────────
@@ -146,6 +150,8 @@ public class LatencyService
         int[]? mouse = Screens.GetMouse();
         d["MouseAccelOff"] = mouse == null ? "inconnu" : mouse[2] == 0 ? "désactivée" : "activée";
         d["GameFocus"] = App.GameBoost.Status.Length > 0 ? App.GameBoost.Status : "aucun jeu en cours";
+        d["SmartCap"] = App.GameBoost.Cap.Status.Length > 0 ? App.GameBoost.Cap.Status
+            : Amd.Read(AmdSetting.ChillMax).Count > 0 ? "Radeon Chill disponible ; aucune partie en cours" : Amd.Available ? "Radeon Chill indisponible sur cette carte" : "pilote AMD absent";
         d["HardcoreNoIdle"] = NoIdleMode.Active ? "processeur jamais en veille (partie en cours)" : "repos normal du processeur";
         var timer = RegBackup.Capture("HKLM", KernelKey, "GlobalTimerResolutionRequests");
         d["TimerResolution"] = Environment.OSVersion.Version.Build < 22000 ? "Windows 10 : demande globale par défaut"
@@ -269,12 +275,13 @@ public class LatencyService
                 return $"✓ désactivé sur {ifaces.Count} carte(s) : paquets TCP envoyés sans attente (jeux en ligne en TCP ; complet après redémarrage)";
             });
 
-            if (o.GameFocus || o.TimerResolution || o.HardcoreNoIdle) Step(report, "En jeu", () =>
+            if (InGame) Step(report, "En jeu", () =>
             {
                 App.GameBoost.Start("latency");
                 return "✓ dès qu'un jeu est au premier plan : " + string.Join(", ", new[]
                 {
-                    o.GameFocus ? "jeu prioritaire et jamais bridé, applications de fond en retrait" : null,
+                    o.SmartCap ? "limite d'images intelligente quand la carte graphique sature" : null,
+                    o.GameFocus ? "jeu jamais bridé, applications de fond en retrait" : null,
                     o.TimerResolution ? "minuteur 0,5 ms" : null,
                     o.HardcoreNoIdle ? "⚠ processeur jamais en veille (mode hardcore)" : null,
                 }.Where(x => x != null));

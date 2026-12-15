@@ -31,7 +31,8 @@ public static class MouseBattery
 
     private static System.Threading.Timer? _timer;
     private static System.Windows.Threading.Dispatcher? _ui;
-    private static bool _warned;
+    /// <summary>Souris déjà prévenue pour cette descente (null : aucune).</summary>
+    private static string? _warned;
     private static int _reading;
 
     public static void Start()
@@ -56,11 +57,22 @@ public static class MouseBattery
             {
                 Current = now;
                 Changed?.Invoke();
-                if (now is { Low: true } && !_warned) { _warned = true; WentLow?.Invoke(now); }
-                else if (now == null || now.Charging || now.Percent > 20) _warned = false;
+                if (ShouldWarn(ref _warned, now)) WentLow?.Invoke(now!);
             });
         }
         finally { _reading = 0; }
+    }
+
+    /// <summary>
+    /// Une seule alerte par descente sous 15 % : une souris endormie ne répond plus (null) puis revient au même niveau,
+    /// ce n'est pas une nouvelle descente (avant, l'alerte revenait à chaque réveil). Seules une recharge (en charge ou
+    /// au-dessus de 20 %) ou une autre souris en ouvrent une nouvelle. <paramref name="warned"/> : souris déjà prévenue.
+    /// </summary>
+    public static bool ShouldWarn(ref string? warned, MousePower? now)
+    {
+        if (now is { Low: true } && warned != now.Name) { warned = now.Name; return true; }
+        if (now != null && (now.Charging || now.Percent > 20)) warned = null;
+        return false;
     }
 
     // ───── 1. Bluetooth : propriété de batterie lue par Windows ─────

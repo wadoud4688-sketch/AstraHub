@@ -154,21 +154,21 @@ public static class LaboPanel
         if (st.Trial is { } t)
         {
             p.Children.Add(Caps("Essai en cours", "Accent2"));
-            p.Children.Add(Text($"{t.Label} : {Labo.Show(t.Section, t.Original)} → {Labo.Show(t.Section, t.Written)}", 15, "Text", FontWeights.SemiBold).With(new Thickness(0, 3, 0, 8)));
+            p.Children.Add(Text($"{t.Label} : {t.Text(t.Original)} → {t.Text(t.Written)}", 15, "Text", FontWeights.SemiBold).With(new Thickness(0, 3, 0, 8)));
             double done = Math.Clamp(t.TestMinutes / Labo.MinMinutes, 0, 1);
             p.Children.Add(Progress(done));
             p.Children.Add(Text($"{t.TestMinutes:0} / {Labo.MinMinutes:0} min de jeu comparables" + (t.TestSessions > 0 ? $" ({t.TestSessions} partie{(t.TestSessions > 1 ? "s" : "")})" : "")
                 + ". Jouez normalement : le verdict tombe tout seul.", 11.5, "TextDim").With(new Thickness(0, 5, 0, 0)));
             p.Children.Add(Text($"Référence : {t.Baseline.Fps:0} images/s, 1 % low {t.Baseline.Low1:0} ({t.BaselineSessions} partie{(t.BaselineSessions > 1 ? "s" : "")}, {t.BaselineMinutes:0} min, écart habituel ±{t.Noise:0} %).", 11.5, "TextDim").With(new Thickness(0, 3, 0, 0)));
             if (t.PendingRestore)
-                p.Children.Add(Text($"Le réglage d'origine (« {Labo.Show(t.Section, t.Original)} ») sera remis dès que le fichier du jeu sera libre.", 11.5, "WarnText").With(new Thickness(0, 6, 0, 0)));
+                p.Children.Add(Text($"Le réglage d'origine (« {t.Text(t.Original)} ») sera remis dès que le fichier du jeu sera libre.", 11.5, "WarnText").With(new Thickness(0, 6, 0, 0)));
             if (t.Ignored.Count > 0)
             {
                 p.Children.Add(Text("Parties écartées (pas comparables) :", 11.5, "Text").With(new Thickness(0, 8, 0, 2)));
                 foreach (var line in t.Ignored.TakeLast(3))
                     p.Children.Add(Row("Warn", Text(line, 11, "TextDim")));
             }
-            var cancel = new Button { Content = $"Annuler l'essai (remettre « {Labo.Show(t.Section, t.Original)} »)", Padding = new Thickness(12, 5, 12, 6), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 10, 0, 0) };
+            var cancel = new Button { Content = $"Annuler l'essai (remettre « {t.Text(t.Original)} »)", Padding = new Thickness(12, 5, 12, 6), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 10, 0, 0) };
             cancel.SetResourceReference(FrameworkElement.StyleProperty, "GhostButton");
             cancel.Click += (_, _) => Run(cancel, () => Labo.Cancel(d.Game), "Essai annulé : réglage d'origine remis.");
             p.Children.Add(cancel);
@@ -228,7 +228,7 @@ public static class LaboPanel
                     line.Children.Add(v);
                 }
                 var text = new StackPanel();
-                text.Children.Add(Text($"{h.Label} : {Labo.Show(SectionOf(h.Id), h.From)} → {Labo.Show(SectionOf(h.Id), h.To)} · {h.Verdict}", 12));
+                text.Children.Add(Text($"{h.Label} : {h.FromText ?? Labo.Show(SectionOf(h.Id), h.From)} → {h.ToText ?? Labo.Show(SectionOf(h.Id), h.To)} · {h.Verdict}", 12));
                 text.Children.Add(Text($"{Day(h.When)} · {h.Note}", 10.5, "TextDim"));
                 line.Children.Add(Row(brush, text));
                 p.Children.Add(line);

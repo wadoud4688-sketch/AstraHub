@@ -15,6 +15,9 @@ public class LaboTrial
     /// <summary>Valeur d'avant l'essai (remise si l'essai échoue) et valeur écrite.</summary>
     public string Original { get; set; } = "";
     public string Written { get; set; } = "";
+    /// <summary>Les deux valeurs telles qu'affichées (« niveau 4 », « 2 (Équilibré) ») ; null pour les essais d'avant la 2.20.</summary>
+    public string? OriginalText { get; set; }
+    public string? WrittenText { get; set; }
     /// <summary>Vrai : essai d'une qualité plus haute (le PC a de la marge).</summary>
     public bool Raise { get; set; }
     public DateTime Applied { get; set; }
@@ -35,6 +38,10 @@ public class LaboTrial
     public int Resets { get; set; }
     /// <summary>L'essai est jugé mauvais mais le fichier n'a pas encore pu être remis (jeu ouvert, fichier verrouillé).</summary>
     public bool PendingRestore { get; set; }
+
+    /// <summary>Valeur lisible : celle de l'essai si c'est l'une des deux, sinon la valeur telle quelle.</summary>
+    public string Text(string value) =>
+        value == Original && OriginalText != null ? OriginalText : value == Written && WrittenText != null ? WrittenText : Labo.Show(Section, value);
 }
 
 /// <summary>Résultat d'un essai.</summary>
@@ -45,6 +52,8 @@ public class LaboResult
     public string Label { get; set; } = "";
     public string From { get; set; } = "";
     public string To { get; set; } = "";
+    public string? FromText { get; set; }
+    public string? ToText { get; set; }
     public bool Raise { get; set; }
     /// <summary>« gardé », « remis », « annulé ».</summary>
     public string Verdict { get; set; } = "";
@@ -78,7 +87,8 @@ public class LaboGame
 public enum KnobKind { Gpu, Cpu, Vram }
 
 /// <summary>Réglage du jeu que le Labo sait changer : ses valeurs de la plus légère à la plus lourde, et la valeur actuelle.</summary>
-public sealed record Knob(string Place, string Section, string Key, string Label, IReadOnlyList<string> Steps, int Index, int Weight, KnobKind Kind)
+public sealed record Knob(string Place, string Section, string Key, string Label, IReadOnlyList<string> Steps, int Index, int Weight, KnobKind Kind,
+    IReadOnlyDictionary<string, string>? Names = null)
 {
     public string Id => Place + "|" + Section + "|" + Key;
     public string Current => Steps[Index];
@@ -162,14 +172,47 @@ public static class Labo
         {
             if (IsCyberpunk(g)) list.AddRange(Cyberpunk(CyberpunkFile));
             else
-                foreach (var group in GameProfiles.TweaksFor(g).Tweaks.GroupBy(t => t.Place))
+            {
+                var st = StateOf(g);
+                var tweaks = ActiveFile(g, GameProfiles.TweaksFor(g).Tweaks);
+                foreach (var group in tweaks.GroupBy(t => t.Place))
                 {
                     if (GameProfiles.Open(group.Key) is not { } doc) continue;
-                    foreach (var t in group) if (FromTweak(t, doc.Get(t.Section, t.Key)) is { } k) list.Add(k);
+                    foreach (var t in group)
+                    {
+                        // Plus haut niveau déjà vu par le Labo (pour pouvoir remonter un réglage relatif baissé).
+                        int top = st.History.Where(h => h.Id == t.Id).SelectMany(h => new[] { h.From, h.To })
+                            .Concat(st.Trial is { } tr && tr.Place + "|" + tr.Section + "|" + tr.Key == t.Id ? new[] { tr.Original } : Array.Empty<string>())
+                            .Select(v => int.TryParse(v, NumberStyles.None, CultureInfo.InvariantCulture, out int n) ? n : 0).DefaultIfEmpty(0).Max();
+                        if (FromTweak(t, doc.Get(t.Section, t.Key), top) is { } k) list.Add(k);
+                    }
                 }
+            }
         }
         catch (Exception e) { Log.Error("Labo / réglages de " + g.Name, e); }
         return list;
+    }
+
+    /// <summary>
+    /// Plusieurs fichiers de réglages avec les mêmes clés (un par compte Steam pour Counter-Strike 2, DirectX 11 et 12 pour
+    /// The Witcher 3) : seul celui que le jeu lit est gardé, sinon l'essai changerait un fichier sans effet. The Witcher 3 :
+    /// d'après la version lancée (dossier x64_dx12) ; sinon le fichier écrit le plus récemment par le jeu.
+    /// </summary>
+    public static List<GameTweak> ActiveFile(Game g, IReadOnlyList<GameTweak> tweaks)
+    {
+        var files = tweaks.Select(t => t.Place).Where(p => !p.StartsWith("HKCU\\")).Distinct().ToList();
+        if (files.Count < 2) return tweaks.ToList();
+        var keys = tweaks.GroupBy(t => t.Place).ToDictionary(x => x.Key, x => x.Select(t => t.Section + "|" + t.Key).ToHashSet());
+        var twins = files.Where(f => files.Any(o => o != f && keys[o].Overlaps(keys[f]))).ToList();
+        if (twins.Count < 2) return tweaks.ToList();
+        string? keep = null;
+        if (twins.All(f => Path.GetFileName(f) is "dx12user.settings" or "user.settings"))
+        {
+            bool dx12 = g.ExePath.Contains("\\x64_dx12\\", StringComparison.OrdinalIgnoreCase);
+            keep = twins.FirstOrDefault(f => Path.GetFileName(f) == (dx12 ? "dx12user.settings" : "user.settings"));
+        }
+        keep ??= twins.OrderByDescending(f => { try { return File.GetLastWriteTimeUtc(Real(f)); } catch { return DateTime.MinValue; } }).First();
+        return tweaks.Where(t => !twins.Contains(t.Place) || t.Place == keep).ToList();
     }
 
     private static readonly (string Group, string Name, string Label, int Weight, KnobKind Kind)[] CyberpunkKnobs =
@@ -226,11 +269,23 @@ public static class Labo
     /// <summary>
     /// Réglage d'un profil de lancement vu par le Labo : valeurs Performance → Équilibré → Qualité (de la plus légère à la
     /// plus lourde), niveaux 0 à 4 pour Unreal. La valeur actuelle doit en faire partie (ou être un nombre qu'on sait placer).
+    /// Réglages relatifs (niveaux d'un jeu dont on ne connaît pas le maximum : 007 First Light, Assassin's Creed Shadows) :
+    /// niveaux entiers de 1 à la valeur actuelle, ou au plus haut niveau déjà vu par le Labo (<paramref name="top"/>).
     /// </summary>
-    public static Knob? FromTweak(GameTweak t, string? current)
+    public static Knob? FromTweak(GameTweak t, string? current, int top = 0)
     {
-        if (current == null || t.Performance.StartsWith('*')) return null;
-        List<string> steps = t.Section == "ScalabilityGroups" ? UnrealLevels.ToList() : new[] { t.Performance, t.Balanced, t.Quality }.Distinct().ToList();
+        if (current == null) return null;
+        var (weight, kind) = Rank(t.Label);
+        if (t.Performance.StartsWith('*'))
+        {
+            if (!int.TryParse(current, NumberStyles.None, CultureInfo.InvariantCulture, out int level) || level < 1 || level > 20) return null;
+            int high = Math.Clamp(Math.Max(level, top), level, 20);
+            if (high < 2) return null;
+            var levels = Enumerable.Range(1, high).Select(v => v.ToString(CultureInfo.InvariantCulture)).ToList();
+            return new Knob(t.Place, t.Section, t.Key, t.Label, levels, level - 1, weight, kind, levels.ToDictionary(v => v, v => "niveau " + v));
+        }
+        bool unreal = t.Key.StartsWith("sg.", StringComparison.OrdinalIgnoreCase);
+        List<string> steps = unreal ? UnrealLevels.ToList() : new[] { t.Performance, t.Balanced, t.Quality }.Distinct().ToList();
         if (steps.Count < 2) return null;
         int index = steps.IndexOf(current);
         if (index < 0 && Num(current) is double c && steps.All(s => Num(s) != null))
@@ -239,8 +294,23 @@ public static class Labo
             steps.Insert(index, current);
         }
         if (index < 0) return null;
-        var (weight, kind) = Rank(t.Label);
-        return new Knob(t.Place, t.Section, t.Key, t.Label, steps, index, weight, kind);
+        return new Knob(t.Place, t.Section, t.Key, t.Label, steps, index, weight, kind,
+            unreal ? steps.ToDictionary(v => v, v => Show("ScalabilityGroups", v)) : Names(t, steps));
+    }
+
+    /// <summary>
+    /// Noms des valeurs d'un réglage de profil : oui/non (clés « BNom » ou 0/1 d'un interrupteur), sinon le nombre suivi du
+    /// profil qui l'utilise (« 2 (Équilibré) ») pour s'y retrouver. Null : les noms par défaut suffisent.
+    /// </summary>
+    private static Dictionary<string, string>? Names(GameTweak t, List<string> steps)
+    {
+        if (steps.Any(v => Num(v) == null)) return null;
+        bool toggle = steps.Count == 2 && steps.Contains("0") && steps.Contains("1") && t.Key.Length > 1 && t.Key[0] == 'B' && char.IsUpper(t.Key[1]);
+        if (toggle) return new() { ["0"] = "Désactivé", ["1"] = "Activé" };
+        var names = steps.ToDictionary(v => v, v => v);
+        foreach (var (value, profile) in new[] { (t.Performance, "Performance"), (t.Balanced, "Équilibré"), (t.Quality, "Qualité") })
+            if (names.ContainsKey(value)) names[value] = $"{value} ({profile})";
+        return names;
     }
 
     private static double? Num(string s) => double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out double v) ? v : null;
@@ -262,7 +332,7 @@ public static class Labo
     }
 
     /// <summary>Valeur lisible : « Élevé », « Activé », « Épique »…</summary>
-    public static string Show(Knob k, string value) => Show(k.Section, value);
+    public static string Show(Knob k, string value) => k.Names != null && k.Names.TryGetValue(value, out var name) ? name : Show(k.Section, value);
 
     public static string Show(string section, string value)
     {
@@ -404,7 +474,7 @@ public static class Labo
             .Select(h => knobs.FirstOrDefault(k => k.Id == h.Id && k.Current == h.To)).FirstOrDefault(k => k != null && k.Index < k.Steps.Count - 1 && !Recent(k, k.Index + 1));
         var up = undo ?? knobs.Where(k => k.Index < k.Steps.Count - 1 && !Recent(k, k.Index + 1) && !(vram && k.Kind == KnobKind.Vram))
             .OrderBy(k => k.Weight).FirstOrDefault();
-        if (up == null) return (null, $"Objectif largement atteint ({level}) : tous les réglages connus sont déjà au maximum.");
+        if (up == null) return (null, $"Objectif largement atteint ({level}) : le Labo ne connaît pas de cran plus beau pour les réglages de ce jeu.");
         return (new Proposal(up, up.Index + 1, true, $"Objectif largement atteint ({level}) : de la marge pour une plus belle image."), "");
     }
 
@@ -429,6 +499,7 @@ public static class Labo
                 st.Trial = new LaboTrial
                 {
                     Place = k.Place, Section = k.Section, Key = k.Key, Label = k.Label, Original = current, Written = p.ToValue, Raise = p.Raise,
+                    OriginalText = Show(k, current), WrittenText = Show(k, p.ToValue),
                     Applied = DateTime.Now, Baseline = r.Perf, BaselineMinutes = r.Minutes, BaselineSessions = r.Sessions, Noise = r.Noise,
                 };
                 Save();
@@ -490,6 +561,7 @@ public static class Labo
         st.History.Add(new LaboResult
         {
             When = DateTime.Now, Id = t.Place + "|" + t.Section + "|" + t.Key, Label = t.Label, From = t.Original, To = t.Written, Raise = t.Raise,
+            FromText = t.Text(t.Original), ToText = t.Text(t.Written),
             Verdict = verdict, FpsGain = fps is double f ? Math.Round(f, 1) : null, LowGain = low is double l ? Math.Round(l, 1) : null, Note = note,
         });
         if (st.History.Count > 30) st.History.RemoveRange(0, st.History.Count - 30);
@@ -515,14 +587,14 @@ public static class Labo
         Notify = (title, text) => { try { App.Tray.Notify(title, text); } catch { } };
         App.Play.Ended += (key, _) => Task.Run(() =>
         {
-            try { OnEnded(key, App.Library.Games.ToList(), App.Play.Sessions); }
+            try { OnEnded(key, App.Library.Snapshot().ToList(), App.Play.Sessions); }
             catch (Exception e) { Log.Error("Labo / fin de partie", e); }
         });
         Task.Run(() =>
         {
             try
             {
-                var games = App.Library.Games.ToList();
+                var games = App.Library.Snapshot();
                 lock (Gate)
                     foreach (var (id, st) in States)
                         if (st.Trial is { PendingRestore: true } t && games.FirstOrDefault(x => x.Id == id) is { IsRunning: false } && TryRestore(t))
@@ -572,7 +644,7 @@ public static class Labo
         string day = s.Start.ToString("d MMM", CultureInfo.GetCultureInfo("fr-FR"));
         if (p.Minutes < 3) { t.Ignored.Add($"{day} : partie trop courte ({p.Minutes:0.#} min)"); return null; }
         string? now = Current(t);
-        string Label(string v) => Show(t.Section, v);
+        string Label(string v) => t.Text(v);
         if (now == null) { t.Ignored.Add($"{day} : fichier de réglages du jeu illisible"); return null; }
         if (now != t.Written)
         {

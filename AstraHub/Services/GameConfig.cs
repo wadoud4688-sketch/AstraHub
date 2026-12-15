@@ -61,7 +61,7 @@ public static class GameConfig
         try
         {
             if (sessionKey.StartsWith("pc:"))
-                game = App.Library.Games.ToList().FirstOrDefault(g => "pc:" + g.Id == sessionKey);
+                game = App.Library.Snapshot().FirstOrDefault(g => "pc:" + g.Id == sessionKey);
         }
         catch (Exception e) { Log.Error("Réglages du jeu " + sessionKey, e); }
         bool? afmf = null;

@@ -556,9 +556,10 @@ public partial class EmulatorsView : UserControl
         InspectCover.PlasticBrush = game.PlasticBrush;
         InspectCover.RimColor = game.RimColor;
         InspectCover.Source = game.Cover;
-        InspectCover.SpineSource = spine != null ? CoverArt.Load(spine, 1080) : game.SpineImage;
-        InspectCover.BackSource = back != null ? CoverArt.Load(back, 1080) : game.BackImage;
-        bool hasBack = InspectCover.BackSource != null;
+        // D'abord les images déjà en mémoire ; la tranche et le dos en haute définition suivent, décodés hors du fil d'interface.
+        InspectCover.SpineSource = game.SpineImage;
+        InspectCover.BackSource = game.BackImage;
+        bool hasBack = back != null || game.BackImage != null;
         InspectFlip.Visibility = hasBack ? Visibility.Visible : Visibility.Collapsed;
         InspectFlipText.Text = "Retourner la boîte";
         InspectHint.Text = "Glisser : tourner dans tous les sens · Molette : zoomer · Clic droit glissé : déplacer · Double-clic : vue de départ" + (hasBack ? "" : " · dos non disponible pour ce jeu");
@@ -577,10 +578,17 @@ public partial class EmulatorsView : UserControl
         Focusable = true;
         Focus();
 
-        // Jaquette haute définition et fiche du jeu, sans bloquer l'affichage.
+        // Jaquette haute définition et fiche du jeu, sans bloquer l'affichage (25 à 80 ms par grande image à décoder).
         var hqTask = RomCovers.ResolveHqAsync(game.Query);
         var sheetTask = RomCovers.SheetAsync(game.Query);
-        if (await hqTask is string hq && _inspected == game && CoverArt.Load(hq, 1080) is { } hqImage) InspectCover.Source = hqImage;
+        if (spine != null || back != null)
+        {
+            var (hdSpine, hdBack) = await Task.Run(() => (spine != null ? CoverArt.Load(spine, 1080) : null, back != null ? CoverArt.Load(back, 1080) : null));
+            if (_inspected != game) return;
+            if (hdSpine != null) InspectCover.SpineSource = hdSpine;
+            if (hdBack != null) InspectCover.BackSource = hdBack;
+        }
+        if (await hqTask is string hq && _inspected == game && await Task.Run(() => CoverArt.Load(hq, 1080)) is { } hqImage && _inspected == game) InspectCover.Source = hqImage;
         var sheet = await sheetTask;
         if (_inspected != game) return;
         if (sheet == null)
@@ -1047,6 +1055,12 @@ public partial class EmulatorsView : UserControl
         }
         if (!emu.Exists) { App.Toast($"Exécutable introuvable pour {emu.Name}. Utilisez « Changer… » dans la vue Émulateurs.", true); return false; }
         if (rom != null && !File.Exists(rom.Path) && !Directory.Exists(rom.Path)) { App.Toast("Ce jeu n'existe plus à cet emplacement.", true); return false; }
+        // Manette du joueur 1 : celle qui est branchée (DualSense, DualShock 4 ou Xbox) — PCSX2, RPCS3, Eden et dérivés.
+        if (EmuImport.FamilyOf(emu) is "pcsx2" or "rpcs3" or "yuzu")
+        {
+            var pad = await Task.Run(() => EmuPads.Ensure(emu));
+            if (pad.Changed || pad.Message.Contains("jamais été liée")) App.Toast(pad.Message);
+        }
         try { return await EmulatorService.LaunchAsync(emu, rom, finished); }
         catch (Exception ex)
         {

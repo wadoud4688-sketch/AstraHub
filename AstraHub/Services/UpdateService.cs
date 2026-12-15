@@ -46,6 +46,43 @@ public sealed class UpdateService
     public void Start()
     {
         _timer = new Timer(_ => { if (App.Settings.Updates.Check) _ = CheckAsync(false); }, null, TimeSpan.FromSeconds(45), TimeSpan.FromHours(6));
+        // Une minute après le démarrage : le setup qui vient de rouvrir AstraHub a eu le temps de se fermer.
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(TimeSpan.FromMinutes(1));
+            var (files, bytes) = CleanOldSetups(DownloadDir, Current);
+            if (files > 0) Log.Info($"Mise à jour : {files} ancien(s) setup(s) supprimé(s) ({Fmt.Bytes(bytes)} libérés).");
+        });
+    }
+
+    /// <summary>Dossier des setups téléchargés.</summary>
+    public static string DownloadDir => Path.Combine(Path.GetTempPath(), "AstraHub-maj");
+
+    /// <summary>
+    /// Supprime les setups déjà installés (même version ou plus ancienne) et les téléchargements interrompus. Avant la 2.20,
+    /// chaque mise à jour laissait son setup (33 setups, 2 Go le 12-12). Un setup plus récent, téléchargé mais pas encore
+    /// installé, est gardé. Un setup encore ouvert sera supprimé au démarrage suivant.
+    /// </summary>
+    public static (int Files, long Bytes) CleanOldSetups(string dir, Version current)
+    {
+        int files = 0;
+        long bytes = 0;
+        if (!Directory.Exists(dir)) return (0, 0);
+        foreach (string f in Directory.EnumerateFiles(dir))
+        {
+            var m = Regex.Match(Path.GetFileName(f), @"^AstraHub-Setup-(\d+\.\d+)\.exe(\.part)?$", RegexOptions.IgnoreCase);
+            if (!m.Success) continue;
+            if (!m.Groups[2].Success && Parse(m.Groups[1].Value) is { } v && v > current) continue;
+            try
+            {
+                long size = new FileInfo(f).Length;
+                File.Delete(f);
+                files++;
+                bytes += size;
+            }
+            catch { }
+        }
+        return (files, bytes);
     }
 
     /// <summary>Lit la dernière release. <paramref name="manual"/> : demandée par l'utilisateur (une version ignorée est quand même proposée).</summary>
@@ -131,7 +168,7 @@ public sealed class UpdateService
     /// <summary>Télécharge le setup et vérifie son empreinte. Retourne son chemin, ou null (message dans <see cref="Status"/>).</summary>
     public async Task<string?> DownloadAsync(UpdateInfo info, IProgress<double>? progress, CancellationToken cancel)
     {
-        string dir = Path.Combine(Path.GetTempPath(), "AstraHub-maj");
+        string dir = DownloadDir;
         Directory.CreateDirectory(dir);
         string file = Path.Combine(dir, $"AstraHub-Setup-{info.Label}.exe"), part = file + ".part";
         try

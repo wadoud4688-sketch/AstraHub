@@ -201,6 +201,15 @@ public class BoostState
     public List<RegBackup> Registry { get; set; } = new();
     public List<string> StoppedServices { get; set; } = new();
     public List<string> ClosedApps { get; set; } = new();
+    /// <summary>Limite de puissance d'origine des cartes AMD montées au maximum (option hardcore).</summary>
+    public List<GpuPowerBackup> GpuPower { get; set; } = new();
+}
+
+public class GpuPowerBackup
+{
+    public string Key { get; set; } = "";
+    public string Name { get; set; } = "";
+    public int Value { get; set; }
 }
 
 /// <summary>
@@ -222,12 +231,15 @@ public class BoostService
 
     private void Persist() { if (_state != null) Store.Save(AppPaths.BoostState, _state); }
 
-    /// <summary>Au démarrage : si un boost était resté actif (plantage, coupure), on restaure.</summary>
+    /// <summary>
+    /// Au démarrage : si un boost était resté actif (plantage, coupure), on restaure. Hors du fil d'interface : relancer
+    /// les services attend jusqu'à 12 s chacun, et AstraHub restait figé au démarrage pendant ce temps.
+    /// </summary>
     public bool RecoverIfNeeded()
     {
         if (!File.Exists(AppPaths.BoostState)) return false;
-        _state = Store.Load<BoostState>(AppPaths.BoostState);
-        Restore(relaunchApps: false);
+        lock (_gate) _state = Store.Load<BoostState>(AppPaths.BoostState);
+        Task.Run(() => { try { Restore(relaunchApps: false); } catch (Exception e) { Log.Error("Super Boost resté actif / restauration", e); } });
         return true;
     }
 
@@ -241,20 +253,34 @@ public class BoostService
         lock (_gate)
         {
             _state = Store.Load<BoostState>(AppPaths.BoostState);
-            var report = new List<string> { $"Super Boost repris : actif depuis le {_state.AppliedAt:dd/MM à HH:mm}" };
-            if (Admin.IsElevated)
-            {
-                int again = 0;
-                foreach (string svc in _state.StoppedServices)
-                    if (ServiceControl.State(svc) == Native.SERVICE_RUNNING && ServiceControl.Stop(svc)) again++;
-                if (again > 0) report.Add($"Services : ✓ {again} service(s) de nouveau arrêté(s) (ils avaient redémarré avec Windows)");
-            }
             var o = App.Settings.Boost;
             if (o.GameFocus || o.BackgroundEco || o.StandbyPurge) App.GameBoost.Start();
-            LastReport = report;
-            Log.Info(string.Join(" | ", report));
         }
         Changed?.Invoke();
+        // Services arrêtés de nouveau hors du fil d'interface : jusqu'à 12 s chacun, pendant lesquelles AstraHub
+        // restait figé au démarrage (10 s le 10/12 pour 2 services).
+        Task.Run(() =>
+        {
+            try
+            {
+                lock (_gate)
+                {
+                    if (_state is not { } st) return;   // Super Boost désactivé entre-temps
+                    var report = new List<string> { $"Super Boost repris : actif depuis le {st.AppliedAt:dd/MM à HH:mm}" };
+                    if (Admin.IsElevated)
+                    {
+                        int again = 0;
+                        foreach (string svc in st.StoppedServices)
+                            if (ServiceControl.State(svc) == Native.SERVICE_RUNNING && ServiceControl.Stop(svc)) again++;
+                        if (again > 0) report.Add($"Services : ✓ {again} service(s) de nouveau arrêté(s) (ils avaient redémarré avec Windows)");
+                    }
+                    LastReport = report;
+                    Log.Info(string.Join(" | ", report));
+                }
+                Changed?.Invoke();
+            }
+            catch (Exception e) { Log.Error("Reprise du Super Boost", e); }
+        });
         return true;
     }
 
@@ -310,6 +336,26 @@ public class BoostService
                 foreach (string exe in exes)
                     SetReg(st, new RegValue("HKCU", @"Software\Microsoft\DirectX\UserGpuPreferences", exe, "GpuPreference=2;"));
                 return $"✓ GPU hautes performances pour {exes.Count} exécutable(s) de jeu";
+            });
+
+            // 4 bis) Hardcore : limite de puissance de la carte AMD au maximum autorisé par AMD. C'est le seul réglage qui
+            // donne des images en plus quand la carte graphique est à 100 % ; tout le reste agit sur le processeur et Windows.
+            if (o.GpuPower) Step(report, "Puissance de la carte graphique", () =>
+            {
+                var cards = Amd.ReadPowerLimits();
+                if (cards.Count == 0) return Amd.Available ? "• réglage de puissance non proposé par cette carte" : "• carte AMD Radeon dédiée requise";
+                var lines = new List<string>();
+                foreach (var c in cards)
+                {
+                    string who = cards.Count > 1 ? Short(c.Target) + " : " : "";
+                    if (c.Value >= c.Max) { lines.Add($"{who}• déjà au maximum ({Pct(c.Value)})"); continue; }
+                    st.GpuPower.Add(new GpuPowerBackup { Key = c.Key, Name = c.Target, Value = c.Value });
+                    Persist();   // valeur d'origine écrite avant la modification
+                    bool ok = Amd.WritePowerLimit(c.Key, c.Max) && Amd.ReadPowerLimits().FirstOrDefault(x => x.Key == c.Key)?.Value == c.Max;
+                    if (ok) lines.Add($"{who}✓ {Pct(c.Max)} de puissance (avant : {Pct(c.Value)})");
+                    else { st.GpuPower.RemoveAll(b => b.Key == c.Key); Persist(); lines.Add($"{who}✗ refusé par le pilote"); }
+                }
+                return string.Join(" ; ", lines);
             });
 
             // 5) Services non essentiels (arrêt temporaire, type de démarrage inchangé)
@@ -368,7 +414,7 @@ public class BoostService
             {
                 App.GameBoost.Start();
                 var parts = new List<string>();
-                if (o.GameFocus) parts.Add("jeu en priorité haute, jamais bridé");
+                if (o.GameFocus) parts.Add("jeu jamais bridé");
                 if (o.BackgroundEco) parts.Add("applications de fond en retrait");
                 if (o.StandbyPurge) parts.Add(Admin.IsElevated ? "mémoire en attente vidée si besoin" : "vidage mémoire ignoré (administrateur requis)");
                 return "✓ dès qu'un jeu est au premier plan : " + string.Join(", ", parts);
@@ -405,6 +451,18 @@ public class BoostService
                 return msg;
             });
 
+            if (st.GpuPower.Count > 0) Step(report, "Puissance de la carte graphique", () =>
+            {
+                int n = 0, gone = 0;
+                foreach (var b in st.GpuPower)
+                {
+                    if (!Amd.ReadPowerLimits().Any(x => x.Key == b.Key)) { gone++; continue; }   // carte retirée ou pilote réinstallé
+                    if (Amd.WritePowerLimit(b.Key, b.Value)) n++; else allOk = false;
+                }
+                return n + gone == st.GpuPower.Count ? (n > 0 ? $"✓ puissance d'origine rétablie ({string.Join(", ", st.GpuPower.Select(b => Pct(b.Value)))})" : "• carte absente : rien à remettre")
+                    : "✗ le pilote a refusé de remettre la puissance d'origine";
+            });
+
             if (st.Registry.Count > 0) Step(report, "Registre", () =>
             {
                 int n = 0;
@@ -429,15 +487,19 @@ public class BoostService
 
             if (st.ClosedApps.Count > 0 && relaunchApps && App.Settings.Boost.RelaunchApps) Step(report, "Applications", () =>
             {
-                int n = 0;
+                int n = 0, store = 0;
                 foreach (string path in st.ClosedApps)
                 {
-                    if (!File.Exists(path) || path.Contains(@"\WindowsApps\", StringComparison.OrdinalIgnoreCase)
-                        || path.Contains(@"\SystemApps\", StringComparison.OrdinalIgnoreCase)) continue; // applis du Store : Windows les relance à la demande
+                    if (path.Contains(@"\WindowsApps\", StringComparison.OrdinalIgnoreCase) || path.Contains(@"\SystemApps\", StringComparison.OrdinalIgnoreCase))
+                    {
+                        store++;   // applis du Store (Mobile connecté, Widgets…) : Windows les relance à la demande
+                        continue;
+                    }
+                    if (!File.Exists(path)) continue;
                     string args = Path.GetFileName(path).Equals("OneDrive.exe", StringComparison.OrdinalIgnoreCase) ? "/background" : "";
                     if (Admin.StartUnelevated(path, args, Path.GetDirectoryName(path))) n++;
                 }
-                return $"✓ {n} application(s) relancée(s)";
+                return $"✓ {n} application(s) relancée(s)" + (store > 0 ? $", {store} appli(s) du Store laissée(s) à Windows, qui les relance à la demande" : "");
             });
 
             if (allOk)
@@ -456,6 +518,9 @@ public class BoostService
         Changed?.Invoke();
         return report;
     }
+
+    private static string Short(string name) => name.Replace("AMD ", "").Replace("(TM)", "").Trim();
+    private static string Pct(int v) => v > 0 ? $"+{v} %" : v < 0 ? $"{v} %" : "réglage d'usine";
 
     private void SetReg(BoostState st, RegValue value)
     {

@@ -140,7 +140,7 @@ public class GameLauncher
                     if (!seen)
                     {
                         seen = true;
-                        firstSeen = DateTime.UtcNow;
+                        firstSeen = lastSeen;   // même instant : une durée jamais négative (« -0,0 min » au journal)
                         Status?.Invoke(game, $"{game.Name} est en cours — réglages appliqués.");
                         try { GameStarted?.Invoke(game); } catch (Exception e) { Log.Error("GameStarted", e); }
                     }

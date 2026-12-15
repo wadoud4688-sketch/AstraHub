@@ -61,8 +61,20 @@ public static class SaveBackup
 
     // ───────────── Fichiers ─────────────
     private static readonly HashSet<string> SkippedDirs = new(StringComparer.OrdinalIgnoreCase)
-        { "Cache", "GPUCache", "Code Cache", "ShaderCache", "Shaders", "Crashes", "CrashReports", "CrashReportClient", "Logs", "log", "Analytics", "Unity", "webcache", "Backtrace", "D3DSCache", "screenshots" };
-    private static readonly HashSet<string> SkippedExt = new(StringComparer.OrdinalIgnoreCase) { ".log", ".dmp", ".tmp", ".lock" };
+    {
+        "Cache", "GPUCache", "Code Cache", "ShaderCache", "Shaders", "Crashes", "CrashReports", "CrashReportClient", "Logs", "log", "Analytics", "Unity", "webcache", "Backtrace", "D3DSCache", "screenshots",
+        // rapports de plantage (Sentry, Crashpad)
+        ".sentry-native", "Sentry", "Crashpad", "CrashDumps",
+    };
+    /// <summary>
+    /// Jamais une progression : journaux, vidages mémoire, et sons ou vidéos que le jeu range dans ses données (Wwise, FMOD,
+    /// Bink, CRI…). ROB RUN y garde 165 Mo de sons : chaque sauvegarde automatique en copiait la totalité.
+    /// </summary>
+    private static readonly HashSet<string> SkippedExt = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".log", ".dmp", ".mdmp", ".tmp", ".lock",
+        ".wem", ".bnk", ".bank", ".fsb", ".bik", ".bk2", ".usm", ".awb", ".acb", ".mp4", ".webm",
+    };
 
     public record Entry(string File, int Root, string Relative, long Length, DateTime Written);
 
@@ -166,6 +178,11 @@ public static class SaveBackup
         string print = Fingerprint(files);
         var versions = Versions(t);
         if (versions.FirstOrDefault() is { } last && last.Fingerprint == print) return new(SaveOutcome.Unchanged, $"{t.Name} : déjà à l'abri, rien n'a changé.", last);
+        var roots = sources.Select(s => new Root { Path = Encode(s.Path), IsDir = s.IsDir }).ToList();
+        // Seuls les réglages du jeu ont changé depuis la dernière sauvegarde automatique (Cyberpunk réécrit user.gls à
+        // chaque lancement) : la nouvelle version la remplace, au lieu de pousser dehors une version plus ancienne qui,
+        // elle, garde une autre progression.
+        SaveVersion? replaced = reason == "auto" && versions.FirstOrDefault() is { Reason: "auto" } previous && OnlySettingsChanged(previous, roots, files) ? previous : null;
 
         string dir = FolderOf(t.Key, t.Name);
         Directory.CreateDirectory(dir);
@@ -176,7 +193,7 @@ public static class SaveBackup
         var meta = new Meta
         {
             Key = t.Key, Name = t.Name, Created = now, Reason = reason, Fingerprint = print, Files = files.Count, Bytes = bytes,
-            Roots = sources.Select(s => new Root { Path = Encode(s.Path), IsDir = s.IsDir }).ToList(),
+            Roots = roots,
         };
         try
         {
@@ -198,10 +215,53 @@ public static class SaveBackup
             File.Move(tmp, file);
         }
         finally { try { if (File.Exists(tmp)) File.Delete(tmp); } catch { } }
+        if (replaced != null) try { File.Delete(replaced.File); } catch (Exception e) { Log.Error("Ancienne sauvegarde", e); }
         Prune(t);
-        Log.Info($"Sauvegarde de {t.Name} : {files.Count} fichier(s), {Fmt.Bytes(bytes)} ({reason}).");
+        Log.Info($"Sauvegarde de {t.Name} : {files.Count} fichier(s), {Fmt.Bytes(bytes)} ({reason})" + (replaced != null ? ", à la place de la précédente : seuls les réglages du jeu avaient changé." : "."));
         Changed?.Invoke(t.Key);
         return new(SaveOutcome.Saved, $"{t.Name} : {files.Count} fichier{(files.Count > 1 ? "s" : "")} mis à l'abri.", Read(file));
+    }
+
+    /// <summary>
+    /// Vrai si, depuis <paramref name="previous"/>, seuls des fichiers de réglages ont changé (mêmes emplacements, aucun
+    /// fichier de progression ajouté, retiré ou modifié). Une archive illisible ou d'autres emplacements : faux.
+    /// </summary>
+    public static bool OnlySettingsChanged(SaveVersion previous, List<Root> roots, List<Entry> files)
+    {
+        if (previous.Roots.Count != roots.Count || previous.Roots.Zip(roots).Any(p => !p.First.Path.Equals(p.Second.Path, StringComparison.OrdinalIgnoreCase))) return false;
+        var before = new Dictionary<string, (long Length, DateTime Written)>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            using var zip = ZipFile.OpenRead(previous.File);
+            foreach (var e in zip.Entries) if (e.FullName != MetaName) before[e.FullName] = (e.Length, e.LastWriteTime.DateTime);
+        }
+        catch { return false; }
+        bool changed = false;
+        foreach (var f in files)
+        {
+            string name = $"{f.Root}/{f.Relative.Replace('\\', '/')}";
+            bool same = before.Remove(name, out var b) && b.Length == f.Length && Math.Abs((b.Written - f.Written.ToLocalTime()).TotalSeconds) <= 2;
+            if (same) continue;
+            if (!IsSettingsFile(name)) return false;
+            changed = true;
+        }
+        if (before.Keys.Any(k => !IsSettingsFile(k))) return false;   // fichier de progression disparu
+        return changed || before.Count > 0;
+    }
+
+    /// <summary>
+    /// Fichier de réglages d'un jeu (options, graphismes), pas de progression : user.gls, GameUserSettings.ini,
+    /// settings_*.dat, tout fichier .ini/.cfg d'un dossier Config… Un .ini ordinaire n'en est pas un : beaucoup de jeux
+    /// (GameMaker notamment) y rangent leur progression (save.ini), qui ne doit jamais remplacer la version précédente.
+    /// </summary>
+    public static bool IsSettingsFile(string path)
+    {
+        string name = Path.GetFileName(path), ext = Path.GetExtension(name).ToLowerInvariant(), stem = Path.GetFileNameWithoutExtension(name).ToLowerInvariant();
+        bool configFolder = path.Replace('\\', '/').Split('/').SkipLast(1)
+            .Any(d => d.Equals("config", StringComparison.OrdinalIgnoreCase) || d.Equals("configs", StringComparison.OrdinalIgnoreCase) || d.Equals("settings", StringComparison.OrdinalIgnoreCase));
+        return ext is ".gls" or ".settings"
+            || ext is ".ini" or ".cfg" or ".conf" && configFolder
+            || stem.Contains("setting") || stem.Contains("config") || stem.StartsWith("options") || stem.StartsWith("graphics");
     }
 
     /// <summary>Le jeu vient de se fermer et peut encore écrire : quelques essais avant d'abandonner.</summary>
@@ -309,7 +369,7 @@ public static class SaveBackup
         {
             await Task.Delay(4000);
             if (TargetOf(key) is not { } target) return;
-            if (target.Game != null) await SaveFinder.PrepareAsync(App.Library.Games.ToList(), App.Settings.Saves.UseList);
+            if (target.Game != null) await SaveFinder.PrepareAsync(App.Library.Snapshot().ToList(), App.Settings.Saves.UseList);
             var result = await Task.Run(() => Backup(target, "auto"));
             if (result.Outcome == SaveOutcome.Saved) App.Toast("Sauvegarde de " + result.Message);
             else if (result.Outcome == SaveOutcome.Failed) App.Toast("Sauvegarde impossible. " + result.Message, true);
@@ -319,7 +379,7 @@ public static class SaveBackup
 
     public static SaveTarget? TargetOf(string key)
     {
-        if (key.StartsWith("pc:")) return App.Library.Games.FirstOrDefault(g => g.Id == key[3..]) is { } g ? SaveTarget.Of(g) : null;
+        if (key.StartsWith("pc:")) return App.Library.Snapshot().FirstOrDefault(g => g.Id == key[3..]) is { } g ? SaveTarget.Of(g) : null;
         if (key.StartsWith("emu:")) return EmuLibrary.Last.FirstOrDefault(g => g.Key == key[4..]) is { } e ? SaveTarget.Of(e) : null;
         return null;
     }

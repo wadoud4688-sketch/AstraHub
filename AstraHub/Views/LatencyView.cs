@@ -48,7 +48,7 @@ public sealed class LatencyView : UserControl
         _hero.Buttons.Children.Add(report);
 
         // ── Windows et écran ──
-        Add(_windows, "GameFocus", "\uE950", "Jeu prioritaire", "en jeu", "Le jeu passe devant tout le reste sur le processeur et n'est jamais bridé ; les applications de fond passent en retrait. Le traitement de vos clics et de l'image n'attend plus derrière elles. Rendu à la fin de la partie.",
+        Add(_windows, "GameFocus", "\uE950", "Jeu jamais bridé", "en jeu", "Windows ne bride jamais les threads du jeu par économie d'énergie, et les applications de fond passent en retrait : elles ne prennent plus le processeur au mauvais moment. La priorité du jeu n'est pas changée (aucun gain mesuré). Rendu à la fin de la partie.",
             () => Opt.GameFocus, v => Opt.GameFocus = v);
         Add(_windows, "TimerResolution", "\uE916", "Minuteur Windows à 0,5 ms", "en jeu", "Pendant la partie, Windows découpe le temps en tranches de 0,5 ms au lieu de 15,6 : limiteurs d'images et cadence plus précis, moins de délai entre l'entrée et l'image. Windows 11 : autorisation posée une fois, effective après un redémarrage.",
             () => Opt.TimerResolution, v => Opt.TimerResolution = v);
@@ -56,7 +56,7 @@ public sealed class LatencyView : UserControl
             () => Opt.UsbAwake, v => Opt.UsbAwake = v);
         Add(_windows, "NagleOff", "\uE701", "Réseau sans attente (Nagle)", null, "Les petits paquets partent tout de suite au lieu d'être regroupés. Utile pour les jeux en ligne qui passent par TCP (MMO, certains jeux de stratégie) ; sans effet sur ceux en UDP (la plupart des FPS). Complet après redémarrage.",
             () => Opt.NagleOff, v => Opt.NagleOff = v);
-        Add(_windows, "WindowsVrrOff", "\uE7F4", "Fréquence variable de Windows coupée", null, "Réglage « Fréquence de rafraîchissement variable » des paramètres graphiques de Windows.",
+        Add(_windows, "WindowsVrrOff", "\uE7F4", "Fréquence variable de Windows coupée", null, "Réglage « Fréquence de rafraîchissement variable » des paramètres graphiques de Windows. Déconseillé : aucun gain de latence mesurable, et les jeux DirectX 11 en fenêtre sans bordure perdent la fréquence variable (déchirures). Coupé par défaut.",
             () => Opt.WindowsVrrOff, v => Opt.WindowsVrrOff = v);
         Add(_windows, "WindowedOptimizations", "\uE737", "Optimisations des jeux fenêtrés", null, "Affichage direct (« flip ») pour les jeux DirectX 10/11 en fenêtre ou sans bordure.",
             () => Opt.WindowedOptimizations, v => Opt.WindowedOptimizations = v);
@@ -68,17 +68,19 @@ public sealed class LatencyView : UserControl
             () => Opt.MouseAccelOff, v => Opt.MouseAccelOff = v);
 
         // ── Pilote AMD ──
-        Add(_amd, "FreeSyncOff", "\uE7F4", "FreeSync / VRR désactivé", null, "Fréquence fixe : l'écran n'attend plus l'image suivante. L'écran clignote une seconde au changement.\n\nFreeSync n'ajoute pas de latence par lui-même : le couper ne sert que si vous jouez sans synchronisation verticale, images non limitées (déchirures d'image possibles). Le réglage FreeSync du menu de l'écran ne peut pas être changé par un logiciel ; une fois FreeSync coupé dans le pilote, il n'a plus d'effet.",
+        Add(_amd, "SmartCap", "\uE9D9", "Limite d'images intelligente", "en jeu", "Quand la carte graphique est saturée (95 % et plus), les images attendent en file : c'est le délai qui s'ajoute entre votre action et l'image. Pendant la partie, AstraHub mesure le jeu chaque seconde et pose, par Radeon Chill, une limite juste sous ce que la carte tient (94 % des FPS) : la file disparaît. La limite suit la scène et reste sous la fréquence de l'écran.\n\nGain : quelques millisecondes de moins, au prix de quelques images. Aucune limite quand le jeu est limité par le processeur (rien à gagner), ni avec la génération d'images ou Radeon Boost. Chill remplace Anti-Lag pendant la partie ; les deux reviennent comme avant à la fin.",
+            () => Opt.SmartCap, v => Opt.SmartCap = v);
+        Add(_amd, "FreeSyncOff", "\uE7F4", "FreeSync / VRR désactivé", null, "Fréquence fixe. Déconseillé : FreeSync n'ajoute pas de latence par lui-même, le couper n'a rien apporté en mesure, donne des déchirures, et une fenêtre posée sur le jeu (vidéo en incrustation) peut alors forcer Windows à recomposer l'image. L'écran clignote une seconde au changement. Coupé par défaut.\n\nLe réglage FreeSync du menu de l'écran ne peut pas être changé par un logiciel ; une fois FreeSync coupé dans le pilote, il n'a plus d'effet.",
             () => Opt.FreeSyncOff, v => Opt.FreeSyncOff = v);
         Add(_amd, "VsrOff", "\uE740", "Virtual Super Resolution désactivé", null, "Supprime le rendu en définition supérieure remis à l'échelle par la carte.",
             () => Opt.VsrOff, v => Opt.VsrOff = v);
-        Add(_amd, "AntiLagOn", "\uEC4A", "Radeon Anti-Lag activé", null, "Le pilote retient le processeur pour que l'image parte au plus près de votre dernière action. C'est le réglage qui réduit le plus la latence.",
+        Add(_amd, "AntiLagOn", "\uEC4A", "Radeon Anti-Lag activé", null, "Le pilote retient le processeur pour que l'image parte au plus près de votre dernière action. Quand la limite d'images intelligente se pose (carte graphique saturée), elle prend le relais pendant la partie : Chill et Anti-Lag ne peuvent pas être actifs ensemble. Anti-Lag revient à la fin.",
             () => Opt.AntiLagOn, v => Opt.AntiLagOn = v);
         Add(_amd, "VSyncOff", "\uE711", "Synchronisation verticale désactivée", null, "Aucune attente du rafraîchissement de l'écran, même si le jeu la demande.",
             () => Opt.VSyncOff, v => Opt.VSyncOff = v);
         Add(_amd, "EnhancedSyncOff", "\uE711", "Enhanced Sync désactivé", null, "Évite la file d'images supplémentaire de ce mode.",
             () => Opt.EnhancedSyncOff, v => Opt.EnhancedSyncOff = v);
-        Add(_amd, "ChillOff", "\uE916", "Radeon Chill désactivé", null, "Chill baisse le nombre d'images quand vous bougez peu, ce qui allonge le délai.",
+        Add(_amd, "ChillOff", "\uE916", "Radeon Chill désactivé", null, "Chill « variable » baisse le nombre d'images quand vous bougez peu, ce qui allonge le délai : il est coupé. La limite d'images intelligente utilise Chill autrement, en limite fixe (minimum = maximum), seulement pendant les parties où la carte graphique sature.",
             () => Opt.ChillOff, v => Opt.ChillOff = v);
 
         var winCard = Card(Header("Windows et écran", _winCount, Glyph("\uE770", 13).Tweak(g => g.SetResourceReference(TextBlock.ForegroundProperty, "TextDim"))),
@@ -126,6 +128,8 @@ public sealed class LatencyView : UserControl
         this.Bind<Action>(h => App.Latency.Changed += h, h => App.Latency.Changed -= h, () => Dispatcher.BeginInvoke(() => { RefreshState(); RefreshCurrent(); }));
         this.Bind<Action>(h => App.Play.Changed += h, h => App.Play.Changed -= h, () => Dispatcher.BeginInvoke(() => { if (IsVisible) RefreshStats(); }));
         IsVisibleChanged += (_, _) => { if (IsVisible) { RefreshState(); RefreshCurrent(); } };
+        // Limite d'images posée, ajustée ou rendue en pleine partie : affichée en direct.
+        this.Bind<Action>(h => App.GameBoost.Changed += h, h => App.GameBoost.Changed -= h, () => Dispatcher.BeginInvoke(() => { if (IsVisible) RefreshCurrent(); }));
         RefreshState();
         RefreshStats();
         RefreshCurrent();
@@ -182,7 +186,7 @@ public sealed class LatencyView : UserControl
         _stats.Children.Add(GameView.Stat("Parties mesurées", $"{sum.With + sum.Without}", $"{sum.With} avec · {sum.Without} sans Latency" + (sum.Test != null ? " · 1 test" : "")
             + (sum.Skipped.Count > 0 ? $" · {sum.Skipped.Count} jeu{(sum.Skipped.Count > 1 ? "x" : "")} écarté{(sum.Skipped.Count > 1 ? "s" : "")}" : ""), null,
             string.Join("\n\n", new[] { "Parties de 3 minutes et plus, mesurées par AstraHub. Il en faut avec et sans le mode, sur le même jeu et avec les mêmes réglages graphiques, pour comparer.",
-                PerfEffect.Trust(sum), explain }.Where(t => t.Length > 0))));
+                PerfEffect.Trust(sum), explain, sum.Test?.Verdict is { Length: > 0 } verdict ? $"Dernier test précis ({sum.Test.Game}, {sum.Test.Date:dd/MM}) : {verdict}" : "" }.Where(t => t.Length > 0))));
 
         bool fine = _live.Timer.StartsWith("0,") || _live.Timer.StartsWith("1 ") || _live.Timer.StartsWith("1,0");
         _stats.Children.Add(GameView.Stat("Minuteur Windows", _live.Timer, Opt.TimerResolution ? "lu en direct · 0,5 ms pendant les parties" : "lu en direct",

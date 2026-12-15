@@ -83,18 +83,41 @@ public sealed class EmuWatcher : IDisposable
             // 1) Nouveaux émulateurs
             if (full)
             {
+                // Émulateur déplacé avant la 2.20 : deux fiches, l'ancienne (exécutable disparu) et la nouvelle → réunies.
+                foreach (var live in settings.Emulators.Where(e => e.Exists).ToList())
+                    if (EmulatorService.MovedFrom(live, settings.Emulators) is { } dead)
+                    {
+                        string was = dead.ExePath;
+                        EmulatorService.Merge(dead, live, settings);
+                        changed = true;
+                        report.Add($"{live.Name} : ancienne fiche réunie");
+                        Log.Info($"Gestion automatique : {live.Name} a été déplacé ({was} → {live.ExePath}) ; l'ancienne fiche, introuvable, est réunie avec la nouvelle.");
+                    }
                 var existing = settings.Emulators.ToList();
                 var found = await Task.Run(() => EmulatorService.Detect(existing));
+                var added = new List<Emulator>();
                 foreach (var emu in found)
                 {
+                    // Émulateur déplacé : sa fiche le suit (nom, historique des parties, réglages) au lieu d'en créer une autre.
+                    if (EmulatorService.MovedFrom(emu, settings.Emulators) is { } old)
+                    {
+                        Log.Info($"Gestion automatique : {old.Name} a été déplacé ({old.ExePath} → {emu.ExePath}) ; sa fiche le suit.");
+                        old.ExePath = emu.ExePath;
+                        foreach (string f in emu.RomFolders) if (!old.RomFolders.Any(x => SameOrInside(f, x))) old.RomFolders.Add(f);
+                        old.Refresh();
+                        changed = true;
+                        report.Add($"{old.Name} déplacé");
+                        continue;
+                    }
                     await EmulatorService.EnsureIconAsync(emu);
                     settings.Emulators.Add(emu);
+                    added.Add(emu);
                 }
-                if (found.Count > 0)
+                if (added.Count > 0)
                 {
                     changed = true;
-                    report.Add($"{found.Count} émulateur{(found.Count > 1 ? "s" : "")} ajouté{(found.Count > 1 ? "s" : "")}");
-                    App.Tray.Notify("Nouvel émulateur", string.Join(", ", found.Select(f => $"{f.Name} ({f.Platform})")) + " : ajouté à AstraHub avec ses dossiers de jeux.");
+                    report.Add($"{added.Count} émulateur{(added.Count > 1 ? "s" : "")} ajouté{(added.Count > 1 ? "s" : "")}");
+                    App.Tray.Notify("Nouvel émulateur", string.Join(", ", added.Select(f => $"{f.Name} ({f.Platform})")) + " : ajouté à AstraHub avec ses dossiers de jeux.");
                 }
                 settings.EmulatorsScanned = true;
             }

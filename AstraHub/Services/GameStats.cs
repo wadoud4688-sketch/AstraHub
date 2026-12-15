@@ -248,6 +248,18 @@ public sealed class GameStats : IDisposable
 
     /// <summary>Demande la mesure (affichage en jeu, test) ; à libérer avec <see cref="Release"/>.</summary>
     public void Want() => Interlocked.Increment(ref _wanted);
+
+    /// <summary>
+    /// Génération d'images connue pour la partie du processus : réglage du jeu lu au début de la partie, ou génération du
+    /// pilote vue en direct. Vide : coupée ; null : inconnue.
+    /// </summary>
+    public string? FrameGenFor(int pid)
+    {
+        lock (_gate)
+            foreach (var acc in _acc.Values)
+                if (acc.Pid == pid) return !string.IsNullOrEmpty(acc.Start?.FrameGenOn) ? acc.Start!.FrameGenOn : acc.External ?? acc.Start?.FrameGenOn;
+        return null;
+    }
     public void Release() => Interlocked.Decrement(ref _wanted);
 
     private void Tick()
@@ -291,7 +303,7 @@ public sealed class GameStats : IDisposable
                     try { sec = (_probe ??= new StutterProbe()).Sample(pids, _cpu, _gpu, CpuTemp.Value, _gpuTemp, _gpuHot); } catch (Exception e) { Log.Error("Sonde des saccades", e); }
                 }
                 else if (_probe != null) { _probe.Dispose(); _probe = null; }
-                int fg = ProcessUtil.ForegroundPid();
+                int fg = ProcessUtil.ForegroundAppPid();
                 lock (_gate)
                     foreach (var g in games)
                     {
@@ -356,7 +368,7 @@ public sealed class GameStats : IDisposable
         try
         {
             // Index de la liste publique sans téléchargement : relu une seule fois s'il date d'avant les emplacements de réglages.
-            await SaveFinder.PrepareAsync(App.Library.Games.ToList(), allowDownload: false);
+            await SaveFinder.PrepareAsync(App.Library.Snapshot().ToList(), allowDownload: false);
             acc.Start = GameConfig.Read(key);
         }
         catch (Exception e) { Log.Error("Réglages du jeu au début de la partie", e); }
@@ -386,7 +398,7 @@ public sealed class GameStats : IDisposable
             report.Os = PcEnv.OsBuild();
             report.Hz = PcEnv.RefreshHz();
             report.Battery = PcEnv.OnBattery();
-            if (s.Key.StartsWith("pc:") && App.Library.Games.ToList().FirstOrDefault(g => "pc:" + g.Id == s.Key) is { } game) report.Build = PcEnv.GameBuild(game);
+            if (s.Key.StartsWith("pc:") && App.Library.Snapshot().FirstOrDefault(g => "pc:" + g.Id == s.Key) is { } game) report.Build = PcEnv.GameBuild(game);
             var events = StutterDetective.WindowsEvents(s.Start, DateTime.Now);
             report.WinEvents = events.Count > 0 ? events : null;
         }

@@ -75,7 +75,7 @@ public partial class MainWindow : Window
         {
             NavHome.IsChecked = true;
             if (App.RecoveredBoost)
-                ShowToast("Un Super Boost était resté actif : les réglages Windows d'origine ont été restaurés.", false);
+                ShowToast("Un Super Boost était resté actif : les réglages Windows d'origine sont remis.", false);
         };
     }
 

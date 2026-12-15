@@ -9,8 +9,15 @@ public enum AmdSetting
     FreeSync, Vsr, Saturation, Hue,
     // Par carte graphique
     AntiLag, Chill, EnhancedSync, VSyncMode,
-    ImageSharpening, Sharpness, AnisotropicOn, AnisotropicLevel, TessellationMode, TessellationLevel
+    ImageSharpening, Sharpness, AnisotropicOn, AnisotropicLevel, TessellationMode, TessellationLevel,
+    /// <summary>Radeon Chill : FPS minimum et maximum (égaux, ils font une limite d'images).</summary>
+    ChillMin, ChillMax,
+    /// <summary>Radeon Boost : lecture seule (exclusif avec Chill).</summary>
+    RadeonBoost
 }
+
+/// <summary>Limite de puissance d'une carte dédiée (en % d'écart à la valeur d'usine) et plage autorisée par AMD.</summary>
+public record AmdPower(string Key, string Target, int Value, int Min, int Max);
 
 /// <summary>Valeur lue sur une cible (écran ou carte graphique) qui prend en charge le réglage.</summary>
 public record AmdValue(string Key, string Target, int Value, int Min, int Max);
@@ -120,7 +127,7 @@ public static unsafe class Amd
     private const int ListSize = 3, ListAt = 11;   // 11 = At typé (At_DisplayList / At_GPUList) ; l'At générique (7) répond « interface inconnue »
     private const int DisplayName = 6, DisplayUniqueId = 13, GpuName = 7, GpuUniqueId = 18;
     private const int DsGetDisplays = 4, DsGetFreeSync = 9, DsGetVsr = 10, DsGetCustomColor = 16;
-    private const int S3GetAntiLag = 3, S3GetChill = 4, S3GetImageSharpening = 6, S3GetEnhancedSync = 7, S3GetVSync = 8,
+    private const int S3GetAntiLag = 3, S3GetChill = 4, S3GetBoost = 5, S3GetImageSharpening = 6, S3GetEnhancedSync = 7, S3GetVSync = 8,
         S3GetAnisotropic = 12, S3GetTessellation = 13;
 
     private static bool IsDisplaySetting(AmdSetting s) => s is AmdSetting.FreeSync or AmdSetting.Vsr or AmdSetting.Saturation or AmdSetting.Hue;
@@ -177,7 +184,8 @@ public static unsafe class Amd
                             AmdSetting.Vsr => DsGetVsr,
                             AmdSetting.Saturation or AmdSetting.Hue => DsGetCustomColor,
                             AmdSetting.AntiLag => S3GetAntiLag,
-                            AmdSetting.Chill => S3GetChill,
+                            AmdSetting.Chill or AmdSetting.ChillMin or AmdSetting.ChillMax => S3GetChill,
+                            AmdSetting.RadeonBoost => S3GetBoost,
                             AmdSetting.EnhancedSync => S3GetEnhancedSync,
                             AmdSetting.ImageSharpening or AmdSetting.Sharpness => S3GetImageSharpening,
                             AmdSetting.AnisotropicOn or AmdSetting.AnisotropicLevel => S3GetAnisotropic,
@@ -249,8 +257,46 @@ public static unsafe class Amd
         }
     }
 
-    // IADLXGPUMetrics : GPUUsage (4), GPUTemperature (7), GPUHotspotTemperature (8).
-    private const int MetricUsage = 4, MetricTemp = 7, MetricHotspot = 8;
+    // IADLXGPUMetrics : GPUUsage (4), GPUClockSpeed (5, MHz), GPUTemperature (7), GPUHotspotTemperature (8).
+    private const int MetricUsage = 4, MetricClock = 5, MetricTemp = 7, MetricHotspot = 8;
+
+    /// <summary>Charge (%) et fréquence (MHz, null si inconnue) de la carte dédiée AMD la plus chargée ; null si aucune n'est lisible.</summary>
+    public static (double Usage, int? Clock)? ReadGpuLoad()
+    {
+        lock (Gate)
+        {
+            Init();
+            if (_system == IntPtr.Zero) return null;
+            IntPtr services = IntPtr.Zero, list = IntPtr.Zero;
+            (double Usage, int? Clock)? best = null;
+            try
+            {
+                if (GetObj(_system, SysGetPerformance, out services) != 0 || services == IntPtr.Zero) return null;
+                if (GetObj(_system, SysGetGpus, out list) != 0 || list == IntPtr.Zero) return null;
+                uint count = ((delegate* unmanaged[Stdcall]<IntPtr, uint>)Slot(list, ListSize))(list);
+                for (uint i = 0; i < count && i < 16; i++)
+                {
+                    IntPtr gpu = IntPtr.Zero, metrics = IntPtr.Zero;
+                    try
+                    {
+                        if (((delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr*, int>)Slot(list, ListAt))(list, i, &gpu) != 0 || gpu == IntPtr.Zero) continue;
+                        if (!GetInt(gpu, GpuType, out int type) || type == 1 /*GPUTYPE_INTEGRATED*/) continue;
+                        if (GetObj(services, PmCurrentGpu, gpu, out metrics) != 0 || metrics == IntPtr.Zero) continue;
+                        // Lecture directe : une carte au repos est à 0 %, valeur valable ici.
+                        double usage = 0;
+                        if (((delegate* unmanaged[Stdcall]<IntPtr, double*, int>)Slot(metrics, MetricUsage))(metrics, &usage) != 0 || double.IsNaN(usage)) continue;
+                        usage = Math.Clamp(usage, 0, 100);
+                        int? clock = GetInt(metrics, MetricClock, out int mhz) && mhz > 0 ? mhz : null;
+                        if (best == null || usage > best.Value.Usage) best = (usage, clock);
+                    }
+                    finally { Release(metrics); Release(gpu); }
+                }
+            }
+            catch (Exception e) { Log.Error("ADLX / charge", e); }
+            finally { Release(list); Release(services); }
+            return best;
+        }
+    }
 
     /// <summary>Charge (%) et température (°C) de la carte dédiée AMD la plus chargée ; null si aucune n'est lisible.</summary>
     public static (double Usage, double? Temp, double? Hotspot)? ReadGpuSensors()
@@ -368,6 +414,112 @@ public static unsafe class Amd
         }
     }
 
+    /// <summary>
+    /// Clés (« gpu:… ») des cartes dédiées AMD ; s'il n'y en a aucune (processeur graphique seul), toutes les cartes.
+    /// C'est sur elles que tournent les jeux.
+    /// </summary>
+    public static HashSet<string> GameGpuKeys()
+    {
+        var discrete = new HashSet<string>();
+        var all = new HashSet<string>();
+        lock (Gate)
+        {
+            Init();
+            if (_system == IntPtr.Zero) return all;
+            IntPtr list = IntPtr.Zero;
+            try
+            {
+                if (GetObj(_system, SysGetGpus, out list) != 0 || list == IntPtr.Zero) return all;
+                uint count = ((delegate* unmanaged[Stdcall]<IntPtr, uint>)Slot(list, ListSize))(list);
+                for (uint i = 0; i < count && i < 16; i++)
+                {
+                    IntPtr gpu = IntPtr.Zero;
+                    try
+                    {
+                        if (((delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr*, int>)Slot(list, ListAt))(list, i, &gpu) != 0 || gpu == IntPtr.Zero) continue;
+                        GetInt(gpu, GpuUniqueId, out int id);
+                        all.Add("gpu:" + id);
+                        if (GetInt(gpu, GpuType, out int type) && type != 1 /*GPUTYPE_INTEGRATED*/) discrete.Add("gpu:" + id);
+                    }
+                    finally { Release(gpu); }
+                }
+            }
+            catch (Exception e) { Log.Error("ADLX / cartes", e); }
+            finally { Release(list); }
+        }
+        return discrete.Count > 0 ? discrete : all;
+    }
+
+    // Réglage de la carte (IGPUTuning.h, IGPUManualPowerTuning.h) : services (ISystem 8), IsSupportedManualPowerTuning (11),
+    // GetManualPowerTuning (17) ; IADLXManualPowerTuning : GetPowerLimitRange (3), GetPowerLimit (4), SetPowerLimit (5).
+    private const int SysGetTuning = 8, TuneSupportsPower = 11, TuneGetPower = 17, PowerRange = 3, PowerGet = 4, PowerSet = 5;
+
+    /// <summary>Visite la limite de puissance de chaque carte dédiée qui en permet le réglage (objet vérifié par son identifiant).</summary>
+    private static void ForEachPower(Action<string, string, IntPtr> visit)
+    {
+        lock (Gate)
+        {
+            Init();
+            if (_system == IntPtr.Zero) return;
+            IntPtr tuning = IntPtr.Zero, list = IntPtr.Zero;
+            try
+            {
+                if (GetObj(_system, SysGetTuning, out tuning) != 0 || tuning == IntPtr.Zero) return;
+                if (GetObj(_system, SysGetGpus, out list) != 0 || list == IntPtr.Zero) return;
+                uint count = ((delegate* unmanaged[Stdcall]<IntPtr, uint>)Slot(list, ListSize))(list);
+                for (uint i = 0; i < count && i < 16; i++)
+                {
+                    IntPtr gpu = IntPtr.Zero, raw = IntPtr.Zero, power = IntPtr.Zero;
+                    try
+                    {
+                        if (((delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr*, int>)Slot(list, ListAt))(list, i, &gpu) != 0 || gpu == IntPtr.Zero) continue;
+                        if (!GetInt(gpu, GpuType, out int type) || type == 1 /*GPUTYPE_INTEGRATED*/) continue;
+                        byte ok = 0;
+                        if (((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, byte*, int>)Slot(tuning, TuneSupportsPower))(tuning, gpu, &ok) != 0 || ok == 0) continue;
+                        if (GetObj(tuning, TuneGetPower, gpu, out raw) != 0 || raw == IntPtr.Zero) continue;
+                        fixed (char* iid = "IADLXManualPowerTuning")
+                        {
+                            IntPtr p = IntPtr.Zero;
+                            if (((delegate* unmanaged[Stdcall]<IntPtr, char*, IntPtr*, int>)Slot(raw, 2))(raw, iid, &p) != 0 || p == IntPtr.Zero) continue;
+                            power = p;
+                        }
+                        GetInt(gpu, GpuUniqueId, out int id);
+                        visit("gpu:" + id, GetString(gpu, GpuName), power);
+                    }
+                    finally { Release(power); Release(raw); Release(gpu); }
+                }
+            }
+            catch (Exception e) { Log.Error("ADLX / puissance de la carte", e); }
+            finally { Release(list); Release(tuning); }
+        }
+    }
+
+    /// <summary>Limite de puissance de chaque carte dédiée AMD réglable (lecture seule).</summary>
+    public static List<AmdPower> ReadPowerLimits()
+    {
+        var result = new List<AmdPower>();
+        ForEachPower((key, name, power) =>
+        {
+            if (!GetRange(power, PowerRange, out int min, out int max) || max <= min) return;
+            if (!GetInt(power, PowerGet, out int value)) return;
+            result.Add(new AmdPower(key, name, value, min, max));
+        });
+        return result;
+    }
+
+    /// <summary>Écrit la limite de puissance d'une carte (dans la plage autorisée par AMD). Retourne true si le pilote l'a acceptée.</summary>
+    public static bool WritePowerLimit(string key, int value)
+    {
+        bool done = false;
+        ForEachPower((k, name, power) =>
+        {
+            if (k != key || !GetRange(power, PowerRange, out int min, out int max) || value < min || value > max) return;
+            int r = SetInt(power, PowerSet, value);
+            if (r == 0) done = true; else Log.Info($"ADLX : limite de puissance {value} % refusée sur {name} (code {r})");
+        });
+        return done;
+    }
+
     /// <summary>Diagnostic : écrans et cartes vus par ADLX, avec les codes de retour bruts.</summary>
     public static List<string> Diagnose()
     {
@@ -436,6 +588,10 @@ public static unsafe class Amd
     private static (int supported, int get, int set, int range) Slots(AmdSetting s) => s switch
     {
         AmdSetting.Chill => (3, 4, 8, -1),
+        // IADLX3DChill : GetFPSRange (5), GetMinFPS (6), GetMaxFPS (7), SetMinFPS (9), SetMaxFPS (10)
+        AmdSetting.ChillMin => (3, 6, 9, 5),
+        AmdSetting.ChillMax => (3, 7, 10, 5),
+        AmdSetting.RadeonBoost => (3, 4, -1, -1),   // jamais écrit
         AmdSetting.VSyncMode => (3, 5, 6, -1),
         AmdSetting.Hue => (3, 5, 6, 4),
         AmdSetting.Saturation => (7, 9, 10, 8),
@@ -449,7 +605,8 @@ public static unsafe class Amd
     };
 
     private static bool IsIntSetting(AmdSetting s) => s is AmdSetting.VSyncMode or AmdSetting.Hue or AmdSetting.Saturation
-        or AmdSetting.Sharpness or AmdSetting.AnisotropicLevel or AmdSetting.TessellationMode or AmdSetting.TessellationLevel;
+        or AmdSetting.Sharpness or AmdSetting.AnisotropicLevel or AmdSetting.TessellationMode or AmdSetting.TessellationLevel
+        or AmdSetting.ChillMin or AmdSetting.ChillMax;
 
     /// <summary>Valeur actuelle du réglage sur chaque écran / carte qui le prend en charge.</summary>
     public static List<AmdValue> Read(AmdSetting setting)
@@ -481,6 +638,7 @@ public static unsafe class Amd
     {
         int done = 0;
         var (supported, _, set, _) = Slots(setting);
+        if (set < 0) return 0;   // réglage en lecture seule
         ForEach(setting, (k, name, feature) =>
         {
             if (key != null && k != key) return;

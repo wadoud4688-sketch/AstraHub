@@ -114,6 +114,22 @@ public static class SteamScanner
         return libs.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
     }
 
+    /// <summary>Outil ou runtime de Steam, jamais compté comme un jeu.</summary>
+    public static bool Ignored(string appId, string name) => IgnoredAppIds.Contains(appId)
+        || name.StartsWith("Proton ", StringComparison.OrdinalIgnoreCase) || name.StartsWith("Steam Linux Runtime", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Jeu Steam toujours installé : son manifeste et son dossier existent. Sert quand une analyse ne l'a pas trouvé
+    /// (manifeste illisible le temps que Steam le réécrive) : il n'est retiré qu'une fois vraiment désinstallé.
+    /// </summary>
+    public static bool StillInstalled(Game g)
+    {
+        if (g.SteamAppId.Length == 0 || Ignored(g.SteamAppId, g.Name) || !Directory.Exists(g.InstallDir)) return false;
+        string? apps = Path.GetDirectoryName(Path.GetDirectoryName(g.InstallDir.TrimEnd('\\')));
+        return apps != null && Path.GetFileName(apps).Equals("steamapps", StringComparison.OrdinalIgnoreCase)
+            && File.Exists(Path.Combine(apps, "appmanifest_" + g.SteamAppId + ".acf"));
+    }
+
     public static List<Game> Scan(string steamPath)
     {
         var games = new List<Game>();
@@ -129,8 +145,7 @@ public static class SteamScanner
                     var state = Vdf.Parse(File.ReadAllText(manifest)).Obj("AppState");
                     if (state == null) continue;
                     string id = state.Str("appid"), name = state.Str("name"), dir = state.Str("installdir");
-                    if (id.Length == 0 || name.Length == 0 || IgnoredAppIds.Contains(id)) continue;
-                    if (name.StartsWith("Proton ", StringComparison.OrdinalIgnoreCase) || name.StartsWith("Steam Linux Runtime", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (id.Length == 0 || name.Length == 0 || Ignored(id, name)) continue;
                     string installDir = Path.Combine(apps, "common", dir);
                     if (!Directory.Exists(installDir)) continue; // manifeste présent mais jeu non installé
                     var g = new Game

@@ -45,7 +45,9 @@ public static class PadBattery
 
     private static System.Threading.Timer? _timer;
     private static System.Windows.Threading.Dispatcher? _ui;
-    private static bool _warned, _noXInput;
+    /// <summary>Manette déjà prévenue pour cette descente (null : aucune).</summary>
+    private static string? _warned;
+    private static bool _noXInput;
     private static int _reading;
 
     public static void Start()
@@ -78,12 +80,23 @@ public static class PadBattery
             {
                 Current = now;
                 Changed?.Invoke();
-                if (now is { Low: true } && !_warned) { _warned = true; WentLow?.Invoke(now); }
-                else if (now == null || now.Charging || now.Wired || (now.Percent is int p ? p > 20 : now.Level >= 2)) _warned = false;
+                if (ShouldWarn(ref _warned, now)) WentLow?.Invoke(now!);
             });
         }
         catch (Exception ex) { Log.Error("Batterie de la manette", ex); }
         finally { _reading = 0; }
+    }
+
+    /// <summary>
+    /// Une seule alerte par descente : une manette éteinte (mise en veille après un temps sans jouer) puis rallumée au
+    /// même niveau n'est pas une nouvelle descente (avant, l'alerte revenait à chaque rallumage). Seules une recharge
+    /// (câble, en charge, au-dessus de 20 % ou niveau moyen) ou une autre manette en ouvrent une nouvelle.
+    /// </summary>
+    public static bool ShouldWarn(ref string? warned, PadPower? now)
+    {
+        if (now is { Low: true } && warned != now.Name) { warned = now.Name; return true; }
+        if (now != null && (now.Charging || now.Wired || (now.Percent is int p ? p > 20 : now.Level >= 2))) warned = null;
+        return false;
     }
 
     private static PadPower? Probe()

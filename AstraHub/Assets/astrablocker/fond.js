@@ -5,6 +5,8 @@
 // - Ferme les onglets et fenêtres ouverts par une page qui mènent à une régie publicitaire connue.
 // - Retient les liens de pub du site lui-même (« murs de pubs » : /go/<jeton> renvoyé vers une régie), connus d'avance
 //   ou appris quand un tel onglet aboutit chez une régie, et les donne à l'anti pop-up de la page : ils n'ouvrent plus rien.
+//   Mode « mur de pubs » (par site) : pour un site qui vérifie que ses pubs s'ouvrent avant de lancer la vidéo, seul
+//   le clic de l'utilisateur sur le bouton du site ouvre la pub, pour de vrai ; tous les autres pop-ups restent bloqués.
 // - Apprend les régies prises sur le fait par la page (pop-up refusé, cadre ou bloc de pub détecté, élément bloqué
 //   à la main) : leurs requêtes sont bloquées sur ce site, puis partout dès qu'elles sont vues sur deux sites
 //   (ou tout de suite pour un pop-up au clic dans le vide).
@@ -37,12 +39,21 @@ const MAX_HOSTS = 3000;
 // Liens de pub du site lui-même (« murs de pubs ») : un lien du site suivi d'un jeton (/go/<jeton>), ouvert dans un
 // nouvel onglet et aussitôt renvoyé vers une régie. Connus d'avance pour quelques sites, sinon appris. L'anti pop-up
 // de la page (garde.js) les empêche de s'ouvrir : ces sites comptent alors la pub comme bloquée par le navigateur.
-const REDIR_CONNUS = [{ site: /^senpai-stream\.[a-z]+$/, chemin: '/go/' }];
+// Certains sites vérifient pourtant, sur leur serveur, que la pub s'est vraiment ouverte, et la vidéo reste bloquée :
+// le mode « mur de pubs » (« mur » : actif d'office sur ces sites, interrupteur dans le panneau pour tous) laisse alors
+// le clic de l'utilisateur sur le lien du site ouvrir sa pub dans un vrai onglet, chargé sans blocage. Le site n'est
+// jamais trompé : une pub comptée est une pub ouverte.
+const REDIR_CONNUS = [{ site: /^senpai-stream\.[a-z]+$/, chemin: '/go/', mur: true }];
 const MAX_REDIRS = 200;
+const TOKEN = /^[A-Za-z0-9_-]{20,}/;
 const redirsOf = (site, redirs) => [...new Set([
   ...REDIR_CONNUS.filter((k) => k.site.test(site)).map((k) => k.chemin),
   ...((redirs[site] && redirs[site].p) || []),
 ])];
+// Mode « mur de pubs » du site : le choix fait dans le panneau, sinon actif d'office sur les sites qui vérifient.
+const murOf = (site, murs) => (typeof murs[site] === 'boolean' ? murs[site] : REDIR_CONNUS.some((k) => k.mur && k.site.test(site)));
+const wallOf = (site, redirs, murs) => ({ p: redirsOf(site, redirs), mur: murOf(site, murs) });
+const isWallLink = (path, paths) => paths.some((p) => path.startsWith(p) && TOKEN.test(path.slice(p.length)));
 
 // ───────── Scripts de page et coupure par site ─────────
 const scriptsFor = (off) => {
@@ -150,7 +161,10 @@ function learnRedir(site, path, tabId) {
     if (keys.length > MAX_REDIRS) keys.sort((a, b) => redirs[a].t - redirs[b].t).slice(0, keys.length - MAX_REDIRS).forEach((k) => delete redirs[k]);
     await chrome.storage.local.set({ redirs });
     // La page qui l'a ouvert le sait tout de suite : le clic suivant n'ouvre déjà plus rien.
-    if (nouveau && tabId >= 0) chrome.tabs.sendMessage(tabId, { redirs: redirsOf(site, redirs) }, { frameId: 0 }).catch(() => {});
+    if (nouveau && tabId >= 0) {
+      const { murs = {} } = await chrome.storage.local.get('murs');
+      chrome.tabs.sendMessage(tabId, { redirs: wallOf(site, redirs, murs) }, { frameId: 0 }).catch(() => {});
+    }
   });
 }
 
@@ -197,13 +211,14 @@ chrome.webNavigation.onCommitted.addListener(async (d) => {
   badge(d.tabId, ZERO());
   if (!flushTimer) flushTimer = setTimeout(flush, 1000);
 });
-chrome.tabs.onRemoved.addListener((tabId) => { perTab.delete(tabId); born.delete(tabId); });
+chrome.tabs.onRemoved.addListener((tabId) => { perTab.delete(tabId); born.delete(tabId); armed.delete(tabId); sansMur(tabId); });
 
 // Requêtes bloquées par les règles réseau ; le cadre ou l'image bloqués sont repliés dans la page.
 if (chrome.declarativeNetRequest.onRuleMatchedDebug) {
   chrome.declarativeNetRequest.onRuleMatchedDebug.addListener((i) => {
     const r = i.request;
     if (i.rule.rulesetId === '_dynamic' && i.rule.ruleId === 1) return; // coupure par site
+    if (i.rule.rulesetId === '_session') return; // onglet d'une pub du mur ouverte par l'utilisateur
     if (i.rule.rulesetId === 'liens') { bump(-1, 'lien'); return; } // lien nettoyé (compté au total seulement)
     bump(r.tabId, 'pub');
     if (r.tabId < 0 || !['sub_frame', 'image', 'object', 'media'].includes(r.type)) return;
@@ -283,16 +298,50 @@ async function isAd(host) {
   return false;
 }
 
-const born = new Map(); // onglet ouvert par une page -> { t, src, srcHost, via }
+const born = new Map(); // onglet ouvert par une page -> { t, src, srcHost, via, mur }
 const hostOf = (u) => { try { return new URL(u).hostname; } catch (_) { return ''; } };
 const isOff = (host, off) => off.some((d) => host === d || host.endsWith('.' + d));
 // Lien direct de régie (« /4/<numéro de zone> ») dans un onglet qu'une page vient d'ouvrir.
 const DIRECT = /^\/4\/\d{6,9}\/?$/;
 
+// ───────── Mode « mur de pubs » ─────────
+// Le clic de l'utilisateur sur le lien de pub du site est annoncé par la page (garde.js, au moment du clic). L'onglet
+// ouvert vers ce lien est autorisé à tout charger (règle de session limitée à cet onglet), pour que la pub s'affiche
+// vraiment ; il n'est gardé que si ce clic a bien eu lieu, sinon il est refermé comme n'importe quel pop-up.
+const armed = new Map(); // onglet du site -> { t, site } : clic sur un lien de pub du site, en mode « mur de pubs »
+const murTabs = new Set();
+const sansMur = (tabId) => {
+  if (!murTabs.delete(tabId)) return;
+  chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [tabId] }).catch(() => {});
+};
+async function murTab(tabId, url) {
+  let x;
+  try { x = new URL(url); } catch (_) { return false; }
+  if (!/^https?:$/.test(x.protocol)) return false;
+  const site = siteOf(x.hostname);
+  const { murs = {}, redirs = {}, off = [] } = await chrome.storage.local.get(['murs', 'redirs', 'off']);
+  if (!murOf(site, murs) || offHere(site, off) || !isWallLink(x.pathname, redirsOf(site, redirs))) return false;
+  murTabs.add(tabId);
+  await chrome.declarativeNetRequest.updateSessionRules({
+    removeRuleIds: [tabId],
+    addRules: [{ id: tabId, priority: 1000, action: { type: 'allowAllRequests' }, condition: { tabIds: [tabId], resourceTypes: ['main_frame', 'sub_frame'] } }],
+  }).catch(() => {});
+  return true;
+}
+// Règles de session restées d'un service de fond arrêté : celles des onglets fermés depuis sont retirées.
+chrome.declarativeNetRequest.getSessionRules().then(async (rules) => {
+  const gone = [];
+  for (const r of rules) {
+    try { await chrome.tabs.get(r.id); murTabs.add(r.id); } catch (_) { gone.push(r.id); }
+  }
+  if (gone.length) chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: gone }).catch(() => {});
+}, () => {});
+
 async function verify(tabId, url) {
   const b = born.get(tabId);
   if (!b) return;
-  if (Date.now() - b.t > 10000) { born.delete(tabId); return; }
+  const mur = await b.mur;
+  if (Date.now() - b.t > (mur ? 30000 : 10000)) { born.delete(tabId); return; }
   const host = hostOf(url);
   if (!host) return;
   if (b.srcHost === undefined) {
@@ -301,6 +350,17 @@ async function verify(tabId, url) {
   let path = '';
   try { path = new URL(url).pathname; } catch (_) { /* rien */ }
   if (b.srcHost && siteOf(host) === siteOf(b.srcHost)) { b.via = path; return; } // encore sur le site : son lien de pub ?
+  if (mur) {
+    if (!born.has(tabId)) return;
+    born.delete(tabId);
+    const a = armed.get(b.src);
+    if (a && Date.now() - a.t < 30000 && a.site === siteOf(b.srcHost)) { armed.delete(b.src); return; } // pub ouverte par le clic : laissée
+    // Lien de pub du site ouvert sans ce clic (script, calque) : refermé.
+    sansMur(tabId);
+    chrome.tabs.remove(tabId).catch(() => {});
+    bump(b.src, 'popup');
+    return;
+  }
   if (!(await isAd(host)) && !DIRECT.test(path)) return;
   if (isOff(b.srcHost, await offList())) return;
   if (!born.has(tabId)) return;
@@ -311,16 +371,23 @@ async function verify(tabId, url) {
 }
 
 chrome.webNavigation.onCreatedNavigationTarget.addListener((d) => {
-  born.set(d.tabId, { t: Date.now(), src: d.sourceTabId });
+  born.set(d.tabId, { t: Date.now(), src: d.sourceTabId, mur: murTab(d.tabId, d.url) });
   verify(d.tabId, d.url);
 });
 chrome.webNavigation.onBeforeNavigate.addListener((d) => { if (d.frameId === 0 && born.has(d.tabId)) verify(d.tabId, d.url); });
 chrome.webNavigation.onCommitted.addListener((d) => { if (d.frameId === 0 && born.has(d.tabId)) verify(d.tabId, d.url); });
+// Onglet d'une pub du mur où l'utilisateur va ailleurs lui-même (adresse tapée, favori, recherche) : le blocage y reprend.
+const USER_NAV = new Set(['typed', 'auto_bookmark', 'generated', 'keyword', 'keyword_generated', 'start_page']);
+chrome.webNavigation.onCommitted.addListener((d) => {
+  if (d.frameId === 0 && murTabs.has(d.tabId) && (USER_NAV.has(d.transitionType) || (d.transitionQualifiers || []).includes('from_address_bar'))) sansMur(d.tabId);
+});
 // Onglet qu'une page vient d'ouvrir et dont l'adresse est bloquée (lien de pub du site, régie) : refermé au lieu de
 // rester sur une page d'erreur.
-chrome.webNavigation.onErrorOccurred.addListener((d) => {
+chrome.webNavigation.onErrorOccurred.addListener(async (d) => {
   if (d.frameId !== 0 || !born.has(d.tabId) || !/ERR_BLOCKED_BY_CLIENT/.test(d.error || '')) return;
   const b = born.get(d.tabId);
+  if (await b.mur) return; // onglet d'une pub du mur : jamais bloqué par AstraBlocker
+  if (!born.has(d.tabId)) return;
   born.delete(d.tabId);
   if (Date.now() - b.t > 10000) return;
   chrome.tabs.remove(d.tabId).catch(() => {});
@@ -337,11 +404,16 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
     }
     return;
   }
-  // Liens de pub du site lui-même connus pour la page (donnés à son anti pop-up).
+  // Liens de pub du site lui-même connus pour la page (donnés à son anti pop-up), et mode « mur de pubs » du site.
   if (m.redirs && sender.tab && !sender.frameId) {
     const site = siteOf(hostOf(sender.url || ''));
-    chrome.storage.local.get('redirs').then(({ redirs = {} }) => reply(site ? redirsOf(site, redirs) : []), () => reply([]));
+    chrome.storage.local.get(['redirs', 'murs']).then(({ redirs = {}, murs = {} }) => reply(site ? wallOf(site, redirs, murs) : null), () => reply(null));
     return true;
+  }
+  // Clic de l'utilisateur sur un lien de pub du site, en mode « mur de pubs » : l'onglet qui va s'ouvrir sera gardé.
+  if (m.murOuvert && sender.tab && !sender.frameId) {
+    armed.set(sender.tab.id, { t: Date.now(), site: siteOf(hostOf(sender.url || '')) });
+    return;
   }
   if (m.appris && sender.tab) {
     const site = siteOfTab(sender.tab), host = String(m.appris.host || ''), fort = !!m.appris.fort;
@@ -389,14 +461,27 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
   if (typeof m.etat === 'number') {
     (async () => {
       await loaded;
-      const { off = [], appris = {}, caches = {} } = await chrome.storage.local.get(['off', 'appris', 'caches']);
+      const { off = [], appris = {}, caches = {}, redirs = {}, murs = {} } = await chrome.storage.local.get(['off', 'appris', 'caches', 'redirs', 'murs']);
       const site = siteOf(typeof m.site === 'string' ? m.site : '');
       const all = Object.values(appris);
       reply({
         ...(perTab.get(m.etat) || ZERO()), total, off: typeof m.site === 'string' && off.includes(m.site),
         appris: all.length, ici: all.filter((v) => isGlobal(v) || v.s.includes(site)).length, caches: (caches[site] || []).length,
+        mur: site && redirsOf(site, redirs).length ? murOf(site, murs) : null, // null : pas de mur de pubs connu ici
       });
     })();
+    return true;
+  }
+  // Mode « mur de pubs » changé dans le panneau : retenu pour ce site et donné tout de suite à la page.
+  if (typeof m.murSite === 'string' && SITE_RX.test(m.murSite) && m.murSite.length < 254) {
+    const site = siteOf(m.murSite), on = !!m.on;
+    run(async () => {
+      const { murs = {}, redirs = {} } = await chrome.storage.local.get(['murs', 'redirs']);
+      murs[site] = on;
+      await chrome.storage.local.set({ murs });
+      if (typeof m.tab === 'number') chrome.tabs.sendMessage(m.tab, { redirs: wallOf(site, redirs, murs) }, { frameId: 0 }).catch(() => {});
+      reply({ mur: on });
+    });
     return true;
   }
   if (typeof m.basculer === 'string' && SITE_RX.test(m.basculer) && m.basculer.length < 254) {

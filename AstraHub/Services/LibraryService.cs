@@ -16,6 +16,14 @@ public class LibraryService
 {
     public ObservableCollection<Game> Games { get; } = new();
     public event Action? Changed;
+
+    // Copie figée de la liste, refaite après chaque changement par le fil d'interface, seul à modifier la liste. Les
+    // autres fils (boost, journal, Auto IA, nettoyage RAM…) la lisent sans risque : parcourir Games pendant une
+    // analyse levait une exception, et le service concerné perdait la liste des jeux pour ce relevé.
+    private volatile Game[] _snapshot = Array.Empty<Game>();
+
+    public LibraryService() => Games.CollectionChanged += (_, _) => _snapshot = Games.ToArray();
+
     public bool IsScanning { get; private set; }
 
     private static readonly Regex NotAGame = new(
@@ -30,22 +38,53 @@ public class LibraryService
             Games.Add(g);
     }
 
-    public void Save() => Store.Save(AppPaths.Library, Games.ToList());
+    public void Save() => Store.Save(AppPaths.Library, Snapshot());
 
-    /// <summary>Copie de la liste, sûre depuis un autre fil : une analyse peut la modifier au même moment.</summary>
-    public Game[] Snapshot()
-    {
-        for (int i = 0; ; i++)
-        {
-            try { return Games.ToArray(); }
-            catch (Exception) when (i < 3) { Thread.Sleep(2); }   // liste agrandie pendant la copie : nouvel essai
-        }
-    }
+    /// <summary>Liste des jeux, sûre depuis n'importe quel fil : copie à jour du dernier changement, jamais modifiée.</summary>
+    public Game[] Snapshot() => _snapshot;
 
     /// <summary>Dossiers d'installation de tous les jeux connus (pour les protéger du nettoyage RAM).</summary>
-    public List<string> InstallDirs() => Games.Select(g => g.InstallDir).Where(ProcessUtil.IsSafeGameDir).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    public List<string> InstallDirs() => Snapshot().Select(g => g.InstallDir).Where(ProcessUtil.IsSafeGameDir).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
     // ───────────── Analyse ─────────────
+    private int _generation;
+    private DateTime _soonAt;
+
+    /// <summary>Augmente à chaque analyse terminée : un « jeu inconnu » gardé en cache doit alors être recherché de nouveau.</summary>
+    public int Generation => Volatile.Read(ref _generation);
+
+    /// <summary>
+    /// Nouvelle analyse demandée depuis n'importe quel fil, au plus une par minute : un jeu installé pendant qu'AstraHub
+    /// tourne n'est connu qu'après une analyse, et sans elle sa partie n'est ni suivie ni mesurée.
+    /// </summary>
+    public bool RescanSoon(string why)
+    {
+        var now = DateTime.UtcNow;
+        if (now - _soonAt < TimeSpan.FromMinutes(1) || System.Windows.Application.Current?.Dispatcher is not { } ui) return false;
+        _soonAt = now;
+        Log.Info("Analyse relancée : " + why + ".");
+        ui.InvokeAsync(async () => { try { await RescanAsync(App.Settings); } catch (Exception e) { Log.Error("Analyse", e); } });
+        return true;
+    }
+
+    /// <summary>Dossier du jeu si l'exécutable est rangé dans une bibliothèque de lanceur ou un dossier de jeux de l'utilisateur.</summary>
+    public static string? LauncherDir(string exePath, IEnumerable<string>? gameFolders = null)
+    {
+        var m = LauncherPath.Match(exePath);
+        if (m.Success) return m.Groups[1].Value;
+        foreach (string folder in gameFolders ?? Enumerable.Empty<string>())
+        {
+            string root = folder.TrimEnd('\\') + "\\";
+            if (folder.Length > 3 && exePath.StartsWith(root, StringComparison.OrdinalIgnoreCase) && exePath.IndexOf('\\', root.Length) is int end and > 0)
+                return exePath[..end];
+        }
+        return null;
+    }
+
+    private static readonly Regex LauncherPath = new(
+        @"^(.+?\\(?:steamapps\\common|Epic Games|XboxGames|GOG Games|GOG Galaxy\\Games|EA Games|Ubisoft Game Launcher\\games)\\[^\\]+)\\",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
     public async Task RescanAsync(AppSettings settings)
     {
         if (IsScanning) return;
@@ -81,7 +120,9 @@ public class LibraryService
             // Fusion sur le fil d'interface : on conserve les réglages propres à chaque jeu.
             var byId = Games.ToDictionary(g => g.Id);
             var foundIds = new HashSet<string>(found.Select(g => g.Id));
-            var removed = Games.Where(g => g.Source != GameSource.Manuel && !foundIds.Contains(g.Id)).ToList();
+            var removed = Games.Where(g => g.Source != GameSource.Manuel && !foundIds.Contains(g.Id) && !KeepMissing(g, steamPath.Length > 0, stores)).ToList();
+            int kept = Games.Count(g => g.Source != GameSource.Manuel && !foundIds.Contains(g.Id)) - removed.Count;
+            if (kept > 0) Log.Info($"Analyse : {kept} jeu(x) non relu(s) mais toujours installé(s), gardé(s) avec leurs réglages.");
             foreach (var old in removed) Games.Remove(old);
             foreach (var g in found)
             {
@@ -110,6 +151,7 @@ public class LibraryService
                     InsertSorted(g);
                 }
             }
+            Interlocked.Increment(ref _generation);
             Save();
             Log.Info($"Analyse : {found.Count} jeux détectés ({found.Count(g => g.Source == GameSource.Steam)} Steam, {found.Count(g => g.IsStore)} autres lanceurs).");
             await ResolveCoversAsync(steamPath, settings.DownloadCovers);
@@ -120,6 +162,20 @@ public class LibraryService
             IsScanning = false;
             Changed?.Invoke();
         }
+    }
+
+    /// <summary>
+    /// Jeu de lanceur absent d'une analyse mais toujours installé (fichier du lanceur lu pendant qu'il le réécrivait) :
+    /// il reste dans la bibliothèque avec ses réglages. Seule une vraie désinstallation le retire.
+    /// </summary>
+    public static bool KeepMissing(Game g, bool steamScanned, bool storesScanned)
+    {
+        try
+        {
+            if (g.Source == GameSource.Steam) return steamScanned && SteamScanner.StillInstalled(g);
+            return g.IsStore && storesScanned && g.ExePath.Length > 0 && File.Exists(g.ExePath);
+        }
+        catch { return false; }
     }
 
     /// <summary>Même dossier, ou l'un dans l'autre.</summary>

@@ -230,7 +230,7 @@ public sealed class PlayTracker : IDisposable
         var exes = new List<string>();
         Game? g = a.Launched;
         if (g == null && a.Session.Key.StartsWith("pc:"))
-            try { g = App.Library.Snapshot().FirstOrDefault(x => "pc:" + x.Id == a.Session.Key); } catch (InvalidOperationException) { }
+            g = App.Library.Snapshot().FirstOrDefault(x => "pc:" + x.Id == a.Session.Key);
         if (g != null)
         {
             if (g.InstallDir.Length > 0 && ProcessUtil.IsSafeGameDir(g.InstallDir)) dirs.Add(g.InstallDir);
@@ -242,29 +242,32 @@ public sealed class PlayTracker : IDisposable
 
     private static bool Alive(int pid) { try { using var p = Process.GetProcessById(pid); return !p.HasExited; } catch (System.ComponentModel.Win32Exception) { return true; } catch { return false; } }
 
-    private int _lastPid; private PlaySession? _lastMatch;
+    private int _lastPid, _lastGen; private PlaySession? _lastMatch;
+    private readonly HashSet<string> _asked = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Jeu au premier plan lancé hors d'AstraHub (Steam, raccourci…) : seulement un jeu de la bibliothèque ou un émulateur connu.</summary>
     private (int, PlaySession?) FindForeground()
     {
         int pid = ProcessUtil.ForegroundPid();
         if (pid <= 4 || pid == Environment.ProcessId || App.Launcher.RunningPids.ContainsKey(pid)) return (0, null);
-        if (pid == _lastPid && _lastMatch == null) return (0, null);
+        int gen = App.Library.Generation;
+        if (pid == _lastPid && _lastMatch == null && gen == _lastGen) return (0, null);
         _lastPid = pid;
+        _lastGen = gen;
         _lastMatch = null;
         if (ProcessUtil.GetPath(pid) is not string path) return (0, null);
         if (App.Settings.Emulators.ToList().FirstOrDefault(e => e.ExePath.Equals(path, StringComparison.OrdinalIgnoreCase)) is { } emu)
             _lastMatch = new() { Key = "app:emu_" + emu.Id, Name = emu.Name, Where = "Émulateur", Start = DateTime.Now };
         else
         {
-            Game? game = null;
-            try
-            {
-                game = App.Library.Snapshot().FirstOrDefault(g => !g.Hidden && (g.ExePath.Equals(path, StringComparison.OrdinalIgnoreCase)
-                    || ProcessUtil.IsSafeGameDir(g.InstallDir) && ProcessUtil.IsUnder(path, g.InstallDir)));
-            }
-            catch (InvalidOperationException) { }   // bibliothèque en cours d'actualisation : prochain relevé
+            var game = App.Library.Snapshot().FirstOrDefault(g => !g.Hidden && (g.ExePath.Equals(path, StringComparison.OrdinalIgnoreCase)
+                || ProcessUtil.IsSafeGameDir(g.InstallDir) && ProcessUtil.IsUnder(path, g.InstallDir)));
             if (game != null) _lastMatch = SessionFor(game);
+            // Jeu installé après la dernière analyse (Steam ou un autre lanceur) : la bibliothèque est relue, et la partie
+            // est reconnue au relevé suivant. Une seule demande par dossier : un outil rangé là n'en relance pas d'autres.
+            else if (LibraryService.LauncherDir(path, App.Settings.GameFolders.ToList()) is string dir && !_asked.Contains(dir)
+                && App.Library.RescanSoon(Path.GetFileName(dir) + " est ouvert mais pas encore dans la bibliothèque"))
+                _asked.Add(dir);
         }
         return (pid, _lastMatch);
     }
@@ -296,7 +299,7 @@ public sealed class PlayTracker : IDisposable
     {
         double tracked;
         lock (_gate) tracked = _data.Sessions.Where(s => s.Key == key).Sum(s => s.Minutes);
-        if (key.StartsWith("pc:") && App.Library.Games.FirstOrDefault(g => g.Id == key[3..]) is { SteamAppId.Length: > 0 } game)
+        if (key.StartsWith("pc:") && App.Library.Snapshot().FirstOrDefault(g => g.Id == key[3..]) is { SteamAppId.Length: > 0 } game)
             return Math.Max(tracked, SteamStats.Get(game.SteamAppId).Minutes);
         if (key.StartsWith("emu:"))
             return Math.Max(tracked, App.Settings.Emu.Tracks.Where(t => t.Key.StartsWith(key[4..] + "|")).Sum(t => t.Value.Minutes));
@@ -308,7 +311,7 @@ public sealed class PlayTracker : IDisposable
         DateTime? last;
         lock (_gate) last = _data.Sessions.LastOrDefault(s => s.Key == key)?.Start;
         DateTime? other = null;
-        if (key.StartsWith("pc:") && App.Library.Games.FirstOrDefault(g => g.Id == key[3..]) is { } game)
+        if (key.StartsWith("pc:") && App.Library.Snapshot().FirstOrDefault(g => g.Id == key[3..]) is { } game)
         {
             other = game.LastPlayed == default ? null : game.LastPlayed;
             if (game.SteamAppId.Length > 0 && SteamStats.Get(game.SteamAppId).Last is DateTime steam && (other == null || steam > other)) other = steam;
