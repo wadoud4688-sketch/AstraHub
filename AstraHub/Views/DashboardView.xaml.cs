@@ -17,6 +17,7 @@ public partial class DashboardView : UserControl
     {
         InitializeComponent();
         TopHost.Content = _top;
+        UnfinishedHost.Content = new UnfinishedShelf();
         _top.CurrentChanged += RefreshRecent;
         RecentList.SizeChanged += (_, e) => { if (e.WidthChanged) FitRecent(); };
         Greet();

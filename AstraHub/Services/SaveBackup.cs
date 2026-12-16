@@ -138,6 +138,34 @@ public static class SaveBackup
         catch (Exception e) { Log.Error("Archive " + Path.GetFileName(file), e); return null; }
     }
 
+    /// <summary>
+    /// Jeux qui ont au moins une archive : clé, nom et date de la plus récente. Seules les métadonnées des archives sont lues ;
+    /// sert à « À finir » pour les jeux désinstallés dont les sauvegardes sont à l'abri.
+    /// </summary>
+    public static List<(string Key, string Name, DateTime Last)> Archived()
+    {
+        var list = new List<(string, string, DateTime)>();
+        try
+        {
+            if (!Directory.Exists(Folder)) return list;
+            foreach (string dir in Directory.GetDirectories(Folder))
+            {
+                var newest = new DirectoryInfo(dir).GetFiles("*.zip").OrderByDescending(f => f.LastWriteTimeUtc).FirstOrDefault();
+                if (newest == null) continue;
+                try
+                {
+                    using var zip = ZipFile.OpenRead(newest.FullName);
+                    if (zip.GetEntry(MetaName) is not { } entry) continue;
+                    using var stream = entry.Open();
+                    if (JsonSerializer.Deserialize<Meta>(stream) is { Key.Length: > 0 } m) list.Add((m.Key, m.Name, m.Created));
+                }
+                catch { /* archive illisible : ignorée */ }
+            }
+        }
+        catch (Exception e) { Log.Error("Archives des sauvegardes", e); }
+        return list;
+    }
+
     public static (int Games, long Bytes) Totals()
     {
         try

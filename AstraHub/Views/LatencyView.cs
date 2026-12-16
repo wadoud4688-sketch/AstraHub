@@ -255,16 +255,9 @@ public sealed class LatencyView : UserControl
         if (_busy) return;
         // Mode Latency coupé : le bouton l'active avec Latency intelligent.
         bool on = !App.Latency.IsActive || !Opt.SmartCap;
-        Opt.SmartCap = on;
-        App.SaveSettings();
+        if (!App.Latency.IsActive) { Opt.SmartCap = true; App.SaveSettings(); ShowSmart(); Toggle(); return; }
+        await Task.Run(() => App.Latency.SetSmart(on));
         ShowSmart();
-        if (!App.Latency.IsActive) { Toggle(); return; }
-        await Task.Run(() =>
-        {
-            if (on && App.Latency.IsActive) App.GameBoost.Start("latency");
-            App.GameBoost.SetCap(on);
-            if (!on) AmdGameProfile.Restore();
-        });
         App.Toast(on ? "Latency intelligent activé : Chill réglé en continu pendant vos parties." : "Latency intelligent désactivé : Chill, Anti-Lag et profils AMD des jeux remis comme avant.");
         RefreshCurrent();
     }

@@ -44,6 +44,9 @@
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
 
+            <!-- ═════════ À finir : jeux joués puis désinstallés (construit dans le code : UnfinishedShelf) ═════════ -->
+            <ContentControl x:Name="UnfinishedHost" Focusable="False"/>
+
             <TextBlock Text="Votre PC" Style="{StaticResource H2}" Margin="0,22,0,14"/>
 
             <!-- ═════════ Jauges temps réel ═════════ -->

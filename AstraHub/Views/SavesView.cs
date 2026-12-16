@@ -256,7 +256,8 @@ public sealed class SavesView : UserControl
         string q = _search.Text.Trim();
         bool found = _found.IsChecked == true;
         // Un jeu dont les sauvegardes ont disparu mais dont une archive existe reste visible : c'est là qu'on en a besoin.
-        var rows = _rows.Where(r => (r.Found || r.HasVersions) == found && (q.Length == 0 || r.Name.Contains(q, StringComparison.CurrentCultureIgnoreCase))).ToList();
+        // Une recherche porte sur tous les jeux, trouvés ou non : chaque carte dit déjà où en sont ses sauvegardes.
+        var rows = _rows.Where(r => q.Length > 0 ? r.Name.Contains(q, StringComparison.CurrentCultureIgnoreCase) : (r.Found || r.HasVersions) == found).ToList();
         _listPanel.Children.Clear();
         foreach (var r in rows) _listPanel.Children.Add(Card(r));
         _emptyText.Text = q.Length > 0 ? "Aucun jeu ne correspond." : found ? "Aucune sauvegarde trouvée pour l'instant." : "Toutes les sauvegardes connues ont été trouvées.";

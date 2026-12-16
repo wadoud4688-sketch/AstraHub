@@ -123,6 +123,8 @@ public class LibraryService
             var removed = Games.Where(g => g.Source != GameSource.Manuel && !foundIds.Contains(g.Id) && !KeepMissing(g, steamPath.Length > 0, stores)).ToList();
             int kept = Games.Count(g => g.Source != GameSource.Manuel && !foundIds.Contains(g.Id)) - removed.Count;
             if (kept > 0) Log.Info($"Analyse : {kept} jeu(x) non relu(s) mais toujours installé(s), gardé(s) avec leurs réglages.");
+            // Jeu désinstallé : gardé pour « À finir » (accueil) avec son temps de jeu, avant qu'il quitte la bibliothèque.
+            foreach (var old in removed) UnfinishedGames.Remember(old);
             foreach (var old in removed) Games.Remove(old);
             foreach (var g in found)
             {

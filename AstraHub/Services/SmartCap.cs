@@ -58,6 +58,25 @@ public sealed class SmartCap
     public int? Cap => _cap;
     /// <summary>Réglage en cours d'essai (quelques secondes) : une mesure attend la fin.</summary>
     public bool Checking => _tuner?.State == ChillTuner.Phase.Probe && !_off;
+
+    /// <summary>Relevé de la dernière seconde mesurée (onglet Latency intelligent) ; null hors partie.</summary>
+    public sealed record Live(DateTime At, string Game, string Phase, int? Cap, int Driver, int Ratio, double Fps, double Gpu, double Latency, double Total, string FrameGen);
+    public Live? Now { get; private set; }
+
+    private readonly List<(DateTime At, string Text)> _history = new();
+    /// <summary>Décisions depuis le démarrage d'AstraHub (les 60 dernières, la plus récente en dernier).</summary>
+    public List<(DateTime At, string Text)> History { get { lock (_history) return _history.ToList(); } }
+
+    /// <summary>Décision : écrite dans le journal et gardée pour l'onglet Latency intelligent.</summary>
+    private void Say(string text)
+    {
+        Log.Info("Chill : " + text);
+        lock (_history)
+        {
+            _history.Add((DateTime.Now, text));
+            if (_history.Count > 60) _history.RemoveAt(0);
+        }
+    }
     public event Action? Changed;
 
     /// <summary>Début de partie (ou jeu qui passe la main à un autre exécutable) : le jeu suivi est <paramref name="pid"/>.</summary>
@@ -90,12 +109,13 @@ public sealed class SmartCap
             _timer?.Dispose();
             _timer = null;
             if (_wanted) { App.Perf.Release(); _wanted = false; }
-            if (_cap != null) Log.Info($"Chill : fin de {_name}, Radeon Chill et Anti-Lag remis comme avant.");
+            if (_cap != null) Say($"fin de {_name}, Radeon Chill et Anti-Lag remis comme avant.");
             Recover();
             _cap = null;
             _tuner = null;
             _keys = new();
             _pid = 0;
+            Now = null;
             Status = "";
         }
         Changed?.Invoke();
@@ -124,7 +144,7 @@ public sealed class SmartCap
                 {
                     Recover();
                     _cap = null;
-                    Log.Info($"Chill : génération d'images {(fg.Length > 0 ? "activée" : "coupée")} dans {_name}, réglage repris de zéro.");
+                    Say($"génération d'images {(fg.Length > 0 ? "activée" : "coupée")} dans {_name}, réglage repris de zéro.");
                 }
                 if (fg != _fg) _learned = 0;
                 _fg = fg;
@@ -143,14 +163,22 @@ public sealed class SmartCap
             double load = clock is int now && _refClock > 0 ? gpu * Math.Min(1, (double)now / _refClock) : gpu;
             string note = _tuner.Note;
             _tuner.Feed(new Sample(f.Fps, gpu, load, f.Jitter, f.LatencyMs));
+            int frames = _fg.Length > 0 ? 2 : 1;
+            Now = new Live(DateTime.Now, _name, _tuner.State switch
+            {
+                ChillTuner.Phase.Probe => "essai",
+                ChillTuner.Phase.Hold => "Chill gardé",
+                ChillTuner.Phase.Off => "coupé",
+                _ => "observation",
+            }, _cap, _drv, _ratio, f.Fps, gpu, f.LatencyMs, f.LatencyMs > 0 ? ChillTuner.Total(f.Fps, f.LatencyMs, frames) : double.NaN, _fg);
             if (_tuner.Learned > 0) _learned = _tuner.Learned;
-            if (_tuner.Note != note) Log.Info($"Chill : {_name}, {_tuner.Note}");
+            if (_tuner.Note != note) Say($"{_name}, {_tuner.Note}");
             if (_tuner.State == ChillTuner.Phase.Off)
             {
                 if (_cap != null) { Recover(); _cap = null; }
                 _off = true;
                 Status = _tuner.Status;
-                Log.Info($"Chill : {_name}, {_tuner.Status}");
+                Say($"{_name}, {_tuner.Status}");
                 changed = true;
                 return;
             }
@@ -207,7 +235,7 @@ public sealed class SmartCap
         string? exe = ProcessUtil.GetPath(_pid);
         if (exe == null || AmdGameProfile.Overrides(exe).Count == 0) return;
         AmdGameProfile.Release(exe, out string detail);
-        Log.Info($"Chill : {_name}, profil AMD Software du jeu : {detail}.");
+        Say($"{_name}, profil AMD Software du jeu : {detail}.");
     }
 
     /// <summary>Valeur donnée à Chill pour une limite en images affichées, quand Chill compte une image sur <paramref name="ratio"/>.</summary>
@@ -257,7 +285,7 @@ public sealed class SmartCap
                 Max: Amd.Read(AmdSetting.ChillMax).FirstOrDefault(v => v.Key == s.Key)?.Value)).ToList();
             if (check.Any(c => c.Chill != 1 || c.Min != value || c.Max != value))
             {
-                Log.Info($"Chill : {_name}, le pilote n'a pas pris Chill à {value} ("
+                Say($"{_name}, le pilote n'a pas pris Chill à {value} ("
                     + string.Join(" ; ", check.Select(c => $"Chill {c.Chill?.ToString() ?? "?"}, min {c.Min?.ToString() ?? "?"}, max {c.Max?.ToString() ?? "?"}")) + ") ; tout est remis.");
                 Recover();
                 return false;
@@ -281,7 +309,7 @@ public sealed class SmartCap
         if (!_keys.All(k => Amd.Read(AmdSetting.ChillMax).FirstOrDefault(v => v.Key == k)?.Value == value
             && Amd.Read(AmdSetting.ChillMin).FirstOrDefault(v => v.Key == k)?.Value == value))
         {
-            Log.Info($"Chill : {_name}, le pilote n'a pas pris Chill à {value} ; tout est remis.");
+            Say($"{_name}, le pilote n'a pas pris Chill à {value} ; tout est remis.");
             return false;
         }
         _drv = value;

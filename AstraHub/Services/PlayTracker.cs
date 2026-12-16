@@ -344,6 +344,13 @@ public static class SteamStats
         return _apps.TryGetValue(appId, out var v) ? v : (0, null);
     }
 
+    /// <summary>Tous les jeux joués sur ce PC d'après Steam, installés ou non (numéro → minutes, dernière partie).</summary>
+    public static Dictionary<string, (double Minutes, DateTime? Last)> All()
+    {
+        Get("0");
+        return _apps;
+    }
+
     private static void Refresh()
     {
         if (DateTime.UtcNow - _read < TimeSpan.FromMinutes(1)) return;

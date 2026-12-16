@@ -89,6 +89,20 @@ public class LatencyService
         if (_state != null && InGame) App.GameBoost.Start("latency");
     }
 
+    /// <summary>
+    /// Latency intelligent activé ou coupé, mode Latency déjà actif : le réglage de Chill suit tout de suite ; coupé, les
+    /// profils AMD des jeux libérés reviennent à l'identique.
+    /// </summary>
+    public void SetSmart(bool on)
+    {
+        Opt.SmartCap = on;
+        App.SaveSettings();
+        if (!IsActive) return;
+        if (on) App.GameBoost.Start("latency");
+        App.GameBoost.SetCap(on);
+        if (!on) AmdGameProfile.Restore();
+    }
+
     // ───────────── État actuel (affiché dans l'onglet) ─────────────
     private static string AmdText(AmdSetting setting, Func<int, string> describe)
     {

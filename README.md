@@ -184,6 +184,28 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 2.22 — À finir, et Latency intelligent dans son onglet
+- **À finir** (accueil, sous « Récemment joués ») : les jeux joués puis désinstallés, pour penser à les finir.
+  Trois sources réelles, lues seulement :
+  - l'historique de Steam, qui garde le temps de jeu et la dernière partie après une désinstallation. Seuls les jeux
+    solo joués au moins une heure sont proposés : pas de JcJ ni de MMO, pas d'application, de démo ou de serveur de test ;
+  - les jeux qu'AstraHub retire de sa bibliothèque parce qu'ils ont été désinstallés (dossiers, autres lanceurs),
+    retenus avec leur temps de jeu et leur pochette ;
+  - les jeux désinstallés dont les sauvegardes sont à l'abri dans l'onglet Sauvegardes.
+
+  Un clic sur la pochette ouvre l'installation dans Steam. AstraHub ne peut pas savoir qu'un jeu est terminé :
+  « Fini » le retire de la liste, ✕ ne le rappelle plus, « Finis et retirés » permet de le remettre. Un jeu
+  réinstallé quitte la liste tout seul.
+- **Latency intelligent : son propre onglet** dans Performances, à côté de Super Boost et Latency. On y trouve :
+  - le bouton d'activation ;
+  - le relevé en direct, chaque seconde : limite de Chill ou Anti-Lag, FPS, latence mesurée et latence totale ;
+  - les dernières décisions prises pendant la partie ;
+  - les profils AMD des jeux libérés, avec un bouton pour les remettre tout de suite ;
+  - les règles du réglage.
+- **Sauvegardes : la recherche porte sur tous les jeux**, y compris ceux dont les sauvegardes n'ont pas été
+  trouvées. Avant, elle ne cherchait que dans le filtre affiché (« Trouvées ») : un jeu sans sauvegarde détectée
+  restait introuvable. Sa carte permet alors de choisir soi-même le dossier des sauvegardes.
+
 ### Version 2.21 — Latency intelligent
 - **Latency intelligent** (nouveau bouton du bandeau Latency). Pendant la partie, AstraHub règle Radeon Chill en
   continu pour la latence la plus basse dans chaque scène. Quand la carte graphique sature (95 % et plus), les images

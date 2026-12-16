@@ -89,7 +89,7 @@ public partial class MainWindow : Window
     private static string HubOf(string page) => page switch
     {
         "library" or "emulators" or "mods" or "sauvegardes" or "journal" => "games",
-        "boost" or "latency" => "perf",
+        "boost" or "latency" or "smartlatency" => "perf",
         "picture" or "audio" => "media",
         "dyson" or "reseau" or "drivers" or "security" => "care",
         _ => page,
@@ -127,7 +127,8 @@ public partial class MainWindow : Window
                     new HubTab("journal", "\uE823", "Journal", () => new JournalView())),
                 "perf" => Hub("perf",
                     new HubTab("boost", "\uE945", "Super Boost", () => new BoostView()),
-                    new HubTab("latency", "\uEC4A", "Latency", () => new LatencyView())),
+                    new HubTab("latency", "\uEC4A", "Latency", () => new LatencyView()),
+                    new HubTab("smartlatency", "\uE945", "Latency intelligent", () => new SmartLatencyView())),
                 "media" => Hub("media",
                     new HubTab("picture", "\uE7F4", "Dolby Vision", () => new PictureView()),
                     new HubTab("audio", "\uE767", "Dolby Atmos", () => new AudioView())),

@@ -74,6 +74,16 @@ public static class AmdGameProfile
         catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException) { return new(); }
     }
 
+    /// <summary>Jeux dont le profil est libéré en ce moment (vide : aucun).</summary>
+    public static List<Entry> Released()
+    {
+        lock (Gate)
+        {
+            if (!System.IO.File.Exists(StatePath)) return new();
+            try { return Store.Load<State>(StatePath).Games; } catch { return new(); }
+        }
+    }
+
     /// <summary>
     /// Rattache le jeu à une copie de son profil sans Chill, Anti-Lag ni Boost. true si c'est fait et vérifié ; sinon le
     /// fichier d'avant est remis et <paramref name="detail"/> dit pourquoi. Le pilote relit aussitôt le fichier.
