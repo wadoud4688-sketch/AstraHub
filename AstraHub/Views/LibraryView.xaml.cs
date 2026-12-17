@@ -36,6 +36,7 @@ public partial class LibraryView : UserControl
         SortBox.SelectedItem = SortBox.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == App.Settings.LibrarySort) ?? SortBox.Items[0];
         (App.Settings.LibraryList ? ListMode : GridMode).IsChecked = true;
         _loading = false;
+        PlayedText.Reset();
         ApplySort();
         ApplyLayout();
         GameList.ItemsSource = _view;
@@ -44,8 +45,14 @@ public partial class LibraryView : UserControl
         this.Bind<System.Collections.Specialized.NotifyCollectionChangedEventHandler>(
             h => App.Library.Games.CollectionChanged += h, h => App.Library.Games.CollectionChanged -= h,
             (_, _) => Dispatcher.BeginInvoke(() => { if (IsVisible) UpdateCount(); }));
-        IsVisibleChanged += (_, _) => { if (IsVisible) { PlayedText.Reset(); ApplySort(); RestoreCards(); RefreshState(); } };
-        RefreshState();
+        IsVisibleChanged += (_, _) =>
+        {
+            if (!IsVisible) return;
+            PlayedText.Reset();
+            ApplySort();
+            RestoreCards();
+            RefreshState();
+        };
     }
 
     private bool Matches(object item)
@@ -119,9 +126,32 @@ public partial class LibraryView : UserControl
         ApplySort();
     }
 
+    // Réaffecter CustomSort force WPF à recréer toutes les cartes, même à ordre identique.
+    // Les données du journal peuvent changer pendant que la vue est détachée.
+    private readonly record struct SortInput(string Id, string Name, GameSource Source, bool Hidden,
+        DateTime Last, double Minutes);
+    private SortInput[] _inputs = [];
+    private string? _sort;
+    private DateTime _day;
+
     private void ApplySort()
     {
         string sort = App.Settings.LibrarySort;
+        var games = App.Library.Snapshot();
+        var today = DateTime.Today;
+        bool changed = sort != _sort || _day != today || _inputs.Length != games.Length;
+        if (_inputs.Length != games.Length) _inputs = new SortInput[games.Length];
+        for (int i = 0; i < games.Length; i++)
+        {
+            var g = games[i];
+            var (last, duration) = PlayedText.Stats(g);
+            var input = new SortInput(g.Id, g.Name, g.Source, g.Hidden, last, duration);
+            changed |= input != _inputs[i];
+            _inputs[i] = input;
+        }
+        if (!changed) return;
+        _sort = sort;
+        _day = today;
         var minutes = sort == "temps" ? PlayedText.Minutes() : null;
         _view.CustomSort = new GameOrder(sort, minutes);
     }
@@ -318,21 +348,21 @@ public sealed class PlayedText : IValueConverter
 
     public static Dictionary<string, double> Minutes() => Data().ToDictionary(k => k.Key, k => k.Value.Minutes);
 
-    public static DateTime Last(Game g)
+    public static DateTime Last(Game g) => Stats(g).Last;
+
+    internal static (DateTime Last, double Minutes) Stats(Game g)
     {
-        var when = g.LastPlayed;
-        if (Data().TryGetValue("pc:" + g.Id, out var v) && v.Last > when) when = v.Last;
-        return when;
+        var v = Data().GetValueOrDefault("pc:" + g.Id);
+        return (v.Last > g.LastPlayed ? v.Last : g.LastPlayed, v.Minutes);
     }
 
     public object Convert(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture)
     {
         if (value is not Game g) return "";
-        var last = Last(g);
+        var (last, minutes) = Stats(g);
         if (last < DateTime.MinValue.AddYears(1)) return "Jamais lancé";
         int days = (DateTime.Today - last.Date).Days;
         string when = days switch { <= 0 => "aujourd'hui", 1 => "hier", < 7 => $"il y a {days} jours", _ => $"le {last:d MMM}" };
-        double minutes = Data().GetValueOrDefault("pc:" + g.Id).Minutes;
         return minutes > 0 ? $"{GameView.Duration(minutes)} · {when}" : $"Joué {when}";
     }
 

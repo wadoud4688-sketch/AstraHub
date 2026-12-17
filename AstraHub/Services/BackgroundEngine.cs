@@ -24,9 +24,13 @@ internal sealed class BackgroundEngine : IDisposable
 
     internal void StartMaintenance()
     {
-        try { App.EmuWatch.Start(); } catch (Exception ex) { Log.Error("Gestion automatique des émulateurs", ex); }
         App.Guard.SetRules(App.Settings.Security.Rules);
         if (App.Settings.Security.GuardEnabled) App.Guard.Start();
+    }
+
+    internal void StartScans()
+    {
+        try { App.EmuWatch.Start(); } catch (Exception ex) { Log.Error("Gestion automatique des émulateurs", ex); }
         _ = App.Library.RescanAsync(App.Settings);
         App.Updates.Start();
         _driverTimer = new Timer(_ => _ = App.RunDriverAutoUpdateAsync(), null,

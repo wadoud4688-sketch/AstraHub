@@ -384,6 +384,12 @@ public partial class App : Application
         }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
         Updates.Found += AstraHub.Views.UpdatePrompt.OnFound;
         Engine.StartMaintenance();
+        // Les analyses peuvent attendre le premier rendu, la protection reste immédiate.
+        if (background) Engine.StartScans();
+        else Dispatcher.BeginInvoke(() =>
+        {
+            if (!Quitting && !Dispatcher.HasShutdownStarted) Engine.StartScans();
+        }, System.Windows.Threading.DispatcherPriority.Background);
         if (background && Shell == null) Log.Info("Moteur prêt sans tableau de bord.");
     }
 

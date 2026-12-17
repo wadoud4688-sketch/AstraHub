@@ -81,10 +81,23 @@ public sealed class HubView : UserControl
         LastTab[_hub] = key;
         if (!_views.TryGetValue(key, out var view)) _views[key] = view = _defs.First(d => d.Key == key).Create();
         if (_host.Content == view) return view;
+        bool animate = _host.Content != null && IsVisible;
         _host.Content = view;
-        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-        _host.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220)));
-        _shift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(10, 0, TimeSpan.FromMilliseconds(300)) { EasingFunction = ease });
+        // À l'ouverture de la famille, la fenêtre anime déjà tout le contenu.
+        if (animate) PageTransition.Play(_host, _shift);
         return view;
+    }
+}
+
+internal static class PageTransition
+{
+    internal static void Play(ContentControl host, TranslateTransform shift)
+    {
+        if (!SystemParameters.ClientAreaAnimation) return;
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        host.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(.65, 1, TimeSpan.FromMilliseconds(140))
+            { EasingFunction = ease, FillBehavior = FillBehavior.Stop });
+        shift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(8, 0, TimeSpan.FromMilliseconds(190))
+            { EasingFunction = ease, FillBehavior = FillBehavior.Stop });
     }
 }

@@ -45,6 +45,7 @@ internal static class Program
         LibraryChecks.Verify();
         _ = AstraHub.Core.AppIcon.WindowIcon(AstraHub.Core.AppIcon.Build(AstraHub.Services.ThemeService.Get(AstraHub.Services.ThemeService.DefaultId)));
         GraphicsChecks.Verify();
+        LibraryChecks.VerifyStartup();
         LibraryChecks.VerifyResume();
         var view = new BoostView();
         foreach (var size in new[] { new Size(1080, 720), new Size(1440, 900) })

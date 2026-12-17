@@ -106,13 +106,15 @@ public class LibraryService
         Changed?.Invoke();
         try
         {
-            string steamPath = settings.ScanSteam ? SteamScanner.FindSteamPath(settings.SteamPath) : "";
+            bool scanSteam = settings.ScanSteam;
+            string configuredPath = settings.SteamPath;
             bool stores = settings.ScanStores;
             var folders = settings.GameFolders.ToList();
-            var found = await Task.Run(() =>
+            var (found, steamPath) = await Task.Run(() =>
             {
+                string path = scanSteam ? SteamScanner.FindSteamPath(configuredPath) : "";
                 var list = new List<Game>();
-                if (steamPath.Length > 0) list.AddRange(SteamScanner.Scan(steamPath));
+                if (path.Length > 0) list.AddRange(SteamScanner.Scan(path));
                 if (stores) list.AddRange(StoreScanner.Scan());
                 // Un jeu de Steam ou d'un autre lanceur n'est pas compté une seconde fois par l'analyse des dossiers.
                 var launcherDirs = list.Select(g => g.InstallDir).ToList();
@@ -128,7 +130,7 @@ public class LibraryService
                     g.Executables = RankExes(g.InstallDir, g.Name).Where(e => !NotAGame.IsMatch(Path.GetFileNameWithoutExtension(e))).ToList();
                     if (g.ExePath.Length == 0) g.ExePath = g.Executables.FirstOrDefault() ?? "";
                 }
-                return list;
+                return (list, path);
             });
 
             // Fusion sur le fil d'interface : on conserve les réglages propres à chaque jeu.

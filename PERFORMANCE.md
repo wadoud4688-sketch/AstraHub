@@ -2,6 +2,28 @@
 
 Base étudiée, 2.25. Les fréquences ci-dessous sont celles du code. Elles ne permettent pas de déduire un gain de FPS ou une consommation sur un PC de jeu.
 
+## Démarrage et navigation, essais Windows de la 2.26
+
+L’accueil s’affiche sans fondu initial. Les onglets utilisent une seule transition à la fois, avec un fondu de 140 ms et un déplacement de 8 pixels indépendants de la résolution sur 190 ms. Ces transitions respectent le réglage d’animation de Windows. La bibliothèque compare les données de tri, de filtrage et du journal avant de réaffecter le tri WPF. Les cartes restent en place lors d’un retour sans changement.
+
+La recherche du dossier Steam rejoint l’analyse en tâche de fond. Au lancement avec fenêtre, le dispatcher donne la priorité au rendu sur les analyses automatiques. La protection et la récupération de session restent immédiates. Les choix d’alimentation sont préparés à la première ouverture du panneau. Le menu de notification détermine le jeu à reprendre à son ouverture, avec un seul parcours du journal et de la bibliothèque.
+
+### Comparaison locale avec 3f12d5f
+
+Deux exécutables autonomes win-x64, chacun avec 80 jeux fictifs illustrés, un profil temporaire et des signaux isolés. Synchronisation des extensions, recherche des boutiques, téléchargement des jaquettes, gestion automatique des émulateurs et mises à jour désactivés. Après échauffement, quatre lancements de chaque version dans l’ordre ABBA BAAB, trois cycles Jeux → Performances → Accueil par lancement. Attente de 450 ms après détection de chaque page. Les valeurs sont des médianes en millisecondes.
+
+| Mesure | Référence | 2.26 | Observations par version |
+|---|---:|---:|---:|
+| Lancement jusqu’à l’accueil accessible | 1 051 | 1 035 | 4 |
+| Retour dans Jeux | 249 | 104,5 | 8 |
+| Retour dans Performances | 69,5 | 81,5 | 8 |
+| Retour dans Accueil | 58,5 | 68 | 8 |
+| Transition principale proche de son état final | 271,5 | 142,5 | 36 |
+
+Les retours excluent le premier cycle et incluent Windows UI Automation. Pour la dernière ligne, une sonde temporaire dans les deux copies chronomètre depuis la demande de page jusqu’au premier événement `CompositionTarget.Rendering` avec une opacité du conteneur principal d’au moins 99 % et un déplacement résiduel inférieur à 0,5 unité. Le raccourcissement volontaire des animations contribue à ce résultat. Cette mesure inclut le premier cycle et ne mesure ni les FPS ni la présentation physique par le moniteur.
+
+Le gain sur le retour dans Jeux est net. Les deux autres pages sont un peu plus lentes à détecter sur ce parcours. Les plages de démarrage se recouvrent, sans accélération démontrée. Un prototype qui préparait l’accueil avant l’événement Loaded a été écarté après un second essai alterné (1 068,5 ms contre 1 031,5 ms pour la référence). Les essais ne couvrent pas les lancements après redémarrage de Windows ni une vraie bibliothèque Steam.
+
 ## Moteur sans tableau de bord, essais Windows du 17 décembre 2026
 
 Le mode `--background` démarre les services et l’icône dans un seul processus. La boucle de messages WPF reste présente. Le tableau de bord, les ressources XAML et le thème sont chargés à la demande. Les commandes de réouverture, de sortie et de bascule de l’overlay passent par une fenêtre native invisible. La réduction classique garde les pages. Pour repartir sans tableau de bord, quitter AstraHub puis le relancer avec `--background`.

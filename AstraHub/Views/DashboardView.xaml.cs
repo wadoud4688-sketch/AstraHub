@@ -20,20 +20,17 @@ public partial class DashboardView : UserControl
         UnfinishedHost.Content = new UnfinishedShelf();
         _top.CurrentChanged += RefreshRecent;
         RecentList.SizeChanged += (_, e) => { if (e.WidthChanged) FitRecent(); };
-        Greet();
         string cpu = App.Sys.CpuName, gpu = App.Sys.GpuName;
         HardwareText.Text = string.Join("  ·  ", new[] { Environment.MachineName, cpu, gpu }.Where(s => s.Length > 0));
         CpuSub.Text = $"{Environment.ProcessorCount} cœurs logiques";
         CpuSub.ToolTip = cpu;
         GpuSub.Text = gpu.Length > 0 ? gpu : "Carte graphique";
         GpuSub.ToolTip = gpu;
-        DeepToggle.IsChecked = App.Settings.DeepClean;
 
         this.Bind<Action<SystemMonitor.Snapshot>>(h => App.Sys.Updated += h, h => App.Sys.Updated -= h, s => Dispatcher.BeginInvoke(() => OnStats(s)));
         this.Bind<Action<DiskMonitor.Snapshot>>(h => App.Disk.Updated += h, h => App.Disk.Updated -= h, s => Dispatcher.BeginInvoke(() => OnDisks(s)));
         OnDisks(App.Disk.Last);
         this.Bind<Action<PowerMonitor.Snapshot>>(h => App.Power.Updated += h, h => App.Power.Updated -= h, s => Dispatcher.BeginInvoke(() => OnPower(s)));
-        BuildPowerSettings();
         this.Bind<Action>(h => App.Library.Changed += h, h => App.Library.Changed -= h, () => Dispatcher.BeginInvoke(RefreshRecent));
         IsVisibleChanged += (_, _) =>
         {
@@ -41,7 +38,6 @@ public partial class DashboardView : UserControl
             App.UpdateMonitoring();   // disques mesurés seulement quand le Tableau de bord est affiché
             if (IsVisible) { Greet(); RefreshRecent(); DeepToggle.IsChecked = App.Settings.DeepClean; }
         };
-        RefreshRecent();
     }
 
     /// <summary>« Bonjour » le jour, « Bonsoir » à partir de 18 h et la nuit.</summary>
@@ -87,8 +83,11 @@ public partial class DashboardView : UserControl
         _powerLoading = false;
     }
 
-    private void PowerSettings_Click(object sender, RoutedEventArgs e) =>
+    private void PowerSettings_Click(object sender, RoutedEventArgs e)
+    {
+        if (PsuCombo.Items.Count == 0) BuildPowerSettings();
         PowerSettings.Visibility = PowerSettings.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+    }
 
     private void Psu_Changed(object sender, SelectionChangedEventArgs e)
     {

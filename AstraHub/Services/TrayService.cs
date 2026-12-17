@@ -45,7 +45,11 @@ public sealed class TrayService : IDisposable
         quit.Click += (_, _) => App.Quit();
         menu.Items.AddRange(new Forms.ToolStripItem[] { open, _resume, new Forms.ToolStripSeparator(), _boost, _latency, new Forms.ToolStripSeparator(), quit });
         foreach (Forms.ToolStripItem item in menu.Items) item.ForeColor = menu.ForeColor;
-        menu.Opening += (_, _) => Refresh();
+        menu.Opening += (_, _) =>
+        {
+            Refresh();
+            RefreshResume();
+        };
 
         _icon = new Forms.NotifyIcon { Icon = LoadIcon(), ContextMenuStrip = menu, Visible = true };
         _icon.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) App.ShowMain(); };
@@ -76,9 +80,14 @@ public sealed class TrayService : IDisposable
         _latency!.Checked = latency;
         _boost.Text = "Super Boost • " + App.Boost.Label;
         _latency.Text = latency ? "Latency (actif)" : "Latency";
-        _last = App.Library.Games.Where(g => !g.Hidden)
-            .Select(g => (Game: g, Last: App.Play.LastPlayed("pc:" + g.Id) ?? default))
-            .Where(x => x.Last != default).OrderByDescending(x => x.Last).Select(x => x.Game).FirstOrDefault();
+        string text = "AstraHub" + (boost || latency ? " — " + string.Join(" · ", new[] { boost ? "Super Boost" : "", latency ? "Latency" : "" }.Where(s => s.Length > 0)) + " actif" : "");
+        _icon.Text = text.Length > 127 ? text[..127] : text;
+    }
+
+    // Le dernier jeu n'est nécessaire qu'à l'ouverture du menu, jamais pour l'info-bulle.
+    private void RefreshResume()
+    {
+        _last = LastVisibleGame(App.Library.Snapshot(), App.Play.Sessions, id => SteamStats.Get(id).Last);
         _resume!.Visible = _last != null;
         if (_last != null)
         {
@@ -86,8 +95,25 @@ public sealed class TrayService : IDisposable
             _resume.Text = "▶  Reprendre : " + (name.Length > 40 ? name[..39] + "…" : name) + (_last.IsRunning ? " (en cours)" : "");
             _resume.Enabled = !_last.IsRunning;
         }
-        string text = "AstraHub" + (boost || latency ? " — " + string.Join(" · ", new[] { boost ? "Super Boost" : "", latency ? "Latency" : "" }.Where(s => s.Length > 0)) + " actif" : "");
-        _icon.Text = text.Length > 127 ? text[..127] : text;
+    }
+
+    internal static Game? LastVisibleGame(IEnumerable<Game> games, IEnumerable<PlaySession> sessions, Func<string, DateTime?> steamLast)
+    {
+        // Même priorité que PlayTracker.LastPlayed, avec un seul parcours du journal.
+        var dates = new Dictionary<string, DateTime>();
+        foreach (var session in sessions)
+            if (session.Key.StartsWith("pc:", StringComparison.Ordinal)) dates[session.Key] = session.Start;
+        Game? result = null;
+        DateTime newest = default;
+        foreach (var game in games)
+        {
+            if (game.Hidden) continue;
+            var last = dates.GetValueOrDefault("pc:" + game.Id);
+            if (game.LastPlayed > last) last = game.LastPlayed;
+            if (game.SteamAppId.Length > 0 && steamLast(game.SteamAppId) is DateTime steam && steam > last) last = steam;
+            if (last > newest) { result = game; newest = last; }
+        }
+        return result;
     }
 
     private async Task Toggle(string name, Func<bool> isActive, Action apply, Action restore)

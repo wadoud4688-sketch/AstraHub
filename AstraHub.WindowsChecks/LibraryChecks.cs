@@ -10,6 +10,31 @@ using System.Windows.Threading;
 
 internal static class LibraryChecks
 {
+    internal static void VerifyStartup()
+    {
+        var home = new DashboardView();
+        if (home.PsuCombo.Items.Count != 0) throw new InvalidOperationException("Alimentation chargée avant ouverture");
+        for (int i = 0; i < 3; i++)
+            home.PowerSettingsButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        if (home.PsuCombo.Items.Count != 16 || home.RatingCombo.Items.Count != 6 ||
+            home.PsuCombo.SelectedIndex < 0 || home.RatingCombo.SelectedIndex < 0 ||
+            home.PowerSettings.Visibility != Visibility.Visible || home.PriceBox.Text.Length == 0)
+            throw new InvalidOperationException("Réglages d’alimentation incomplets ou dupliqués");
+
+        var date = new DateTime(2026, 1, 1);
+        var local = new Game { Id = "a", LastPlayed = date };
+        var steam = new Game { Id = "b", SteamAppId = "42" };
+        var hidden = new Game { Id = "c", Hidden = true, LastPlayed = date.AddDays(9) };
+        var games = new[] { local, steam, hidden };
+        var log = new[] { new PlaySession { Key = "pc:a", Start = date.AddDays(2) } };
+        if (TrayService.LastVisibleGame(games, log, _ => date.AddDays(1)) != local ||
+            TrayService.LastVisibleGame(games, log, _ => date.AddDays(3)) != steam ||
+            TrayService.LastVisibleGame(games, [], _ => date) != local ||
+            TrayService.LastVisibleGame([hidden, steam], [], _ => null) != null)
+            throw new InvalidOperationException("Jeu proposé par Reprendre incorrect");
+        Console.WriteLine("Accueil et commande Reprendre vérifiés");
+    }
+
     internal static void VerifyResume()
     {
         var window = new Window { Width = 1000, Height = 520, ShowActivated = false };
@@ -25,6 +50,26 @@ internal static class LibraryChecks
             window.Content = library;
             window.Show();
             library.SearchBox.Text = "Test";
+            Flush();
+            var card = library.GameList.ItemContainerGenerator.ContainerFromIndex(0);
+            window.Content = null;
+            Flush();
+            window.Content = library;
+            Flush();
+            if (card == null || !ReferenceEquals(card, library.GameList.ItemContainerGenerator.ContainerFromIndex(0)))
+                throw new InvalidOperationException("Carte recréée sans modification");
+            window.Content = null;
+            Flush();
+            games[2].LastPlayed = DateTime.Today;
+            games[3].Hidden = true;
+            window.Content = library;
+            Flush();
+            if (library.GameList.Items.Count != 34 || library.GameList.Items[0] != games[2])
+                throw new InvalidOperationException("Tri ou filtre périmé après navigation");
+            window.Content = null;
+            Flush();
+            games[3].Hidden = false;
+            window.Content = library;
             Flush();
             library.Scroller.ScrollToVerticalOffset(240);
             Flush();

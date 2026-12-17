@@ -101,8 +101,6 @@ public sealed class HomeTop : UserControl
         this.Bind<Action>(h => App.Play.Changed += h, h => App.Play.Changed -= h, () => Dispatcher.BeginInvoke(RefreshGame));
         this.Bind<Action>(h => App.Library.Changed += h, h => App.Library.Changed -= h, () => Dispatcher.BeginInvoke(RefreshGame));
         IsVisibleChanged += (_, _) => { if (IsVisible) { RefreshTiles(); RefreshGame(); } };
-        RefreshTiles();
-        RefreshGame();
     }
 
     private static T Res<T>(string key) => (T)Application.Current.FindResource(key);

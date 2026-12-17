@@ -167,14 +167,16 @@ public partial class MainWindow : Window
             };
             _pages[key] = page;
         }
-        _current = key;
+        bool first = PageHost.Content == null;
         bool settings = key == "settings";
-        SettingsOn.BeginAnimation(OpacityProperty, new DoubleAnimation(settings ? 1 : 0, TimeSpan.FromMilliseconds(250)));
-        SettingsOutline.BeginAnimation(OpacityProperty, new DoubleAnimation(settings ? 0 : 1, TimeSpan.FromMilliseconds(250)));
+        if (settings != (_current == "settings"))
+        {
+            SettingsOn.BeginAnimation(OpacityProperty, new DoubleAnimation(settings ? 1 : 0, TimeSpan.FromMilliseconds(250)));
+            SettingsOutline.BeginAnimation(OpacityProperty, new DoubleAnimation(settings ? 0 : 1, TimeSpan.FromMilliseconds(250)));
+        }
+        _current = key;
         PageHost.Content = page;
-        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-        PageHost.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(240)));
-        PageShift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(16, 0, TimeSpan.FromMilliseconds(320)) { EasingFunction = ease });
+        if (!first) PageTransition.Play(PageHost, PageShift);
     }
 
     // ───────────── Thèmes (bouton carré « T-shirt ») ─────────────
