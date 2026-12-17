@@ -29,6 +29,13 @@ jobs:
       - name: Rendu de Super Boost
         if: runner.os == 'Windows'
         run: dotnet run --project AstraHub.WindowsChecks -c Release
+      - name: Parcours du véritable exécutable Windows
+        if: runner.os == 'Windows'
+        timeout-minutes: 3
+        shell: powershell
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: ./tools/Test-AstraHub.ps1 -Executable AstraHub/bin/Release/net10.0-windows10.0.19041.0/AstraHub.exe
       - uses: actions/upload-artifact@v4
         if: always()
         with:

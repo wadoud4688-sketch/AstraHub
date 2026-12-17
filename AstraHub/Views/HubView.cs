@@ -36,6 +36,7 @@ public sealed class HubView : UserControl
             content.Children.Add(new TextBlock { Text = tab.Text, VerticalAlignment = VerticalAlignment.Center });
             var chip = new RadioButton { Style = (Style)FindResource("Chip"), GroupName = "Hub_" + hub, Content = content, Margin = new Thickness(_tabs.Count == 0 ? 0 : 3, 0, 0, 0), Padding = new Thickness(15, 7, 16, 7) };
             System.Windows.Automation.AutomationProperties.SetName(chip, tab.Text);
+            System.Windows.Automation.AutomationProperties.SetAutomationId(chip, "Tab-" + tab.Key);
             chip.Checked += (_, _) => Show(tab.Key);
             _tabs[tab.Key] = chip;
             bar.Children.Add(chip);
