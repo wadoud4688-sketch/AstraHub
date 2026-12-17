@@ -33,10 +33,6 @@ internal sealed class BackgroundEngine : IDisposable
             TimeSpan.FromSeconds(20), TimeSpan.FromHours(6));
     }
 
-    internal bool Busy => UpdateService.Playing || App.Library.Snapshot().Any(g => g.IsRunning) ||
-        App.Perf.Measuring || App.Boost.NeedsRestore || App.Latency.IsActive || File.Exists(AppPaths.PictureState) ||
-        App.Library.IsScanning || App.EmuWatch.Busy || SaveBackup.Busy || App.Updates.Busy || UpdateService.Installing;
-
     public void Dispose()
     {
         _driverTimer?.Dispose();

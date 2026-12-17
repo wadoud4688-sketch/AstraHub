@@ -4,9 +4,9 @@ Base étudiée, 2.25. Les fréquences ci-dessous sont celles du code. Elles ne p
 
 ## Moteur sans tableau de bord, essais Windows du 17 décembre 2026
 
-Le mode `--background` démarre les services et l’icône dans un seul processus. La boucle de messages WPF reste présente. Le tableau de bord, les ressources XAML et le thème sont chargés à la demande. Les commandes de réouverture, de sortie et de bascule de l’overlay passent par une fenêtre native invisible. La réduction classique garde les pages. Le bouton de redémarrage en arrière-plan ferme la session graphique et relance les services après enregistrement des réglages et de la bibliothèque.
+Le mode `--background` démarre les services et l’icône dans un seul processus. La boucle de messages WPF reste présente. Le tableau de bord, les ressources XAML et le thème sont chargés à la demande. Les commandes de réouverture, de sortie et de bascule de l’overlay passent par une fenêtre native invisible. La réduction classique garde les pages. Pour repartir sans tableau de bord, quitter AstraHub puis le relancer avec `--background`.
 
-Essai local Release avec 80 jeux et jaquettes synthétiques, profil et signaux isolés, sans synchronisation des extensions, recherche des boutiques, mise à jour ni gestion automatique des émulateurs. Après 64 cycles Jeux → Performances → Accueil, on réduit la fenêtre pendant 15 secondes puis on utilise le bouton des paramètres.
+Essai local Release avec 80 jeux et jaquettes synthétiques, profil et signaux isolés, sans synchronisation des extensions, recherche des boutiques, mise à jour ni gestion automatique des émulateurs. Après 64 cycles Jeux → Performances → Accueil, on réduit la fenêtre pendant 15 secondes puis on relance le moteur seul avec le bouton du prototype 95834c3, retiré depuis pour simplifier les paramètres.
 
 | État du processus | Mémoire résidente | Mémoire privée |
 |---|---:|---:|

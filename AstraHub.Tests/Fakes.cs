@@ -71,7 +71,7 @@ namespace AstraHub.Services
         public int Keep => 4;
         public int MaxMb => 10;
         public string[] Excluded => [];
-        public bool Auto { get; set; }
+        public bool Auto => false;
         public bool UseList => false;
     }
     static class Admin

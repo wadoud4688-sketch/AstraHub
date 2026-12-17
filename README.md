@@ -11,7 +11,7 @@ libérateur de RAM, Super Boost réversible, anti-pub et anti pop-up. Interface 
 
 Le raccourci **AstraHub en arrière-plan** du menu Démarrer ou la commande `AstraHub.exe --background` démarre les services sans ouvrir le tableau de bord. Clique sur l’icône de notification ou relance AstraHub normalement pour ouvrir la bibliothèque dans la même session.
 
-Réduire la fenêtre conserve les pages en mémoire. Pour libérer ces ressources, utilise **Paramètres → Fenêtre et affichage → Redémarrer en arrière-plan**. Les pages se ferment et les services s’interrompent brièvement. Termine d’abord les parties, sauvegardes et opérations en cours. Un overlay ou un bilan peut charger des ressources graphiques même sans tableau de bord.
+Réduire la fenêtre conserve les pages en mémoire. Pour revenir au démarrage léger, quitte complètement AstraHub via l’icône de notification puis utilise le raccourci **AstraHub en arrière-plan**. Un overlay ou un bilan peut charger des ressources graphiques même sans tableau de bord.
 
 ## Pile technique
 

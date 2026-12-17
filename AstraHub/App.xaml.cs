@@ -239,7 +239,7 @@ public partial class App : Application
         // Attendre la sauvegarde de la session précédente avant de relire ses réglages.
         if (e.Args.Contains("--relance"))
         {
-            _relaunched = !e.Args.Contains("--background");
+            _relaunched = true;
             var closing = System.Diagnostics.Stopwatch.StartNew();
             while (InstanceSignal.MainRunning() && closing.Elapsed.TotalSeconds < 20) Thread.Sleep(250);
         }
@@ -312,38 +312,6 @@ public partial class App : Application
 
     private InstanceSignal.Listener? _commands;
     private bool _visualsReady;
-    private static bool _restartingInBackground;
-
-    // Un redémarrage explicite libère aussi les ressources natives gardées après Hide().
-    internal static void RestartInBackground()
-    {
-        if (Quitting || _restarting || _restartingInBackground) return;
-        if (Engine.Busy || (DriverInstance.IsValueCreated && Drivers.Busy) ||
-            Current.Windows.OfType<Window>().Any(w => w != Shell && w.IsVisible))
-        {
-            Toast("Une partie, un profil ou une opération est en cours. Réessayez une fois terminé.", true);
-            return;
-        }
-        try
-        {
-            if (!Store.Save(AppPaths.Settings, Settings) || !Store.Save(AppPaths.Library, Library.Snapshot()))
-                throw new IOException("Enregistrement impossible.");
-            using var next = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!)
-            {
-                UseShellExecute = false,
-                Arguments = "--relance --background --no-elevate"
-            }) ?? throw new InvalidOperationException("Lancement impossible.");
-            _restartingInBackground = true;
-        }
-        catch (Exception ex)
-        {
-            Log.Error("Redémarrage en arrière-plan", ex);
-            Toast("Impossible de redémarrer en arrière-plan. AstraHub reste ouvert.", true);
-            return;
-        }
-        Quit();
-    }
-
     internal static void EnsureVisualResources()
     {
         if (Current is not App app || app._visualsReady) return;
@@ -477,7 +445,7 @@ public partial class App : Application
             Step("gardien d'image", () =>
             {
                 var p = Settings.Picture;
-                if (!_sessionEnding && !_restartingInBackground && !UpdateService.Installing && p.KeepAfterExit && p.KeepApplied && p.Active != "defaut" && File.Exists(AppPaths.PictureState))
+                if (!_sessionEnding && !UpdateService.Installing && p.KeepAfterExit && p.KeepApplied && p.Active != "defaut" && File.Exists(AppPaths.PictureState))
                     Admin.StartUnelevated(Environment.ProcessPath!, "--gardien-image", Path.GetDirectoryName(Environment.ProcessPath));
             });
             Step("gardien", Guard.Dispose);

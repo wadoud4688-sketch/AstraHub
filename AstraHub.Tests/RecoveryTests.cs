@@ -27,20 +27,6 @@ public sealed class RecoveryTests : IDisposable
         Directory.Delete(root, true);
     }
 
-    [Fact]
-    public async Task RestartBlockedWhileWaitingForPostGameBackup()
-    {
-        App.Settings.Saves.Auto = true;
-        try
-        {
-            var pending = SaveBackup.AfterPlayAsync("pc:missing", "Test");
-            Assert.True(SaveBackup.Busy);
-            await pending;
-            Assert.False(SaveBackup.Busy);
-        }
-        finally { App.Settings.Saves.Auto = false; }
-    }
-
     [Theory]
     [InlineData("apply", 15)]
     [InlineData("active", 15)]

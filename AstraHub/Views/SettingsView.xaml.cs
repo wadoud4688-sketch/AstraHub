@@ -189,8 +189,6 @@ public partial class SettingsView : UserControl
         App.SaveSettings();
     }
 
-    private void RestartBackground_Click(object sender, RoutedEventArgs e) => App.RestartInBackground();
-
     private void SoftwareToggle_Changed(object sender, RoutedEventArgs e)
     {
         bool enabled = SoftwareToggle.IsChecked == true;
