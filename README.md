@@ -184,6 +184,30 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 2.23 — Blindage contre les virus et chevaux de Troie
+AstraHub tourne en administrateur : un programme malveillant sans droits qui réussirait à lui faire charger ou lancer
+un fichier obtiendrait l'administrateur. Toutes ces portes sont fermées, sans rien changer à l'utilisation :
+- **Bibliothèques à l'abri** : celles de l'interface sont livrées à côté d'AstraHub.exe, dans Program Files. Avant,
+  elles étaient décompressées dans le dossier temporaire, où n'importe quel programme pouvait les remplacer.
+- **Démarrage blindé** : les bibliothèques ne sont cherchées que dans Windows et le dossier d'AstraHub (ni le dossier
+  courant ni le PATH), celles venues du réseau sont refusées, et les injections par AppInit_DLLs, crochets globaux ou
+  Winsock sont bloquées.
+- **Mises à jour et pilotes** : téléchargés dans un dossier de %ProgramData% réservé aux administrateurs, puis vérifiés
+  et lancés. Personne ne peut les remplacer entre la vérification et l'installation. Ils restent effacés au bout de
+  2 jours, comme avant.
+- **Navigateur jamais en administrateur** : actualités, page des extensions d'AstraBlocker et dossiers s'ouvrent avec
+  les droits normaux.
+- **Jeux réglés « en administrateur »** : la demande UAC de Windows s'affiche toujours, avec le vrai programme. Un
+  fichier de bibliothèque modifié ne peut plus faire lancer autre chose en douce.
+- **Anti-pub** : le fichier hosts ne peut plus bloquer Windows Update, Microsoft Defender, la vérification des
+  certificats ni les antivirus, même si une liste est piégée.
+- **Dossier d'installation** : une installation dans un dossier que tout le monde peut modifier (dossier temporaire,
+  C:\AstraHub…) passe dans Program Files à la mise à jour.
+- **Nettoyage** : « Anciennes versions d'AstraHub » propose aussi les bibliothèques que les versions précédentes
+  laissaient dans le dossier temporaire (8 Mo par version).
+
+AstraHub ne remplace pas un antivirus : il ne sert simplement plus de porte d'entrée.
+
 ### Version 2.22 — À finir, et Latency intelligent dans son onglet
 - **À finir** (accueil, sous « Récemment joués ») : les jeux joués puis désinstallés, pour penser à les finir.
   Trois sources réelles, lues seulement :

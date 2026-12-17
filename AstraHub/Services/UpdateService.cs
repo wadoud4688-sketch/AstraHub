@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using AstraHub.Core;
+using Microsoft.Win32;
 
 namespace AstraHub.Services;
 
@@ -50,13 +51,26 @@ public sealed class UpdateService
         _ = Task.Run(async () =>
         {
             await Task.Delay(TimeSpan.FromMinutes(1));
-            var (files, bytes) = CleanOldSetups(DownloadDir, Current);
-            if (files > 0) Log.Info($"Mise à jour : {files} ancien(s) setup(s) supprimé(s) ({Fmt.Bytes(bytes)} libérés).");
+            try
+            {
+                // Dossier actuel, et celui d'avant la 2.23 (%TEMP%\AstraHub-maj) : les anciens setups restent nettoyés partout.
+                foreach (string dir in new[] { DownloadDir, LegacyDownloadDir }.Distinct(StringComparer.OrdinalIgnoreCase))
+                {
+                    var (files, bytes) = CleanOldSetups(dir, Current);
+                    if (files > 0) Log.Info($"Mise à jour : {files} ancien(s) setup(s) supprimé(s) ({Fmt.Bytes(bytes)} libérés).");
+                }
+            }
+            catch (Exception e) { Log.Error("Nettoyage des anciens setups", e); }
         });
     }
 
-    /// <summary>Dossier des setups téléchargés.</summary>
-    public static string DownloadDir => Path.Combine(Path.GetTempPath(), "AstraHub-maj");
+    /// <summary>
+    /// Dossier des setups téléchargés. AstraHub administrateur : %ProgramData%\AstraHub\maj, où seuls les administrateurs
+    /// écrivent. Le setup y est vérifié puis lancé en administrateur quelques secondes plus tard ; dans %TEMP%, n'importe quel
+    /// programme aurait pu le remplacer entre les deux. Sans droits : dossier temporaire (le setup demandera alors l'UAC).
+    /// </summary>
+    public static string DownloadDir => Shield.WorkDir("maj") ?? LegacyDownloadDir;
+    private static string LegacyDownloadDir => Path.Combine(Path.GetTempPath(), "AstraHub-maj");
 
     /// <summary>
     /// Supprime les setups déjà installés (même version ou plus ancienne) et les téléchargements interrompus. Avant la 2.20,
@@ -168,8 +182,14 @@ public sealed class UpdateService
     /// <summary>Télécharge le setup et vérifie son empreinte. Retourne son chemin, ou null (message dans <see cref="Status"/>).</summary>
     public async Task<string?> DownloadAsync(UpdateInfo info, IProgress<double>? progress, CancellationToken cancel)
     {
-        string dir = DownloadDir;
-        Directory.CreateDirectory(dir);
+        string dir;
+        try { dir = DownloadDir; Directory.CreateDirectory(dir); }
+        catch (Exception e)
+        {
+            Log.Error("Dossier des mises à jour", e);
+            SetStatus("Téléchargement impossible : dossier protégé indisponible (" + e.Message + ").");
+            return null;
+        }
         string file = Path.Combine(dir, $"AstraHub-Setup-{info.Label}.exe"), part = file + ".part";
         try
         {
@@ -209,9 +229,53 @@ public sealed class UpdateService
         finally { try { if (File.Exists(part)) File.Delete(part); } catch { } }
     }
 
-    /// <summary>Ligne de commande du setup : silencieux, dans le dossier d'AstraHub (là où il tourne, même hors Program Files).</summary>
+    /// <summary>Ligne de commande du setup : silencieux, dans le dossier d'installation d'AstraHub (voir <see cref="TargetDir"/>).</summary>
     public static string SetupArguments() =>
-        $"/SILENT /SUPPRESSMSGBOXES /NORESTART /SP- /DIR=\"{Path.GetDirectoryName(Environment.ProcessPath)}\"";
+        $"/SILENT /SUPPRESSMSGBOXES /NORESTART /SP- /DIR=\"{TargetDir(Path.GetDirectoryName(Environment.ProcessPath) ?? "", RegisteredDir(), TempDirs(),
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), d => Shield.AdminOnly(d, out _))}\"";
+
+    /// <summary>Clé de désinstallation écrite par le setup (AppId de installer\AstraHub.iss).</summary>
+    private const string UninstallKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{6F0B7C1E-5B7A-4E0E-9B1B-A57A4B0C2D11}_is1";
+
+    /// <summary>Dossier où le setup a installé AstraHub, d'après sa clé de désinstallation ; null sans installation.</summary>
+    public static string? RegisteredDir()
+    {
+        foreach (var view in new[] { RegistryView.Registry64, RegistryView.Registry32 })
+        {
+            try
+            {
+                using var root = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view);
+                using var key = root.OpenSubKey(UninstallKey);
+                if (key?.GetValue("InstallLocation") is string dir && dir.Trim().Length > 0) return dir.Trim().TrimEnd('\\');
+            }
+            catch { }
+        }
+        return null;
+    }
+
+    /// <summary>Dossiers temporaires de l'utilisateur et de Windows.</summary>
+    public static List<string> TempDirs() => new[]
+    {
+        Path.GetTempPath(), Environment.GetEnvironmentVariable("TEMP") ?? "", Environment.GetEnvironmentVariable("TMP") ?? "",
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Temp"),
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Temp"),
+    }.Where(d => d.Length > 3).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+    /// <summary>
+    /// Dossier où installer la mise à jour. L'installation enregistrée est mise à jour même si cette copie tourne
+    /// ailleurs (version d'essai lancée depuis son dossier de compilation) ; une copie portable, sans installation, se met
+    /// à jour sur place. Jamais un dossier temporaire, effacé tôt ou tard avec la mise à jour : la 2.22 s'était installée
+    /// dans le dossier temporaire d'une version d'essai. Ni un dossier d'installation que tout programme peut modifier
+    /// (<paramref name="adminOnly"/> faux, comme C:\AstraHub qui hérite des droits de C:\) : AstraHub, administrateur, y
+    /// chargerait une bibliothèque glissée par n'importe qui. Dans ces cas : Program Files\AstraHub, le dossier du setup.
+    /// </summary>
+    public static string TargetDir(string running, string? registered, IReadOnlyList<string> temps, string programFiles, Func<string, bool>? adminOnly = null)
+    {
+        bool Temp(string dir) => temps.Any(t => dir.Equals(t.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase) || ProcessUtil.IsUnder(dir, t));
+        if (registered is { Length: > 0 } && !Temp(registered) && (adminOnly == null || adminOnly(registered))) return registered;
+        if (registered == null && running.Length > 0 && !Temp(running)) return running;
+        return Path.Combine(programFiles, "AstraHub");
+    }
 
     /// <summary>
     /// Lance le setup quelques secondes après la fermeture d'AstraHub (le temps de libérer AstraHub.exe), puis ferme AstraHub.

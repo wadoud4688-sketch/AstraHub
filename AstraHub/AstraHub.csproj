@@ -12,8 +12,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>AstraHub</AssemblyName>
     <RootNamespace>AstraHub</RootNamespace>
-    <Version>2.2.2</Version>
-    <InformationalVersion>2.22</InformationalVersion>
+    <Version>2.2.3</Version>
+    <InformationalVersion>2.23</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Product>AstraHub</Product>

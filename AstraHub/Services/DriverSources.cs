@@ -186,7 +186,12 @@ public static class AmdSite
 public static class DriverDownloads
 {
     private static readonly HttpClient Http = CreateClient();
-    public static string Folder => Path.Combine(Path.GetTempPath(), "AstraHub", "pilotes");
+    /// <summary>
+    /// Pilotes téléchargés. AstraHub administrateur : %ProgramData%\AstraHub\pilotes, réservé aux administrateurs, car ils sont
+    /// ensuite installés (pnputil) ou lancés en administrateur ; dans %TEMP%, un autre programme aurait pu les remplacer
+    /// entre la vérification de la signature et l'installation.
+    /// </summary>
+    public static string Folder => Shield.WorkDir("pilotes") ?? Path.Combine(Path.GetTempPath(), "AstraHub", "pilotes");
 
     private static HttpClient CreateClient()
     {
@@ -201,8 +206,10 @@ public static class DriverDownloads
 
     public static async Task<string> DownloadAsync(string url, string fileName, string? referer, Action<string>? progress, CancellationToken ct = default)
     {
-        Directory.CreateDirectory(Folder);
-        string path = Path.Combine(Folder, fileName);
+        string folder = Folder;
+        Directory.CreateDirectory(folder);
+        CleanOld(folder);
+        string path = Path.Combine(folder, fileName);
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
         if (referer != null) request.Headers.Referrer = new Uri(referer);
         using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
@@ -220,6 +227,24 @@ public static class DriverDownloads
             if (last.ElapsedMilliseconds > 400) { last.Restart(); progress?.Invoke(total > 0 ? $"Téléchargement… {done * 100 / total} % ({Fmt.Bytes(done)} sur {Fmt.Bytes(total)})" : $"Téléchargement… {Fmt.Bytes(done)}"); }
         }
         return path;
+    }
+
+    /// <summary>
+    /// Téléchargements de plus de 2 jours retirés (installateurs AMD de plusieurs centaines de Mo) : hors de %TEMP%, Windows
+    /// ne les nettoierait plus. Un fichier encore ouvert (installateur en cours) est laissé.
+    /// </summary>
+    private static void CleanOld(string folder)
+    {
+        var limit = DateTime.UtcNow - TimeSpan.FromDays(2);
+        foreach (var e in new DirectoryInfo(folder).EnumerateFileSystemInfos())
+        {
+            try
+            {
+                if (e.LastWriteTimeUtc > limit || e.Attributes.HasFlag(FileAttributes.ReparsePoint)) continue;
+                if (e is DirectoryInfo d) d.Delete(true); else e.Delete();
+            }
+            catch { }
+        }
     }
 
     public static string Sha256Base64(string path)

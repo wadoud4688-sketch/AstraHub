@@ -523,7 +523,7 @@ public sealed class SavesView : UserControl
 
     private void OpenFolder()
     {
-        try { Directory.CreateDirectory(SaveBackup.Folder); Process.Start(new ProcessStartInfo("explorer.exe", $"\"{SaveBackup.Folder}\"") { UseShellExecute = true }); }
+        try { Directory.CreateDirectory(SaveBackup.Folder); Admin.OpenInBackground(Admin.Explorer, $"\"{SaveBackup.Folder}\"", null); }
         catch (Exception ex) { App.Toast("Dossier inaccessible : " + ex.Message, true); }
     }
 }

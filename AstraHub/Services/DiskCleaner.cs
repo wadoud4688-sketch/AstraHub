@@ -110,14 +110,27 @@ public static class DiskCleaner
     private static IEnumerable<CleanTarget> OldAstraHub()
     {
         string here = Path.GetDirectoryName(Environment.ProcessPath) ?? "";
-        return Sub(here, "ancienne-version-*").OrderByDescending(Directory.GetCreationTimeUtc).Skip(2).Select(d => new CleanTarget(d, RemoveRoot: true));
+        foreach (string d in Sub(here, "ancienne-version-*").OrderByDescending(Directory.GetCreationTimeUtc).Skip(2)) yield return new(d, RemoveRoot: true);
+        // Bibliothèques que les versions jusqu'à la 2.22 extrayaient dans %TEMP%\.net\AstraHub (une copie par version, 8 Mo
+        // chacune) : depuis la 2.23 elles sont livrées à côté d'AstraHub.exe. Laissées si ce processus s'en sert encore.
+        string extracted = Path.Combine(Local, "Temp", ".net", "AstraHub");
+        bool used;
+        try { used = System.Diagnostics.Process.GetCurrentProcess().Modules.Cast<System.Diagnostics.ProcessModule>().Any(m => ProcessUtil.IsUnder(m.FileName, extracted)); }
+        catch { used = true; }
+        if (!used) foreach (string d in Sub(extracted)) yield return new(d, MinAge: TimeSpan.FromDays(2), RemoveRoot: true);
     }
 
     public static readonly CleanCategory[] Categories =
     {
         new("temp", "Fichiers temporaires", "Restes laissés par les applications et Windows, vieux de plus de 2 jours.", false, true)
         {
-            Targets = () => new[] { new CleanTarget(Path.Combine(Local, "Temp"), MinAge: TimeSpan.FromDays(2), Whole: true), new(Path.Combine(Windows, "Temp"), MinAge: TimeSpan.FromDays(2), Whole: true) }
+            // Plus les téléchargements d'AstraHub (setups de mise à jour, pilotes), rangés depuis la 2.23 dans son dossier protégé
+            // de %ProgramData% au lieu de %TEMP% : même règle qu'avant, ils restent nettoyés au bout de 2 jours.
+            Targets = () => new[]
+            {
+                new CleanTarget(Path.Combine(Local, "Temp"), MinAge: TimeSpan.FromDays(2), Whole: true), new(Path.Combine(Windows, "Temp"), MinAge: TimeSpan.FromDays(2), Whole: true),
+                new(Path.Combine(Shield.DataRoot, "maj"), MinAge: TimeSpan.FromDays(2)), new(Path.Combine(Shield.DataRoot, "pilotes"), MinAge: TimeSpan.FromDays(2), Whole: true),
+            }
         },
         new("browsers", "Cache des navigateurs", "Chrome, Edge, Brave, Vivaldi, Opera, Firefox. Mots de passe, cookies, historique et favoris ne sont pas touchés.", false, true) { Targets = Browsers },
         new("apps", "Cache des applications", "Discord, Steam (pages web), Epic Games, Slack, VS Code.", false, true) { Targets = Apps },
@@ -144,7 +157,7 @@ public static class DiskCleaner
             Measure = RecycleBin, Around = _ => EmptyRecycleBin()
         },
         new("drivers", "Installateurs de pilotes", "Fichiers décompressés par les installateurs AMD et NVIDIA (dossiers AMD et NVIDIA à la racine), de plus d'une semaine.", true, true) { Targets = DriverInstallers },
-        new("astra", "Anciennes versions d'AstraHub", "Copies des versions précédentes. Les deux plus récentes sont gardées.", true, true) { Targets = OldAstraHub },
+        new("astra", "Anciennes versions d'AstraHub", "Copies des versions précédentes (les deux plus récentes sont gardées) et bibliothèques qu'elles décompressaient dans le dossier temporaire.", true, true) { Targets = OldAstraHub },
         new("logs", "Journaux de Windows", "Journaux de maintenance de plus de 30 jours.", true, true)
         {
             Targets = () => new[] { new CleanTarget(Path.Combine(Windows, @"Logs\CBS"), MinAge: TimeSpan.FromDays(30)), new(Path.Combine(Windows, @"Logs\DISM"), MinAge: TimeSpan.FromDays(30)) }

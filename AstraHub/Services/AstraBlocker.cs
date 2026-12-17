@@ -269,9 +269,8 @@ public static class AstraBlocker
     private static string Normalize(string p) => Path.GetFullPath(p).TrimEnd('\\', '/').ToLowerInvariant();
 
     /// <summary>Ouvre la page des extensions du navigateur (chrome://extensions, edge://extensions…).</summary>
-    public static void OpenExtensionsPage(Browser b) =>
-        Process.Start(new ProcessStartInfo(b.Exe, b.Page) { UseShellExecute = false });
+    /// Le navigateur est ouvert avec les droits normaux : jamais en administrateur, même depuis un AstraHub administrateur.
+    public static void OpenExtensionsPage(Browser b) => Admin.OpenInBackground(b.Exe, b.Page, null);
 
-    public static void OpenFolder() =>
-        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{Home}\"") { UseShellExecute = true });
+    public static void OpenFolder() => Admin.OpenInBackground(Admin.Explorer, $"\"{Home}\"", null);
 }

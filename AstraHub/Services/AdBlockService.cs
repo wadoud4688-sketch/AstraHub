@@ -117,13 +117,49 @@ public class AdBlockService
     private static readonly char[] RuleEnd = { '^', '/', '$' };
     private static readonly char[] Blanks = { ' ', '\t' };
 
+    /// <summary>
+    /// Jamais dans le fichier hosts, quelle que soit la liste (téléchargée, personnalisée ou apprise par AstraBlocker) :
+    /// mises à jour de Windows, Microsoft Defender et SmartScreen, vérification des certificats, éditeurs d'antivirus.
+    /// Un programme malveillant, ou une liste piégée, ne peut pas se servir de l'anti-pub d'AstraHub (qui écrit le fichier
+    /// hosts en administrateur) pour couper l'antivirus ou les mises à jour de sécurité.
+    /// </summary>
+    private static readonly HashSet<string> SecurityDomains = new(StringComparer.Ordinal)
+    {
+        // Windows Update, Microsoft Defender, SmartScreen
+        "update.microsoft.com", "windowsupdate.com", "windowsupdate.microsoft.com", "delivery.mp.microsoft.com", "download.microsoft.com",
+        "definitionupdates.microsoft.com", "wdcp.microsoft.com", "wdcpalt.microsoft.com", "wd.microsoft.com", "smartscreen.microsoft.com",
+        "smartscreen-prod.microsoft.com", "urs.microsoft.com", "security.microsoft.com", "endpoint.security.microsoft.com",
+        // Certificats : révocation et chaînes de confiance
+        "crl.microsoft.com", "mscrl.microsoft.com", "msocsp.com", "digicert.com", "lencr.org", "letsencrypt.org", "pki.goog",
+        "globalsign.com", "globalsign.net", "sectigo.com", "usertrust.com", "comodoca.com", "entrust.net", "verisign.com",
+        "identrust.com", "amazontrust.com",
+        // Antivirus
+        "malwarebytes.com", "mbamupdates.com", "kaspersky.com", "kaspersky-labs.com", "eset.com", "avast.com", "avg.com",
+        "bitdefender.com", "bitdefender.net", "norton.com", "symantec.com", "nortonlifelock.com", "mcafee.com", "sophos.com",
+        "trendmicro.com", "f-secure.com", "withsecure.com", "gdatasoftware.com", "drweb.com", "emsisoft.com", "avira.com",
+        "virustotal.com", "hitmanpro.com",
+    };
+
+    /// <summary>Le domaine (ou un domaine dont il dépend) sert à la sécurité de Windows : jamais bloqué.</summary>
+    public static bool NeverBlock(string domain)
+    {
+        string d = domain;
+        while (true)
+        {
+            if (SecurityDomains.Contains(d)) return true;
+            int dot = d.IndexOf('.');
+            if (dot < 0) return false;
+            d = d[(dot + 1)..];
+        }
+    }
+
     public List<string> BuildDomains(SecurityOptions o)
     {
         var white = new HashSet<string>(ParseDomains(ReadWhitelist()), StringComparer.Ordinal);
         var set = new HashSet<string>(StringComparer.Ordinal);
         foreach (var l in o.Lists.Where(l => l.Enabled))
             foreach (string d in ParseDomains(ReadList(l)))
-                if (!white.Contains(d)) set.Add(d);
+                if (!white.Contains(d) && !NeverBlock(d)) set.Add(d);
         return set.OrderBy(d => d, StringComparer.Ordinal).Take(MaxDomains).ToList();
     }
 
@@ -221,7 +257,7 @@ public class AdBlockService
             File.WriteAllBytes(hosts, output);
             if (attrs is FileAttributes b && b.HasFlag(FileAttributes.ReadOnly)) File.SetAttributes(hosts, b);
 
-            ProcessUtil.RunHidden("ipconfig.exe", "/flushdns");
+            ProcessUtil.RunHidden(Path.Combine(Environment.SystemDirectory, "ipconfig.exe"), "/flushdns");
             return (true, "");
         }
         catch (UnauthorizedAccessException)

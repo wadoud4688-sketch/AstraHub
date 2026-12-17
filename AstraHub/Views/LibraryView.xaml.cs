@@ -254,7 +254,7 @@ public partial class LibraryView : UserControl
 
     private static void OpenFolder(Game g)
     {
-        if (Directory.Exists(g.InstallDir)) Process.Start(new ProcessStartInfo("explorer.exe", $"\"{g.InstallDir}\"") { UseShellExecute = true });
+        if (Directory.Exists(g.InstallDir)) Core.Admin.OpenInBackground(Core.Admin.Explorer, $"\"{g.InstallDir}\"", null);
         else App.Toast("Dossier du jeu introuvable.", true);
     }
 

@@ -513,7 +513,7 @@ public sealed class SecurityView : UserControl
 
     private static void OpenHosts()
     {
-        try { Process.Start(new ProcessStartInfo("notepad.exe", $"\"{AdBlockService.HostsPath}\"") { UseShellExecute = true }); }
+        try { Process.Start(new ProcessStartInfo(Admin.Notepad, $"\"{AdBlockService.HostsPath}\"") { UseShellExecute = true }); }
         catch (Exception ex) { App.Toast(ex.Message, true); }
     }
 

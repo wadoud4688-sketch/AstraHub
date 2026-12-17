@@ -567,7 +567,7 @@ public sealed class ModsView : UserControl
     private void OpenGameDir()
     {
         if (_mgr != null && Directory.Exists(_mgr.Game.InstallDir))
-            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{_mgr.Game.InstallDir}\"") { UseShellExecute = true });
+            Admin.OpenInBackground(Admin.Explorer, $"\"{_mgr.Game.InstallDir}\"", null);
         else App.Toast("Dossier du jeu introuvable.", true);
     }
 }

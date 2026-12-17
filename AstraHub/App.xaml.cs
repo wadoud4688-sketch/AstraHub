@@ -29,7 +29,7 @@ public partial class App : Application
     /// <summary>Mesures en jeu : images, processeur, carte graphique.</summary>
     public static GameStats Perf { get; } = new();
     public static bool RecoveredBoost { get; private set; }
-    public const string VersionLabel = "2.22";
+    public const string VersionLabel = "2.23";
     /// <summary>Sous le logo de la barre latérale : suit toujours le numéro de version.</summary>
     public const string SidebarVersion = "CENTRE DE JEU · V" + VersionLabel;
 
@@ -159,6 +159,22 @@ public partial class App : Application
         Quit();
     }
 
+    /// <summary>
+    /// Dossier d'AstraHub modifiable sans droits administrateur (installé hors de Program Files, comme C:\AstraHub) : un autre
+    /// programme pourrait y glisser une bibliothèque qu'AstraHub chargerait en administrateur. Seulement consigné (rien ne
+    /// change à l'écran) : pour la copie installée, la mise à jour suivante l'installe d'elle-même dans Program Files.
+    /// </summary>
+    private static void CheckAppFolder()
+    {
+        if (!Admin.IsElevated) return;
+        _ = Task.Run(() =>
+        {
+            string? risk = Shield.AppFolderRisk();
+            if (risk == null) return;
+            Log.Info($"Sécurité : le dossier d'AstraHub ({AppContext.BaseDirectory.TrimEnd('\\')}) est modifiable sans droits administrateur ({risk}) : installé dans Program Files, il serait protégé.");
+        });
+    }
+
     /// <summary>Quitte complètement AstraHub. Dolby Vision et Dolby Atmos restent actifs (voir OnExit).</summary>
     public static void Quit()
     {
@@ -248,6 +264,8 @@ public partial class App : Application
         // Bilan d'enregistrement au démarrage : consigné hors du dossier de données, même si celui-ci est inaccessible.
         bool saved = Store.Save(AppPaths.Settings, Settings);
         Log.Fallback($"Démarrage {VersionLabel} — administrateur : {Admin.IsElevated} — données : {AppPaths.Root} — enregistrement des réglages : {(saved ? "OK" : "ÉCHEC")}");
+        Log.Info(Shield.Report);
+        CheckAppFolder();
         AdBlock.EnsureDefaults(Settings.Security);
         // Régies apprises par AstraBlocker (pont avec le navigateur) : liste de l'anti-pub tenue à jour, réappliquée si elle est cochée.
         try

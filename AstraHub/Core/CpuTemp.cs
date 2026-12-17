@@ -1,9 +1,7 @@
 using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.InteropServices;
-using System.Security.AccessControl;
 using System.Security.Cryptography;
-using System.Security.Principal;
 
 namespace AstraHub.Core;
 
@@ -110,15 +108,8 @@ public static class CpuTemp
     /// <summary>Copie les bibliothèques dans %ProgramData%\AstraHub\amd (écriture réservée aux administrateurs).</summary>
     private static bool Install()
     {
-        var dir = Directory.CreateDirectory(Dir);
-        // Dossier protégé : un programme sans droits ne peut pas y glisser une autre bibliothèque.
-        var acl = new DirectorySecurity();
-        acl.SetOwner(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null));
-        acl.SetAccessRuleProtection(true, false);
-        acl.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null), FileSystemRights.FullControl, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
-        acl.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null), FileSystemRights.FullControl, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
-        acl.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null), FileSystemRights.ReadAndExecute, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
-        dir.SetAccessControl(acl);
+        // Dossier protégé : un programme sans droits ne peut pas y glisser une autre bibliothèque (ni un lien vers ailleurs).
+        if (!string.Equals(Shield.WorkDir("amd"), Dir, StringComparison.OrdinalIgnoreCase)) return false;
         foreach (var f in Files)
         {
             byte[] want = Embedded(f);

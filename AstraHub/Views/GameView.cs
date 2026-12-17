@@ -551,7 +551,7 @@ public sealed class GameView : UserControl
 
     private void OpenFolder()
     {
-        if (Directory.Exists(_game.InstallDir)) Process.Start(new ProcessStartInfo("explorer.exe", $"\"{_game.InstallDir}\"") { UseShellExecute = true });
+        if (Directory.Exists(_game.InstallDir)) Admin.OpenInBackground(Admin.Explorer, $"\"{_game.InstallDir}\"", null);
         else App.Toast("Dossier du jeu introuvable.", true);
     }
 }

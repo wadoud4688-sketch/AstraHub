@@ -84,7 +84,7 @@ public class GameLauncher
             string dir = Path.GetDirectoryName(game.ExePath) ?? game.InstallDir;
             string args = $"{game.StoreArgs} {s.LaunchArgs}".Trim();
             return s.RunAsAdmin
-                ? Admin.StartNormal(game.ExePath, args, dir, true)
+                ? Admin.StartWithUacPrompt(game.ExePath, args, dir)
                 : Admin.StartUnelevated(game.ExePath, args, dir);
         });
 

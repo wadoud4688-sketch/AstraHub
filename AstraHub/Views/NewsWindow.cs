@@ -78,7 +78,8 @@ public static class NewsWindow
     public static void Open(string url)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps) return;
-        try { Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true }); }
+        // Navigateur ouvert avec les droits normaux, jamais en administrateur (une page web n'a rien à faire avec ces droits).
+        try { Admin.OpenInBackground(Admin.Explorer, $"\"{uri.AbsoluteUri}\"", null); }
         catch (Exception ex) { Log.Error("Ouverture d'une actualité Steam", ex); }
     }
 }

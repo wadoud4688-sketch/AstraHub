@@ -218,11 +218,11 @@ public partial class SettingsView : UserControl
 
     // ───────────── Données ─────────────
     private void OpenData_Click(object sender, RoutedEventArgs e) =>
-        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{AppPaths.Root}\"") { UseShellExecute = true });
+        Admin.OpenInBackground(Admin.Explorer, $"\"{AppPaths.Root}\"", null);
 
     private void OpenLog_Click(object sender, RoutedEventArgs e)
     {
         if (!File.Exists(AppPaths.LogFile)) { App.Toast("Le journal est vide."); return; }
-        Process.Start(new ProcessStartInfo("notepad.exe", $"\"{AppPaths.LogFile}\"") { UseShellExecute = true });
+        Admin.OpenInBackground(Admin.Notepad, $"\"{AppPaths.LogFile}\"", null);
     }
 }

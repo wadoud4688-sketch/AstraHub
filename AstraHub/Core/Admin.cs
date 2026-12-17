@@ -107,6 +107,45 @@ public static class Admin
         }
     }
 
+    /// <summary>Explorateur et Bloc-notes de Windows, par leur chemin complet : jamais un programme du même nom posé ailleurs.</summary>
+    public static string Explorer => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+    public static string Notepad => Path.Combine(Environment.SystemDirectory, "notepad.exe");
+
+    /// <summary>Argument du petit lanceur qui demande l'élévation à Windows (voir <see cref="StartWithUacPrompt"/>).</summary>
+    public const string AdminLaunchArg = "--lancer-admin";
+
+    /// <summary>
+    /// Lance un programme en administrateur en passant TOUJOURS par la demande UAC de Windows, même quand AstraHub est
+    /// déjà administrateur. Avant, un AstraHub administrateur le lançait directement, sans rien montrer : il suffisait qu'un
+    /// autre programme modifie la bibliothèque (fichier de l'utilisateur) pour faire lancer n'importe quoi en administrateur.
+    /// La demande de Windows montre le vrai programme et son éditeur. C'est un petit AstraHub sans droits
+    /// (AstraHub.exe --lancer-admin) qui la fait.
+    /// </summary>
+    public static bool StartWithUacPrompt(string file, string? args, string? workingDir)
+    {
+        if (!IsElevated) return StartNormal(file, args, workingDir, true);
+        // Chaque valeur en base 64 précédée d'une lettre : jamais d'argument vide (perdu à la lecture de la ligne de commande).
+        static string B64(char tag, string? s) => tag + Convert.ToBase64String(Encoding.UTF8.GetBytes(s ?? ""));
+        return StartUnelevated(Environment.ProcessPath!, $"{AdminLaunchArg} {B64('f', file)} {B64('a', args)} {B64('d', workingDir)}",
+            Path.GetDirectoryName(Environment.ProcessPath));
+    }
+
+    /// <summary>Le petit lanceur sans droits : demande l'élévation à Windows pour le programme reçu, puis se termine.</summary>
+    public static int RunAdminLaunch(string[] a)
+    {
+        try
+        {
+            static string Text(string b) => Encoding.UTF8.GetString(Convert.FromBase64String(b[1..]));
+            string file = Text(a[1]), args = Text(a[2]), dir = Text(a[3]);
+            // Lancé lui-même en administrateur (cas de secours) : il ne lance rien, la demande de Windows ne serait pas affichée.
+            if (IsElevated) { Log.Info($"Lancement en administrateur refusé sans demande de Windows : {file}"); return 2; }
+            Process.Start(new ProcessStartInfo(file) { UseShellExecute = true, Verb = "runas", Arguments = args, WorkingDirectory = dir })?.Dispose();
+            return 0;
+        }
+        catch (Win32Exception) { return 1; }   // demande refusée par l'utilisateur
+        catch (Exception e) { Log.Error("Lancement en administrateur", e); return 1; }
+    }
+
     /// <summary>
     /// Ouvre un dossier, un site ou un programme sans droits administrateur, en arrière-plan : le lancement non élevé passe
     /// par un service de Windows qui peut mettre près d'une seconde à répondre, l'interface ne doit pas l'attendre.
