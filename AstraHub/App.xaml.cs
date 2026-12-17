@@ -17,7 +17,8 @@ public partial class App : Application
     /// <summary>Mises à jour d'AstraHub.</summary>
     public static UpdateService Updates { get; } = new();
     public static AudioService Audio { get; } = new();
-    public static DriverService Drivers { get; } = new();
+    private static readonly Lazy<DriverService> DriverInstance = new();
+    public static DriverService Drivers => DriverInstance.Value;
     public static BoostService Boost { get; } = new();
     /// <summary>Partie « en jeu » du Super Boost (jeu prioritaire, applications de fond en retrait, mémoire).</summary>
     public static GameBooster GameBoost { get; } = new();
@@ -43,6 +44,7 @@ public partial class App : Application
     {
         try
         {
+            if (Quitting || !Settings.Drivers.AutoInstall || !Admin.IsElevated) return;
             var result = await Drivers.AutoInstallAsync();
             if (result == null) return;
             SaveSettings();
@@ -261,9 +263,6 @@ public partial class App : Application
 
         Settings.EnsureDefaults();
         ThemeService.Apply(Settings.ThemeMode, Settings.Theme);
-        // Bilan d'enregistrement au démarrage : consigné hors du dossier de données, même si celui-ci est inaccessible.
-        bool saved = Store.Save(AppPaths.Settings, Settings);
-        Log.Fallback($"Démarrage {VersionLabel} — administrateur : {Admin.IsElevated} — données : {AppPaths.Root} — enregistrement des réglages : {(saved ? "OK" : "ÉCHEC")}");
         Log.Info(Shield.Report);
         CheckAppFolder();
         AdBlock.EnsureDefaults(Settings.Security);
@@ -275,7 +274,9 @@ public partial class App : Application
         }
         catch (Exception ex) { Log.Error("Pont AstraBlocker", ex); }
         Task.Run(() => { AstraBlocker.UpdateIfPrepared(); BlockerBridge.RegisterIfPrepared(); });
-        SaveSettings();
+        // Bilan d'enregistrement au démarrage : consigné hors du dossier de données, même si celui-ci est inaccessible.
+        bool saved = Store.Save(AppPaths.Settings, Settings);
+        Log.Fallback($"Démarrage {VersionLabel} — administrateur : {Admin.IsElevated} — données : {AppPaths.Root} — enregistrement des réglages : {(saved ? "OK" : "ÉCHEC")}");
         Admin.EnablePrivileges();
 
         // Bibliothèque chargée avant les services qui la lisent dès leur premier relevé (boost en jeu repris, Auto IA) :
@@ -336,7 +337,10 @@ public partial class App : Application
             MouseBattery.Start();
         }
         catch (Exception ex) { Log.Error("Batterie de la souris", ex); }
-        AppIcon.Refresh();   // logo aux couleurs du thème : fenêtre, zone de notification, raccourcis
+        Dispatcher.InvokeAsync(() =>
+        {
+            if (!Quitting && !Dispatcher.HasShutdownStarted) AppIcon.Refresh();
+        }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
         try { EmuWatch.Start(); } catch (Exception ex) { Log.Error("Gestion automatique des émulateurs", ex); }
 
         Guard.SetRules(Settings.Security.Rules);
@@ -409,7 +413,7 @@ public partial class App : Application
             });
             Step("gardien", Guard.Dispose);
             Step("mesures", () => { Sys.Dispose(); Disk.Dispose(); Power.Dispose(); });
-            Step("pilotes", () => { _driverTimer?.Dispose(); Drivers.Dispose(); });
+            Step("pilotes", () => { _driverTimer?.Dispose(); if (DriverInstance.IsValueCreated) Drivers.Dispose(); });
             Step("émulateurs", EmuWatch.Dispose);
             Step("AMD", Amd.Shutdown);
             try { _mutex?.ReleaseMutex(); } catch { }

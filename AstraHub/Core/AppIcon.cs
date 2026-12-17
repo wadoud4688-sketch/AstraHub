@@ -21,6 +21,14 @@ public static class AppIcon
     public static byte[] Build(ThemeDef theme)
     {
         if (Cache.TryGetValue(theme.Id, out var cached)) return cached;
+        // Le logo du thème d'origine est déjà compilé dans les ressources de l'application.
+        if (theme.Id == ThemeService.DefaultId)
+        {
+            using var stream = Application.GetResourceStream(new Uri("pack://application:,,,/AstraHub;component/Assets/app.ico")).Stream;
+            using var buffer = new MemoryStream();
+            stream.CopyTo(buffer);
+            return Cache[theme.Id] = buffer.ToArray();
+        }
         var geometry = Geometry.Parse(PathData);
         var brush = new LinearGradientBrush(ThemeService.Parse(theme.Accent), ThemeService.Parse(theme.Accent2), new Point(0, 0), new Point(1, 1));
         var frames = new List<byte[]>();

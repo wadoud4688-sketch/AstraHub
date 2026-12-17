@@ -14,7 +14,21 @@ namespace AstraHub.Services;
 /// <summary>Bibliothèque : fusion des jeux Steam, des dossiers analysés et des ajouts manuels.</summary>
 public class LibraryService
 {
-    public ObservableCollection<Game> Games { get; } = new();
+    private sealed class GameCollection : ObservableCollection<Game>
+    {
+        public void Replace(Game[] sorted)
+        {
+            CheckReentrancy();
+            Items.Clear();
+            foreach (var game in sorted) Items.Add(game);
+            OnPropertyChanged(new(nameof(Count)));
+            OnPropertyChanged(new("Item[]"));
+            OnCollectionChanged(new(System.Collections.Specialized.NotifyCollectionChangedAction.Reset));
+        }
+    }
+
+    private readonly GameCollection _games = new();
+    public ObservableCollection<Game> Games => _games;
     public event Action? Changed;
 
     // Copie figée de la liste, refaite après chaque changement par le fil d'interface, seul à modifier la liste. Les
@@ -32,11 +46,11 @@ public class LibraryService
         @"handler|notification|overlay|bootstrap|quicksfv|dump|vc_|vcredist",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-    public void Load()
-    {
-        foreach (var g in Store.Load<List<Game>>(AppPaths.Library).OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase))
-            Games.Add(g);
-    }
+    public void Load() => LoadGames(Store.Load<List<Game>>(AppPaths.Library));
+
+    // Matérialiser avant de remplacer la liste : un seul événement WPF et une seule copie pour les services.
+    internal void LoadGames(IEnumerable<Game> games) =>
+        _games.Replace(games.OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase).ToArray());
 
     public void Save() => Store.Save(AppPaths.Library, Snapshot());
 
@@ -125,7 +139,7 @@ public class LibraryService
             if (kept > 0) Log.Info($"Analyse : {kept} jeu(x) non relu(s) mais toujours installé(s), gardé(s) avec leurs réglages.");
             // Jeu désinstallé : gardé pour « À finir » (accueil) avec son temps de jeu, avant qu'il quitte la bibliothèque.
             foreach (var old in removed) UnfinishedGames.Remember(old);
-            foreach (var old in removed) Games.Remove(old);
+            var added = new List<Game>();
             foreach (var g in found)
             {
                 if (byId.TryGetValue(g.Id, out var existing))
@@ -150,8 +164,13 @@ public class LibraryService
                         if (twin.CustomCover) { g.CoverPath = twin.CoverPath; g.CoverIsIcon = twin.CoverIsIcon; g.CustomCover = true; }
                         if (twin.CustomExe) { g.ExePath = twin.ExePath; g.CustomExe = true; }
                     }
-                    InsertSorted(g);
+                    added.Add(g);
                 }
+            }
+            if (removed.Count != 0 || added.Count != 0)
+            {
+                var removedIds = removed.Select(g => g.Id).ToHashSet();
+                LoadGames(Games.Where(g => !removedIds.Contains(g.Id)).Concat(added));
             }
             Interlocked.Increment(ref _generation);
             Save();

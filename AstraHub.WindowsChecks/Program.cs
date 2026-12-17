@@ -42,6 +42,8 @@ internal static class Program
             if (stats.SamplingTicks != initial) throw new InvalidOperationException("Minuterie active au repos.");
             if (stats.Measuring) throw new InvalidOperationException("Mesures actives sans jeu.");
         }
+        LibraryChecks.Verify();
+        _ = AstraHub.Core.AppIcon.WindowIcon(AstraHub.Core.AppIcon.Build(AstraHub.Services.ThemeService.Get(AstraHub.Services.ThemeService.DefaultId)));
         GraphicsChecks.Verify();
         var view = new BoostView();
         foreach (var size in new[] { new Size(1080, 720), new Size(1440, 900) })

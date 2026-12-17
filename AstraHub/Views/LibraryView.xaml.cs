@@ -25,8 +25,10 @@ public partial class LibraryView : UserControl
         GameList.ItemsSource = _view;
         this.Bind<Action>(h => App.Library.Changed += h, h => App.Library.Changed -= h, () => Dispatcher.BeginInvoke(RefreshState));
         this.Bind<Action>(h => App.Play.Changed += h, h => App.Play.Changed -= h, () => Dispatcher.BeginInvoke(() => { PlayedText.Reset(); if (IsVisible) { ApplySort(); } }));
-        App.Library.Games.CollectionChanged += (_, _) => Dispatcher.BeginInvoke(UpdateCount);
-        IsVisibleChanged += (_, _) => { if (IsVisible) { PlayedText.Reset(); ApplySort(); _view.Refresh(); RefreshState(); } };
+        this.Bind<System.Collections.Specialized.NotifyCollectionChangedEventHandler>(
+            h => App.Library.Games.CollectionChanged += h, h => App.Library.Games.CollectionChanged -= h,
+            (_, _) => Dispatcher.BeginInvoke(() => { if (IsVisible) UpdateCount(); }));
+        IsVisibleChanged += (_, _) => { if (IsVisible) { PlayedText.Reset(); ApplySort(); RefreshState(); } };
         RefreshState();
     }
 
@@ -59,10 +61,16 @@ public partial class LibraryView : UserControl
     /// <summary>Filtres avec leur nombre de jeux ; « Ajouts manuels » et « Masqués » n'apparaissent que s'ils ont des jeux.</summary>
     private void UpdateCount()
     {
-        var games = App.Library.Games.ToList();
-        int total = games.Count(g => !g.Hidden), steam = games.Count(g => !g.Hidden && g.Source == GameSource.Steam);
-        int folder = games.Count(g => !g.Hidden && g.Source == GameSource.Dossier), manual = games.Count(g => !g.Hidden && g.Source == GameSource.Manuel);
-        int hidden = games.Count(g => g.Hidden), stores = games.Count(g => !g.Hidden && g.IsStore);
+        int total = 0, steam = 0, folder = 0, manual = 0, hidden = 0, stores = 0;
+        foreach (var game in App.Library.Games)
+        {
+            if (game.Hidden) { hidden++; continue; }
+            total++;
+            if (game.Source == GameSource.Steam) steam++;
+            if (game.Source == GameSource.Dossier) folder++;
+            if (game.Source == GameSource.Manuel) manual++;
+            if (game.IsStore) stores++;
+        }
         Chip(FilterAll, "Tous", total, true);
         Chip(FilterSteam, "Steam", steam, steam > 0);
         Chip(FilterStores, "Autres lanceurs", stores, stores > 0);
@@ -77,6 +85,8 @@ public partial class LibraryView : UserControl
     {
         // Un filtre choisi reste affiché même vide (sinon on ne pourrait plus en sortir).
         chip.Visibility = show || chip.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        if (chip.Tag is int previous && previous == count) return;
+        chip.Tag = count;
         var text = new StackPanel { Orientation = Orientation.Horizontal };
         text.Children.Add(new TextBlock { Text = name });
         text.Children.Add(new TextBlock { Text = count.ToString(), FontWeight = FontWeights.Normal, Opacity = 0.75, Margin = new Thickness(6, 0, 0, 0) });
