@@ -184,6 +184,13 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 2.25 — Restauration du Super Boost et protection des sauvegardes
+
+- **Super Boost** conserve le réglage de puissance AMD jusqu’à confirmation du retour à la valeur initiale. En cas d’échec, ouvrez Super Boost et cliquez sur **Réessayer**.
+- **Sauvegardes** détecte les changements de contenu même à taille et date identiques. La vérification SHA-256 ajoute une lecture des fichiers. Les anciennes archives restent lisibles.
+- **Mods** conserve le fichier du jeu si son original est introuvable. L’application signale le retrait incomplet.
+- **Tests** vérifie les restaurations avant publication sur Windows. Le pilote AMD est simulé pendant ces tests.
+
 ### Version 2.24 — Onglet Émulateurs sans freeze à l'ouverture
 - **Jaquettes et boîtiers préparés en arrière-plan** : les images des boîtiers (jaquette, tranche et dos, jusqu'à
   3,5 Mo chacune) sont décodées hors de l'interface, plusieurs à la fois. Avant, AstraHub les décodait pendant

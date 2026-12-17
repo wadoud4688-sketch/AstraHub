@@ -13,3 +13,5 @@ Les tests xUnit compilent les fichiers de production du stockage, du Super Boost
 5. Mesurer la durée des sauvegardes sur de gros dossiers. Le calcul SHA-256 ajoute une lecture des fichiers.
 
 Les contrôles automatiques ne prouvent pas le comportement du pilote réel, du registre ou des services Windows.
+
+Sous Windows, le test de reprise utilise une sous-clé temporaire unique de HKCU et la supprime après vérification. Il est ignoré sur Linux. La commande `dotnet run --project AstraHub.WindowsChecks -c Release` vérifie le rendu WPF hors écran de Super Boost à deux dimensions sans appliquer de réglages.
