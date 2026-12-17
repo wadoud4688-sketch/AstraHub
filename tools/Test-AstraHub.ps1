@@ -10,10 +10,11 @@ if ((Test-Path "$dir/settings.json") -or (Get-Process AstraHub -ErrorAction Sile
     throw 'Profil ou instance existante'
 }
 New-Item -ItemType Directory -Force $dir | Out-Null
-@{
-    FirstRunDone=$true; AutoElevate=$false; CloseToTray=$false; DownloadCovers=$false
+$settings = @{
+    FirstRunDone=$true; AutoElevate=$false; CloseToTray=$false; TrayHint=$false; DownloadCovers=$false
     ScanSteam=$false; ScanStores=$false; Updates=@{Check=$false}; Emu=@{AutoManage=$false}
-} | ConvertTo-Json | Set-Content "$dir/settings.json" -Encoding UTF8
+}
+$settings | ConvertTo-Json | Set-Content "$dir/settings.json" -Encoding UTF8
 
 function Find-ElementById([string]$Id) {
     $condition = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::AutomationIdProperty, $Id)
@@ -33,7 +34,28 @@ function Confirm-CleanExit {
     if (-not $app.WaitForExit(20000) -or $app.ExitCode -ne 0) { throw 'Unclean exit' }
     if (Select-String -Quiet -Path "$dir/astrahub.log" -Pattern 'Exception non g.r.e|Erreur fatale') { throw 'Unhandled exception recorded' }
 }
-function Test-DesktopLaunch([switch]$Relaunch) {
+function Send-InstanceRequest([string]$Argument) {
+    $request = Start-Process -FilePath (Resolve-Path $Executable).Path -ArgumentList $Argument -PassThru
+    try {
+        if (-not $request.WaitForExit(15000) -or $request.ExitCode -ne 0) {
+            throw "Secondary process failed: $Argument"
+        }
+    } finally {
+        if (-not $request.HasExited) { $request.Kill(); $request.WaitForExit() }
+        $request.Dispose()
+    }
+}
+function Wait-ForWindowState([bool]$Visible) {
+    $wait = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        $app.Refresh()
+        if ($app.HasExited) { throw 'Original process exited during tray test' }
+        if (($app.MainWindowHandle -ne [IntPtr]::Zero) -eq $Visible) { return }
+        Start-Sleep -Milliseconds 100
+    } while ($wait.Elapsed.TotalSeconds -lt 12)
+    throw "Unexpected window visibility, expected visible=$Visible"
+}
+function Test-DesktopLaunch([switch]$Relaunch, [switch]$Tray) {
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $app = Start-Process -FilePath (Resolve-Path $Executable).Path -ArgumentList '--no-elevate' -PassThru
     try {
@@ -46,6 +68,27 @@ function Test-DesktopLaunch([switch]$Relaunch) {
         $null = Wait-ForElement 'Greeting'
         Write-Host "Startup to accessible dashboard: $($clock.ElapsedMilliseconds) ms"
         $pattern = $window.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern)
+        if ($Tray) {
+            foreach ($cycle in 1..2) {
+                $pattern.Close()
+                Wait-ForWindowState $false
+                Start-Sleep -Seconds 5
+                $app.Refresh()
+                if ($app.HasExited -or $app.MainWindowHandle -ne [IntPtr]::Zero) {
+                    throw 'Application did not stay hidden in tray'
+                }
+                Write-Host ("Tray {0}: resident {1:N1} MiB, private {2:N1} MiB" -f $cycle,($app.WorkingSet64/1MB),($app.PrivateMemorySize64/1MB))
+                Send-InstanceRequest '--no-elevate'
+                Wait-ForWindowState $true
+                $window = [Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
+                $null = Wait-ForElement 'Greeting'
+                $pattern = $window.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern)
+            }
+            Send-InstanceRequest '--quitter'
+            Confirm-CleanExit
+            Write-Host 'AstraHub.exe tray cycles and explicit exit passed'
+            return
+        }
         if ($Relaunch) {
             $pattern.Close()
             Confirm-CleanExit
@@ -96,3 +139,8 @@ function Test-DesktopLaunch([switch]$Relaunch) {
 
 Test-DesktopLaunch
 Test-DesktopLaunch -Relaunch
+
+# Profil jetable uniquement, après le contrôle de persistance des réglages.
+$settings.CloseToTray = $true
+$settings | ConvertTo-Json | Set-Content "$dir/settings.json" -Encoding UTF8
+Test-DesktopLaunch -Tray

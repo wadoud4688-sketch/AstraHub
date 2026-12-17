@@ -39,6 +39,20 @@ Deux passages par version sur le même PC Windows, dans les ordres référence �
 
 La mémoire privée réduite est plus basse lors des deux essais. La dispersion de la référence et le faible nombre de passages empêchent de chiffrer un gain typique. Le second passage de référence a coïncidé avec d’autres contrôles .NET. Aucun gain de démarrage établi. Ces essais courts ne couvrent ni la zone de notification sur cinq minutes, ni les performances en partie, ni une bibliothèque personnelle.
 
+## Retour depuis la zone de notification en 2.26
+
+Après la relance normale, le scénario Windows active la fermeture vers la zone de notification dans le profil jetable. Deux fois de suite, il ferme la fenêtre, vérifie que le processus reste vivant sans fenêtre principale visible pendant cinq secondes, puis relance l’exécutable. Le deuxième processus doit se terminer et le premier doit de nouveau afficher l’accueil. Enfin, la commande de sortie explicite doit fermer proprement l’instance initiale. Ce test contrôle le comportement de la fenêtre et du processus. Il ne clique pas sur l’icône de notification.
+
+Essai local sur le code applicatif de `1845b06`, en Release avec profil vide, verrou et messages d’instance isolés. Les deux retours ont réussi.
+
+| État | Résidente (Mio) | Privée (Mio) |
+|---|---:|---:|
+| Fenêtre réduite après 24 navigations, troisième relevé | 264,2 | 178,4 |
+| Nouveau processus masqué depuis l’accueil, premier cycle | 211,3 | 136,9 |
+| Même processus masqué depuis l’accueil, deuxième cycle | 224,4 | 141,0 |
+
+Les parcours diffèrent. On ne peut pas attribuer l’écart de mémoire à la seule façon de masquer la fenêtre. La cible de 100 Mo reste à atteindre.
+
 ## Points à mesurer ensuite
 
 - Coût de la lecture de la catégorie GPU Engine et des capteurs de puissance avec le tableau de bord sur un second écran.

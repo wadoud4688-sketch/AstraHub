@@ -1,0 +1,46 @@
+# AstraHub • Feuille de route vers la 3.0
+
+| Version | Priorité | État à la reprise de la 2.26 |
+|---|---|---|
+| 2.25 | Corrections critiques et restauration fiable | Publiée |
+| 2.26 | Tests automatisés et prévention des régressions | En cours |
+| 2.27 | Optimisation des performances internes | Déjà entamée |
+| 2.28 | Diagnostic matériel approfondi | Prévue |
+| 2.29 | Refonte et amélioration du Labo | Prévue |
+| 3.0 | Optimisation adaptative et expérience utilisateur premium | Objectif final |
+
+Les optimisations engagées en 2.26 restent dans la [PR nº 2](https://github.com/wadoud4688-sketch/AstraHub/pull/2). Chaque optimisation doit avoir une justification technique, une méthode de vérification et, lorsque c’est possible, une procédure de restauration.
+
+## 2.25 et 2.26 • Fiabilité
+
+- Préserver les fonctionnalités existantes et la restauration des réglages après un arrêt brutal ou une restauration interrompue.
+- Pour chaque correction, ajouter si possible un test qui reproduit le défaut et empêche son retour.
+- Compiler en Release et vérifier les modifications importantes sur le véritable exécutable Windows en local, avec un profil isolé.
+- Couvrir le démarrage, la bibliothèque, le rendu WPF, la navigation, la réduction, le passage dans la zone de notification, le retour à l’écran, la fermeture et la relance.
+
+## 2.27 • Performances internes
+
+Mesurer les coûts des minuteries, capteurs, images et animations. En jeu, différer le travail inutile en conservant les mesures demandées et les optimisations actives.
+
+| Indicateur | Cible à vérifier sur le matériel |
+|---|---|
+| CPU au repos | Moins de 0,5 % |
+| CPU d’AstraHub en jeu | Moins de 0,2 % en moyenne |
+| RAM en arrière-plan | Moins de 100 Mo, en distinguant mémoire résidente et privée |
+| GPU en arrière-plan | Proche de 0 % |
+| Démarrage à chaud | Moins de 2 secondes |
+| Navigation | Aucun blocage perceptible |
+
+Consigner les mesures dans [PERFORMANCE.md](PERFORMANCE.md). Comparer les temps de trame et les 1 % low sur une même scène de jeu.
+
+## 2.28 • Diagnostic matériel
+
+Identifier les limites CPU et GPU, les baisses de fréquence liées à la température, les limites de puissance et les causes probables des micro-saccades. Justifier les recommandations par les mesures disponibles.
+
+## 2.29 • Labo
+
+Comparer les réglages avant et après sur plusieurs essais. Signaler les gains inférieurs à la marge d’erreur, restaurer automatiquement les réglages précédents en cas de régression et mémoriser les préférences par jeu.
+
+## 3.0 • Optimisation adaptative et expérience premium
+
+Adapter les recommandations au matériel et aux jeux. Unifier les pages, améliorer la lisibilité des données techniques, la personnalisation et la navigation à la manette. Vérifier la fluidité sur écran à haute fréquence et le temps d’ouverture des onglets.

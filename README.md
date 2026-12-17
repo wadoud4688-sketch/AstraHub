@@ -5,6 +5,8 @@ libérateur de RAM, Super Boost réversible, anti-pub et anti pop-up. Interface 
 
 ![Tableau de bord](docs/tableau-de-bord.png)
 
+[Feuille de route vers la 3.0](ROADMAP.md) · [Mesures de performance](PERFORMANCE.md)
+
 ## Pile technique
 
 **C# / WPF sur .NET 10, sans aucune dépendance externe.**
