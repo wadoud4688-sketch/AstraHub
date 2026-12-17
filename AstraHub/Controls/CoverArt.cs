@@ -40,15 +40,32 @@ public static class CoverArt
         if (bytes > LoadedBudget / 4) return;   // très grande image : gardée par celui qui l'affiche, pas ici
         lock (Loaded)
         {
-            if (Loaded.ContainsKey(key)) return;
+            if (bytes > _budget || Loaded.ContainsKey(key)) return;
             Loaded[key] = Recent.AddFirst((key, image, bytes));
             _loadedBytes += bytes;
-            while (_loadedBytes > LoadedBudget && Recent.Last is { } old)
-            {
-                Recent.RemoveLast();
-                Loaded.Remove(old.Value.Key);
-                _loadedBytes -= old.Value.Bytes;
-            }
+            TrimLocked();
+        }
+    }
+
+    internal const long BackgroundBudget = 8L * 1024 * 1024;
+    private static long _budget = LoadedBudget;
+
+    internal static void SetBackground(bool background)
+    {
+        lock (Loaded)
+        {
+            _budget = background ? BackgroundBudget : LoadedBudget;
+            TrimLocked();
+        }
+    }
+
+    private static void TrimLocked()
+    {
+        while (_loadedBytes > _budget && Recent.Last is { } old)
+        {
+            Recent.RemoveLast();
+            Loaded.Remove(old.Value.Key);
+            _loadedBytes -= old.Value.Bytes;
         }
     }
 

@@ -82,6 +82,7 @@ public partial class App : Application
     {
         if (Shell is not MainWindow w) return;
         bool shown = w.IsVisible && w.WindowState != WindowState.Minimized;
+        AstraHub.Controls.CoverArt.SetBackground(!shown && AstraHub.Views.CouchWindow.Instance?.IsActive != true);
         int rate = !shown ? 0 : w.IsActive ? 1000 : 5000;
         Sys.SetInterval(rate);
         Disk.SetInterval(DashboardVisible ? rate : 0);
@@ -322,7 +323,6 @@ public partial class App : Application
                 if (AstraHub.Views.CouchWindow.Instance is { IsActive: true }) return;
                 if (window.IsActive) Toast(text, true); else Tray.Notify("Batterie de la manette", text, error: true);
             };
-            PadBattery.Start();
         }
         catch (Exception ex) { Log.Error("Batterie de la manette", ex); }
         try
@@ -334,12 +334,14 @@ public partial class App : Application
                 if (AstraHub.Views.CouchWindow.Instance is { IsActive: true }) return;
                 if (window.IsActive) Toast(text, true); else Tray.Notify("Batterie de la souris", text, error: true);
             };
-            MouseBattery.Start();
         }
         catch (Exception ex) { Log.Error("Batterie de la souris", ex); }
         Dispatcher.InvokeAsync(() =>
         {
-            if (!Quitting && !Dispatcher.HasShutdownStarted) AppIcon.Refresh();
+            if (Quitting || Dispatcher.HasShutdownStarted) return;
+            try { PadBattery.Start(); } catch (Exception ex) { Log.Error("Batterie de la manette", ex); }
+            try { MouseBattery.Start(); } catch (Exception ex) { Log.Error("Batterie de la souris", ex); }
+            AppIcon.Refresh();
         }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
         try { EmuWatch.Start(); } catch (Exception ex) { Log.Error("Gestion automatique des émulateurs", ex); }
 

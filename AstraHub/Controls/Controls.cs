@@ -103,9 +103,14 @@ public class Sparkline : FrameworkElement
 /// <summary>Chemin de fichier → image décodée à taille réduite, sans verrouiller le fichier.</summary>
 public class CoverConverter : IValueConverter
 {
+    // Cartes de 128 et 140 DIP : même décodage, avec une marge pour le survol.
+    internal static int CardWidth(double scale) => scale <= 1.5 ? 240 : scale <= 2 ? 300 : 360;
+
     public object? Convert(object value, Type targetType, object parameter, CultureInfo culture)
     {
         int width = parameter is "small" ? 96 : 360;
+        if (parameter is "card" && Application.Current?.MainWindow is { } window)
+            width = CardWidth(VisualTreeHelper.GetDpi(window).DpiScaleX);
         return CoverArt.Thumbnail(value as string, width);
     }
 

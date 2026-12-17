@@ -24,6 +24,21 @@ Pour comparer les versions sur une machine de jeu, conserver la même bibliothè
 4. Ajouter une ROM pendant la partie. Vérifier que la recherche différée se termine après la fermeture du jeu et qu’une seule notification est émise.
 5. Contrôler les objets conservés après vingt ouvertures et fermetures de la bibliothèque, du tableau de bord et de la vue des émulateurs.
 
+## Essais locaux de la 2.26 avec 80 jeux
+
+Les cartes de 128 et 140 DIP partagent des images de 240 pixels de large jusqu’à 150 % de mise à l’échelle, 300 jusqu’à 200 % et 360 au-delà. La densité est lue lors de la conversion de la jaquette. Le cache passe de 48 à 8 Mio quand la fenêtre est réduite ou masquée, sauf si le mode canapé est actif. Les images encore affichées ou référencées par les pages peuvent rester en mémoire. Les capteurs de batterie démarrent quand le dispatcher WPF atteint la priorité ApplicationIdle.
+
+Deux passages par version sur le même PC Windows, dans les ordres référence → modification puis modification → référence. Copies Release avec dossier de données et identifiants d’instance isolés, sans élévation. Réglages du scénario de bureau, 80 jeux manuels fictifs avec chacun une image PNG unie de 360 × 540 pixels. Après huit cycles Jeux → Performances → Accueil, relevé du troisième échantillon de cinq secondes en fenêtre réduite, puis restauration, fermeture et relance.
+
+| Version | Accueil (ms) | Résidente après 24 navigations (Mio) | Résidente réduite (Mio) | Privée réduite (Mio) | Relance (ms) |
+|---|---:|---:|---:|---:|---:|
+| 16fe6ee, essai 1 | 1 532 | 400,6 | 327,8 | 289,5 | 1 068 |
+| Modifiée, essai 1 | 1 398 | 334,1 | 326,3 | 251,4 | 995 |
+| Modifiée, essai 2 | 1 274 | 333,3 | 320,0 | 241,4 | 905 |
+| 16fe6ee, essai 2 | 1 233 | 407,0 | 394,6 | 358,7 | 903 |
+
+La mémoire privée réduite est plus basse lors des deux essais. La dispersion de la référence et le faible nombre de passages empêchent de chiffrer un gain typique. Le second passage de référence a coïncidé avec d’autres contrôles .NET. Aucun gain de démarrage établi. Ces essais courts ne couvrent ni la zone de notification sur cinq minutes, ni les performances en partie, ni une bibliothèque personnelle.
+
 ## Points à mesurer ensuite
 
 - Coût de la lecture de la catégorie GPU Engine et des capteurs de puissance avec le tableau de bord sur un second écran.

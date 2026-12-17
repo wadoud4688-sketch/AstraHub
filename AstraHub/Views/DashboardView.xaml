@@ -30,9 +30,9 @@
                                         <Grid Height="192">
                                             <Border CornerRadius="12" Background="{DynamicResource CardAlt}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1"
                                                     Visibility="{Binding CoverIsIcon, Converter={StaticResource BoolVis}}"/>
-                                            <Image Source="{Binding CoverPath, Converter={StaticResource Cover}}" Width="64" Height="64"
+                                            <Image Source="{Binding CoverPath, Converter={StaticResource Cover}, ConverterParameter=card}" Width="64" Height="64"
                                                    Visibility="{Binding CoverIsIcon, Converter={StaticResource BoolVis}}"/>
-                                            <c:TiltCover Source="{Binding CoverPath, Converter={StaticResource Cover}}" HoverTarget="{Binding ElementName=Root}" CornerRadius="12" MaxAngle="12"
+                                            <c:TiltCover Source="{Binding CoverPath, Converter={StaticResource Cover}, ConverterParameter=card}" HoverTarget="{Binding ElementName=Root}" CornerRadius="12" MaxAngle="12"
                                                          Visibility="{Binding CoverIsIcon, Converter={StaticResource NotBoolVis}}"/>
                                         </Grid>
                                         <TextBlock Text="{Binding Name}" Margin="2,8,2,0" FontSize="12" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Text}"/>

@@ -27,6 +27,26 @@ internal static class GraphicsChecks
                 ?? throw new InvalidDataException("Jaquette non décodée");
             var small = Read(file, "small");
             var large = Read(file, "");
+            if (CoverConverter.CardWidth(1) != 240 || CoverConverter.CardWidth(1.5) != 240 ||
+                CoverConverter.CardWidth(2) != 300 || CoverConverter.CardWidth(2.5) != 360)
+                throw new InvalidOperationException("Taille de carte incorrecte selon la densité");
+            var host = new Window { ShowActivated = false, ShowInTaskbar = false, Width = 180, Height = 270 };
+            var app = Application.Current;
+            var previous = app.MainWindow;
+            try
+            {
+                app.MainWindow = host;
+                host.Show();
+                var card = Read(file, "card");
+                if (card.PixelWidth != CoverConverter.CardWidth(VisualTreeHelper.GetDpi(host).DpiScaleX) ||
+                    !ReferenceEquals(card, Read(file, "card")))
+                    throw new InvalidOperationException("Décodage ou partage des cartes incorrect");
+            }
+            finally
+            {
+                app.MainWindow = previous;
+                host.Close();
+            }
             if (small.PixelWidth != 96 || large.PixelWidth != 360 || !small.IsFrozen ||
                 !ReferenceEquals(small, Read(file, "small")) || !ReferenceEquals(large, Read(file, "")))
                 throw new InvalidOperationException("Dimensions ou cache incorrects");
@@ -42,6 +62,21 @@ internal static class GraphicsChecks
                 if (CoverArt.CacheBytes > CoverArt.LoadedBudget) throw new InvalidOperationException("Cache hors budget");
             }
             Console.WriteLine($"Jaquettes testées : {small.PixelWidth}×{small.PixelHeight}, {large.PixelWidth}×{large.PixelHeight}. Cache estimé après 80 copies : {CoverArt.CacheBytes / 1048576d:F1} Mio");
+            BitmapSource CopyAt(int index) => Read(Path.Combine(temp.FullName, index + ".png"), "");
+            var last = CopyAt(79);
+            if (CoverArt.CacheBytes <= CoverArt.BackgroundBudget) throw new InvalidOperationException("Cache insuffisamment rempli");
+            CoverArt.SetBackground(true);
+            try
+            {
+                if (CoverArt.CacheBytes > CoverArt.BackgroundBudget || !ReferenceEquals(last, CopyAt(79)))
+                    throw new InvalidOperationException("Réduction du cache incorrecte");
+                for (int i = 0; i < 30; i++) CopyAt(i);
+                if (CoverArt.CacheBytes > CoverArt.BackgroundBudget) throw new InvalidOperationException("Dépassement en arrière-plan");
+                Console.WriteLine($"Cache en arrière-plan : {CoverArt.CacheBytes / 1048576d:F1} Mio");
+            }
+            finally { CoverArt.SetBackground(false); }
+            for (int i = 30; i < 60; i++) CopyAt(i);
+            if (CoverArt.CacheBytes <= CoverArt.BackgroundBudget) throw new InvalidOperationException("Budget non rétabli");
         }
         finally { temp.Delete(true); }
 
