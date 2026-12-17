@@ -38,6 +38,16 @@ public static class SaveBackup
 
     private const string MetaName = "_astrahub.json";
     private static readonly object Gate = new();
+    private static int _pendingBackups;
+    internal static bool Busy
+    {
+        get
+        {
+            if (Volatile.Read(ref _pendingBackups) != 0 || !Monitor.TryEnter(Gate)) return true;
+            Monitor.Exit(Gate);
+            return false;
+        }
+    }
     public static event Action<string>? Changed;
 
     private static string Profile => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
@@ -416,6 +426,7 @@ public static class SaveBackup
     public static async Task AfterPlayAsync(string key, string name)
     {
         if (!App.Settings.Saves.Auto || App.Settings.Saves.Excluded.Contains(key)) return;
+        Interlocked.Increment(ref _pendingBackups);
         try
         {
             await Task.Delay(4000);
@@ -426,6 +437,7 @@ public static class SaveBackup
             else if (result.Outcome == SaveOutcome.Failed) App.Toast("Sauvegarde impossible. " + result.Message, true);
         }
         catch (Exception e) { Log.Error("Sauvegarde automatique de " + name, e); }
+        finally { Interlocked.Decrement(ref _pendingBackups); }
     }
 
     public static SaveTarget? TargetOf(string key)

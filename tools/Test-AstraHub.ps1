@@ -71,10 +71,36 @@ function Test-RenderingSetting([bool]$Expected) {
     }
     $control.Toggle()
 }
-function Test-DesktopLaunch([switch]$Relaunch, [switch]$Tray, [switch]$Software) {
+function Test-DesktopLaunch([switch]$Relaunch, [switch]$Tray, [switch]$Software, [switch]$ColdQuit) {
+    $ready = 'Moteur pr.t sans tableau de bord'
+    if ($Tray) { $previous = @(Select-String -Path "$dir/astrahub.log" -Pattern $ready -Encoding UTF8).Count }
     $clock = [Diagnostics.Stopwatch]::StartNew()
-    $app = Start-Process -FilePath (Resolve-Path $Executable).Path -ArgumentList '--no-elevate' -PassThru
+    $launchArgs = if ($Tray) { '--no-elevate --background' } else { '--no-elevate' }
+    $app = Start-Process -FilePath (Resolve-Path $Executable).Path -ArgumentList $launchArgs -PassThru
     try {
+        if ($Tray) {
+            # Ne pas confondre un démarrage lent avec une session prête sans fenêtre.
+            do {
+                Start-Sleep -Milliseconds 200
+                $app.Refresh()
+                if ($app.HasExited -or $app.MainWindowHandle -ne [IntPtr]::Zero -or $clock.Elapsed.TotalSeconds -gt 40) {
+                    throw 'Background engine failed to start without a dashboard'
+                }
+            } until (@(Select-String -Path "$dir/astrahub.log" -Pattern $ready -Encoding UTF8).Count -gt $previous)
+            if ($ColdQuit) {
+                Send-InstanceRequest '--quitter'
+                Confirm-CleanExit
+                Write-Host 'Background exit without dashboard passed'
+                return
+            }
+            Send-InstanceRequest '--no-elevate --background'
+            Start-Sleep -Seconds 2
+            $app.Refresh()
+            if ($app.HasExited -or $app.MainWindowHandle -ne [IntPtr]::Zero) { throw 'Duplicate background launch opened a window' }
+            Write-Host ("Engine: resident {0:N1} MiB, private {1:N1} MiB" -f ($app.WorkingSet64/1MB),($app.PrivateMemorySize64/1MB))
+            $clock.Restart()
+            Send-InstanceRequest '--no-elevate'
+        }
         do {
             Start-Sleep -Milliseconds 100
             $app.Refresh()
@@ -164,3 +190,4 @@ Test-DesktopLaunch -Software
 $settings.CloseToTray = $true
 $settings | ConvertTo-Json | Set-Content "$dir/settings.json" -Encoding UTF8
 Test-DesktopLaunch -Tray
+Test-DesktopLaunch -Tray -ColdQuit

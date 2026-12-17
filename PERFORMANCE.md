@@ -2,6 +2,22 @@
 
 Base étudiée, 2.25. Les fréquences ci-dessous sont celles du code. Elles ne permettent pas de déduire un gain de FPS ou une consommation sur un PC de jeu.
 
+## Moteur sans tableau de bord, essais Windows du 17 décembre 2026
+
+Le mode `--background` démarre les services et l’icône dans un seul processus. La boucle de messages WPF reste présente. Le tableau de bord, les ressources XAML et le thème sont chargés à la demande. Les commandes de réouverture, de sortie et de bascule de l’overlay passent par une fenêtre native invisible. La réduction classique garde les pages. Le bouton de redémarrage en arrière-plan ferme la session graphique et relance les services après enregistrement des réglages et de la bibliothèque.
+
+Essai local Release avec 80 jeux et jaquettes synthétiques, profil et signaux isolés, sans synchronisation des extensions, recherche des boutiques, mise à jour ni gestion automatique des émulateurs. Après 64 cycles Jeux → Performances → Accueil, on réduit la fenêtre pendant 15 secondes puis on utilise le bouton des paramètres.
+
+| État du processus | Mémoire résidente | Mémoire privée |
+|---|---:|---:|
+| Fenêtre réduite, dernier relevé | 239,6 Mio | 154,4 Mio |
+| Moteur relancé, moyenne de 60 relevés espacés de 5 s | 88,2 Mio | 22,9 Mio |
+| Moteur relancé, plage observée | 87,0 à 93,4 Mio | 22,0 à 28,6 Mio |
+
+L’essai long a précédé l’extraction du démarrage des services dans `BackgroundEngine`. Un second essai court avec cette classe et les mêmes 80 jeux donne 86,8 Mio résidents après 15 s. Le binaire autonome win-x64 sur profil neuf donne 89,7 Mio avant ouverture. Sur une copie de test, ouvrir et refermer l’overlay avant l’accueil laisse 147,5 Mio résidents au premier relevé. La création de fenêtres peut donc dépasser le budget même après fermeture.
+
+Le seuil concerne les échantillons du moteur au repos. Les pics entre relevés, les parties réelles, les bibliothèques personnelles et les sessions de plusieurs heures restent à mesurer. La mémoire privée et la mémoire résidente se recouvrent et ne s’additionnent pas.
+
 ## Travail suspendu ou différé
 
 | Composant | Comportement observé en 2.25 | Modification proposée |

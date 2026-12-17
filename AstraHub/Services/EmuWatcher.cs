@@ -48,6 +48,7 @@ public sealed class EmuWatcher : IDisposable
     }
     private readonly List<FileSystemWatcher> _watchers = new();
     private bool _running, _pendingFull, _pendingQuick;
+    internal bool Busy => _running;
 
     public void Start()
     {

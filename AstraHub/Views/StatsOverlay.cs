@@ -27,7 +27,13 @@ public sealed class StatsOverlay : Window
     /// <summary>Ouvre ou ferme l'affichage selon le réglage.</summary>
     public static void Apply()
     {
-        if (App.Settings.Stats.Enabled && App.Settings.Stats.Overlay) { if (Instance == null) { Instance = new StatsOverlay(); Instance.Show(); } }
+        if (App.Settings.Stats.Enabled && App.Settings.Stats.Overlay)
+        {
+            if (Instance != null) return;
+            App.EnsureVisualResources();
+            Instance = new StatsOverlay();
+            Instance.Show();
+        }
         else { Instance?.Close(); Instance = null; }
     }
 

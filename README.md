@@ -7,6 +7,12 @@ libérateur de RAM, Super Boost réversible, anti-pub et anti pop-up. Interface 
 
 [Feuille de route vers la 3.0](ROADMAP.md) · [Mesures de performance](PERFORMANCE.md)
 
+## Démarrage en arrière-plan (2.26 en développement)
+
+Le raccourci **AstraHub en arrière-plan** du menu Démarrer ou la commande `AstraHub.exe --background` démarre les services sans ouvrir le tableau de bord. Clique sur l’icône de notification ou relance AstraHub normalement pour ouvrir la bibliothèque dans la même session.
+
+Réduire la fenêtre conserve les pages en mémoire. Pour libérer ces ressources, utilise **Paramètres → Fenêtre et affichage → Redémarrer en arrière-plan**. Les pages se ferment et les services s’interrompent brièvement. Termine d’abord les parties, sauvegardes et opérations en cours. Un overlay ou un bilan peut charger des ressources graphiques même sans tableau de bord.
+
 ## Pile technique
 
 **C# / WPF sur .NET 10, sans aucune dépendance externe.**

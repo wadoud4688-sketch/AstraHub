@@ -50,8 +50,8 @@ public partial class MainWindow : Window
             // Coins arrondis natifs sous Windows 11 (sans effet sous Windows 10).
             int round = 2;
             Native.DwmSetWindowAttribute(new WindowInteropHelper(this).Handle, 33, ref round, sizeof(int));
-            InstanceSignal.Listen(this, App.ShowMain, App.Quit);
-            RegisterStatsHotkey();
+            StatsOverlay.Changed += () => Dispatcher.BeginInvoke(UpdateStatsIcon);
+            UpdateStatsIcon();
         };
         // La croix réduit AstraHub dans la zone de notification (option) ; « Quitter » le ferme vraiment.
         Closing += (_, e) =>
@@ -95,7 +95,6 @@ public partial class MainWindow : Window
         App.Boost.Changed += () => Dispatcher.BeginInvoke(UpdateModeBars);
         App.Latency.Changed += () => Dispatcher.BeginInvoke(UpdateModeBars);
         UpdateModeBars();
-        App.Launcher.Status += (_, message) => App.Toast(message);
 
         Loaded += (_, _) =>
         {
@@ -365,25 +364,7 @@ public partial class MainWindow : Window
     private void BoostIcon_Click(object sender, RoutedEventArgs e) => Navigate("boost");
 
     // ───────────── Mesures en jeu (bouton carré « compteur », Ctrl+Maj+F) ─────────────
-    private const int StatsHotkeyId = 0xA570;
     private System.Windows.Threading.DispatcherTimer? _statsLive;
-
-    private void RegisterStatsHotkey()
-    {
-        var hwnd = new WindowInteropHelper(this).Handle;
-        // Ctrl+Maj+F, sans répétition : fonctionne même quand le jeu est au premier plan.
-        if (!RegisterHotKey(hwnd, StatsHotkeyId, 0x0002 | 0x0004 | 0x4000, 0x46)) Log.Info("Raccourci Ctrl+Maj+F déjà pris par une autre application.");
-        HwndSource.FromHwnd(hwnd)?.AddHook((IntPtr h, int msg, IntPtr w, IntPtr l, ref bool handled) =>
-        {
-            if (msg == 0x0312 && (int)w == StatsHotkeyId) { StatsOverlay.Toggle(); handled = true; }
-            return IntPtr.Zero;
-        });
-        StatsOverlay.Changed += () => Dispatcher.BeginInvoke(UpdateStatsIcon);
-        StatsOverlay.Apply();
-        UpdateStatsIcon();
-    }
-
-    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool RegisterHotKey(IntPtr hwnd, int id, uint modifiers, uint vk);
 
     private void UpdateStatsIcon()
     {

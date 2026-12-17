@@ -43,6 +43,7 @@ Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\AstraHub"; Filename: "{app}\AstraHub.exe"
+Name: "{group}\AstraHub en arrière-plan"; Filename: "{app}\AstraHub.exe"; Parameters: "--background"
 Name: "{autodesktop}\AstraHub"; Filename: "{app}\AstraHub.exe"; Tasks: desktopicon; Check: WantDesktopIcon
 
 [Registry]

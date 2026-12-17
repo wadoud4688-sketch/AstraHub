@@ -14,7 +14,8 @@ public static class Program
         // Jeu à lancer en administrateur : demande UAC de Windows faite par un petit AstraHub sans droits (voir Admin.StartWithUacPrompt).
         if (args.Length == 4 && args[0] == Core.Admin.AdminLaunchArg) return Core.Admin.RunAdminLaunch(args);
         var app = new App();
-        app.InitializeComponent();
+        // Les ressources XAML sont chargées au premier affichage, y compris pour un overlay.
+        app.ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown;
         return app.Run();
     }
 }

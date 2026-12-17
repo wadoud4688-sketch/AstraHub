@@ -135,6 +135,13 @@
                 <StackPanel>
                     <TextBlock Text="Fenêtre et affichage" Style="{StaticResource H2}"/>
                     <DockPanel Margin="0,16,0,0">
+                        <Button x:Name="RestartBackground" DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Click="RestartBackground_Click" Content="Redémarrer en arrière-plan"/>
+                        <StackPanel Margin="0,0,16,0">
+                            <TextBlock Text="Mode léger" FontWeight="SemiBold"/>
+                            <TextBlock Style="{StaticResource Dim}" TextWrapping="Wrap" Text="Ferme les pages et redémarre les services dans la zone de notification. Terminez votre travail avant de redémarrer. Cliquez sur l’icône pour rouvrir le tableau de bord."/>
+                        </StackPanel>
+                    </DockPanel>
+                    <DockPanel Margin="0,16,0,0">
                         <CheckBox x:Name="SoftwareToggle" DockPanel.Dock="Right" Style="{StaticResource Switch}" AutomationProperties.Name="Rendu logiciel de l’interface" Checked="SoftwareToggle_Changed" Unchecked="SoftwareToggle_Changed"/>
                         <StackPanel Margin="0,0,16,0">
                             <TextBlock Text="Rendu logiciel de l’interface" FontWeight="SemiBold"/>

@@ -37,7 +37,7 @@ public partial class App : Application
     private static Mutex? _mutex;
     private static bool _ownsMutex;
 
-    private static Timer? _driverTimer;
+    private static readonly BackgroundEngine Engine = new();
 
     /// <summary>Mode automatique des pilotes (désactivé par défaut) : ne fait rien tant que l'option n'est pas activée.</summary>
     public static async Task RunDriverAutoUpdateAsync()
@@ -65,7 +65,11 @@ public partial class App : Application
     {
         var app = Current;
         if (app == null) return;
-        app.Dispatcher.BeginInvoke(() => (app.MainWindow as MainWindow)?.ShowToast(message, error));
+        app.Dispatcher.BeginInvoke(() =>
+        {
+            if (Shell is { } window) window.ShowToast(message, error);
+            else if (!Quitting) Tray.Notify("AstraHub", message, error);
+        });
     }
 
     public static MainWindow? Shell => Current?.MainWindow as MainWindow;
@@ -103,7 +107,8 @@ public partial class App : Application
     /// <summary>Réaffiche la fenêtre (icône de notification, ou nouveau lancement alors qu'AstraHub tourne déjà).</summary>
     public static void ShowMain() => Current?.Dispatcher.Invoke(() =>
     {
-        if (Shell is not MainWindow w) return;
+        if (Quitting || Current is not App app) return;
+        var w = app.OpenDashboard();
         w.Show();
         if (w.WindowState == WindowState.Minimized) w.WindowState = WindowState.Normal;
         w.Activate();
@@ -231,27 +236,27 @@ public partial class App : Application
         if (e.Args.Contains(CpuTemp.HelperArg)) { Environment.Exit(CpuTemp.RunHelper(e.Args)); return; }
         if (e.Args.Contains("--quitter")) { if (InstanceSignal.MainRunning()) InstanceSignal.AskToQuit(); Shutdown(); return; }
 
-        Settings = Store.Load<AppSettings>(AppPaths.Settings);
-
-        // Relance après un affichage en échec : l'instance précédente finit de se fermer.
+        // Attendre la sauvegarde de la session précédente avant de relire ses réglages.
         if (e.Args.Contains("--relance"))
         {
-            _relaunched = true;
+            _relaunched = !e.Args.Contains("--background");
             var closing = System.Diagnostics.Stopwatch.StartNew();
             while (InstanceSignal.MainRunning() && closing.Elapsed.TotalSeconds < 20) Thread.Sleep(250);
         }
 
         // Déjà ouvert (fenêtre ou zone de notification) : on réaffiche la fenêtre existante, sans nouvelle invite UAC.
+        bool background = e.Args.Contains("--background");
         if (InstanceSignal.MainRunning())
         {
-            InstanceSignal.AskToShow();
+            if (!background) InstanceSignal.AskToShow();
             Shutdown();
             return;
         }
 
+        Settings = Store.Load<AppSettings>(AppPaths.Settings);
         // Élévation UAC : demandée au démarrage (désactivable). En cas de refus, l'application continue en mode limité.
         bool skipElevation = e.Args.Contains("--no-elevate") || e.Args.Contains("--elevated");
-        if (!Admin.IsElevated && Settings.AutoElevate && !skipElevation && Admin.RelaunchElevated())
+        if (!Admin.IsElevated && Settings.AutoElevate && !skipElevation && Admin.RelaunchElevated(background))
         {
             Shutdown();
             return;
@@ -259,7 +264,7 @@ public partial class App : Application
 
         if (!AcquireSingleInstance())
         {
-            InstanceSignal.AskToShow();
+            if (!background) InstanceSignal.AskToShow();
             Shutdown();
             return;
         }
@@ -267,7 +272,7 @@ public partial class App : Application
         Settings.EnsureDefaults();
         if (Settings.SoftwareRendering)
             System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
-        ThemeService.Apply(Settings.ThemeMode, Settings.Theme);
+        if (!background) EnsureVisualResources();
         Log.Info(Shield.Report);
         CheckAppFolder();
         AdBlock.EnsureDefaults(Settings.Security);
@@ -302,21 +307,84 @@ public partial class App : Application
             _ = Task.Run(() => { try { Audio.Apply(soundTheme); } catch (Exception ex) { Log.Error("Thème sonore au démarrage", ex); } });
         Log.Fallback(StateSummary("État au démarrage"));
 
-        Sys.Start();
-        Disk.Start();
-        Power.Start();
-        Play.Start();
-        Play.Ended += (key, name) => _ = SaveBackup.AfterPlayAsync(key, name);
-        Play.Reported += AstraHub.Views.PerfReportCard.OnReport;
-        AstraHub.Services.Labo.Attach();
-        Perf.Start();
-        NetworkService.StartGamePriority();
+        StartEngine(background);
+    }
 
+    private InstanceSignal.Listener? _commands;
+    private bool _visualsReady;
+    private static bool _restartingInBackground;
+
+    // Un redémarrage explicite libère aussi les ressources natives gardées après Hide().
+    internal static void RestartInBackground()
+    {
+        if (Quitting || _restarting || _restartingInBackground) return;
+        if (Engine.Busy || (DriverInstance.IsValueCreated && Drivers.Busy) ||
+            Current.Windows.OfType<Window>().Any(w => w != Shell && w.IsVisible))
+        {
+            Toast("Une partie, un profil ou une opération est en cours. Réessayez une fois terminé.", true);
+            return;
+        }
+        try
+        {
+            if (!Store.Save(AppPaths.Settings, Settings) || !Store.Save(AppPaths.Library, Library.Snapshot()))
+                throw new IOException("Enregistrement impossible.");
+            using var next = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!)
+            {
+                UseShellExecute = false,
+                Arguments = "--relance --background --no-elevate"
+            }) ?? throw new InvalidOperationException("Lancement impossible.");
+            _restartingInBackground = true;
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Redémarrage en arrière-plan", ex);
+            Toast("Impossible de redémarrer en arrière-plan. AstraHub reste ouvert.", true);
+            return;
+        }
+        Quit();
+    }
+
+    internal static void EnsureVisualResources()
+    {
+        if (Current is not App app || app._visualsReady) return;
+        app.InitializeComponent();
+        // Une fenêtre secondaire (overlay ou bilan) peut précéder la fenêtre principale.
+        app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        ThemeService.Apply(Settings.ThemeMode, Settings.Theme);
+        app._visualsReady = true;
+    }
+
+    private MainWindow OpenDashboard()
+    {
+        if (Shell is { } existing) return existing;
+        EnsureVisualResources();
         var window = new MainWindow();
         MainWindow = window;
+        ShutdownMode = ShutdownMode.OnMainWindowClose;
         window.Show();
-        UpdateMonitoring();   // ne lancer les relevés qu’après création de la fenêtre
-        try { Tray.Start(); } catch (Exception ex) { Log.Error("Icône de la zone de notification", ex); }
+        UpdateMonitoring();
+        Dispatcher.InvokeAsync(() =>
+        {
+            if (!Quitting && !Dispatcher.HasShutdownStarted) AppIcon.Refresh();
+        }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+        return window;
+    }
+
+    private void StartEngine(bool background)
+    {
+        _commands = new InstanceSignal.Listener(ShowMain, Quit, AstraHub.Views.StatsOverlay.Toggle);
+        Launcher.Status += (_, message) => Toast(message);
+        Play.Reported += AstraHub.Views.PerfReportCard.OnReport;
+        Engine.Start();
+
+        if (!background) OpenDashboard();
+        try { Tray.Start(); }
+        catch (Exception ex)
+        {
+            Log.Error("Icône de la zone de notification", ex);
+            OpenDashboard();
+        }
+        AstraHub.Views.StatsOverlay.Apply();
         try
         {
             // Batterie de la manette : alerte une fois quand elle passe sous 15 % (dans le mode canapé, il l'affiche lui-même).
@@ -325,7 +393,7 @@ public partial class App : Application
                 string text = $"{pad.Name} : batterie {pad.Text}. Pensez à la recharger.";
                 Log.Info(text);
                 if (AstraHub.Views.CouchWindow.Instance is { IsActive: true }) return;
-                if (window.IsActive) Toast(text, true); else Tray.Notify("Batterie de la manette", text, error: true);
+                if (Shell?.IsActive == true) Toast(text, true); else Tray.Notify("Batterie de la manette", text, error: true);
             };
         }
         catch (Exception ex) { Log.Error("Batterie de la manette", ex); }
@@ -336,7 +404,7 @@ public partial class App : Application
                 string text = $"{mouse.Name} : batterie {mouse.Text}. Pensez à la recharger.";
                 Log.Info(text);
                 if (AstraHub.Views.CouchWindow.Instance is { IsActive: true }) return;
-                if (window.IsActive) Toast(text, true); else Tray.Notify("Batterie de la souris", text, error: true);
+                if (Shell?.IsActive == true) Toast(text, true); else Tray.Notify("Batterie de la souris", text, error: true);
             };
         }
         catch (Exception ex) { Log.Error("Batterie de la souris", ex); }
@@ -345,17 +413,10 @@ public partial class App : Application
             if (Quitting || Dispatcher.HasShutdownStarted) return;
             try { PadBattery.Start(); } catch (Exception ex) { Log.Error("Batterie de la manette", ex); }
             try { MouseBattery.Start(); } catch (Exception ex) { Log.Error("Batterie de la souris", ex); }
-            AppIcon.Refresh();
         }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
-        try { EmuWatch.Start(); } catch (Exception ex) { Log.Error("Gestion automatique des émulateurs", ex); }
-
-        Guard.SetRules(Settings.Security.Rules);
-        if (Settings.Security.GuardEnabled) Guard.Start();
-
-        _ = Library.RescanAsync(Settings);
         Updates.Found += AstraHub.Views.UpdatePrompt.OnFound;
-        Updates.Start();
-        _driverTimer = new Timer(_ => _ = RunDriverAutoUpdateAsync(), null, TimeSpan.FromSeconds(20), TimeSpan.FromHours(6));
+        Engine.StartMaintenance();
+        if (background && Shell == null) Log.Info("Moteur prêt sans tableau de bord.");
     }
 
     private static string StateSummary(string label) =>
@@ -397,12 +458,14 @@ public partial class App : Application
             // (pilote, matériel) n'empêche jamais les suivantes, en particulier l'enregistrement des réglages.
             void Step(string name, Action action) { try { action(); } catch (Exception ex) { Log.Error("Fermeture / " + name, ex); } }
             Step("zone de notification", Tray.Dispose);
+            Step("commandes", () => _commands?.Dispose());
             // Jeu et applications de fond rendus à leur priorité d'origine : sans AstraHub, personne ne les rétablirait.
             Step("super boost en jeu", GameBoost.Stop);
             Step("priorité réseau du jeu", NetworkService.StopGamePriority);
             Step("restauration", RestoreEverything);
             Step("mesures en jeu", Perf.Dispose);
             Step("journal", Play.Dispose);
+            Step("moteur", Engine.Dispose);
             Step("profil AMD", AmdProfile.RestoreAny);
             Step("bibliothèque", () => Library.Save());
             Step("jaquettes des émulateurs", RomCovers.Flush);
@@ -414,12 +477,12 @@ public partial class App : Application
             Step("gardien d'image", () =>
             {
                 var p = Settings.Picture;
-                if (!_sessionEnding && !UpdateService.Installing && p.KeepAfterExit && p.KeepApplied && p.Active != "defaut" && File.Exists(AppPaths.PictureState))
+                if (!_sessionEnding && !_restartingInBackground && !UpdateService.Installing && p.KeepAfterExit && p.KeepApplied && p.Active != "defaut" && File.Exists(AppPaths.PictureState))
                     Admin.StartUnelevated(Environment.ProcessPath!, "--gardien-image", Path.GetDirectoryName(Environment.ProcessPath));
             });
             Step("gardien", Guard.Dispose);
             Step("mesures", () => { Sys.Dispose(); Disk.Dispose(); Power.Dispose(); });
-            Step("pilotes", () => { _driverTimer?.Dispose(); if (DriverInstance.IsValueCreated) Drivers.Dispose(); });
+            Step("pilotes", () => { if (DriverInstance.IsValueCreated) Drivers.Dispose(); });
             Step("émulateurs", EmuWatch.Dispose);
             Step("AMD", Amd.Shutdown);
             try { _mutex?.ReleaseMutex(); } catch { }
