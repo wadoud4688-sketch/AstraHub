@@ -1,5 +1,6 @@
 ﻿using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using Path = System.Windows.Shapes.Path;
@@ -91,13 +92,51 @@ public sealed class HubView : UserControl
 
 internal static class PageTransition
 {
+    // Seul le réglage est partagé. Chaque élément possède sa propre surface pendant le mouvement.
+    private static readonly BitmapCache TransitionCache = CreateCache();
+
+    private static BitmapCache CreateCache()
+    {
+        var cache = new BitmapCache { SnapsToDevicePixels = true };
+        cache.Freeze();
+        return cache;
+    }
+
     internal static void Play(ContentControl host, TranslateTransform shift)
     {
-        if (!SystemParameters.ClientAreaAnimation) return;
+        if (!SystemParameters.ClientAreaAnimation)
+        {
+            host.BeginAnimation(UIElement.OpacityProperty, null);
+            shift.BeginAnimation(TranslateTransform.YProperty, null);
+            ReleaseCache(host);
+            return;
+        }
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-        host.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(.65, 1, TimeSpan.FromMilliseconds(140))
-            { EasingFunction = ease, FillBehavior = FillBehavior.Stop });
-        shift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(8, 0, TimeSpan.FromMilliseconds(190))
-            { EasingFunction = ease, FillBehavior = FillBehavior.Stop });
+        var fade = new DoubleAnimation(.65, 1, TimeSpan.FromMilliseconds(140))
+            { EasingFunction = ease, FillBehavior = FillBehavior.Stop };
+        var slide = new DoubleAnimation(8, 0, TimeSpan.FromMilliseconds(190))
+            { EasingFunction = ease, FillBehavior = FillBehavior.Stop };
+        if (!App.Settings.SoftwareRendering && RenderCapability.Tier >= 0x20000 &&
+            PresentationSource.FromVisual(host) is HwndSource source && source.Handle != IntPtr.Zero)
+        {
+            var screen = System.Windows.Forms.Screen.FromHandle(source.Handle);
+            int hz = Core.Screens.CurrentHz(screen.DeviceName);
+            if (hz > 60)
+            {
+                int rate = Math.Min(hz, 280);
+                Timeline.SetDesiredFrameRate(fade, rate);
+                Timeline.SetDesiredFrameRate(slide, rate);
+                if (host.CacheMode == null) host.CacheMode = TransitionCache;
+            }
+        }
+        // Une nouvelle navigation remplace l'horloge précédente, y compris si l'écran a changé.
+        slide.Completed += (_, _) => ReleaseCache(host);
+        host.BeginAnimation(UIElement.OpacityProperty, fade);
+        shift.BeginAnimation(TranslateTransform.YProperty, slide);
+    }
+
+    private static void ReleaseCache(ContentControl host)
+    {
+        if (ReferenceEquals(host.CacheMode, TransitionCache)) host.ClearValue(UIElement.CacheModeProperty);
     }
 }

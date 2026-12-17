@@ -100,9 +100,38 @@ internal static class GraphicsChecks
             CheckGamePage(window);
             CheckHoverAfterReload(window);
             CheckReleasedViews(window);
+            CheckPageTransitions(window);
             Console.WriteLine("Animation 3D : démarrage, pause, reprise et masquage validés");
         }
         finally { window.Close(); TiltCover.Paused = false; }
+    }
+
+    private static void CheckPageTransitions(Window window)
+    {
+        var shift = new TranslateTransform();
+        var host = new System.Windows.Controls.ContentControl { RenderTransform = shift };
+        window.Content = host;
+        window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+        for (int i = 0; i < 5; i++)
+        {
+            host.Content = $"Page {i}";
+            PageTransition.Play(host, shift);
+        }
+        bool cached = host.CacheMode != null;
+        var frame = new DispatcherFrame();
+        var timeout = System.Diagnostics.Stopwatch.StartNew();
+        var poll = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(20) };
+        poll.Tick += (_, _) =>
+        {
+            if (timeout.ElapsedMilliseconds > 3000 ||
+                (host.CacheMode == null && host.Opacity == 1 && shift.Y == 0)) frame.Continue = false;
+        };
+        poll.Start();
+        try { Dispatcher.PushFrame(frame); }
+        finally { poll.Stop(); }
+        if (host.CacheMode != null || host.Opacity != 1 || shift.Y != 0 || !Equals(host.Content, "Page 4"))
+            throw new InvalidOperationException("Transition interrompue ou cache conservé");
+        Console.WriteLine($"Navigation rapide vérifiée, cache temporaire utilisé = {cached}");
     }
 
     private static void CheckHoverAfterReload(Window window)

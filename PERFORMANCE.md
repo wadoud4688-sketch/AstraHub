@@ -2,6 +2,41 @@
 
 Base étudiée, 2.25. Les fréquences ci-dessous sont celles du code. Elles ne permettent pas de déduire un gain de FPS ou une consommation sur un PC de jeu.
 
+## Profil du démarrage et transitions sur écran 280 Hz, 18 décembre 2026
+
+Essais locaux sur Radeon RX 7900 XT, écran actif vérifié à 2560 × 1440 et 280 Hz. Exécutable autonome Release, sans élévation, avec 80 jeux et jaquettes synthétiques, données et signaux isolés comme dans le comparatif ci-dessous. Les sondes de temps et de capture étaient limitées aux copies temporaires. La fenêtre était active et WPF indiquait le niveau graphique 2.
+
+### Où passe la première seconde
+
+Sept lancements de la référence 900af53. Horloge haute résolution, origine estimée par la date de création du processus. La médiane de création du processus à l’événement WPF `ContentRendered` atteint **1 005 ms** (910 à 1 056 ms). Cet événement diffère de la détection de l’accueil par UI Automation. Les médianes de chaque intervalle ne s’additionnent pas exactement.
+
+| Intervalle | Médiane |
+|---|---:|
+| Création du processus → Main | 58 ms |
+| Main → entrée dans OnStartup | 73 ms |
+| Initialisation, réglages, thème, bibliothèque et récupération avant le moteur | 209 ms |
+| Démarrage du moteur et préparation de la fenêtre avant le XAML | 33 ms |
+| Initialisation XAML et fin du constructeur de la fenêtre | 171 ms |
+| Affichage de la fenêtre, accueil et mise en page inclus | 350 ms |
+| Création de l’icône et du menu de notification | 71 ms |
+| Icône prête → premier ContentRendered | 34 ms |
+
+La construction et l’affichage de la fenêtre occupent ensemble 527 ms en médiane. Le chargement de la bibliothèque représente environ 39 ms dans les 209 ms de préparation. Ces durées incluent l’attente du système et la compilation à la volée. La seconde série, après modification des transitions, donne 896 ms jusqu’à ContentRendered. Les séries étant successives, cet écart ne démontre pas une accélération du lancement.
+
+### Fluidité des changements de page
+
+À 280 Hz, un rafraîchissement dure 3,57 ms. La consigne WPF par défaut mesurée est de 60 images/s. La nouvelle version adapte uniquement les transitions de pages et d’onglets à la fréquence du moniteur de la fenêtre, jusqu’à 280 Hz, sur matériel de niveau 2 et hors rendu logiciel. Le cache graphique de la page évite de redessiner systématiquement les jaquettes 3D pendant le mouvement. Il est détaché à la fin de la transition, y compris après des navigations rapprochées.
+
+Intervalles médians entre changements de la position verticale de la page, mesurés dans `CompositionTarget.Rendering` sans capture Windows. Chaque série comporte six transitions d’échauffement exclues, puis des cycles Jeux → Performances → Accueil espacés d’au moins 425 ms. Quatre passages par page pour chaque consigne de référence et douze par page sur la version intégrée.
+
+| Page | Référence à 60 | Essai à 280 sans cache | Version intégrée à 280 avec cache |
+|---|---:|---:|---:|
+| Jeux | 43,7 ms | 43,9 ms | 10,5 ms |
+| Performances | 16,5 ms | 6,0 ms | 10,4 ms |
+| Accueil | 15,3 ms | 15,5 ms | 10,5 ms |
+
+Sur l’ensemble des pages, le 95e centile des intervalles WPF est passé de 45,5 à 24,6 ms. Les transitions de Jeux restent irrégulières. Lors d’une seconde passe, Windows Graphics Capture a fourni les horodatages de la seule fenêtre de test, sans sauvegarde d’image. Sur les 190 premières millisecondes de chaque transition, l’intervalle médian entre trames capturées est passé de 27,0 à 21,4 ms. Cette mesure inclut le coût de la capture. Ni les positions WPF ni les trames capturées ne mesurent directement la présentation physique de la dalle. Aucun résultat à 280 images/s soutenues, ni gain de FPS en jeu, n’est établi.
+
 ## Démarrage et navigation, essais Windows de la 2.26
 
 L’accueil s’affiche sans fondu initial. Les onglets utilisent une seule transition à la fois, avec un fondu de 140 ms et un déplacement de 8 pixels indépendants de la résolution sur 190 ms. Ces transitions respectent le réglage d’animation de Windows. La bibliothèque compare les données de tri, de filtrage et du journal avant de réaffecter le tri WPF. Les cartes restent en place lors d’un retour sans changement.
