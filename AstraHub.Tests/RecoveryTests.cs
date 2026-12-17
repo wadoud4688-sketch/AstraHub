@@ -1,0 +1,239 @@
+using AstraHub.Core;
+using AstraHub.Models;
+using AstraHub.Services;
+using System.IO.Compression;
+using Xunit;
+
+[assembly: CollectionBehavior(DisableTestParallelization = true)]
+
+public sealed class RecoveryTests : IDisposable
+{
+    readonly string root = Directory.CreateTempSubdirectory("astra-tests-").FullName;
+    readonly SaveTarget target = new("pc:test", "Test");
+    string Journal => Path.Combine(root, "boost.json");
+    string Save => Path.Combine(root, "save.dat");
+    public RecoveryTests()
+    {
+        Log.Redirect = Path.Combine(root, "diagnostic.log");
+        App.Settings.Folder = Path.Combine(root, "archives");
+        SaveFinder.Sources = [new(Save, false, "")];
+        Amd.Offline = Amd.DisconnectAfterWrite = false;
+        Amd.Value = -5;
+    }
+    public void Dispose()
+    {
+        Log.Redirect = null;
+        Directory.Delete(root, true);
+    }
+
+    [Fact]
+    public void DriverDropsAfterWriteThenRetryRestoresExactValue()
+    {
+        var boost = new BoostService(Journal);
+        Amd.DisconnectAfterWrite = true;
+        boost.Apply();
+        Assert.Equal(15, Amd.Value);
+        Assert.Equal(BoostStatus.Incomplete, boost.Status);
+        Assert.Equal(-5, Assert.Single(Store.ReadJournal<BoostState>(Journal).GpuPower).Value);
+        boost.Apply();
+        Assert.Equal(BoostStatus.Incomplete, boost.Status);
+        Amd.Offline = Amd.DisconnectAfterWrite = false;
+        boost.Restore();
+        Assert.Equal(-5, Amd.Value);
+        Assert.False(File.Exists(Journal));
+        Assert.Equal(BoostStatus.Off, boost.Status);
+    }
+
+    [Fact]
+    public void RecheckRequiredEvenWhenRestoreWriteSucceeded()
+    {
+        var boost = new BoostService(Journal);
+        var states = new List<BoostStatus>();
+        boost.Changed += () => states.Add(boost.Status);
+        boost.Apply();
+        Amd.DisconnectAfterWrite = true;
+        boost.Restore();
+        Assert.Equal(-5, Amd.Value);
+        Assert.Equal(new[] { BoostStatus.Active, BoostStatus.Restoring, BoostStatus.Incomplete }, states);
+        Assert.True(Store.ReadJournal<BoostState>(Journal).RestorePending);
+    }
+
+    [Fact]
+    public async Task PendingRecoveryTakesPrecedenceOverKeepActive()
+    {
+        var boost = new BoostService(Journal);
+        boost.Apply();
+        Amd.Offline = true;
+        boost.Restore();
+        Amd.Offline = false;
+        var restarted = new BoostService(Journal);
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        restarted.Changed += () => { if (restarted.Status == BoostStatus.Off) done.TrySetResult(); };
+        Assert.True(restarted.ResumeIfNeeded());
+        await done.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(-5, Amd.Value);
+        Assert.False(File.Exists(Journal));
+    }
+
+    [Fact]
+    public void UnwritableJournalBlocksBoost()
+    {
+        Directory.CreateDirectory(Journal);
+        var boost = new BoostService(Journal);
+        boost.Apply();
+        Assert.Equal(-5, Amd.Value);
+        Assert.Equal(BoostStatus.Off, boost.Status);
+        Assert.StartsWith("✗", boost.ResultText);
+    }
+
+    [Fact]
+    public async Task DamagedJournalIsNeverOverwritten()
+    {
+        File.WriteAllText(Journal, "{");
+        var boost = new BoostService(Journal);
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        boost.Changed += () => { if (boost.Status == BoostStatus.Incomplete) done.TrySetResult(); };
+        Assert.True(boost.RecoverIfNeeded());
+        await done.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        boost.Apply();
+        Assert.Equal("{", File.ReadAllText(Journal));
+        Assert.Equal(-5, Amd.Value);
+    }
+
+    [Fact]
+    public void FailedSerializationKeepsPreviousJournal()
+    {
+        Store.SaveJournal(Journal, new { Data = 42 });
+        var before = File.ReadAllBytes(Journal);
+        Assert.Throws<JournalException>(() => Store.SaveJournal(Journal, new { Data = double.NaN }));
+        Assert.Equal(before, File.ReadAllBytes(Journal));
+    }
+
+    [Fact]
+    public void SameSizeAndDateDifferentProgressIsArchived()
+    {
+        File.WriteAllText(Save, "level=10");
+        var time = File.GetLastWriteTimeUtc(Save);
+        var first = SaveBackup.Backup(target, "auto").Version!;
+        File.WriteAllText(Save, "level=11");
+        File.SetLastWriteTimeUtc(Save, time);
+        Assert.Equal(SaveOutcome.Saved, SaveBackup.Backup(target, "auto").Outcome);
+        Assert.Equal(2, SaveBackup.Versions(target).Count);
+        Assert.Equal(SaveOutcome.Unchanged, SaveBackup.Backup(target, "auto").Outcome);
+        Assert.Equal(SaveOutcome.Saved, SaveBackup.Restore(target, first).Outcome);
+        Assert.Equal("level=10", File.ReadAllText(Save));
+        Assert.Contains(SaveBackup.Versions(target), v => v.Reason == "securite");
+    }
+
+    [Theory]
+    [InlineData(true, 2)]
+    [InlineData(false, 1)]
+    public void SettingsCanOnlyReplaceIdenticalProgress(bool changeProgress, int expected)
+    {
+        string settings = Path.Combine(root, "GameUserSettings.ini");
+        SaveFinder.Sources.Add(new(settings, false, ""));
+        File.WriteAllText(Save, "A");
+        File.WriteAllText(settings, "1");
+        var time = File.GetLastWriteTimeUtc(Save);
+        Assert.Equal(SaveOutcome.Saved, SaveBackup.Backup(target, "auto").Outcome);
+        if (changeProgress) File.WriteAllText(Save, "B");
+        File.SetLastWriteTimeUtc(Save, time);
+        File.WriteAllText(settings, "2");
+        Assert.Equal(SaveOutcome.Saved, SaveBackup.Backup(target, "auto").Outcome);
+        Assert.Equal(expected, SaveBackup.Versions(target).Count);
+    }
+
+    [Fact]
+    public void DamagedArchiveRejectedBeforeWritingGame()
+    {
+        File.WriteAllText(Save, "old");
+        var version = SaveBackup.Backup(target, "manuel").Version!;
+        using (var zip = ZipFile.Open(version.File, ZipArchiveMode.Update))
+        {
+            zip.GetEntry("0/save.dat")!.Delete();
+            using var data = zip.CreateEntry("0/save.dat").Open();
+            data.Write("bad"u8);
+        }
+        File.WriteAllText(Save, "new");
+        Assert.Equal(SaveOutcome.Failed, SaveBackup.Restore(target, version).Outcome);
+        Assert.Equal("new", File.ReadAllText(Save));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ModRestoreCanRetryWithoutDeletingGameFile(bool removeBackup)
+    {
+        string game = Directory.CreateDirectory(Path.Combine(root, "game")).FullName;
+        string folder = Directory.CreateDirectory(Path.Combine(root, "source")).FullName;
+        string dest = Path.Combine(game, "asset.dat");
+        File.WriteAllText(dest, "original");
+        File.WriteAllText(Path.Combine(folder, "asset.dat"), "mod");
+        var manager = new ModManager(new Game("test", game), root);
+        var mod = manager.AddFromFolder(folder, "mod", "");
+        manager.SetEnabled(mod, true);
+        Assert.Equal("mod", File.ReadAllText(dest));
+        if (removeBackup)
+        {
+            string backup = Path.Combine(root, "test", "backup", "asset.dat");
+            File.Delete(backup);
+            Assert.Throws<IOException>(() => manager.RestoreOriginal());
+            Assert.Equal("mod", File.ReadAllText(dest));
+            File.WriteAllText(backup, "original");
+        }
+        manager.RestoreOriginal();
+        Assert.Equal("original", File.ReadAllText(dest));
+        Assert.Empty(manager.State.Deployed);
+    }
+
+    [Fact]
+    public void ExistingJournalBlocksFreshActivation()
+    {
+        File.WriteAllText(Journal, "prior");
+        var boost = new BoostService(Journal);
+        boost.Apply();
+        Assert.Equal(BoostStatus.Incomplete, boost.Status);
+        Assert.Equal(-5, Amd.Value);
+        Assert.Equal("prior", File.ReadAllText(Journal));
+    }
+
+    [Fact]
+    public void BlockedModsJournalLeavesOriginalUntouched()
+    {
+        string game = Directory.CreateDirectory(Path.Combine(root, "game")).FullName;
+        string folder = Directory.CreateDirectory(Path.Combine(root, "source")).FullName;
+        string dest = Path.Combine(game, "asset.dat");
+        File.WriteAllText(dest, "original");
+        File.WriteAllText(Path.Combine(folder, "asset.dat"), "mod");
+        var manager = new ModManager(new Game("test", game), root);
+        var mod = manager.AddFromFolder(folder, "mod", "");
+        string path = Path.Combine(root, "test", "mods.json");
+        File.Delete(path);
+        Directory.CreateDirectory(path);
+        Assert.Throws<JournalException>(() => manager.SetEnabled(mod, true));
+        Assert.False(mod.Enabled);
+        Assert.Equal("original", File.ReadAllText(dest));
+    }
+
+    [Fact]
+    public void IncompleteScanDoesNotCreatePartialArchive()
+    {
+        string folder = Directory.CreateDirectory(Path.Combine(root, "data")).FullName;
+        File.WriteAllText(Path.Combine(folder, "active.dat"), "ok");
+        string nested = folder;
+        for (int i = 0; i < 14; i++) nested = Directory.CreateDirectory(Path.Combine(nested, "d")).FullName;
+        SaveFinder.Sources = [new(folder, true, "")];
+        Assert.Equal(SaveOutcome.Failed, SaveBackup.Backup(target, "auto").Outcome);
+        Assert.Empty(SaveBackup.Versions(target));
+    }
+
+    [Fact]
+    public void RestoreCancelledIfSafetyBackupExceedsLimit()
+    {
+        File.WriteAllText(Save, "old");
+        var version = SaveBackup.Backup(target, "manuel").Version!;
+        using (var file = File.Create(Save)) file.SetLength(11 * 1024 * 1024);
+        Assert.Equal(SaveOutcome.Failed, SaveBackup.Restore(target, version).Outcome);
+        Assert.Equal(11 * 1024 * 1024, new FileInfo(Save).Length);
+    }
+}

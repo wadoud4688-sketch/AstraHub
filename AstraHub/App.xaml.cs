@@ -29,7 +29,7 @@ public partial class App : Application
     /// <summary>Mesures en jeu : images, processeur, carte graphique.</summary>
     public static GameStats Perf { get; } = new();
     public static bool RecoveredBoost { get; private set; }
-    public const string VersionLabel = "2.24";
+    public const string VersionLabel = "2.25";
     /// <summary>Sous le logo de la barre latérale : suit toujours le numéro de version.</summary>
     public const string SidebarVersion = "CENTRE DE JEU · V" + VersionLabel;
 
@@ -350,7 +350,7 @@ public partial class App : Application
 
     private static string StateSummary(string label) =>
         $"{label} : thème {Settings.Theme} ; son {Settings.Audio.Active} ; image {Settings.Picture.Active} ; " +
-        $"Super Boost {(Boost.IsActive ? "actif" : "inactif")} ; Latency {(Latency.IsActive ? "actif" : "inactif")}";
+        $"Super Boost {Boost.Label} ; Latency {(Latency.IsActive ? "actif" : "inactif")}";
 
     private static bool AcquireSingleInstance()
     {

@@ -38,7 +38,7 @@ public sealed class TrayService : IDisposable
             catch (Exception ex) { Log.Error("Reprendre depuis la zone de notification", ex); Notify(game.Name, "Lancement impossible : " + ex.Message, error: true); }
         };
         _boost = new Forms.ToolStripMenuItem("Super Boost");
-        _boost.Click += async (_, _) => await Toggle("Super Boost", () => App.Boost.IsActive, () => App.Boost.Apply(), () => App.Boost.Restore());
+        _boost.Click += async (_, _) => await Toggle("Super Boost", () => App.Boost.NeedsRestore, () => App.Boost.Apply(), () => App.Boost.Restore());
         _latency = new Forms.ToolStripMenuItem("Latency");
         _latency.Click += async (_, _) => await Toggle("Mode Latency", () => App.Latency.IsActive, () => App.Latency.Apply(), () => App.Latency.Restore());
         var quit = new Forms.ToolStripMenuItem("Quitter AstraHub");
@@ -74,7 +74,7 @@ public sealed class TrayService : IDisposable
         bool boost = App.Boost.IsActive, latency = App.Latency.IsActive;
         _boost!.Checked = boost;
         _latency!.Checked = latency;
-        _boost.Text = boost ? "Super Boost (actif)" : "Super Boost";
+        _boost.Text = "Super Boost • " + App.Boost.Label;
         _latency.Text = latency ? "Latency (actif)" : "Latency";
         _last = App.Library.Games.Where(g => !g.Hidden)
             .Select(g => (Game: g, Last: App.Play.LastPlayed("pc:" + g.Id) ?? default))
@@ -96,7 +96,7 @@ public sealed class TrayService : IDisposable
         try
         {
             await Task.Run(() => { if (wasActive) restore(); else apply(); });
-            Notify(name, wasActive ? "Désactivé : réglages d'origine restaurés." : "Activé.");
+            Notify(name, name == "Super Boost" ? App.Boost.ResultText : wasActive ? "Désactivé : réglages d'origine restaurés." : "Activé.");
         }
         catch (Exception e)
         {

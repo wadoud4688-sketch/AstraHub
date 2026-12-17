@@ -73,7 +73,7 @@ public class LatencyService
     private static LatencyOptions Opt => App.Settings.Latency;
     /// <summary>Le mode a une partie « en jeu » (surveillance du jeu en cours).</summary>
     private static bool InGame => Opt.GameFocus || Opt.TimerResolution || Opt.HardcoreNoIdle || Opt.SmartCap;
-    private void Persist() { if (_state != null) Store.Save(AppPaths.LatencyState, _state); }
+    private void Persist() { if (_state != null) Store.SaveJournal(AppPaths.LatencyState, _state); }
 
     /// <summary>Au démarrage : le mode est resté actif d'une session à l'autre s'il n'a pas été désactivé.</summary>
     public void Load()
@@ -190,8 +190,8 @@ public class LatencyService
             var o = Opt;
             var report = new List<string>();
             var st = new LatencyState { AppliedAt = DateTime.Now };
+            Store.SaveJournal(AppPaths.LatencyState, st);
             _state = st;
-            Persist();
 
             if (o.FreeSyncOff) Step(report, "FreeSync / VRR (pilote AMD)", () => SetAmd(st, AmdSetting.FreeSync, 0, OnOff));
             if (o.VsrOff) Step(report, "Virtual Super Resolution", () => SetAmd(st, AmdSetting.Vsr, 0, OnOff));

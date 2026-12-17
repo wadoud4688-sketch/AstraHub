@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using AstraHub.Core;
 using AstraHub.Models;
@@ -78,34 +77,43 @@ public static class SaveBackup
 
     public record Entry(string File, int Root, string Relative, long Length, DateTime Written);
 
-    public static List<Entry> FilesOf(IReadOnlyList<SaveSource> sources)
+    public static List<Entry> FilesOf(IReadOnlyList<SaveSource> sources, bool strict = false)
     {
         var list = new List<Entry>();
         for (int i = 0; i < sources.Count; i++)
         {
             var s = sources[i];
             if (!s.IsDir) { var f = new FileInfo(s.Path); if (f.Exists) list.Add(new(f.FullName, i, f.Name, f.Length, f.LastWriteTimeUtc)); continue; }
-            Walk(new DirectoryInfo(s.Path), s.Path, i, list, 0);
+            Walk(new DirectoryInfo(s.Path), s.Path, i, list, 0, strict);
         }
         return list;
     }
 
-    private static void Walk(DirectoryInfo dir, string root, int index, List<Entry> list, int depth)
+    private static void Walk(DirectoryInfo dir, string root, int index, List<Entry> list, int depth, bool strict)
     {
-        if (depth > 12 || list.Count > 60000) return;
+        if (depth > 12 || list.Count > 60000)
+        {
+            if (strict) throw new IOException("Analyse incomplète. Choisissez un dossier de sauvegarde plus précis.");
+            return;
+        }
         FileSystemInfo[] entries;
-        try { entries = dir.GetFileSystemInfos(); } catch (UnauthorizedAccessException) { return; } catch (DirectoryNotFoundException) { return; }
+        try { entries = dir.GetFileSystemInfos(); } catch (UnauthorizedAccessException) when (!strict) { return; } catch (DirectoryNotFoundException) when (!strict) { return; }
         foreach (var e in entries)
         {
             if ((e.Attributes & FileAttributes.ReparsePoint) != 0) continue;
-            if (e is DirectoryInfo d) { if (!SkippedDirs.Contains(d.Name)) Walk(d, root, index, list, depth + 1); }
+            if (e is DirectoryInfo d) { if (!SkippedDirs.Contains(d.Name)) Walk(d, root, index, list, depth + 1, strict); }
             else if (e is FileInfo f && !SkippedExt.Contains(f.Extension) && f.Name is not "Player.log" and not "Player-prev.log" and not "steam_autocloud.vdf")
                 list.Add(new(f.FullName, index, Path.GetRelativePath(root, f.FullName), f.Length, f.LastWriteTimeUtc));
         }
     }
 
-    private static string Fingerprint(IEnumerable<Entry> files) =>
-        Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(string.Join("\n", files.Select(f => $"{Encode(f.File)}|{f.Length}|{f.Written.Ticks / TimeSpan.TicksPerSecond / 2}").Order(StringComparer.Ordinal)))));
+    private static string EntryName(Entry f) => $"{f.Root}/{f.Relative.Replace('\\', '/')}";
+
+    private static string Digest(Entry f)
+    {
+        using var source = OpenShared(f.File);
+        return Convert.ToHexString(SHA256.HashData(source));
+    }
 
     // ───────────── Versions ─────────────
     private static readonly Dictionary<string, (DateTime Written, SaveVersion Version)> Cache = new(StringComparer.OrdinalIgnoreCase);
@@ -198,26 +206,27 @@ public static class SaveBackup
 
     private static SaveResult Write(SaveTarget t, List<SaveSource> sources, string reason)
     {
-        var files = FilesOf(sources);
+        var files = FilesOf(sources, strict: true);
         if (files.Count == 0) return new(SaveOutcome.None, $"Aucune sauvegarde trouvée pour {t.Name}.");
         long bytes = files.Sum(f => f.Length);
         long limit = App.Settings.Saves.MaxMb * 1048576L;
         if (bytes > limit) return new(SaveOutcome.Failed, $"{t.Name} : {Fmt.Bytes(bytes)} de sauvegardes, au-delà de la limite de {Fmt.Bytes(limit)}.");
-        string print = Fingerprint(files);
+        var hashes = files.ToDictionary(EntryName, Digest, StringComparer.OrdinalIgnoreCase);
+        string print = Recovery.Fingerprint(files.Select(f => (Encode(f.File), hashes[EntryName(f)])));
         var versions = Versions(t);
-        if (versions.FirstOrDefault() is { } last && last.Fingerprint == print) return new(SaveOutcome.Unchanged, $"{t.Name} : déjà à l'abri, rien n'a changé.", last);
+        if (reason != "securite" && versions.FirstOrDefault() is { } last && last.Fingerprint == print) return new(SaveOutcome.Unchanged, $"{t.Name} : déjà à l'abri, rien n'a changé.", last);
         var roots = sources.Select(s => new Root { Path = Encode(s.Path), IsDir = s.IsDir }).ToList();
         // Seuls les réglages du jeu ont changé depuis la dernière sauvegarde automatique (Cyberpunk réécrit user.gls à
         // chaque lancement) : la nouvelle version la remplace, au lieu de pousser dehors une version plus ancienne qui,
         // elle, garde une autre progression.
-        SaveVersion? replaced = reason == "auto" && versions.FirstOrDefault() is { Reason: "auto" } previous && OnlySettingsChanged(previous, roots, files) ? previous : null;
+        SaveVersion? replaced = reason == "auto" && versions.FirstOrDefault() is { Reason: "auto" } previous && OnlySettingsChanged(previous, roots, hashes) ? previous : null;
 
         string dir = FolderOf(t.Key, t.Name);
         Directory.CreateDirectory(dir);
         if (new DriveInfo(Path.GetPathRoot(Path.GetFullPath(dir))!) is { IsReady: true } drive && drive.AvailableFreeSpace < bytes + 200 * 1048576L)
             return new(SaveOutcome.Failed, $"Pas assez de place sur {drive.Name} pour sauvegarder {t.Name}.");
         var now = DateTime.Now;
-        string file = Path.Combine(dir, $"{now:yyyy-MM-dd_HH-mm-ss}_{reason}.zip"), tmp = file + ".tmp";
+        string file = Path.Combine(dir, $"{now:yyyy-MM-dd_HH-mm-ss-fffffff}_{reason}_{Guid.NewGuid():N}.zip"), tmp = file + ".tmp";
         var meta = new Meta
         {
             Key = t.Key, Name = t.Name, Created = now, Reason = reason, Fingerprint = print, Files = files.Count, Bytes = bytes,
@@ -229,13 +238,18 @@ public static class SaveBackup
             {
                 foreach (var f in files)
                 {
-                    var entry = zip.CreateEntry($"{f.Root}/{f.Relative.Replace('\\', '/')}", CompressionLevel.Optimal);
+                    var entry = zip.CreateEntry(EntryName(f), CompressionLevel.Optimal);
                     // Le format ZIP n'accepte que 1980-2107 : une date hors de cet intervalle ferait échouer toute la sauvegarde.
                     var written = f.Written.ToLocalTime();
                     entry.LastWriteTime = new DateTimeOffset(written.Year < 1980 ? new DateTime(1980, 1, 1, 12, 0, 0) : written.Year > 2107 ? new DateTime(2107, 1, 1) : written);
                     using var source = OpenShared(f.File);
                     using var target = entry.Open();
-                    source.CopyTo(target);
+                    using var sha = SHA256.Create();
+                    using var checkedStream = new CryptoStream(target, sha, CryptoStreamMode.Write, leaveOpen: true);
+                    source.CopyTo(checkedStream);
+                    checkedStream.FlushFinalBlock();
+                    if (Convert.ToHexString(sha.Hash!) != hashes[EntryName(f)])
+                        throw new IOException("Les fichiers ont changé pendant la copie. Réessayez après la fermeture du jeu.");
                 }
                 using var m = zip.CreateEntry(MetaName).Open();
                 JsonSerializer.Serialize(m, meta, new JsonSerializerOptions { WriteIndented = true });
@@ -243,38 +257,41 @@ public static class SaveBackup
             File.Move(tmp, file);
         }
         finally { try { if (File.Exists(tmp)) File.Delete(tmp); } catch { } }
+        var verified = Read(file) ?? throw new InvalidDataException("Archive créée mais illisible. Versions précédentes conservées.");
         if (replaced != null) try { File.Delete(replaced.File); } catch (Exception e) { Log.Error("Ancienne sauvegarde", e); }
         Prune(t);
         Log.Info($"Sauvegarde de {t.Name} : {files.Count} fichier(s), {Fmt.Bytes(bytes)} ({reason})" + (replaced != null ? ", à la place de la précédente : seuls les réglages du jeu avaient changé." : "."));
         Changed?.Invoke(t.Key);
-        return new(SaveOutcome.Saved, $"{t.Name} : {files.Count} fichier{(files.Count > 1 ? "s" : "")} mis à l'abri.", Read(file));
+        return new(SaveOutcome.Saved, $"{t.Name} : {files.Count} fichier{(files.Count > 1 ? "s" : "")} mis à l'abri.", verified);
     }
 
     /// <summary>
     /// Vrai si, depuis <paramref name="previous"/>, seuls des fichiers de réglages ont changé (mêmes emplacements, aucun
     /// fichier de progression ajouté, retiré ou modifié). Une archive illisible ou d'autres emplacements : faux.
     /// </summary>
-    public static bool OnlySettingsChanged(SaveVersion previous, List<Root> roots, List<Entry> files)
+    private static bool OnlySettingsChanged(SaveVersion previous, List<Root> roots, Dictionary<string, string> hashes)
     {
-        if (previous.Roots.Count != roots.Count || previous.Roots.Zip(roots).Any(p => !p.First.Path.Equals(p.Second.Path, StringComparison.OrdinalIgnoreCase))) return false;
-        var before = new Dictionary<string, (long Length, DateTime Written)>(StringComparer.OrdinalIgnoreCase);
+        if (previous.Roots.Count != roots.Count || previous.Roots.Zip(roots).Any(p =>
+            p.First.IsDir != p.Second.IsDir || !p.First.Path.Equals(p.Second.Path, StringComparison.OrdinalIgnoreCase))) return false;
+        var remaining = new Dictionary<string, string>(hashes, StringComparer.OrdinalIgnoreCase);
         try
         {
             using var zip = ZipFile.OpenRead(previous.File);
-            foreach (var e in zip.Entries) if (e.FullName != MetaName) before[e.FullName] = (e.Length, e.LastWriteTime.DateTime);
+            bool changed = false;
+            foreach (var e in zip.Entries)
+            {
+                if (e.FullName == MetaName) continue;
+                if (remaining.Remove(e.FullName, out string? digest))
+                {
+                    using var source = e.Open();
+                    if (Convert.ToHexString(SHA256.HashData(source)) == digest) continue;
+                }
+                if (!IsSettingsFile(e.FullName)) return false;
+                changed = true;
+            }
+            return (changed || remaining.Count > 0) && remaining.Keys.All(IsSettingsFile);
         }
         catch { return false; }
-        bool changed = false;
-        foreach (var f in files)
-        {
-            string name = $"{f.Root}/{f.Relative.Replace('\\', '/')}";
-            bool same = before.Remove(name, out var b) && b.Length == f.Length && Math.Abs((b.Written - f.Written.ToLocalTime()).TotalSeconds) <= 2;
-            if (same) continue;
-            if (!IsSettingsFile(name)) return false;
-            changed = true;
-        }
-        if (before.Keys.Any(k => !IsSettingsFile(k))) return false;   // fichier de progression disparu
-        return changed || before.Count > 0;
     }
 
     /// <summary>
@@ -330,6 +347,7 @@ public static class SaveBackup
         lock (Gate)
         {
             string work = Path.Combine(Path.GetTempPath(), "AstraHub-restauration-" + Guid.NewGuid().ToString("N")[..8]);
+            bool secured = false;
             try
             {
                 if (RunningName(t) is string running) return new(SaveOutcome.Failed, $"Fermez d'abord {t.Name} ({running} est en cours).");
@@ -355,12 +373,17 @@ public static class SaveBackup
                     }
                 if (files.Count != v.Files) throw new InvalidDataException($"{files.Count} fichier(s) au lieu de {v.Files}");
 
+                if (v.Fingerprint.StartsWith("v2:", StringComparison.Ordinal) &&
+                    Recovery.Fingerprint(files.Select(f => { using var data = File.OpenRead(f.Temp); return (Encode(f.Target), Convert.ToHexString(SHA256.HashData(data))); })) != v.Fingerprint)
+                    throw new InvalidDataException("Le contenu de la sauvegarde ne correspond pas à son empreinte.");
+
                 // 2) État actuel mis à l'abri (les mêmes emplacements) ; sans cela, on ne touche à rien.
                 var current = roots.Where(r => r.IsDir ? Directory.Exists(r.Path) : File.Exists(r.Path)).ToList();
-                var before = FilesOf(current);
+                var before = FilesOf(current, strict: true);
                 var safety = before.Count == 0 ? new SaveResult(SaveOutcome.None, "") : Write(t, current, "securite");
-                if (safety.Outcome == SaveOutcome.Failed) return new(SaveOutcome.Failed, "Restauration annulée, l'état actuel n'a pas pu être mis à l'abri. " + safety.Message);
+                if (before.Count > 0 && (safety.Outcome != SaveOutcome.Saved || safety.Version == null)) return new(SaveOutcome.Failed, "Restauration annulée, l'état actuel n'a pas pu être mis à l'abri. " + safety.Message);
 
+                secured = safety.Version != null;
                 // 3) Remise en place, puis retrait des fichiers apparus depuis (ils sont dans l'archive de sécurité).
                 foreach (var (temp, target, written) in files)
                 {
@@ -382,7 +405,7 @@ public static class SaveBackup
             catch (Exception e)
             {
                 Log.Error("Restauration de " + t.Name, e);
-                return new(SaveOutcome.Failed, $"Restauration de {t.Name} interrompue : {e.Message}. L'état précédent est dans la version « avant une restauration ».");
+                return new(SaveOutcome.Failed, $"Restauration de {t.Name} interrompue : {e.Message}" + (secured ? " L'état précédent est dans la version « avant une restauration »." : ""));
             }
             finally { try { if (Directory.Exists(work)) Directory.Delete(work, true); } catch { } }
         }

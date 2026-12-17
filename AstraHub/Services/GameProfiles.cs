@@ -55,7 +55,7 @@ public static class GameProfiles
     private static readonly object Gate = new();
     private static Dictionary<string, GameProfileState>? _states;
     private static Dictionary<string, GameProfileState> States => _states ??= Store.Load<Dictionary<string, GameProfileState>>(StateFile);
-    private static void Save() => Store.Save(StateFile, States);
+    private static void Save() => Store.SaveJournal(StateFile, States);
 
     public static readonly LaunchProfile[] All = { LaunchProfile.None, LaunchProfile.Performance, LaunchProfile.Balanced, LaunchProfile.Quality };
     public static string Name(LaunchProfile p) => p switch { LaunchProfile.Performance => "Performance", LaunchProfile.Balanced => "Équilibré", LaunchProfile.Quality => "Qualité", _ => "Mes réglages" };
@@ -94,18 +94,23 @@ public static class GameProfiles
     private sealed class RegDoc : IDoc
     {
         private readonly RegistryKey _key;
+        private readonly Dictionary<string, (object Data, RegistryValueKind Kind)> _pending = new(StringComparer.OrdinalIgnoreCase);
         public RegDoc(RegistryKey key) => _key = key;
         public string? Get(string section, string key) => _key.GetValue(key) is { } v ? Convert.ToString(v, CultureInfo.InvariantCulture) : null;
         public bool Set(string section, string key, string? value)
         {
             if (_key.GetValue(key) == null) return false;   // jamais de valeur inventée
             var kind = _key.GetValueKind(key);
-            if (kind == RegistryValueKind.DWord && int.TryParse(value, out int n)) _key.SetValue(key, n, kind);
-            else if (kind == RegistryValueKind.String && value != null) _key.SetValue(key, value, kind);
+            if (kind == RegistryValueKind.DWord && int.TryParse(value, out int n)) _pending[key] = (n, kind);
+            else if (kind == RegistryValueKind.String && value != null) _pending[key] = (value, kind);
             else return false;
             return true;
         }
-        public void Save() => _key.Dispose();
+        public void Save()
+        {
+            using (_key)
+                foreach (var (key, entry) in _pending) _key.SetValue(key, entry.Data, entry.Kind);
+        }
     }
 
     /// <summary>
@@ -837,9 +842,9 @@ public static class AmdProfile
                     var backup = new AmdBackup { Setting = setting, Key = v.Key, Target = v.Target, Value = v.Value };
                     // Niveau illisible tant que la fonction était coupée : rien à remettre, l'interrupteur suffit.
                     bool keep = !(setting is AmdSetting.AnisotropicLevel or AmdSetting.TessellationLevel && v.Value <= 0);
-                    if (keep) { state.Values.Add(backup); Store.Save(StateFile, state); }   // avant d'écrire : rien n'est perdu en cas de coupure
+                    if (keep) { state.Values.Add(backup); Store.SaveJournal(StateFile, state); }   // avant d'écrire : rien n'est perdu en cas de coupure
                     if (Amd.Write(setting, value, v.Key) > 0) { done++; if (label.Length > 0 && !changed.Contains(label)) changed.Add(label); }
-                    else if (keep) { state.Values.Remove(backup); Store.Save(StateFile, state); }
+                    else if (keep) { state.Values.Remove(backup); Store.SaveJournal(StateFile, state); }
                 }
             }
             LastChanges = changed;

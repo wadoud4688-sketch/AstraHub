@@ -1780,7 +1780,7 @@ public partial class CouchWindow : Window
     {
         string watts = App.Power.Last is { Complete: true } w ? $"Processeur {w.Cpu:0} W · carte graphique {w.Gpu:0} W" : "";
         OpenMenu("Menu rapide", watts, null,
-            ("\uE945", App.Boost.IsActive ? "Super Boost : actif" : "Super Boost : inactif", () => _ = Toggle("Super Boost", App.Boost.IsActive, () => App.Boost.Apply(), () => App.Boost.Restore())),
+            ("\uE945", "Super Boost • " + App.Boost.Label, () => _ = Toggle("Super Boost", App.Boost.NeedsRestore, () => App.Boost.Apply(), () => App.Boost.Restore())),
             ("\uEC4A", App.Latency.IsActive ? "Latency : actif" : "Latency : inactif", () => _ = Toggle("Latency", App.Latency.IsActive, () => App.Latency.Apply(), () => App.Latency.Restore())),
             ("\uE7F4", "Image : " + PictureService.Profile(App.Settings.Picture.Active).Name, () => OpenMenu("Image", "Profil appliqué tout de suite.", OpenQuickMenu,
                 PictureService.Profiles.Select(p => ("\uE7F4", p.Name + (p.Id == App.Settings.Picture.Active ? "  ✓" : ""), (Action)(() => _ = Run("Image " + p.Name, () => App.Picture.Apply(p.Id))))).ToArray())),

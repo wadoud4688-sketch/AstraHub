@@ -4,10 +4,13 @@ name: Release
 on:
   push:
     tags: ['v*']
+    branches: [main]
 permissions:
   contents: write
 jobs:
   release:
+    # Un titre explicite sur main permet de publier sans créer le tag manuellement.
+    if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.event.head_commit.message, 'Publier AstraHub v')
     runs-on: windows-latest
     timeout-minutes: 30
     defaults:
@@ -21,10 +24,21 @@ jobs:
       - name: Version
         run: |
           $ErrorActionPreference = 'Stop'
-          $version = $env:GITHUB_REF_NAME.TrimStart('v')
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            $version = $env:GITHUB_REF_NAME.TrimStart('v')
+          } else {
+            $subject = git log -1 --format=%s
+            if ($subject -notmatch '^Publier AstraHub v([0-9]+[.][0-9]+)$') { throw 'Titre de publication incorrect' }
+            $version = $Matches[1]
+          }
+          if ($version -notmatch '^[0-9]+[.][0-9]+$') { throw 'Version incorrecte' }
           if ((Get-Content AstraHub/AstraHub.csproj -Raw) -notmatch "<InformationalVersion>$([regex]::Escape($version))</InformationalVersion>") { throw "AstraHub.csproj n'est pas en version $version" }
           if ((Get-Content installer/AstraHub.iss -Raw) -notmatch "AppVersion=$([regex]::Escape($version))\s") { throw "AstraHub.iss n'est pas en version $version" }
           "VERSION=$version" >> $env:GITHUB_ENV
+      - name: Tests avant publication
+        run: dotnet test AstraHub.Tests/AstraHub.Tests.csproj -c Release
+      - name: Contrôle WPF
+        run: dotnet run --project AstraHub.WindowsChecks -c Release
       - name: Compilation
         run: |
           dotnet publish AstraHub/AstraHub.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=false -p:EnableCompressionInSingleFile=false -p:DebugType=none -o publish-setup -nologo
@@ -54,18 +68,18 @@ jobs:
           $notes = [regex]::Replace($notes, "\r?\n[ \t]{2,}(?!-)", " ")
           $notes += "`n`n**Windows** : Setup (installation classique) ou Zip (AstraHub.exe à lancer directement). Windows 10 / 11 64 bits, aucun prérequis."
           [IO.File]::WriteAllText("$PWD/notes.md", $notes)
-          gh release create $env:GITHUB_REF_NAME "installer/Output/AstraHub-Setup-$env:VERSION.exe" "AstraHub-$env:VERSION-portable.zip" --title "AstraHub $env:VERSION" --notes-file notes.md --latest
+          gh release create "v$env:VERSION" --target $env:GITHUB_SHA "installer/Output/AstraHub-Setup-$env:VERSION.exe" "AstraHub-$env:VERSION-portable.zip" --title "AstraHub $env:VERSION" --notes-file notes.md --latest
           if ($LASTEXITCODE -ne 0) { throw 'release' }
           # Version Mac (numéros à part) : ses images disque et sa note suivent la dernière release Windows.
           [Console]::OutputEncoding = [Text.Encoding]::UTF8
           foreach ($t in (gh release list --limit 20 --json tagName -q '.[].tagName')) {
-            if ($t -eq $env:GITHUB_REF_NAME) { continue }
+            if ($t -eq "v$env:VERSION") { continue }
             $macs = @(gh release view $t --json assets -q '.assets[].name' | Where-Object { $_ -like 'AstraHub-Mac-*' })
             if ($macs.Count -eq 0) { continue }
             gh release download $t --pattern 'AstraHub-Mac-*' --dir mac
-            gh release upload $env:GITHUB_REF_NAME (Get-ChildItem mac).FullName
+            gh release upload "v$env:VERSION" (Get-ChildItem mac).FullName
             $line = (gh release view $t --json body -q .body) | Where-Object { $_ -like '**AstraHub pour Mac*' } | Select-Object -First 1
-            if ($line) { [IO.File]::AppendAllText("$PWD/notes.md", "`n`n$line"); gh release edit $env:GITHUB_REF_NAME --notes-file notes.md }
+            if ($line) { [IO.File]::AppendAllText("$PWD/notes.md", "`n`n$line"); gh release edit "v$env:VERSION" --notes-file notes.md }
             Write-Host "Images Mac reprises de $t"
             break
           }

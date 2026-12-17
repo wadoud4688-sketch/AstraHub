@@ -221,7 +221,7 @@ public sealed class HomeTop : UserControl
     private void RefreshTiles()
     {
         bool boost = App.Boost.IsActive, latency = App.Latency.IsActive;
-        _boost.Show(boost, boost ? $"Actif depuis {App.Boost.ActiveSince:HH:mm}" : "Désactivé");
+        _boost.Show(App.Boost.NeedsRestore, App.Boost.Label);
         _latency.Show(latency, latency ? $"Actif depuis le {App.Latency.ActiveSince:dd/MM}" : "Désactivé");
         string picture = App.Settings.Picture.Active, audio = App.Settings.Audio.Active;
         _picture.Show(picture != "defaut", PictureService.Profile(picture).Name);
@@ -235,7 +235,7 @@ public sealed class HomeTop : UserControl
         {
             if (wanted) await Task.Run(() => App.Boost.Apply());
             else await Task.Run(() => App.Boost.Restore());
-            App.Toast(wanted ? "Super Boost activé." : "Super Boost désactivé : réglages d'origine restaurés.");
+            App.Toast(App.Boost.ResultText, App.Boost.IsActive != wanted || App.Boost.Status == BoostStatus.Incomplete);
         }
         catch (Exception ex) { Log.Error("Super Boost (accueil)", ex); App.Toast("Super Boost : " + ex.Message, true); }
         finally { RefreshTiles(); }

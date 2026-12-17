@@ -75,7 +75,7 @@ public partial class MainWindow : Window
         {
             NavHome.IsChecked = true;
             if (App.RecoveredBoost)
-                ShowToast("Un Super Boost était resté actif : les réglages Windows d'origine sont remis.", false);
+                ShowToast(App.Boost.ResultText, App.Boost.Status == BoostStatus.Incomplete);
         };
     }
 
@@ -265,9 +265,9 @@ public partial class MainWindow : Window
         if (BoostIcon == null) return;
         bool boost = App.Boost.IsActive, latency = App.Latency.IsActive;
         bool visible = IsActive && IsVisible && WindowState != WindowState.Minimized;
-        BoostIcon.ToolTip = (boost ? $"Super Boost actif depuis {App.Boost.ActiveSince:HH:mm}" : "Super Boost inactif") + "\nCliquer pour le régler";
+        BoostIcon.ToolTip = "Super Boost • " + App.Boost.Label + "\nCliquer pour le régler";
         LatencyIcon.ToolTip = (latency ? $"Latency actif depuis le {App.Latency.ActiveSince:dd/MM à HH:mm}" : "Latency inactif") + "\nCliquer pour le régler";
-        System.Windows.Automation.AutomationProperties.SetHelpText(BoostIcon, boost ? "actif" : "inactif");
+        System.Windows.Automation.AutomationProperties.SetHelpText(BoostIcon, App.Boost.Label);
         System.Windows.Automation.AutomationProperties.SetHelpText(LatencyIcon, latency ? "actif" : "inactif");
         if (LatencyOn.Fill == null || LatencyOn.Fill.IsFrozen || !ReferenceEquals(LatencyOn.Tag, FindResource("Accent2")))
         {

@@ -128,7 +128,7 @@ public static class PowerPlan
         finally { Native.LocalFree(dest); }
     }
 
-    public static void Delete(Guid scheme) => Native.PowerDeleteScheme(IntPtr.Zero, ref scheme);
+    public static bool Delete(Guid scheme) => Native.PowerDeleteScheme(IntPtr.Zero, ref scheme) is 0 or 2;
 
     public static bool Write(Guid scheme, Guid subGroup, Guid setting, uint value) =>
         Native.PowerWriteACValueIndex(IntPtr.Zero, ref scheme, ref subGroup, ref setting, value) == 0
@@ -195,6 +195,7 @@ public static class PowerPlan
 /// <summary>Tout ce que le boost a modifié, écrit sur disque avant chaque changement.</summary>
 public class BoostState
 {
+    public bool RestorePending { get; set; }
     public DateTime AppliedAt { get; set; }
     public string? PreviousPowerScheme { get; set; }
     public string? CreatedPowerScheme { get; set; }
@@ -221,15 +222,32 @@ public class BoostService
 {
     private readonly object _gate = new();
     private BoostState? _state;
+    private readonly string _journal;
+    public BoostService() : this(AppPaths.BoostState) { }
+    internal BoostService(string journal) => _journal = journal;
 
-    public bool IsActive => _state != null;
+    private volatile BoostStatus _status;
+    public BoostStatus Status => _status;
+    public bool IsActive => Status == BoostStatus.Active;
+    public bool NeedsRestore => Status != BoostStatus.Off;
+    public string Label => Status switch
+    {
+        BoostStatus.Active => $"Actif depuis {ActiveSince:HH:mm}",
+        BoostStatus.Restoring => "Restauration en cours…",
+        BoostStatus.Incomplete => "Restauration incomplète",
+        _ => "Désactivé"
+    };
+    public string ResultText => Status == BoostStatus.Incomplete
+        ? "Super Boost • restauration incomplète. Réessayez depuis Super Boost."
+        : LastReport.FirstOrDefault(x => x.StartsWith("✗")) ?? "Super Boost • " + Label;
+
     /// <summary>Plan d'alimentation qui reviendra quand le Super Boost sera désactivé (null : aucun changement de plan).</summary>
     public Guid? PlanAfterBoost => Guid.TryParse(_state?.PreviousPowerScheme, out Guid g) ? g : null;
     public DateTime? ActiveSince => _state?.AppliedAt;
     public List<string> LastReport { get; private set; } = new();
     public event Action? Changed;
 
-    private void Persist() { if (_state != null) Store.Save(AppPaths.BoostState, _state); }
+    private void Persist() { if (_state != null) Store.SaveJournal(_journal, _state); }
 
     /// <summary>
     /// Au démarrage : si un boost était resté actif (plantage, coupure), on restaure. Hors du fil d'interface : relancer
@@ -237,8 +255,8 @@ public class BoostService
     /// </summary>
     public bool RecoverIfNeeded()
     {
-        if (!File.Exists(AppPaths.BoostState)) return false;
-        lock (_gate) _state = Store.Load<BoostState>(AppPaths.BoostState);
+        if (!File.Exists(_journal)) return false;
+        lock (_gate) _status = BoostStatus.Restoring;
         Task.Run(() => { try { Restore(relaunchApps: false); } catch (Exception e) { Log.Error("Super Boost resté actif / restauration", e); } });
         return true;
     }
@@ -249,10 +267,13 @@ public class BoostService
     /// </summary>
     public bool ResumeIfNeeded()
     {
-        if (!File.Exists(AppPaths.BoostState)) return false;
+        if (!File.Exists(_journal)) return false;
         lock (_gate)
         {
-            _state = Store.Load<BoostState>(AppPaths.BoostState);
+            try { _state = ReadState(); }
+            catch (Exception ex) { Log.Error("Reprise impossible", ex); return RecoverIfNeeded(); }
+            if (_state.RestorePending) return RecoverIfNeeded();
+            _status = BoostStatus.Active;
             var o = App.Settings.Boost;
             if (o.GameFocus || o.BackgroundEco || o.StandbyPurge) App.GameBoost.Start();
         }
@@ -265,7 +286,7 @@ public class BoostService
             {
                 lock (_gate)
                 {
-                    if (_state is not { } st) return;   // Super Boost désactivé entre-temps
+                    if (!IsActive || _state is not { } st) return;   // Super Boost désactivé entre-temps
                     var report = new List<string> { $"Super Boost repris : actif depuis le {st.AppliedAt:dd/MM à HH:mm}" };
                     if (Admin.IsElevated)
                     {
@@ -284,21 +305,54 @@ public class BoostService
         return true;
     }
 
+    private BoostState ReadState()
+    {
+        var st = Store.ReadJournal<BoostState>(_journal);
+        if (st.AppliedAt == default || st.Registry == null || st.GpuPower == null || st.StoppedServices == null || st.ClosedApps == null)
+            throw new InvalidDataException("Journal de restauration invalide.");
+        return st;
+    }
+
     public List<string> Apply()
+    {
+        lock (_gate)
+        {
+            if (NeedsRestore) return LastReport;
+            if (File.Exists(_journal))
+            {
+                _status = BoostStatus.Incomplete;
+                LastReport = ["✗ Un journal existe déjà. Restaurez les réglages avant une nouvelle activation."];
+                Changed?.Invoke();
+                return LastReport;
+            }
+            try { return ApplyCore(); }
+            catch (Exception e)
+            {
+                Log.Error("Activation interrompue", e);
+                Restore();
+                LastReport.Insert(0, "✗ Activation annulée. " + e.Message);
+                Changed?.Invoke();
+                return LastReport;
+            }
+        }
+    }
+
+    private List<string> ApplyCore()
     {
         lock (_gate)
         {
             if (_state != null) return LastReport;
             var o = App.Settings.Boost;
             var report = new List<string>();
-            var st = new BoostState { AppliedAt = DateTime.Now };
+            var st = new BoostState { AppliedAt = DateTime.Now, RestorePending = true };
+            Store.SaveJournal(_journal, st);
             _state = st;
-            Persist();
 
             // 1) Plan « AstraHub Super Boost » : processeur à pleine vitesse en permanence (1 % low, tâches lourdes)
             if (o.PowerPlan) Step(report, "Plan d'alimentation", () =>
             {
                 Guid? active = PowerPlan.GetActive();
+                if (active == null) return "✗ plan initial illisible, modification ignorée";
                 string cpu = PcProfile.Current.Cpu;
                 if (PowerPlan.IsDualCcdX3d(cpu))
                     return $"• plan d'origine conservé : sur le {cpu.Replace("AMD ", "").Replace(" 8-Core Processor", "").Trim()}, le pilote AMD place lui-même les jeux sur la puce à cache 3D";
@@ -351,9 +405,14 @@ public class BoostService
                     if (c.Value >= c.Max) { lines.Add($"{who}• déjà au maximum ({Pct(c.Value)})"); continue; }
                     st.GpuPower.Add(new GpuPowerBackup { Key = c.Key, Name = c.Target, Value = c.Value });
                     Persist();   // valeur d'origine écrite avant la modification
-                    bool ok = Amd.WritePowerLimit(c.Key, c.Max) && Amd.ReadPowerLimits().FirstOrDefault(x => x.Key == c.Key)?.Value == c.Max;
-                    if (ok) lines.Add($"{who}✓ {Pct(c.Max)} de puissance (avant : {Pct(c.Value)})");
-                    else { st.GpuPower.RemoveAll(b => b.Key == c.Key); Persist(); lines.Add($"{who}✗ refusé par le pilote"); }
+                    try
+                    {
+                        if (!Recovery.SetPower(c.Max, () => Amd.ReadPowerLimits().FirstOrDefault(x => x.Key == c.Key)?.Value,
+                            value => Amd.WritePowerLimit(c.Key, value)))
+                            throw new IOException("Puissance AMD non confirmée.");
+                    }
+                    catch (Exception e) { throw new BoostApplyException("Puissance AMD non confirmée. Retour aux réglages initiaux.", e); }
+                    lines.Add($"{who}✓ {Pct(c.Max)} de puissance (avant : {Pct(c.Value)})");
                 }
                 return string.Join(" ; ", lines);
             });
@@ -390,12 +449,13 @@ public class BoostService
                             {
                                 if (p.Id == Environment.ProcessId || App.Launcher.RunningPids.ContainsKey(p.Id)) continue;
                                 string? path = ProcessUtil.GetPath(p.Id);
-                                if (path != null && !st.ClosedApps.Contains(path, StringComparer.OrdinalIgnoreCase)) { st.ClosedApps.Add(path); Persist(); }
+                                if (path == null) continue;
+                                if (!st.ClosedApps.Contains(path, StringComparer.OrdinalIgnoreCase)) { st.ClosedApps.Add(path); Persist(); }
                                 if (p.MainWindowHandle != IntPtr.Zero && p.CloseMainWindow() && p.WaitForExit(1500)) { closed++; continue; }
                                 p.Kill();
                                 closed++;
                             }
-                            catch (Exception e) { Log.Info($"Fermeture de {name} impossible : {e.Message}"); }
+                            catch (Exception e) when (e is not JournalException) { Log.Info($"Fermeture de {name} impossible : {e.Message}"); }
                         }
                     }
                 }
@@ -420,7 +480,9 @@ public class BoostService
                 return "✓ dès qu'un jeu est au premier plan : " + string.Join(", ", parts);
             });
 
+            st.RestorePending = false;
             Persist();
+            _status = BoostStatus.Active;
             LastReport = report;
             Log.Info("Super Boost activé : " + string.Join(" | ", report));
         }
@@ -430,93 +492,105 @@ public class BoostService
 
     public List<string> Restore(bool relaunchApps = true)
     {
-        var report = new List<string>();
         lock (_gate)
         {
-            var st = _state;
-            if (st == null) return report;
-            bool allOk = true;
-            App.GameBoost.Stop("boost");   // jeu et applications de fond rendus d'abord (sauf si Latency les garde)
-
-            Step(report, "Plan d'alimentation", () =>
+            if (_state == null && !NeedsRestore) return LastReport;
+            var report = new List<string>();
+            _status = BoostStatus.Restoring;
+            Changed?.Invoke();
+            try
             {
-                string msg = "• inchangé";
-                if (Guid.TryParse(st.PreviousPowerScheme, out Guid prev))
+                var st = _state ??= ReadState();
+                st.RestorePending = true;
+                // En cas de disque plein, tenter quand même le retour avec le journal existant.
+                try { Persist(); } catch (JournalException e) { Log.Error("Marquage de la restauration", e); }
+                bool allOk = true;
+                void Attempt(string label, Func<bool> restore)
                 {
-                    bool ok = PowerPlan.SetActive(prev);
-                    allOk &= ok;
-                    msg = ok ? $"✓ {PowerPlan.Name(prev)} restauré" : "✗ restauration du plan refusée";
-                }
-                if (Guid.TryParse(st.CreatedPowerScheme, out Guid created)) PowerPlan.Delete(created);
-                return msg;
-            });
-
-            if (st.GpuPower.Count > 0) Step(report, "Puissance de la carte graphique", () =>
-            {
-                int n = 0, gone = 0;
-                foreach (var b in st.GpuPower)
-                {
-                    if (!Amd.ReadPowerLimits().Any(x => x.Key == b.Key)) { gone++; continue; }   // carte retirée ou pilote réinstallé
-                    if (Amd.WritePowerLimit(b.Key, b.Value)) n++; else allOk = false;
-                }
-                return n + gone == st.GpuPower.Count ? (n > 0 ? $"✓ puissance d'origine rétablie ({string.Join(", ", st.GpuPower.Select(b => Pct(b.Value)))})" : "• carte absente : rien à remettre")
-                    : "✗ le pilote a refusé de remettre la puissance d'origine";
-            });
-
-            if (st.Registry.Count > 0) Step(report, "Registre", () =>
-            {
-                int n = 0;
-                foreach (var b in Enumerable.Reverse(st.Registry))
-                {
-                    try { b.Restore(); n++; }
-                    catch (Exception e) { allOk = false; Log.Error($"Restauration {b.Key}\\{b.Name}", e); }
-                }
-                return $"✓ {n} valeur(s) remise(s) à l'état d'origine";
-            });
-
-            if (st.StoppedServices.Count > 0) Step(report, "Services", () =>
-            {
-                int n = 0; var failed = new List<string>();
-                foreach (string svc in st.StoppedServices)
-                {
-                    if (ServiceControl.Start(svc)) n++; else failed.Add(svc);
-                }
-                // Un service non relancé n'est pas bloquant : son type de démarrage est intact (Windows le relancera).
-                return $"✓ {n} service(s) redémarré(s)" + (failed.Count > 0 ? $" — à relancer par Windows : {string.Join(", ", failed)}" : "");
-            });
-
-            if (st.ClosedApps.Count > 0 && relaunchApps && App.Settings.Boost.RelaunchApps) Step(report, "Applications", () =>
-            {
-                int n = 0, store = 0;
-                foreach (string path in st.ClosedApps)
-                {
-                    if (path.Contains(@"\WindowsApps\", StringComparison.OrdinalIgnoreCase) || path.Contains(@"\SystemApps\", StringComparison.OrdinalIgnoreCase))
+                    try
                     {
-                        store++;   // applis du Store (Mobile connecté, Widgets…) : Windows les relance à la demande
-                        continue;
+                        if (!restore()) throw new IOException("état d’origine non confirmé");
+                        report.Add("✓ " + label);
                     }
-                    if (!File.Exists(path)) continue;
-                    string args = Path.GetFileName(path).Equals("OneDrive.exe", StringComparison.OrdinalIgnoreCase) ? "/background" : "";
-                    if (Admin.StartUnelevated(path, args, Path.GetDirectoryName(path))) n++;
+                    catch (Exception e)
+                    {
+                        allOk = false;
+                        Log.Error(label, e);
+                        report.Add("✗ " + label + " — " + e.Message);
+                    }
                 }
-                return $"✓ {n} application(s) relancée(s)" + (store > 0 ? $", {store} appli(s) du Store laissée(s) à Windows, qui les relance à la demande" : "");
-            });
+                Attempt("Surveillance du jeu", () => { App.GameBoost.Stop("boost"); return true; });
+                if (st.PreviousPowerScheme != null || st.CreatedPowerScheme != null)
+                    Attempt("Plan d’alimentation", () =>
+                    {
+                        if (!Guid.TryParse(st.PreviousPowerScheme, out Guid prev) ||
+                            !PowerPlan.SetActive(prev) || PowerPlan.GetActive() != prev) return false;
+                        if (st.CreatedPowerScheme != null && (!Guid.TryParse(st.CreatedPowerScheme, out Guid created) || !PowerPlan.Delete(created)))
+                        {
+                            return false;
+                        }
+                        st.PreviousPowerScheme = st.CreatedPowerScheme = null;
+                        return true;
+                    });
+                foreach (var b in st.GpuPower.ToArray())
+                    Attempt("Puissance AMD • " + b.Name, () =>
+                    {
+                        if (!Recovery.SetPower(b.Value, () => Amd.ReadPowerLimits().FirstOrDefault(x => x.Key == b.Key)?.Value,
+                            value => Amd.WritePowerLimit(b.Key, value))) return false;
+                        return st.GpuPower.Remove(b);
+                    });
+                foreach (var b in st.Registry.AsEnumerable().Reverse().ToArray())
+                    Attempt("Registre • " + b.Name, () =>
+                    {
+                        b.Restore();
+                        var actual = RegBackup.Capture(b.Hive, b.Key, b.Name);
+                        if (actual.Existed != b.Existed || (b.Existed && (actual.Kind != b.Kind || actual.Data != b.Data))) return false;
+                        return st.Registry.Remove(b);
+                    });
+                foreach (string svc in st.StoppedServices.ToArray())
+                    Attempt("Service • " + svc, () => ServiceControl.Start(svc) && st.StoppedServices.Remove(svc));
 
-            if (allOk)
-            {
-                try { File.Delete(AppPaths.BoostState); } catch { }
-                _state = null;
+                if (st.ClosedApps.Count > 0 && relaunchApps && App.Settings.Boost.RelaunchApps) Step(report, "Applications", () =>
+                {
+                    int n = 0, store = 0;
+                    foreach (string path in st.ClosedApps)
+                    {
+                        if (path.Contains(@"\WindowsApps\", StringComparison.OrdinalIgnoreCase) || path.Contains(@"\SystemApps\", StringComparison.OrdinalIgnoreCase))
+                        {
+                            store++;   // applis du Store (Mobile connecté, Widgets…) : Windows les relance à la demande
+                            continue;
+                        }
+                        if (!File.Exists(path)) continue;
+                        string args = Path.GetFileName(path).Equals("OneDrive.exe", StringComparison.OrdinalIgnoreCase) ? "/background" : "";
+                        if (Admin.StartUnelevated(path, args, Path.GetDirectoryName(path))) n++;
+                    }
+                    return $"✓ {n} application(s) relancée(s)" + (store > 0 ? $", {store} appli(s) du Store laissée(s) à Windows, qui les relance à la demande" : "");
+                });
+
+                st.ClosedApps.Clear();
+                if (allOk)
+                {
+                    File.Delete(_journal);
+                    _state = null;
+                    _status = BoostStatus.Off;
+                }
+                else
+                {
+                    _status = BoostStatus.Incomplete;
+                    Persist();
+                }
             }
-            else
+            catch (Exception ex)
             {
-                Persist(); // on garde l'état pour réessayer au prochain démarrage
-                _state = null;
+                _status = BoostStatus.Incomplete;
+                report.Add("✗ " + ex.Message);
+                Log.Error("Restauration du Super Boost", ex);
             }
             LastReport = report;
-            Log.Info("Super Boost désactivé : " + string.Join(" | ", report));
+            Log.Info("Super Boost • " + Label + " — " + string.Join(" | ", report));
+            Changed?.Invoke();
+            return report;
         }
-        Changed?.Invoke();
-        return report;
     }
 
     private static string Short(string name) => name.Replace("AMD ", "").Replace("(TM)", "").Trim();
@@ -529,9 +603,12 @@ public class BoostService
         RegBackup.Write(value);
     }
 
+    private sealed class BoostApplyException(string message, Exception cause) : IOException(message, cause);
+
     private static void Step(List<string> report, string label, Func<string> action)
     {
         try { report.Add($"{label} : {action()}"); }
+        catch (Exception e) when (e is JournalException or BoostApplyException) { throw; }
         catch (Exception e)
         {
             Log.Error("Boost / " + label, e);
