@@ -3,9 +3,64 @@ using System.Collections.ObjectModel;
 using System.Linq;
 using AstraHub.Models;
 using AstraHub.Services;
+using AstraHub;
+using AstraHub.Views;
+using System.Windows;
+using System.Windows.Threading;
 
 internal static class LibraryChecks
 {
+    internal static void VerifyResume()
+    {
+        var window = new Window { Width = 1000, Height = 520, ShowActivated = false };
+        void Flush() => window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+        var games = Enumerable.Range(1, 36).Select(i => new Game
+        {
+            Id = $"emu_{i}", Name = i == 36 ? "Autre" : $"Test {i:D2}", Source = GameSource.Manuel
+        }).ToArray();
+        try
+        {
+            App.Library.LoadGames(games);
+            var library = new LibraryView();
+            window.Content = library;
+            window.Show();
+            library.SearchBox.Text = "Test";
+            Flush();
+            library.Scroller.ScrollToVerticalOffset(240);
+            Flush();
+            double offset = library.Scroller.VerticalOffset;
+            if (offset <= 0 || library.GameList.Items.Count != 35) throw new InvalidOperationException("Préparation bibliothèque");
+            library.ReleaseCards();
+            library.ReleaseCards();
+            Flush();
+            if (library.GameList.Items.Count != 0) throw new InvalidOperationException("Cartes conservées");
+            library.RestoreCards();
+            Flush();
+            if (library.SearchBox.Text != "Test" || library.GameList.Items.Count != 35 ||
+                Math.Abs(library.Scroller.VerticalOffset - offset) > 1)
+                throw new InvalidOperationException($"Bibliothèque non restaurée : {library.GameList.Items.Count} jeux, position {library.Scroller.VerticalOffset} au lieu de {offset}");
+            library.OpenGame(games[0]);
+            var page = library.GamePane.Content;
+            window.Content = null;
+            Flush();
+            library.ReleaseCards();
+            App.Library.LoadGames(games.Skip(1));
+            window.Content = library;
+            Flush();
+            if (page == null || !ReferenceEquals(page, library.GamePane.Content))
+                throw new InvalidOperationException("Fiche ouverte perdue");
+            library.CloseGame();
+            Flush();
+            if (library.GameList.Items.Count != 34) throw new InvalidOperationException("Bibliothèque périmée après veille");
+            Console.WriteLine("Bibliothèque après veille : recherche, défilement, fiche et actualisation vérifiés");
+        }
+        finally
+        {
+            window.Close();
+            App.Library.LoadGames([]);
+        }
+    }
+
     internal static void Verify()
     {
         var input = Enumerable.Range(1, 2000).Reverse()

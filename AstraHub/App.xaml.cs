@@ -82,7 +82,9 @@ public partial class App : Application
     {
         if (Shell is not MainWindow w) return;
         bool shown = w.IsVisible && w.WindowState != WindowState.Minimized;
-        AstraHub.Controls.CoverArt.SetBackground(!shown && AstraHub.Views.CouchWindow.Instance?.IsActive != true);
+        bool background = !shown && AstraHub.Views.CouchWindow.Instance?.IsActive != true;
+        AstraHub.Controls.CoverArt.SetBackground(background);
+        w.SetBackground(background);
         int rate = !shown ? 0 : w.IsActive ? 1000 : 5000;
         Sys.SetInterval(rate);
         Disk.SetInterval(DashboardVisible ? rate : 0);
@@ -263,6 +265,8 @@ public partial class App : Application
         }
 
         Settings.EnsureDefaults();
+        if (Settings.SoftwareRendering)
+            System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
         ThemeService.Apply(Settings.ThemeMode, Settings.Theme);
         Log.Info(Shield.Report);
         CheckAppFolder();

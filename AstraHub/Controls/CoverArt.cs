@@ -59,6 +59,17 @@ public static class CoverArt
         }
     }
 
+    internal static void ReleaseBackgroundCache()
+    {
+        lock (Loaded)
+        {
+            if (_budget != BackgroundBudget) return;
+            Loaded.Clear();
+            Recent.Clear();
+            _loadedBytes = 0;
+        }
+    }
+
     private static void TrimLocked()
     {
         while (_loadedBytes > _budget && Recent.Last is { } old)

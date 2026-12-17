@@ -70,6 +70,36 @@ Sur le PC Windows, deux copies Release isolées ont effectué chacune 64 cycles 
 
 Les médianes n’indiquent pas de hausse continue sur ce parcours. Après une minute en fenêtre réduite, le dernier relevé donne 309,6 Mio résidents et 227,7 Mio privés avant correction, puis 323,5 Mio résidents et 235,5 Mio privés après. Ces deux valeurs finales ont augmenté. Un seul passage par version ne permet pas d’attribuer cet écart au correctif ni d’exclure des fuites sur d’autres écrans.
 
+## Mémoire après réduction et rendu logiciel
+
+Une copie instrumentée a servi à isoler les coûts en cinq cycles avec 80 jeux illustrés. Fenêtre réduite, après collecte et finalisation des objets inaccessibles, elle occupait environ 197 Mio privés. Le retrait des cartes de la bibliothèque a ramené ce chiffre à 160 Mio, puis la libération des images du cache à 150 Mio. Retirer également les pages Jeux et Performances n’a récupéré qu’environ 1 Mio supplémentaire. Ces différences dépendent de l’ordre des opérations et des allocations natives de WPF. Elles ne constituent pas une ventilation exacte de la mémoire.
+
+Le changement de mode graphique une fois la fenêtre réduite n’a pas libéré les ressources initialisées au démarrage. Avec le rendu logiciel dès le lancement, la même expérience s’est terminée autour de 74 Mio privés. Cette comparaison inclut les allocations de WPF et du pilote. Elle ne permet pas de les séparer.
+
+### Comportement retenu
+
+- Après trois secondes de réduction ou de masquage hors mode canapé actif, la fenêtre détache les cartes et vide le cache de jaquettes. La collection, le tri, la recherche, la position de défilement et la fiche ouverte sont conservés. Les cartes sont recréées quand la bibliothèque redevient visible.
+- Après 500 ms supplémentaires, si la fenêtre est toujours en arrière-plan, le tas .NET occupe au moins 16 Mio engagés et le suivi de trames est inactif, une collecte compacte le tas une fois. Elle peut suspendre brièvement les fils .NET. Aucune purge de la mémoire des autres processus ou de la liste de veille de Windows.
+- Le rendu accéléré reste le choix par défaut. Dans Paramètres → Fenêtre et affichage, activer **Rendu logiciel de l’interface** puis quitter complètement AstraHub et le relancer. Pour revenir au mode habituel, désactiver l’option et relancer. Le rendu logiciel peut coûter davantage de CPU lorsque la fenêtre est visible et diminuer la fluidité des animations.
+
+### Essais sur le PC Windows
+
+Même parcours sur 80 jeux fictifs illustrés, en Release avec profil et identifiants d’instance temporaires. Chaque essai long enchaîne 64 cycles Jeux → Performances → Accueil (192 navigations, 450 ms d’attente après chaque page), puis douze échantillons de cinq secondes en fenêtre réduite. Dernier relevé de chaque passage, en Mio.
+
+| Version | Mémoire privée | Mémoire résidente |
+|---|---:|---:|
+| Référence ba40ea1 | 235,5 | 323,5 |
+| Libération différée, rendu par défaut | 157,4 | 238,4 |
+| Libération différée, rendu logiciel | 142,6 | 275,2 |
+
+Un essai court en rendu logiciel (24 navigations, 25 secondes en réduction) a donné 78,7 Mio privés et 209,3 Mio résidents. Ce résultat sous 100 Mo privés ne se maintient pas sur le parcours long. Sur ce dernier, le rendu logiciel réduit la mémoire privée mais occupe davantage de mémoire résidente que le rendu par défaut. Les chiffres proviennent d’un passage par configuration et ne quantifient pas l’impact en jeu.
+
+Les contrôles WPF vérifient la restauration de la recherche, du défilement, de la fiche ouverte et de la liste des jeux après modification de la collection en veille. Le parcours local en rendu logiciel a aussi conservé une recherche après une réduction de 400 ms puis une autre de six secondes.
+
+### Isolation des essais locaux
+
+Conserver la protection de `tools/Test-AstraHub.ps1` réservée aux machines GitHub jetables. Une redirection du dossier de données ne suffit pas à isoler une copie locale. Dans la copie temporaire, utiliser un dossier neuf, des identifiants de messages et de verrou distincts, et neutraliser au démarrage la synchronisation des extensions ainsi que l’enregistrement du pont navigateur. Vérifier ces précautions avant de lancer l’exécutable. Ne jamais adresser une demande de fermeture à l’instance installée.
+
 ## Points à mesurer ensuite
 
 - Coût de la lecture de la catégorie GPU Engine et des capteurs de puissance avec le tableau de bord sur un second écran.
@@ -82,6 +112,6 @@ Sur les machines Windows éphémères de GitHub, le script tools/Test-AstraHub.p
 
 Le chronomètre de démarrage s’arrête quand le texte d’accueil devient accessible. Les huit cycles Jeux → Performances → Accueil mesurent le délai entre la sélection du bouton et la détection du repère de la page, avec le coût de l’automatisation. Ce délai ne mesure pas la fin de l’animation. La mémoire résidente et la mémoire privée sont relevées à chaque cycle. Trois échantillons de cinq secondes mesurent ensuite le CPU normalisé sur les processeurs logiques, fenêtre réduite. La fenêtre doit pouvoir revenir à l’écran et se fermer normalement.
 
-Le contrôle s’applique au binaire compilé dans les pull requests et sur main, puis au binaire autonome avant publication. Les machines et pilotes varient entre exécutions. Les mesures sont indicatives. Les erreurs de navigation, la disparition du processus et les exceptions non gérées font échouer le contrôle.
+Sur deux relances, le contrôle vérifie aussi l’activation du rendu logiciel dans les paramètres, sa persistance et le retour au réglage par défaut. Il s’applique au binaire compilé dans les pull requests et sur main, puis au binaire autonome avant publication. Les machines et pilotes varient entre exécutions. Les mesures sont indicatives. Les erreurs de navigation, la disparition du processus et les exceptions non gérées font échouer le contrôle.
 
 Les tests WPF complémentaires chargent des jaquettes synthétiques, vérifient le cache partagé de 48 Mio estimés, et contrôlent l’arrêt et la reprise de l’animation 3D. Ce plafond concerne les références gardées par le cache. Les vues visibles peuvent conserver des images supplémentaires. La charge GPU et la fluidité sur écran à fréquence élevée restent à mesurer sur machine physique.

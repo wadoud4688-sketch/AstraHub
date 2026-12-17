@@ -11,6 +11,22 @@ namespace AstraHub.Views;
 public partial class LibraryView : UserControl
 {
     private readonly ListCollectionView _view;
+    private double _savedOffset;
+
+    // Garder le modèle, le tri, la recherche et la fiche ouverte. Seules les cartes sont recréées.
+    internal void ReleaseCards()
+    {
+        if (GameList.ItemsSource == null) return;
+        _savedOffset = Scroller.VerticalOffset;
+        GameList.ItemsSource = null;
+    }
+
+    internal void RestoreCards()
+    {
+        if (GameList.ItemsSource != null) return;
+        GameList.ItemsSource = _view;
+        Scroller.ScrollToVerticalOffset(_savedOffset);
+    }
 
     public LibraryView()
     {
@@ -28,7 +44,7 @@ public partial class LibraryView : UserControl
         this.Bind<System.Collections.Specialized.NotifyCollectionChangedEventHandler>(
             h => App.Library.Games.CollectionChanged += h, h => App.Library.Games.CollectionChanged -= h,
             (_, _) => Dispatcher.BeginInvoke(() => { if (IsVisible) UpdateCount(); }));
-        IsVisibleChanged += (_, _) => { if (IsVisible) { PlayedText.Reset(); ApplySort(); RefreshState(); } };
+        IsVisibleChanged += (_, _) => { if (IsVisible) { PlayedText.Reset(); ApplySort(); RestoreCards(); RefreshState(); } };
         RefreshState();
     }
 

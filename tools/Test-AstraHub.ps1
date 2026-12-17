@@ -55,7 +55,23 @@ function Wait-ForWindowState([bool]$Visible) {
     } while ($wait.Elapsed.TotalSeconds -lt 12)
     throw "Unexpected window visibility, expected visible=$Visible"
 }
-function Test-DesktopLaunch([switch]$Relaunch, [switch]$Tray) {
+function Test-RenderingSetting([bool]$Expected) {
+    $button = Wait-ForElement 'SettingsIcon'
+    $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+    # L'option peut se trouver plus bas dans la page, hors de la zone visible.
+    $deadline = [DateTime]::UtcNow.AddSeconds(12)
+    do {
+        Start-Sleep -Milliseconds 100
+        $toggle = Find-ElementById 'SoftwareToggle'
+    } until ($toggle -or [DateTime]::UtcNow -gt $deadline)
+    if (-not $toggle) { throw 'Software rendering option missing' }
+    $control = $toggle.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
+    if (($control.Current.ToggleState -eq [Windows.Automation.ToggleState]::On) -ne $Expected) {
+        throw 'Unexpected rendering setting at startup'
+    }
+    $control.Toggle()
+}
+function Test-DesktopLaunch([switch]$Relaunch, [switch]$Tray, [switch]$Software) {
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $app = Start-Process -FilePath (Resolve-Path $Executable).Path -ArgumentList '--no-elevate' -PassThru
     try {
@@ -89,10 +105,13 @@ function Test-DesktopLaunch([switch]$Relaunch, [switch]$Tray) {
             Write-Host 'AstraHub.exe tray cycles and explicit exit passed'
             return
         }
-        if ($Relaunch) {
+        if ($Relaunch -or $Software) {
+            Test-RenderingSetting $Software.IsPresent
             $pattern.Close()
             Confirm-CleanExit
-            Write-Host 'AstraHub.exe relaunch passed'
+            $saved = (Get-Content "$dir/settings.json" -Raw -Encoding UTF8 | ConvertFrom-Json).SoftwareRendering
+            if ($saved -ne (-not $Software.IsPresent)) { throw 'Rendering setting not persisted' }
+            Write-Host "AstraHub.exe relaunch passed, software rendering next launch: $saved"
             return
         }
         $times = @()
@@ -139,6 +158,7 @@ function Test-DesktopLaunch([switch]$Relaunch, [switch]$Tray) {
 
 Test-DesktopLaunch
 Test-DesktopLaunch -Relaunch
+Test-DesktopLaunch -Software
 
 # Profil jetable uniquement, après le contrôle de persistance des réglages.
 $settings.CloseToTray = $true

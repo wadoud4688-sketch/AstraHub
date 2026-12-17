@@ -65,6 +65,8 @@ public sealed class HubView : UserControl
 
     public bool Has(string key) => _tabs.ContainsKey(key);
 
+    internal LibraryView? CachedLibrary => _views.GetValueOrDefault("bibliotheque") as LibraryView;
+
     /// <summary>Affiche une page de la famille et la rend (pour agir dessus, par exemple choisir un jeu dans Mods).</summary>
     public UserControl Open(string key)
     {

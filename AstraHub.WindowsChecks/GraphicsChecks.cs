@@ -73,9 +73,12 @@ internal static class GraphicsChecks
                 for (int i = 0; i < 30; i++) CopyAt(i);
                 if (CoverArt.CacheBytes > CoverArt.BackgroundBudget) throw new InvalidOperationException("Dépassement en arrière-plan");
                 Console.WriteLine($"Cache en arrière-plan : {CoverArt.CacheBytes / 1048576d:F1} Mio");
+                CoverArt.ReleaseBackgroundCache();
+                if (CoverArt.CacheBytes != 0) throw new InvalidOperationException("Cache de veille encore occupé");
             }
             finally { CoverArt.SetBackground(false); }
             for (int i = 30; i < 60; i++) CopyAt(i);
+            CoverArt.ReleaseBackgroundCache();
             if (CoverArt.CacheBytes <= CoverArt.BackgroundBudget) throw new InvalidOperationException("Budget non rétabli");
         }
         finally { temp.Delete(true); }

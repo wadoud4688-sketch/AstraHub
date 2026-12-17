@@ -14,6 +14,32 @@ public partial class MainWindow : Window
 {
     private readonly Dictionary<string, UserControl> _pages = new();
     private string _current = "";
+    private bool _background;
+    private int _visibilityGeneration;
+    private LibraryView? CachedLibrary => (_pages.GetValueOrDefault("games") as HubView)?.CachedLibrary;
+
+    internal void SetBackground(bool background)
+    {
+        if (background == _background) return;
+        _background = background;
+        int generation = ++_visibilityGeneration;
+        if (background) ReleaseAfterDelay(generation);
+        else if (CachedLibrary is { IsVisible: true } library) library.RestoreCards();
+    }
+
+    private async void ReleaseAfterDelay(int generation)
+    {
+        // Éviter de reconstruire la grille lors d'un aller-retour rapide.
+        await Task.Delay(3000);
+        if (generation != _visibilityGeneration || App.Quitting || Dispatcher.HasShutdownStarted) return;
+        CachedLibrary?.ReleaseCards();
+        Controls.CoverArt.ReleaseBackgroundCache();
+        // Laisser WPF traiter les déchargements avant de rendre les segments inutilisés au système.
+        await Task.Delay(500);
+        if (generation != _visibilityGeneration || App.Quitting || Dispatcher.HasShutdownStarted ||
+            App.Perf.Measuring || GC.GetGCMemoryInfo().TotalCommittedBytes < 16 * 1024 * 1024) return;
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+    }
 
     public MainWindow()
     {
