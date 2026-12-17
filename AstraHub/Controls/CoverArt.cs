@@ -20,7 +20,8 @@ public static class CoverArt
     private static readonly Dictionary<string, LinkedListNode<(string Key, BitmapSource Image, long Bytes)>> Loaded = new();
     private static readonly LinkedList<(string Key, BitmapSource Image, long Bytes)> Recent = new();
     private static long _loadedBytes;
-    private const long LoadedBudget = 48L * 1024 * 1024;
+    internal static long CacheBytes { get { lock (Loaded) return _loadedBytes; } }
+    internal const long LoadedBudget = 48L * 1024 * 1024;
 
     private static BitmapSource? Cached(string key)
     {
@@ -35,7 +36,7 @@ public static class CoverArt
 
     private static void Keep(string key, BitmapSource image)
     {
-        long bytes = (long)image.PixelWidth * image.PixelHeight * 4;
+        long bytes = (long)image.PixelWidth * image.PixelHeight * Math.Max(4, (image.Format.BitsPerPixel + 7) / 8);
         if (bytes > LoadedBudget / 4) return;   // très grande image : gardée par celui qui l'affiche, pas ici
         lock (Loaded)
         {
@@ -52,18 +53,22 @@ public static class CoverArt
     }
 
     /// <summary>Image décodée à la hauteur utile (nette sur écran haute densité), sans verrouiller le fichier.</summary>
-    public static BitmapSource? Load(string? path, int decodeHeight = 420)
+    public static BitmapSource? Load(string? path, int decodeHeight = 420) => Decode(path, decodeHeight, false);
+
+    internal static BitmapSource? Thumbnail(string? path, int width) => Decode(path, width, true);
+
+    private static BitmapSource? Decode(string? path, int size, bool byWidth)
     {
         if (string.IsNullOrEmpty(path) || !File.Exists(path)) return null;
         try
         {
-            string key = path + "|" + File.GetLastWriteTimeUtc(path).Ticks + "|" + decodeHeight;
+            string key = path + "|" + File.GetLastWriteTimeUtc(path).Ticks + (byWidth ? "|w" : "|h") + size;
             if (Cached(key) is { } cached) return cached;
             var bmp = new BitmapImage();
             bmp.BeginInit();
             bmp.CacheOption = BitmapCacheOption.OnLoad;
-            bmp.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
-            bmp.DecodePixelHeight = decodeHeight;
+            bmp.CreateOptions = BitmapCreateOptions.IgnoreColorProfile | BitmapCreateOptions.IgnoreImageCache;
+            if (byWidth) bmp.DecodePixelWidth = size; else bmp.DecodePixelHeight = size;
             bmp.UriSource = new Uri(path);
             bmp.EndInit();
             bmp.Freeze();

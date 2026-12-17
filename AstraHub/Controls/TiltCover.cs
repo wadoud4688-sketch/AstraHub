@@ -172,7 +172,7 @@ public class TiltCover : FrameworkElement
         _viewport.Children.Add(new ModelVisual3D { Content = group });
         _viewport.Effect = _shadow;
         AddVisualChild(_viewport);
-        Action onPause = () => { if (Paused) StartAnimation(); else UpdateIdle(); };   // en pause : laisse la boîte revenir au repos puis s'arrêter
+        Action onPause = UpdateIdle;
         Unloaded += (_, _) => { StopAnimation(); PausedChanged -= onPause; };
         Loaded += (_, _) => { PausedChanged -= onPause; PausedChanged += onPause; UpdateIdle(); };
         IsVisibleChanged += (_, _) => UpdateIdle();
@@ -477,7 +477,7 @@ public class TiltCover : FrameworkElement
 
     private void OnMove(object sender, MouseEventArgs e)
     {
-        if (ActualWidth <= 0 || ActualHeight <= 0) return;
+        if (!IsVisible || Paused || ActualWidth <= 0 || ActualHeight <= 0) return;
         var p = e.GetPosition(this);
         double nx = Math.Clamp(p.X / ActualWidth - 0.5, -0.5, 0.5), ny = Math.Clamp(p.Y / ActualHeight - 0.5, -0.5, 0.5);
         // Le côté survolé s'enfonce légèrement, l'opposé se soulève : la carte « regarde » le pointeur.
@@ -499,7 +499,14 @@ public class TiltCover : FrameworkElement
 
     private void UpdateIdle()
     {
-        if (Idle && IsVisible && IsLoaded && !Paused) StartAnimation();
+        if (Paused || !IsVisible || !IsLoaded)
+        {
+            StopAnimation();
+            _hovered = false;
+            if (_cx != 0 || _cy != 0 || _hover != 0 || _hoverTarget != 0) SetTilt(0, 0, 0);
+            return;
+        }
+        if (Idle || _spin != _spinTarget || _pitch != _pitchTarget || _rotY.Angle != _spin || _rotX.Angle != _pitch) StartAnimation();
     }
 
     private static bool _paused;
@@ -515,9 +522,11 @@ public class TiltCover : FrameworkElement
         set { if (_paused == value) return; _paused = value; PausedChanged?.Invoke(); }
     }
 
+    internal bool IsAnimating => _animating;
+
     private void StartAnimation()
     {
-        if (_animating) return;
+        if (_animating || Paused || !IsVisible || !IsLoaded) return;
         _animating = true;
         _lastFrame = 0;
         CompositionTarget.Rendering += OnFrame;
@@ -575,7 +584,7 @@ public class TiltCover : FrameworkElement
             _glare.Opacity = _hover;
             _shade.Opacity = ShadeOnHover ? _hover : 0;
             _shadow.Opacity = 0.5 * _hover;
-            if (!(Idle && IsVisible && !Paused)) StopAnimation();
+            StopAnimation(); // un nouveau mouvement ou MouseLeave relance le rendu
         }
     }
 

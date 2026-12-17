@@ -41,7 +41,7 @@ try {
     $null = Wait-ForElement 'Greeting'
     Write-Host "Startup to accessible dashboard: $($clock.ElapsedMilliseconds) ms"
     $times = @()
-    foreach ($round in 1..4) {
+    foreach ($round in 1..8) {
         foreach ($route in @('NavGames:Tab-bibliotheque','NavPerf:Tab-boost','NavHome:Greeting')) {
             $id, $target = $route.Split(':')
             $button = Wait-ForElement $id
@@ -61,12 +61,17 @@ try {
     $pattern.SetWindowVisualState([Windows.Automation.WindowVisualState]::Minimized)
     Start-Sleep -Seconds 1
     if ($pattern.Current.WindowVisualState -ne [Windows.Automation.WindowVisualState]::Minimized) { throw 'Minimize failed' }
-    $app.Refresh()
-    $cpu = $app.TotalProcessorTime
-    $clock.Restart()
-    Start-Sleep -Seconds 5
-    $app.Refresh()
-    Write-Host ("Minimized: {0:N2}% CPU, resident {1:N1} MiB, private {2:N1} MiB" -f (100*($app.TotalProcessorTime-$cpu).TotalMilliseconds/$clock.ElapsedMilliseconds/[Environment]::ProcessorCount),($app.WorkingSet64/1MB),($app.PrivateMemorySize64/1MB))
+    foreach ($sample in 1..3) {
+        $app.Refresh()
+        $cpu = $app.TotalProcessorTime
+        $clock.Restart()
+        Start-Sleep -Seconds 5
+        $app.Refresh()
+        if ($app.HasExited -or $pattern.Current.WindowVisualState -ne [Windows.Automation.WindowVisualState]::Minimized) {
+            throw 'Unexpected window state during measurement'
+        }
+        Write-Host ("Minimized: {0:N2}% CPU, resident {1:N1} MiB, private {2:N1} MiB, sample {3}" -f (100*($app.TotalProcessorTime-$cpu).TotalMilliseconds/$clock.ElapsedMilliseconds/[Environment]::ProcessorCount),($app.WorkingSet64/1MB),($app.PrivateMemorySize64/1MB),$sample)
+    }
     $pattern.SetWindowVisualState([Windows.Automation.WindowVisualState]::Normal)
     $null = Wait-ForElement 'Greeting'
     $pattern.Close()

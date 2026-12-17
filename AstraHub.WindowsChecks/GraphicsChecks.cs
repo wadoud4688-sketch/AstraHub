@@ -1,0 +1,64 @@
+using System;
+using System.Globalization;
+using System.IO;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using AstraHub.Controls;
+
+internal static class GraphicsChecks
+{
+    internal static void Verify()
+    {
+        var temp = Directory.CreateTempSubdirectory("astra-images-");
+        try
+        {
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(BitmapSource.Create(360, 540, 96, 96,
+                PixelFormats.Bgra32, null, new byte[360 * 540 * 4], 360 * 4)));
+            var file = Path.Combine(temp.FullName, "cover.png");
+            using (var stream = File.Create(file)) encoder.Save(stream);
+            var converter = new CoverConverter();
+            BitmapSource Read(string path, string size) =>
+                converter.Convert(path, typeof(ImageSource), size, CultureInfo.InvariantCulture) as BitmapSource
+                ?? throw new InvalidDataException("Jaquette non décodée");
+            var small = Read(file, "small");
+            var large = Read(file, "");
+            if (small.PixelWidth != 96 || large.PixelWidth != 360 || !small.IsFrozen ||
+                !ReferenceEquals(small, Read(file, "small")) || !ReferenceEquals(large, Read(file, "")))
+                throw new InvalidOperationException("Dimensions ou cache incorrects");
+            if (CoverArt.Load(file, 360)?.PixelHeight != 360)
+                throw new InvalidOperationException("Confusion entre hauteur et largeur");
+            File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddMinutes(-1));
+            if (ReferenceEquals(small, Read(file, "small"))) throw new InvalidOperationException("Image périmée");
+            for (int i = 0; i < 80; i++)
+            {
+                string copy = Path.Combine(temp.FullName, i + ".png");
+                File.Copy(file, copy);
+                Read(copy, "");
+                if (CoverArt.CacheBytes > CoverArt.LoadedBudget) throw new InvalidOperationException("Cache hors budget");
+            }
+            Console.WriteLine($"Jaquettes testées : {small.PixelWidth}×{small.PixelHeight}, {large.PixelWidth}×{large.PixelHeight}. Cache estimé après 80 copies : {CoverArt.CacheBytes / 1048576d:F1} Mio");
+        }
+        finally { temp.Delete(true); }
+
+        var cover = new TiltCover { Idle = true };
+        var window = new Window { Content = cover, Width = 180, Height = 270, ShowActivated = false };
+        Application.Current.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        try
+        {
+            window.Show();
+            window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            if (!cover.IsAnimating) throw new InvalidOperationException("Animation absente");
+            TiltCover.Paused = true;
+            if (cover.IsAnimating) throw new InvalidOperationException("Animation pendant la pause");
+            TiltCover.Paused = false;
+            if (!cover.IsAnimating) throw new InvalidOperationException("Reprise impossible");
+            cover.Visibility = Visibility.Collapsed;
+            if (cover.IsAnimating) throw new InvalidOperationException("Animation invisible");
+            Console.WriteLine("Animation 3D : démarrage, pause, reprise et masquage validés");
+        }
+        finally { window.Close(); TiltCover.Paused = false; }
+    }
+}

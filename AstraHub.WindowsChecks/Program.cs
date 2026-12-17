@@ -33,6 +33,7 @@ internal static class Program
             if (stats.SamplingTicks != initial) throw new InvalidOperationException("Minuterie active au repos.");
             if (stats.Measuring) throw new InvalidOperationException("Mesures actives sans jeu.");
         }
+        GraphicsChecks.Verify();
         var view = new BoostView();
         foreach (var size in new[] { new Size(1080, 720), new Size(1440, 900) })
         {

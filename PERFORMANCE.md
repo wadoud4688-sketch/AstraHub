@@ -29,3 +29,13 @@ Pour comparer les versions sur une machine de jeu, conserver la même bibliothè
 - Coût de la lecture de la catégorie GPU Engine et des capteurs de puissance avec le tableau de bord sur un second écran.
 - Temps de décodage et mémoire des jaquettes sur une grande bibliothèque.
 - Activité de PictureService avec le profil automatique et de PlayTracker pour les jeux lancés hors d’AstraHub.
+
+## Parcours de l’application complète
+
+Sur les machines Windows éphémères de GitHub, le script tools/Test-AstraHub.ps1 lance AstraHub.exe sans demande d’élévation avec un profil neuf. Les mises à jour, les recherches de jeux dans les boutiques, la gestion automatique des émulateurs et le téléchargement des jaquettes sont désactivés pour ce scénario. Le contrôle utilise Windows UI Automation depuis un processus distinct.
+
+Le chronomètre de démarrage s’arrête quand le texte d’accueil devient accessible. Les huit cycles Jeux → Performances → Accueil mesurent le délai entre la sélection du bouton et la détection du repère de la page, avec le coût de l’automatisation. Ce délai ne mesure pas la fin de l’animation. La mémoire résidente et la mémoire privée sont relevées à chaque cycle. Trois échantillons de cinq secondes mesurent ensuite le CPU normalisé sur les processeurs logiques, fenêtre réduite. La fenêtre doit pouvoir revenir à l’écran et se fermer normalement.
+
+Le contrôle s’applique au binaire compilé dans les pull requests et sur main, puis au binaire autonome avant publication. Les machines et pilotes varient entre exécutions. Les mesures sont indicatives. Les erreurs de navigation, la disparition du processus et les exceptions non gérées font échouer le contrôle.
+
+Les tests WPF complémentaires chargent des jaquettes synthétiques, vérifient le cache partagé de 48 Mio estimés, et contrôlent l’arrêt et la reprise de l’animation 3D. Ce plafond concerne les références gardées par le cache. Les vues visibles peuvent conserver des images supplémentaires. La charge GPU et la fluidité sur écran à fréquence élevée restent à mesurer sur machine physique.

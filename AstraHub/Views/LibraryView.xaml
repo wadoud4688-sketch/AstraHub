@@ -89,11 +89,11 @@
                     <Grid DockPanel.Dock="Left" Width="40" Height="60" Margin="0,0,16,0">
                         <Border CornerRadius="7" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" Visibility="{Binding CoverIsIcon, Converter={StaticResource BoolVis}}">
                             <Border.Background><StaticResource ResourceKey="CoverGradient"/></Border.Background>
-                            <Image Source="{Binding CoverPath, Converter={StaticResource Cover}}" Width="26" Height="26"/>
+                            <Image Source="{Binding CoverPath, Converter={StaticResource Cover}, ConverterParameter=small}" Width="26" Height="26"/>
                         </Border>
                         <Border CornerRadius="7" Visibility="{Binding CoverIsIcon, Converter={StaticResource NotBoolVis}}">
                             <Border.Background>
-                                <ImageBrush ImageSource="{Binding CoverPath, Converter={StaticResource Cover}}" Stretch="UniformToFill"/>
+                                <ImageBrush ImageSource="{Binding CoverPath, Converter={StaticResource Cover}, ConverterParameter=small}" Stretch="UniformToFill"/>
                             </Border.Background>
                         </Border>
                     </Grid>
