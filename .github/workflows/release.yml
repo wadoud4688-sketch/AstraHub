@@ -25,6 +25,8 @@ jobs:
           if ((Get-Content AstraHub/AstraHub.csproj -Raw) -notmatch "<InformationalVersion>$([regex]::Escape($version))</InformationalVersion>") { throw "AstraHub.csproj n'est pas en version $version" }
           if ((Get-Content installer/AstraHub.iss -Raw) -notmatch "AppVersion=$([regex]::Escape($version))\s") { throw "AstraHub.iss n'est pas en version $version" }
           "VERSION=$version" >> $env:GITHUB_ENV
+      - name: Tests avant publication
+        run: dotnet test AstraHub.Tests/AstraHub.Tests.csproj -c Release
       - name: Compilation
         run: |
           dotnet publish AstraHub/AstraHub.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=false -p:EnableCompressionInSingleFile=false -p:DebugType=none -o publish-setup -nologo

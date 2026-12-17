@@ -171,8 +171,15 @@ public sealed class BoostView : UserControl
         bool on = App.Boost.IsActive;
         _hero.Show(on);
         if (_busy) return;
-        _toggleText.Text = on ? "Désactiver" : "Activer";
-        _hero.Title.Text = on ? $"Actif depuis {App.Boost.ActiveSince:HH:mm}" : "Désactivé";
+        _toggle.IsEnabled = App.Boost.Status != BoostStatus.Restoring;
+        _toggleText.Text = App.Boost.Status == BoostStatus.Incomplete ? "Réessayer" : App.Boost.NeedsRestore ? "Désactiver" : "Activer";
+        _hero.Title.Text = App.Boost.Label;
+        if (!on && App.Boost.NeedsRestore)
+        {
+            _hero.SetMeta((App.Boost.Status == BoostStatus.Restoring ? "Vérification des réglages…" :
+                App.Boost.LastReport.FirstOrDefault(x => x.StartsWith("✗")) ?? "Réessayez la restauration.", false));
+            return;
+        }
         int n = _options.Count(o => o.On), s = Opt.StopServices ? Opt.Services.Count(x => x.Enabled) : 0, a = Opt.CloseApps ? Opt.Apps.Count(x => x.Enabled) : 0;
         if (on)
             _hero.SetMeta(($"{n}", true), (n > 1 ? " réglages · " : " réglage · ", false), ($"{s}", true), (s > 1 ? " services et " : " service et ", false), ($"{a}", true),
@@ -229,7 +236,7 @@ public sealed class BoostView : UserControl
     private async void Toggle()
     {
         if (_busy) return;
-        bool wanted = !App.Boost.IsActive;
+        bool wanted = !App.Boost.NeedsRestore;
         _busy = true;
         _toggle.IsEnabled = false;
         _hero.Title.Text = wanted ? "Activation en cours…" : "Restauration…";
@@ -237,7 +244,7 @@ public sealed class BoostView : UserControl
         {
             if (wanted) await Task.Run(() => App.Boost.Apply());
             else await Task.Run(() => App.Boost.Restore());
-            App.Toast(wanted ? "Super Boost activé." : "Super Boost désactivé : réglages d'origine restaurés.");
+            App.Toast(App.Boost.ResultText, App.Boost.IsActive != wanted || App.Boost.Status == BoostStatus.Incomplete);
         }
         catch (Exception ex)
         {

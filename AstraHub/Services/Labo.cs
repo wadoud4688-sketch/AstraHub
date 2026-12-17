@@ -502,7 +502,7 @@ public static class Labo
                     OriginalText = Show(k, current), WrittenText = Show(k, p.ToValue),
                     Applied = DateTime.Now, Baseline = r.Perf, BaselineMinutes = r.Minutes, BaselineSessions = r.Sessions, Noise = r.Noise,
                 };
-                Save();
+                Store.SaveJournal(StateFile, States);
                 if (!doc.Set(k.Section, k.Key, p.ToValue)) { st.Trial = null; Save(); return "Le fichier de réglages du jeu a refusé la valeur."; }
                 doc.Save();
                 try { st.Trial.Expected = ReadPrint(g)?.Settings; } catch (Exception e) { Log.Error("Labo / empreinte après écriture", e); }

@@ -350,7 +350,7 @@ public partial class App : Application
 
     private static string StateSummary(string label) =>
         $"{label} : thème {Settings.Theme} ; son {Settings.Audio.Active} ; image {Settings.Picture.Active} ; " +
-        $"Super Boost {(Boost.IsActive ? "actif" : "inactif")} ; Latency {(Latency.IsActive ? "actif" : "inactif")}";
+        $"Super Boost {Boost.Label} ; Latency {(Latency.IsActive ? "actif" : "inactif")}";
 
     private static bool AcquireSingleInstance()
     {

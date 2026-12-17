@@ -319,7 +319,14 @@ public sealed class ModsView : UserControl
     private void Select(Game g)
     {
         if (_mgr?.Game == g) return;
-        _mgr = new ModManager(g);
+        try { _mgr = new ModManager(g); }
+        catch (Exception ex)
+        {
+            ShowEmpty();
+            Log.Error("Journal des mods", ex);
+            App.Toast("Journal des mods illisible. Déploiement bloqué pour préserver les originaux.", true);
+            return;
+        }
         _placeholder.Visibility = Visibility.Collapsed;
         ((UIElement)_body.Children[0]).Visibility = Visibility.Visible;
         _name.Text = g.Name;

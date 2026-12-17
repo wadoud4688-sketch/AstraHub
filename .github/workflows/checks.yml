@@ -1,0 +1,33 @@
+name: Vérifications AstraHub
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checks:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Tests de non-régression
+        run: dotnet test AstraHub.Tests/AstraHub.Tests.csproj -c Release --logger "trx;LogFileName=tests.trx"
+      - name: Compilation WPF
+        if: runner.os == 'Windows'
+        run: dotnet build AstraHub/AstraHub.csproj -c Release
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tests-${{ matrix.os }}
+          path: AstraHub.Tests/TestResults/*.trx

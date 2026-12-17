@@ -39,6 +39,29 @@ public static class Store
         Converters = { new JsonStringEnumConverter() }
     };
 
+    public static T ReadJournal<T>(string path) where T : class, new()
+    {
+        lock (SaveGate)
+        {
+            try
+            {
+                return JsonSerializer.Deserialize<T>(File.ReadAllBytes(path), Options)
+                    ?? throw new InvalidDataException("Journal vide.");
+            }
+            catch (FileNotFoundException) { return new T(); }
+            catch (DirectoryNotFoundException) { return new T(); }
+        }
+    }
+
+    public static void SaveJournal<T>(string path, T state)
+    {
+        lock (SaveGate)
+        {
+            try { Recovery.Commit(path, JsonSerializer.SerializeToUtf8Bytes(state, Options)); }
+            catch (Exception ex) { throw new JournalException("Enregistrement impossible de " + Path.GetFileName(path), ex); }
+        }
+    }
+
     public static T Load<T>(string path) where T : new()
     {
         try
@@ -116,6 +139,8 @@ public static class Store
         return false;
     }
 }
+
+public sealed class JournalException(string message, Exception cause) : IOException(message, cause);
 
 public static class Log
 {

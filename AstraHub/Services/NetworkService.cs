@@ -256,7 +256,7 @@ public static class NetworkService
     public static string? FileOverride { get; set; }
     private static string StateFile => FileOverride ?? Path.Combine(AppPaths.Root, "network_state.json");
     public static State Load() => Store.Load<State>(StateFile);
-    private static void Save(State s) => Store.Save(StateFile, s);
+    private static void Save(State s) => Store.SaveJournal(StateFile, s);
 
     /// <summary>Ligne de commande cachée, sortie lue (PowerShell, netsh, powercfg).</summary>
     public static (int Code, string Output) Run(string file, string args, int timeoutMs = 30000)

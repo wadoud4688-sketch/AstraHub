@@ -46,19 +46,22 @@ public class ModManager
     public Game Game { get; }
     public ModState State { get; }
 
-    private string Root => Path.Combine(AppPaths.Mods, Game.Id);
+    private string Root { get; }
     private string StateFile => Path.Combine(Root, "mods.json");
     private string StoreDir(ModEntry m) => Path.Combine(Root, "store", m.Id);
     private string BackupDir => Path.Combine(Root, "backup");
     private string GameDir => Game.InstallDir;
 
-    public ModManager(Game game)
+    public ModManager(Game game) : this(game, AppPaths.Mods) { }
+
+    internal ModManager(Game game, string mods)
     {
+        Root = Path.Combine(mods, game.Id);
         Game = game;
-        State = Store.Load<ModState>(StateFile);
+        State = Store.ReadJournal<ModState>(StateFile);
     }
 
-    private void SaveState() => Store.Save(StateFile, State);
+    private void SaveState() => Store.SaveJournal(StateFile, State);
 
     public int BackupCount => Directory.Exists(BackupDir) ? Directory.EnumerateFiles(BackupDir, "*", SearchOption.AllDirectories).Count() : 0;
 
@@ -128,7 +131,7 @@ public class ModManager
         mod.FileCount = files.Length;
         mod.SizeBytes = files.Sum(f => new FileInfo(f).Length);
         State.Mods.Add(mod);
-        SaveState();
+        try { SaveState(); } catch { State.Mods.Remove(mod); throw; }
         return mod;
     }
 
@@ -199,7 +202,7 @@ public class ModManager
 
         // Phase 1 : plan + sauvegarde des originaux, enregistrés AVANT toute copie.
         var plan = new Dictionary<string, (DeployedFile info, string source)>(StringComparer.OrdinalIgnoreCase);
-        string gameRoot = Path.GetFullPath(GameDir).TrimEnd('\\') + "\\";
+        string gameRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(GameDir)) + Path.DirectorySeparatorChar;
         foreach (var mod in State.Mods.Where(m => m.Enabled))
         {
             string store = StoreDir(mod);
@@ -214,11 +217,9 @@ public class ModManager
                 if (hadOriginal)
                 {
                     string backup = Path.Combine(BackupDir, rel);
-                    if (!File.Exists(backup))
-                    {
-                        Directory.CreateDirectory(Path.GetDirectoryName(backup)!);
-                        File.Copy(dest, backup, false);
-                    }
+                    Directory.CreateDirectory(Path.GetDirectoryName(backup)!);
+                    // Undeploy a validé le retrait précédent. Une copie résiduelle peut être périmée.
+                    File.Copy(dest, backup, true);
                 }
                 plan[rel] = (new DeployedFile { RelPath = rel, ModId = mod.Id, HadOriginal = hadOriginal }, src);
             }
@@ -253,6 +254,8 @@ public class ModManager
     /// <summary>Supprime les fichiers déployés et remet les originaux. Retourne le nombre d'originaux restaurés.</summary>
     private int Undeploy()
     {
+        SaveState(); // Confirmer le journal avant de toucher au jeu.
+        var completed = new List<string>();
         int restored = 0;
         var remaining = new List<DeployedFile>();
         foreach (var d in State.Deployed)
@@ -261,18 +264,8 @@ public class ModManager
             {
                 string dest = Path.Combine(GameDir, d.RelPath);
                 string backup = Path.Combine(BackupDir, d.RelPath);
-                if (d.HadOriginal && File.Exists(backup))
-                {
-                    Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
-                    if (File.Exists(dest)) File.SetAttributes(dest, FileAttributes.Normal);
-                    File.Move(backup, dest, true);
-                    restored++;
-                }
-                else if (File.Exists(dest))
-                {
-                    File.SetAttributes(dest, FileAttributes.Normal);
-                    File.Delete(dest);
-                }
+                Recovery.RestoreFile(dest, backup, d.HadOriginal);
+                if (d.HadOriginal) { completed.Add(backup); restored++; }
             }
             catch (Exception e)
             {
@@ -294,8 +287,10 @@ public class ModManager
             catch { keptDirs.Add(dir); }
         }
         State.CreatedDirs = keptDirs;
-        CleanEmptyDirs(BackupDir);
         SaveState();
+        foreach (string file in completed)
+            try { File.Delete(file); } catch (Exception e) { Log.Error("Nettoyage des originaux", e); }
+        CleanEmptyDirs(BackupDir);
         if (remaining.Count > 0)
             throw new IOException($"{remaining.Count} fichier(s) n'ont pas pu être retirés (jeu en cours ou droits insuffisants). Fermez le jeu puis réessayez.");
         return restored;

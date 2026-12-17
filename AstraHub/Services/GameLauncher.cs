@@ -36,7 +36,7 @@ public class GameLauncher
 
         // 1) Préparation : boost et/ou RAM
         bool boostedByLaunch = false;
-        if (s.BoostOnLaunch && !App.Boost.IsActive)
+        if (s.BoostOnLaunch && !App.Boost.NeedsRestore)
         {
             Status?.Invoke(game, "Activation du Super Boost…");
             await Task.Run(() => App.Boost.Apply());
@@ -162,7 +162,7 @@ public class GameLauncher
             if (boostedByLaunch && App.Boost.IsActive)
             {
                 await Task.Run(() => App.Boost.Restore());
-                Status?.Invoke(game, $"{game.Name} fermé — réglages Windows d'origine restaurés.");
+                Status?.Invoke(game, $"{game.Name} fermé — {App.Boost.ResultText}");
             }
             else Status?.Invoke(game, seen ? $"{game.Name} fermé." : $"{game.Name} n'a pas démarré (aucun processus détecté).");
             App.Library.Save();

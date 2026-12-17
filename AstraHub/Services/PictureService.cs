@@ -108,7 +108,7 @@ public class PictureService : IDisposable
 
     public void ResetProfile(string id) => Opt.Custom.Remove(id);
 
-    private void Persist() { if (_state != null) Store.Save(AppPaths.PictureState, _state); }
+    private void Persist() { if (_state != null) Store.SaveJournal(AppPaths.PictureState, _state); }
 
     // ───────────── Démarrage / arrêt ─────────────
     /// <summary>
