@@ -11,7 +11,6 @@ internal static class Program
     static void Main()
     {
         // Charger les ressources sans lancer OnStartup, les réglages ni les services.
-        Application.ResourceAssembly = typeof(App).Assembly;
         var app = new App();
         app.InitializeComponent();
         var view = new BoostView();
