@@ -88,10 +88,12 @@ namespace AstraHub.Services
         public static int Value;
         public static bool Offline;
         public static bool DisconnectAfterWrite;
+        public static Action<int>? AfterWrite;
         public static List<Card> ReadPowerLimits() => Offline ? [] : [new("gpu", "Test", Value, 15)];
         public static bool WritePowerLimit(string key, int value)
         {
             Value = value;
+            AfterWrite?.Invoke(value);
             Offline = DisconnectAfterWrite;
             return true;
         }

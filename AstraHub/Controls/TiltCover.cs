@@ -20,7 +20,11 @@ public class TiltCover : FrameworkElement
     public static readonly DependencyProperty SourceProperty = DependencyProperty.Register(nameof(Source), typeof(ImageSource), typeof(TiltCover),
         new PropertyMetadata(null, (d, e) => ((TiltCover)d).OnSourceChanged(e.OldValue != null && e.NewValue != null)));
     public static readonly DependencyProperty HoverTargetProperty = DependencyProperty.Register(nameof(HoverTarget), typeof(UIElement), typeof(TiltCover),
-        new PropertyMetadata(null, (d, e) => ((TiltCover)d).Track((UIElement?)e.OldValue, (UIElement?)e.NewValue)));
+        new PropertyMetadata(null, (d, e) =>
+        {
+            var cover = (TiltCover)d;
+            if (cover.IsLoaded) cover.Track((UIElement?)e.NewValue);
+        }));
     public static readonly DependencyProperty EdgeBrushProperty = DependencyProperty.Register(nameof(EdgeBrush), typeof(Brush), typeof(TiltCover),
         new PropertyMetadata(null, (d, _) => ((TiltCover)d).UpdateEdges()));
     public static readonly DependencyProperty IdleProperty = DependencyProperty.Register(nameof(Idle), typeof(bool), typeof(TiltCover),
@@ -173,8 +177,8 @@ public class TiltCover : FrameworkElement
         _viewport.Effect = _shadow;
         AddVisualChild(_viewport);
         Action onPause = UpdateIdle;
-        Unloaded += (_, _) => { StopAnimation(); PausedChanged -= onPause; };
-        Loaded += (_, _) => { PausedChanged -= onPause; PausedChanged += onPause; UpdateIdle(); };
+        Unloaded += (_, _) => { Track(null); StopAnimation(); PausedChanged -= onPause; };
+        Loaded += (_, _) => { Track(HoverTarget); PausedChanged -= onPause; PausedChanged += onPause; UpdateIdle(); };
         IsVisibleChanged += (_, _) => UpdateIdle();
     }
 
@@ -469,9 +473,14 @@ public class TiltCover : FrameworkElement
     }
 
     // ───────────── Survol ─────────────
-    private void Track(UIElement? old, UIElement? target)
+    // Une cible de survol peut survivre à la carte qui l'utilise.
+    private UIElement? _tracked;
+    private void Track(UIElement? target)
     {
+        var old = _tracked;
+        if (ReferenceEquals(old, target)) return;
         if (old != null) { old.MouseMove -= OnMove; old.MouseLeave -= OnLeave; old.MouseEnter -= OnMove; }
+        _tracked = target;
         if (target != null) { target.MouseMove += OnMove; target.MouseLeave += OnLeave; target.MouseEnter += OnMove; }
     }
 

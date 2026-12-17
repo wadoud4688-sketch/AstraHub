@@ -95,9 +95,80 @@ internal static class GraphicsChecks
             cover.Visibility = Visibility.Collapsed;
             if (cover.IsAnimating) throw new InvalidOperationException("Animation invisible");
             CheckGamePage(window);
+            CheckHoverAfterReload(window);
+            CheckReleasedViews(window);
             Console.WriteLine("Animation 3D : démarrage, pause, reprise et masquage validés");
         }
         finally { window.Close(); TiltCover.Paused = false; }
+    }
+
+    private static void CheckHoverAfterReload(Window window)
+    {
+        var first = new System.Windows.Controls.Border();
+        var second = new System.Windows.Controls.Border();
+        var cover = new TiltCover { HoverTarget = first };
+        void Move(UIElement target) => target.RaiseEvent(new System.Windows.Input.MouseEventArgs(
+            System.Windows.Input.Mouse.PrimaryDevice, 0) { RoutedEvent = UIElement.MouseMoveEvent });
+        void Show()
+        {
+            window.Content = cover;
+            window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+        }
+        Show();
+        cover.HoverTarget = second;
+        Move(first);
+        if (cover.IsAnimating) throw new InvalidOperationException("Ancienne cible encore active");
+        Move(second);
+        if (!cover.IsAnimating) throw new InvalidOperationException("Nouvelle cible inactive");
+        window.Content = null;
+        window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+        if (cover.IsAnimating) throw new InvalidOperationException("Animation après retrait");
+        Show();
+        Move(second);
+        if (!cover.IsAnimating) throw new InvalidOperationException("Survol perdu au rechargement");
+        window.Content = null;
+        window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static WeakReference OpenAndClose(Window window, Game? game)
+    {
+        FrameworkElement view = game != null
+            ? new GameView(game, () => { })
+            : new TiltCover { Idle = true, HoverTarget = window };
+        window.Content = view;
+        window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+        if (!view.IsLoaded) throw new InvalidOperationException("Vue non chargée");
+        window.Content = null;
+        window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+        if (view.IsLoaded) throw new InvalidOperationException("Vue encore chargée");
+        return new WeakReference(view);
+    }
+
+    private static void CheckReleasedViews(Window window)
+    {
+        // Le jeu et la cible du survol restent en vie pendant le remplacement des vues.
+        var game = new Game { Id = "emu_memory", Name = "Test", Source = GameSource.Manuel };
+        var pages = new WeakReference[20];
+        var covers = new WeakReference[20];
+        for (int i = 0; i < pages.Length; i++)
+        {
+            pages[i] = OpenAndClose(window, game);
+            covers[i] = OpenAndClose(window, null);
+        }
+        for (int pass = 0; pass < 3; pass++)
+        {
+            window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+        int retainedPages = Array.FindAll(pages, p => p.IsAlive).Length;
+        int retainedCovers = Array.FindAll(covers, p => p.IsAlive).Length;
+        GC.KeepAlive(game);
+        GC.KeepAlive(window);
+        Console.WriteLine($"Après 20 cycles, fiches retenues : {retainedPages}, jaquettes retenues : {retainedCovers}");
+        if (retainedPages != 0 || retainedCovers != 0)
+            throw new InvalidOperationException("Des vues fermées restent accessibles");
     }
 
     private static void CheckGamePage(Window window)

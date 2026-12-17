@@ -16,14 +16,19 @@ public sealed class WindowsRecoveryTests
         try
         {
             RegBackup.Write(new("HKCU", key, "Existing", 23));
+            var alreadyRestored = RegBackup.Capture("HKCU", key, "Partial");
             Store.SaveJournal(path, new BoostState
             {
                 AppliedAt = DateTime.Now,
                 RestorePending = true,
-                Registry = [RegBackup.Capture("HKCU", key, "Existing"), RegBackup.Capture("HKCU", key, "New")]
+                Registry = [RegBackup.Capture("HKCU", key, "Existing"), RegBackup.Capture("HKCU", key, "New"), alreadyRestored]
             });
-            RegBackup.Write(new("HKCU", key, "Existing", 99));
+            RegBackup.Write(new("HKCU", key, "Existing", "99"));
             RegBackup.Write(new("HKCU", key, "New", "temp"));
+            RegBackup.Write(new("HKCU", key, "Partial", "temp"));
+            // Interruption après la première suppression, avant la mise à jour du journal.
+            alreadyRestored.Restore();
+            Assert.False(RegBackup.Capture("HKCU", key, "Partial").Existed);
             var service = new BoostService(path);
             var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             service.Changed += () => { if (service.Status != BoostStatus.Restoring) done.TrySetResult(); };
@@ -33,8 +38,11 @@ public sealed class WindowsRecoveryTests
             using var restored = root.OpenSubKey(key);
             Assert.NotNull(restored);
             Assert.Equal(23, restored.GetValue("Existing"));
+            Assert.Equal(RegistryValueKind.DWord, restored.GetValueKind("Existing"));
             Assert.Null(restored.GetValue("New"));
+            Assert.Null(restored.GetValue("Partial"));
             Assert.False(File.Exists(path));
+            Assert.False(new BoostService(path).RecoverIfNeeded());
         }
         finally
         {

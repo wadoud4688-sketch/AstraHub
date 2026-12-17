@@ -53,6 +53,23 @@ Essai local sur le code applicatif de `1845b06`, en Release avec profil vide, ve
 
 Les parcours diffèrent. On ne peut pas attribuer l’écart de mémoire à la seule façon de masquer la fenêtre. La cible de 100 Mo reste à atteindre.
 
+## Recherche de fuites sur la 2.26
+
+Le contrôle WPF garde le jeu et la cible du survol en vie. Il ouvre et retire 20 fiches et 20 jaquettes distinctes. Après traitement des événements WPF et collecte forcée dans le processus de contrôle uniquement, les références faibles permettent de compter les vues encore accessibles.
+
+Avant correction, les gestionnaires de souris d’une cible persistante retenaient 20 jaquettes sur 20. Après désabonnement au déchargement, aucune jaquette ni fiche ne restait accessible. Le contrôle vérifie aussi le changement de cible et la reprise du survol au rechargement. Ce cas ciblé ne mesure pas la fréquence de cette situation en usage normal.
+
+Sur le PC Windows, deux copies Release isolées ont effectué chacune 64 cycles Jeux → Performances → Accueil, avec 80 jeux fictifs illustrés et 450 ms de pause entre les pages. Le tableau compare les médianes de deux séries de 16 relevés, après huit cycles de chauffe. Les mesures portent sur le processus complet, sans collecte forcée. Des contrôles WPF distincts ont aussi tourné pendant les essais.
+
+| Version | Cycles | Résidente (Mio) | Privée (Mio) | Handles Windows |
+|---|---|---:|---:|---:|
+| b26b22e | 9 à 24 | 325,45 | 449,95 | 1 464 |
+| b26b22e | 49 à 64 | 319,35 | 440,90 | 1 455 |
+| Survol corrigé | 9 à 24 | 329,35 | 441,65 | 1 467,5 |
+| Survol corrigé | 49 à 64 | 322,55 | 437,20 | 1 461 |
+
+Les médianes n’indiquent pas de hausse continue sur ce parcours. Après une minute en fenêtre réduite, le dernier relevé donne 309,6 Mio résidents et 227,7 Mio privés avant correction, puis 323,5 Mio résidents et 235,5 Mio privés après. Ces deux valeurs finales ont augmenté. Un seul passage par version ne permet pas d’attribuer cet écart au correctif ni d’exclure des fuites sur d’autres écrans.
+
 ## Points à mesurer ensuite
 
 - Coût de la lecture de la catégorie GPU Engine et des capteurs de puissance avec le tableau de bord sur un second écran.

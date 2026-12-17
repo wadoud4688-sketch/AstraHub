@@ -4,6 +4,14 @@ Depuis la racine du dépôt avec le SDK .NET 10, lancer `dotnet test AstraHub.Te
 
 Les tests xUnit compilent les fichiers de production du stockage, du Super Boost, des mods et des sauvegardes. Ils utilisent des dossiers temporaires, un pilote AMD simulé et des options qui désactivent les appels système. Les tests sont séquentiels car ils partagent les adaptateurs de test. L’application WPF est compilée séparément pour vérifier son intégration.
 
+## Interruption du processus
+
+La commande `dotnet test AstraHub.Tests -c Release --filter "FullyQualifiedName~AbruptExit"` lance trois fois le programme de test dans un dossier temporaire. Le parent attend que le processus enfant lui transmette la valeur du pilote simulé puis arrête uniquement cet enfant. Les trois points d’arrêt sont la première écriture avant confirmation, le boost actif et l’écriture de restauration avant confirmation.
+
+Le parent recrée le service à partir du journal de production et de la valeur simulée. Il vérifie la priorité de la restauration en attente sur l’option « garder actif », la valeur d’origine, la suppression du journal et l’absence de reprise au démarrage suivant. Le test utilise un pilote fictif et ne reproduit pas une perte physique d’alimentation du disque.
+
+Deux contrôles complémentaires couvrent un fichier temporaire tronqué à côté du journal valide et une restauration partielle dans une clé Windows temporaire. Le contrôle Windows vérifie aussi le type de la valeur restaurée.
+
 ## Validation avant diffusion Windows
 
 1. Utiliser un compte de test et des copies de jeux. Comparer les réglages avant et après Super Boost avec et sans élévation.

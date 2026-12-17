@@ -2,6 +2,7 @@ using AstraHub.Core;
 using AstraHub.Models;
 using AstraHub.Services;
 using System.IO.Compression;
+using System.Diagnostics;
 using Xunit;
 
 [assembly: CollectionBehavior(DisableTestParallelization = true)]
@@ -24,6 +25,69 @@ public sealed class RecoveryTests : IDisposable
     {
         Log.Redirect = null;
         Directory.Delete(root, true);
+    }
+
+    [Theory]
+    [InlineData("apply", 15)]
+    [InlineData("active", 15)]
+    [InlineData("restore", -5)]
+    public async Task AbruptExitRecoversOnceFromDisk(string phase, int expected)
+    {
+        var start = new ProcessStartInfo("dotnet")
+        {
+            ArgumentList = { typeof(CrashWorker).Assembly.Location, "--interrupt", phase },
+            WorkingDirectory = root,
+            UseShellExecute = false,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            CreateNoWindow = true
+        };
+        using var child = Process.Start(start)!;
+        try
+        {
+            string? snapshot = await child.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(15));
+            Assert.Equal(expected.ToString(), snapshot);
+            Assert.False(child.HasExited);
+            Amd.Value = int.Parse(snapshot!);
+        }
+        finally
+        {
+            if (!child.HasExited) child.Kill();
+            await child.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        }
+
+        var saved = Store.ReadJournal<BoostState>(Journal);
+        Assert.Equal(phase != "active", saved.RestorePending);
+        Assert.Equal(-5, Assert.Single(saved.GpuPower).Value);
+        var restarted = new BoostService(Journal);
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        restarted.Changed += () => { if (restarted.Status != BoostStatus.Restoring) done.TrySetResult(); };
+        // Une opération interrompue doit être annulée même avec « garder actif ».
+        Assert.True(phase == "active" ? restarted.RecoverIfNeeded() : restarted.ResumeIfNeeded());
+        await done.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(BoostStatus.Off, restarted.Status);
+        Assert.Equal(-5, Amd.Value);
+        Assert.False(File.Exists(Journal));
+        Assert.False(new BoostService(Journal).RecoverIfNeeded());
+    }
+
+    [Fact]
+    public async Task InterruptedJournalReplacementUsesLastCommittedState()
+    {
+        var boost = new BoostService(Journal);
+        boost.Apply();
+        Assert.Equal(BoostStatus.Active, boost.Status);
+        string orphan = Journal + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        File.WriteAllText(orphan, "{");
+        var restarted = new BoostService(Journal);
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        restarted.Changed += () => { if (restarted.Status != BoostStatus.Restoring) done.TrySetResult(); };
+        Assert.True(restarted.RecoverIfNeeded());
+        await done.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(BoostStatus.Off, restarted.Status);
+        Assert.Equal(-5, Amd.Value);
+        Assert.False(File.Exists(Journal));
+        Assert.False(new BoostService(Journal).RecoverIfNeeded());
     }
 
     [Fact]
