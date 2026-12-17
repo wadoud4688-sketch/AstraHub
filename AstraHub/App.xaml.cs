@@ -305,11 +305,11 @@ public partial class App : Application
         AstraHub.Services.Labo.Attach();
         Perf.Start();
         NetworkService.StartGamePriority();
-        UpdateMonitoring();   // démarrage dans la zone de notification : mesures en pause tout de suite
 
         var window = new MainWindow();
         MainWindow = window;
         window.Show();
+        UpdateMonitoring();   // ne lancer les relevés qu’après création de la fenêtre
         try { Tray.Start(); } catch (Exception ex) { Log.Error("Icône de la zone de notification", ex); }
         try
         {

@@ -1,4 +1,6 @@
 using System;
+using System.Diagnostics;
+using System.Threading;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -13,6 +15,24 @@ internal static class Program
         // Charger les ressources sans lancer OnStartup, les réglages ni les services.
         var app = new App();
         app.InitializeComponent();
+        // Seul le service de statistiques tourne. Aucun jeu, overlay ou profil actif.
+        using (var stats = new AstraHub.Services.GameStats())
+        {
+            stats.Start();
+            if (!SpinWait.SpinUntil(() => stats.SamplingTicks > 0, 5000))
+                throw new InvalidOperationException("La minuterie ne démarre pas.");
+            Thread.Sleep(500);
+            int initial = stats.SamplingTicks;
+            long before = GC.GetTotalAllocatedBytes(true);
+            using var process = Process.GetCurrentProcess();
+            var cpu = process.TotalProcessorTime;
+            Thread.Sleep(3000);
+            process.Refresh();
+            Console.WriteLine($"Repos 3 s, processus de contrôle : CPU {(process.TotalProcessorTime - cpu).TotalMilliseconds:F1} ms, allocations {GC.GetTotalAllocatedBytes(true) - before} octets, mémoire résidente {process.WorkingSet64 / 1048576d:F1} Mio");
+            Console.WriteLine($"Réveils du suivi FPS en 3 s au repos : {stats.SamplingTicks - initial}");
+            if (stats.SamplingTicks != initial) throw new InvalidOperationException("Minuterie active au repos.");
+            if (stats.Measuring) throw new InvalidOperationException("Mesures actives sans jeu.");
+        }
         var view = new BoostView();
         foreach (var size in new[] { new Size(1080, 720), new Size(1440, 900) })
         {

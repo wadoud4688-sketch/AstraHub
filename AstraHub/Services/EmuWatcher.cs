@@ -29,7 +29,23 @@ public sealed class EmuWatcher : IDisposable
     /// <summary>Derniers jeux annoncés (pour les tests et le journal).</summary>
     public List<string> LastNewGames { get; } = new();
 
-    private DispatcherTimer? _timer, _debounce;
+    private DispatcherTimer? _timer, _debounce, _retry;
+    private DeferredScan _deferred = new();
+
+    private Task ScheduleAsync(bool full)
+    {
+        if (_timer == null) return Task.CompletedTask;
+        _retry?.Stop();
+        // Une partie lancée hors d’AstraHub peut se terminer sans événement du lanceur.
+        if (_deferred.Request(full, UpdateService.Playing) is bool requested) return CheckAsync(requested);
+        if (_retry == null)
+        {
+            _retry = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+            _retry.Tick += async (_, _) => await ScheduleAsync(false);
+        }
+        _retry.Start();
+        return Task.CompletedTask;
+    }
     private readonly List<FileSystemWatcher> _watchers = new();
     private bool _running, _pendingFull, _pendingQuick;
 
@@ -41,7 +57,7 @@ public sealed class EmuWatcher : IDisposable
         _timer.Tick += async (_, _) =>
         {
             _timer!.Interval = TimeSpan.FromMinutes(15);
-            await CheckAsync(full: true);
+            await ScheduleAsync(full: true);
         };
         _timer.Start();
         // Fin d'une partie : l'émulateur a pu changer ses dossiers de jeux (jeu ajouté dans PCSX2, Eden…) → relecture rapide.
@@ -49,18 +65,21 @@ public sealed class EmuWatcher : IDisposable
     }
 
     private void OnGameFinished(Game game, bool ok, TimeSpan duration) =>
-        System.Windows.Application.Current?.Dispatcher.InvokeAsync(() => _ = CheckAsync(full: false));
+        System.Windows.Application.Current?.Dispatcher.InvokeAsync(() => _ = ScheduleAsync(full: false));
 
     /// <summary>Relecture rapide (dossiers déclarés par les émulateurs, jeux) : à l'ouverture de l'onglet Émulateurs.</summary>
     public void Nudge()
     {
-        if (App.Settings.Emu.AutoManage && DateTime.Now - LastCheck > TimeSpan.FromSeconds(20)) _ = CheckAsync(full: false);
+        if (App.Settings.Emu.AutoManage && DateTime.Now - LastCheck > TimeSpan.FromSeconds(20)) _ = ScheduleAsync(full: false);
     }
 
     public void Stop()
     {
         _timer?.Stop();
         _timer = null;
+        _retry?.Stop();
+        _deferred = new();
+        _pendingQuick = _pendingFull = false;
         App.Launcher.Finished -= OnGameFinished;
         _debounce?.Stop();
         foreach (var w in _watchers) { try { w.EnableRaisingEvents = false; w.Dispose(); } catch { } }
@@ -182,7 +201,7 @@ public sealed class EmuWatcher : IDisposable
             {
                 bool again = _pendingFull;
                 _pendingFull = _pendingQuick = false;
-                _ = CheckAsync(again);
+                _ = ScheduleAsync(again);
             }
         }
     }
@@ -224,10 +243,11 @@ public sealed class EmuWatcher : IDisposable
     {
         App.Current?.Dispatcher.BeginInvoke(() =>
         {
+            if (_timer == null) return;
             if (_debounce == null)
             {
                 _debounce = new DispatcherTimer { Interval = TimeSpan.FromSeconds(8) };
-                _debounce.Tick += async (_, _) => { _debounce!.Stop(); await CheckAsync(full: false); };
+                _debounce.Tick += async (_, _) => { _debounce!.Stop(); await ScheduleAsync(full: false); };
             }
             _debounce.Stop();
             _debounce.Start();

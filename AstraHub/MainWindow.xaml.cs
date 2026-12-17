@@ -457,6 +457,7 @@ public partial class MainWindow : Window
     private void StatsEnabled_Click(object sender, RoutedEventArgs e)
     {
         App.Settings.Stats.Enabled = StatsEnabledToggle.IsChecked == true;
+        App.Perf.SettingsChanged();
         App.SaveSettings();
         StatsOverlay.Apply();
         UpdateStatsIcon();

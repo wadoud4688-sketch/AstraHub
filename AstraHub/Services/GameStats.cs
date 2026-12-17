@@ -158,10 +158,22 @@ public sealed class GameStats : IDisposable
     private FrameTrace? _trace;
     private Timer? _timer;
     private int _busy, _tick;
+    internal int SamplingTicks => Volatile.Read(ref _tick);
     private long _prevIdle, _prevKernel, _prevUser;
     private double _cpu;
     private double? _gpu, _gpuTemp, _gpuHot;
-    private int _wanted;   // demandes explicites (affichage en jeu, test)
+    private readonly SamplingGate _sampling;
+    public GameStats()
+    {
+        _sampling = new SamplingGate(run =>
+        {
+            try { _timer?.Change(run ? 0 : Timeout.Infinite, run ? 500 : Timeout.Infinite); }
+            catch (ObjectDisposedException) { /* fermeture simultanée */ }
+        });
+    }
+
+    private void Wake() => _sampling.Wake();
+    internal void SettingsChanged() => Wake();
 
     // Partie en cours : accumulation pour le rapport de fin.
     private sealed class Acc
@@ -301,12 +313,16 @@ public sealed class GameStats : IDisposable
 
     public void Start()
     {
-        _timer ??= new Timer(_ => Tick(), null, 1000, 500);
+        if (_timer != null) return;
+        _timer = new Timer(_ => Tick(), null, Timeout.Infinite, Timeout.Infinite);
+        App.Play.SessionStarted += Wake;
+        // Une demande peut précéder Start (profil automatique au démarrage).
+        _sampling.Attach();
         App.Play.PerfAtEnd = Report;
     }
 
     /// <summary>Demande la mesure (affichage en jeu, test) ; à libérer avec <see cref="Release"/>.</summary>
-    public void Want() => Interlocked.Increment(ref _wanted);
+    public void Want() => _sampling.Wake(client: true);
 
     /// <summary>
     /// Génération d'images connue pour la partie du processus : réglage du jeu lu au début de la partie, ou génération du
@@ -319,7 +335,7 @@ public sealed class GameStats : IDisposable
                 if (acc.Pid == pid) return !string.IsNullOrEmpty(acc.Start?.FrameGenOn) ? acc.Start!.FrameGenOn : acc.External ?? acc.Start?.FrameGenOn;
         return null;
     }
-    public void Release() => Interlocked.Decrement(ref _wanted);
+    public void Release() => _sampling.Release();
 
     private void Tick()
     {
@@ -327,8 +343,9 @@ public sealed class GameStats : IDisposable
         try
         {
             _tick++;
+            int generation = _sampling.Generation;
             var games = App.Play.Running();
-            bool needed = App.Settings.Stats.Enabled && (_wanted > 0 || games.Count > 0);
+            bool needed = _sampling.ShouldSample(generation, App.Settings.Stats.Enabled, games.Count > 0);
             if (!needed) { StopEngine(); return; }
             if (_trace == null && !StartEngine()) return;
             if (_tick % 2 == 0) ReadSensors();
@@ -574,7 +591,8 @@ public sealed class GameStats : IDisposable
 
     public void Dispose()
     {
-        _timer?.Dispose();
+        App.Play.SessionStarted -= Wake;
+        Interlocked.Exchange(ref _timer, null)?.Dispose();
         StopEngine();
     }
 }
