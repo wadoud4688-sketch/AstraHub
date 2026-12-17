@@ -184,6 +184,15 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 2.24 — Onglet Émulateurs sans freeze à l'ouverture
+- **Jaquettes et boîtiers préparés en arrière-plan** : les images des boîtiers (jaquette, tranche et dos, jusqu'à
+  3,5 Mo chacune) sont décodées hors de l'interface, plusieurs à la fois. Avant, AstraHub les décodait pendant
+  l'ouverture de l'onglet, qui restait figé.
+- **Détection du PC en arrière-plan** : la carte graphique et les écrans utilisés pour les réglages optimisés sont lus
+  sans bloquer l'interface.
+- Mesuré à la première ouverture, avec la bibliothèque de test : préparation des jaquettes 26 ms au lieu de 250 ms,
+  interface bloquée 0,3 s au lieu de 0,6 s au total. Les ouvertures suivantes restent instantanées.
+
 ### Version 2.23 — Blindage contre les virus et chevaux de Troie
 AstraHub tourne en administrateur : un programme malveillant sans droits qui réussirait à lui faire charger ou lancer
 un fichier obtiendrait l'administrateur. Toutes ces portes sont fermées, sans rien changer à l'utilisation :

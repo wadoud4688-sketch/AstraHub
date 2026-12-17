@@ -1,5 +1,6 @@
 ﻿using System.Text.RegularExpressions;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using AstraHub.Controls;
 using AstraHub.Core;
 using AstraHub.Models;
@@ -64,8 +65,8 @@ public class EmuGame : Observable
     private void ShowCase(string? spine, string? back)
     {
         if (spine == null) return;
-        SpineImage = CoverArt.Load(spine);
-        BackImage = back == null ? null : CoverArt.Load(back);
+        SpineImage = Image(spine);
+        BackImage = back == null ? null : Image(back);
         CaseWidth = Math.Round(ShelfHeight * Aspect);
         Raise(nameof(CaseDepth)); Raise(nameof(CaseShape)); Raise(nameof(PlasticBrush)); Raise(nameof(Modeled)); Raise(nameof(RimColor));
     }
@@ -119,11 +120,23 @@ public class EmuGame : Observable
     {
         try
         {
-            CoverArt.Load(RomCovers.Cached(Key));
-            if (Console.Case != null && RomCovers.CachedCase(Key) is (string spine, var back)) { CoverArt.Load(spine); CoverArt.Load(back); }
+            var warm = new Dictionary<string, BitmapSource?>(StringComparer.OrdinalIgnoreCase);
+            void Keep(string? file) { if (!string.IsNullOrEmpty(file)) warm[file] = CoverArt.Load(file); }
+            Keep(RomCovers.Cached(Key));
+            if (Console.Case != null && RomCovers.CachedCase(Key) is (string spine, var back)) { Keep(spine); Keep(back); }
+            _warm = warm;
         }
         catch { }
     }
+
+    /// <summary>
+    /// Images décodées par <see cref="Warm"/>, gardées par le jeu lui-même jusqu'à <see cref="Prepare"/> : une grande
+    /// bibliothèque qui dépasse le cache des jaquettes ne les fait pas décoder une deuxième fois sur le fil d'interface.
+    /// </summary>
+    private Dictionary<string, BitmapSource?>? _warm;
+
+    private BitmapSource? Image(string? file) =>
+        file != null && _warm != null && _warm.TryGetValue(file, out var image) ? image : CoverArt.Load(file);
 
     public void Prepare()
     {
@@ -155,6 +168,7 @@ public class EmuGame : Observable
         ApplyOfficialTitle();
         string? cached = RomCovers.Cached(Key);
         if (cached == null || !ShowArt(cached)) ShowPlaceholder();
+        _warm = null;
     }
 
     private void ShowPlaceholder()
@@ -168,7 +182,7 @@ public class EmuGame : Observable
     /// <summary>Affiche une jaquette ; sa largeur suit les proportions de l'image (boîtier Switch étroit, PS3 plus large…).</summary>
     public bool ShowArt(string file)
     {
-        var image = CoverArt.Load(file);
+        var image = Image(file);
         if (image == null || image.PixelHeight == 0) return false;
         double aspect = Math.Clamp((double)image.PixelWidth / image.PixelHeight, 0.5, 1.5);
         // Boîtier réel : ses propres proportions (la jaquette se place dedans, avec les liserés de plastique).

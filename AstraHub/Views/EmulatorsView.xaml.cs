@@ -115,7 +115,14 @@ public partial class EmulatorsView : UserControl
                 emu.RomCount = roms.Count;
                 sources.Add((emu, roms));
             }
-            var games = await Task.Run(() => EmuLibrary.Build(sources));
+            // Jaquettes, tranches et dos des boîtiers décodés hors du fil d'interface (plusieurs à la fois) : Prepare les
+            // retrouve en mémoire. Avant, ils étaient décodés pendant l'ouverture de l'onglet, qui restait figé.
+            var games = await Task.Run(() =>
+            {
+                var built = EmuLibrary.Build(sources);
+                Parallel.ForEach(built, g => g.Warm());
+                return built;
+            });
             foreach (var g in games) g.Prepare();
             _games = games;
             _entrance = 0;
@@ -743,7 +750,7 @@ public partial class EmulatorsView : UserControl
     }
 
     // ───────────── Performances ─────────────
-    private void RefreshPerf()
+    private async void RefreshPerf()
     {
         AutoManageToggle.IsChecked = App.Settings.Emu.AutoManage;
         var w = App.EmuWatch;
@@ -751,12 +758,15 @@ public partial class EmulatorsView : UserControl
             ? "Désactivée : les nouveaux jeux et émulateurs apparaissent quand vous ouvrez cet onglet ou cliquez sur « Détecter »."
             : "Nouveaux émulateurs, dossiers de jeux et jeux repérés seuls (dossiers surveillés en continu, recherche complète toutes les 15 min) ; jaquette préparée et notification à chaque ajout."
               + (w.LastCheck == default ? "" : $" Dernière vérification à {w.LastCheck:HH:mm} : {w.LastReport}.");
-        var pc = PcProfile.Current;
         AutoBestToggle.IsChecked = App.Settings.Emu.AutoBest;
         OptimizeToggle.IsChecked = App.Settings.Emu.Optimize;
+        // Détection du PC (carte graphique, écrans : des centaines d'appels à Windows) et réglages déjà appliqués : lus hors du
+        // fil d'interface. Avant, l'ouverture de l'onglet restait figée le temps de cette lecture.
+        PcProfile pc; int applied;
+        try { (pc, applied) = await Task.Run(() => (PcProfile.Current, EmuTuning.AppliedCount)); }
+        catch (Exception ex) { Log.Error("Profil du PC pour les émulateurs", ex); return; }
         PcText.Text = $"Détecté : {pc.Summary} ({pc.TierName}).";
         var ps3 = EmuTuning.Ps3Tweaks(pc);
-        int applied = EmuTuning.AppliedCount;
         OptimizeText.Text = $"Résolution adaptée à l'écran et à la carte : Switch {EmuTuning.ScaleLabel(pc.SwitchScale)} · PS3 {pc.Ps3Scale} % · Wii U Vulkan · 3DS ×{pc.N3dsScale} · PS2 ×{pc.Ps2Scale} · PSP ×{pc.PspScale} · Vita {EmuTuning.ScaleLabel(pc.VitaScale)} ; Vulkan et shaders en arrière-plan partout."
             + " Réglages propres à chaque jeu (Eden, RPCS3, Azahar, Cemu) ou généraux (PCSX2, PPSSPP, Vita3K) ; désactiver remet ceux d'origine."
             + (App.Settings.Emu.Optimize && applied > 0 ? $" {applied} fichier{(applied > 1 ? "s" : "")} de réglages modifié{(applied > 1 ? "s" : "")}." : "");
