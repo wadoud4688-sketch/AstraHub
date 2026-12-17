@@ -6,6 +6,8 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using AstraHub.Controls;
+using AstraHub.Models;
+using AstraHub.Views;
 
 internal static class GraphicsChecks
 {
@@ -57,8 +59,31 @@ internal static class GraphicsChecks
             if (!cover.IsAnimating) throw new InvalidOperationException("Reprise impossible");
             cover.Visibility = Visibility.Collapsed;
             if (cover.IsAnimating) throw new InvalidOperationException("Animation invisible");
+            CheckGamePage(window);
             Console.WriteLine("Animation 3D : démarrage, pause, reprise et masquage validés");
         }
         finally { window.Close(); TiltCover.Paused = false; }
+    }
+
+    private static void CheckGamePage(Window window)
+    {
+        void Flush() => window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+        var game = new Game { Id = "emu_check", Name = "Test", Source = GameSource.Manuel };
+        var view = new GameView(game, () => { });
+        for (int i = 0; i < 5; i++)
+        {
+            window.Content = view;
+            Flush();
+            if (view.ShowsRunning) throw new InvalidOperationException("État périmé après réouverture");
+            game.IsRunning = true;
+            Flush();
+            if (!view.ShowsRunning) throw new InvalidOperationException("Fiche ouverte non actualisée");
+            window.Content = null;
+            Flush();
+            game.IsRunning = false;
+            Flush();
+            if (!view.ShowsRunning) throw new InvalidOperationException("Fiche fermée encore abonnée");
+        }
+        Console.WriteLine("Fiche de jeu : cinq cycles d’abonnement et de retrait vérifiés");
     }
 }

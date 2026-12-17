@@ -148,9 +148,9 @@ public sealed class HomeTop : UserControl
         var (game, when) = LastGame();
         if (!ReferenceEquals(game, _game))
         {
-            if (_game != null) _game.PropertyChanged -= OnGameChanged;
+            if (_game != null) PropertyChangedEventManager.RemoveHandler(_game, OnGameChanged, nameof(Game.IsRunning));
             _game = game;
-            if (_game != null) _game.PropertyChanged += OnGameChanged;
+            if (_game != null) PropertyChangedEventManager.AddHandler(_game, OnGameChanged, nameof(Game.IsRunning));
             _art.BeginAnimation(OpacityProperty, null);
             _art.Opacity = 0;
             _art.Source = null;
