@@ -9,11 +9,18 @@ using AstraHub.Views;
 
 internal static class Program
 {
+    // Application inscrit OnStartup dans la file WPF dès sa construction.
+    // Les tests de fenêtre pompent cette file même sans appel explicite à Run().
+    private sealed class CheckApp : App
+    {
+        protected override void OnStartup(StartupEventArgs e) { }
+    }
+
     [STAThread]
     static void Main()
     {
         // Charger les ressources sans lancer OnStartup, les réglages ni les services.
-        var app = new App();
+        var app = new CheckApp();
         app.InitializeComponent();
         // Seul le service de statistiques tourne. Aucun jeu, overlay ou profil actif.
         using (var stats = new AstraHub.Services.GameStats())
