@@ -2,6 +2,7 @@ using System;
 using System.Globalization;
 using System.IO;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -21,6 +22,7 @@ internal static class GraphicsChecks
                 PixelFormats.Bgra32, null, new byte[360 * 540 * 4], 360 * 4)));
             var file = Path.Combine(temp.FullName, "cover.png");
             using (var stream = File.Create(file)) encoder.Save(stream);
+            CheckLocalCoverScan(temp.FullName, file);
             var converter = new CoverConverter();
             BitmapSource Read(string path, string size) =>
                 converter.Convert(path, typeof(ImageSource), size, CultureInfo.InvariantCulture) as BitmapSource
@@ -41,6 +43,7 @@ internal static class GraphicsChecks
                 if (card.PixelWidth != CoverConverter.CardWidth(VisualTreeHelper.GetDpi(host).DpiScaleX) ||
                     !ReferenceEquals(card, Read(file, "card")))
                     throw new InvalidOperationException("Décodage ou partage des cartes incorrect");
+                CheckRecentCover(host, file, card);
             }
             finally
             {
@@ -104,6 +107,56 @@ internal static class GraphicsChecks
             Console.WriteLine("Animation 3D : démarrage, pause, reprise et masquage validés");
         }
         finally { window.Close(); TiltCover.Paused = false; }
+    }
+
+    private static void CheckLocalCoverScan(string folder, string file)
+    {
+        var cache = Directory.CreateDirectory(Path.Combine(folder, "appcache", "librarycache", "42"));
+        string path = Path.Combine(cache.FullName, "library_600x900.png");
+        File.Copy(file, path);
+        var game = new Game { Id = "steam_42", SteamAppId = "42", Source = GameSource.Steam };
+        var library = new AstraHub.Services.LibraryService();
+        library.LoadGames([game]);
+        bool Scan() => library.ResolveCoversAsync(folder, false).GetAwaiter().GetResult();
+        if (!Scan() || game.CoverPath != path || Scan())
+            throw new InvalidOperationException("Jaquette locale oubliée ou seconde écriture inutile");
+    }
+
+    private static void CheckRecentCover(Window window, string file, BitmapSource card)
+    {
+        var template = new DashboardView().RecentList.ItemTemplate;
+        var button = (Button)template.LoadContent();
+        button.IsHitTestVisible = false; // Seuls les survols simulés doivent déclencher la création.
+        var game = new Game { Id = "recent", Name = "Test", CoverPath = file };
+        button.DataContext = game;
+        window.Content = button;
+        void Flush() => window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+        Flush();
+        var slot = (Border)button.Template.FindName("CoverSlot", button);
+        if (slot.Child != null || slot.Background is not ImageBrush image || image.ImageSource != card)
+            throw new InvalidOperationException("Jaquette initiale absente ou scène 3D prématurée");
+        void Hover() => button.RaiseEvent(new System.Windows.Input.MouseEventArgs(
+            System.Windows.Input.Mouse.PrimaryDevice, 0) { RoutedEvent = UIElement.MouseEnterEvent });
+        game.CoverIsIcon = true;
+        Flush();
+        Hover();
+        if (slot.Child != null) throw new InvalidOperationException("Scène 3D pour une icône");
+        game.CoverIsIcon = false;
+        Flush();
+        Hover();
+        Flush();
+        if (slot.Child is not TiltCover cover || cover.Source != card || cover.HoverTarget != button)
+            throw new InvalidOperationException("Premier survol sans jaquette 3D");
+        Hover();
+        game.CoverPath = "";
+        Flush();
+        if (slot.Child != cover || cover.Source != null) throw new InvalidOperationException("Jaquette périmée ou recréée");
+        game.CoverPath = file;
+        Flush();
+        if (cover.Source != card) throw new InvalidOperationException("Jaquette non actualisée");
+        window.Content = null;
+        Flush();
+        Console.WriteLine("Jeux récents, image initiale, icône, premier survol et remplacement vérifiés");
     }
 
     private static void CheckPageTransitions(Window window)

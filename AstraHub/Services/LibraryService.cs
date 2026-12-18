@@ -177,8 +177,7 @@ public class LibraryService
             Interlocked.Increment(ref _generation);
             Save();
             Log.Info($"Analyse : {found.Count} jeux détectés ({found.Count(g => g.Source == GameSource.Steam)} Steam, {found.Count(g => g.IsStore)} autres lanceurs).");
-            await ResolveCoversAsync(steamPath, settings.DownloadCovers);
-            Save();
+            if (await ResolveCoversAsync(steamPath, settings.DownloadCovers)) Save();
         }
         finally
         {
@@ -347,14 +346,15 @@ public class LibraryService
     }
 
     // ───────────── Pochettes ─────────────
-    public async Task ResolveCoversAsync(string steamPath, bool allowDownload)
+    /// <summary>Indique si des recherches ont pu modifier la bibliothèque depuis le dernier enregistrement.</summary>
+    public async Task<bool> ResolveCoversAsync(string steamPath, bool allowDownload)
     {
         var now = DateTime.Now;
         // Jeu installé hors de Steam : sa pochette Steam est cherchée par son nom, une fois par mois au plus.
         bool Search(Game g) => allowDownload && g.Source != GameSource.Steam && !g.Id.StartsWith("emu_") && now - g.CoverSearched > TimeSpan.FromDays(30);
         var pending = Games.Where(g => !g.CustomCover && (g.CoverPath.Length == 0 || !File.Exists(g.CoverPath)
             || (g.CoverIsIcon && (g.Source == GameSource.Steam || Search(g))))).ToList();
-        if (pending.Count == 0) return;
+        if (pending.Count == 0) return false;
 
         using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(8) };
         http.DefaultRequestHeaders.UserAgent.ParseAdd($"AstraHub/{App.VersionLabel} (Windows)");
@@ -416,6 +416,7 @@ public class LibraryService
             }
             catch (Exception e) { Log.Error("Pochette de " + g.Name, e); }
         }
+        return true;
     }
 
     private static async Task<string?> DownloadImageAsync(HttpClient http, string url, string target)

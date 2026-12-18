@@ -481,13 +481,20 @@ public class TiltCover : FrameworkElement
         if (ReferenceEquals(old, target)) return;
         if (old != null) { old.MouseMove -= OnMove; old.MouseLeave -= OnLeave; old.MouseEnter -= OnMove; }
         _tracked = target;
-        if (target != null) { target.MouseMove += OnMove; target.MouseLeave += OnLeave; target.MouseEnter += OnMove; }
+        if (target != null)
+        {
+            target.MouseMove += OnMove;
+            target.MouseLeave += OnLeave;
+            target.MouseEnter += OnMove;
+            if (target.IsMouseOver) UpdateHover(Mouse.GetPosition(this));
+        }
     }
 
-    private void OnMove(object sender, MouseEventArgs e)
+    private void OnMove(object sender, MouseEventArgs e) => UpdateHover(e.GetPosition(this));
+
+    private void UpdateHover(Point p)
     {
         if (!IsVisible || Paused || ActualWidth <= 0 || ActualHeight <= 0) return;
-        var p = e.GetPosition(this);
         double nx = Math.Clamp(p.X / ActualWidth - 0.5, -0.5, 0.5), ny = Math.Clamp(p.Y / ActualHeight - 0.5, -0.5, 0.5);
         // Le côté survolé s'enfonce légèrement, l'opposé se soulève : la carte « regarde » le pointeur.
         _tx = ny * 2 * MaxAngle;

@@ -23,7 +23,7 @@
                 </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                        <Button Click="Recent_Click" Cursor="Hand" Margin="0,0,14,10" Width="128" ToolTip="{Binding Name}">
+                        <Button Click="Recent_Click" MouseEnter="Recent_Enter" Cursor="Hand" Margin="0,0,14,10" Width="128" ToolTip="{Binding Name}">
                             <Button.Template>
                                 <ControlTemplate TargetType="Button">
                                     <StackPanel x:Name="Root" Background="Transparent">
@@ -32,8 +32,11 @@
                                                     Visibility="{Binding CoverIsIcon, Converter={StaticResource BoolVis}}"/>
                                             <Image Source="{Binding CoverPath, Converter={StaticResource Cover}, ConverterParameter=card}" Width="64" Height="64"
                                                    Visibility="{Binding CoverIsIcon, Converter={StaticResource BoolVis}}"/>
-                                            <c:TiltCover Source="{Binding CoverPath, Converter={StaticResource Cover}, ConverterParameter=card}" HoverTarget="{Binding ElementName=Root}" CornerRadius="12" MaxAngle="12"
-                                                         Visibility="{Binding CoverIsIcon, Converter={StaticResource NotBoolVis}}"/>
+                                            <Border x:Name="CoverSlot" CornerRadius="12" Visibility="{Binding CoverIsIcon, Converter={StaticResource NotBoolVis}}">
+                                                <Border.Background>
+                                                    <ImageBrush ImageSource="{Binding CoverPath, Converter={StaticResource Cover}, ConverterParameter=card}" Stretch="UniformToFill"/>
+                                                </Border.Background>
+                                            </Border>
                                         </Grid>
                                         <TextBlock Text="{Binding Name}" Margin="2,8,2,0" FontSize="12" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Text}"/>
                                     </StackPanel>

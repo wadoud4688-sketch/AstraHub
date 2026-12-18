@@ -2,6 +2,31 @@
 
 Base étudiée, 2.25. Les fréquences ci-dessous sont celles du code. Elles ne permettent pas de déduire un gain de FPS ou une consommation sur un PC de jeu.
 
+## Démarrage WPF avec précompilation, 18 décembre 2026
+
+La publication Release autonome en fichier unique pour win-x64 active ReadyToRun. Les réglages sont lus pendant la création de l’application WPF pour une nouvelle session normale. La relance après incident attend toujours la fin de la session précédente. La bibliothèque est lue après acquisition du verrou, puis appliquée sur le fil WPF avant la restauration des profils. L’écriture des réglages et le chargement du thème se chevauchent.
+
+Les jaquettes récentes montrent immédiatement leur image arrondie. La première entrée du pointeur crée la scène 3D qui reste disponible pour la sortie du pointeur et les survols suivants. Le démarrage avec fenêtre laisse 500 ms avant l’analyse automatique de la bibliothèque. Le démarrage en arrière-plan conserve l’analyse immédiate. Si aucune pochette ne nécessite de recherche, la fusion évite une deuxième écriture de la bibliothèque.
+
+### Comparaison avec 398cddf sur le même PC
+
+Profils temporaires et signaux séparés, sans intégration navigateur, sans élévation ni recherche dans les boutiques. Les deux bibliothèques contiennent 80 jeux manuels et les mêmes images synthétiques. Ordre AB puis ABBA BAAB ABBA. Le premier lancement de chaque version est séparé des six suivants. Les mesures ci-dessous sont les médianes de ces six relances en millisecondes.
+
+| Mesure | Référence | Nouvelle version |
+|---|---:|---:|
+| Du début du XAML de la fenêtre au retour de Show | 436 | 358,5 |
+| Création du processus → ContentRendered | 822,5 | 638 |
+| Lancement → accueil accessible | 932 | 677 |
+| Lancement → première ouverture de Jeux | 1 329 | 1 051,5 |
+
+Le relevé historique de 527 ms pour la fenêtre provient d’une autre série. La comparaison alternée donne une baisse de 77,5 ms sur ce segment. Les sondes internes s’arrêtent au premier ContentRendered. Depuis un processus externe, Windows UI Automation cherche le texte d’accueil puis sélectionne Jeux et attend le sélecteur Bibliothèque, avec interrogation toutes les 10 ms. Cette dernière mesure ne couvre pas le décodage de toutes les jaquettes.
+
+L’accueil a été détecté en 694, 685, 681, 673, 665 et 672 ms après échauffement. Au premier lancement de la série, il a fallu 778 ms contre 1 037 ms pour la référence. Les résultats ne garantissent pas 750 ms après redémarrage de Windows, avec demande UAC, analyse Steam ou profil personnel. La précompilation augmente la taille de l’exécutable isolé d’environ 65 Mio avant compression de l’installateur.
+
+### Contrôle de la publication sans sondes internes
+
+Sur la copie isolée sans instrumentation WPF, le premier démarrage du parcours complet a pris 951 ms avec les délais d’interrogation habituels du script. Après les contrôles de rendu et de réduction, six relances normales mesurées à 10 ms d’intervalle d’interrogation ont donné 651, 637, 633, 627, 633 et 615 ms, soit 633 ms en médiane. Le moteur sans tableau de bord a occupé 97,1 Mio résidents et 34,4 Mio privés au relevé court. La réduction classique après navigation a donné 239,2 Mio résidents au troisième relevé.
+
 ## Profil du démarrage et transitions sur écran 280 Hz, 18 décembre 2026
 
 Essais locaux sur Radeon RX 7900 XT, écran actif vérifié à 2560 × 1440 et 280 Hz. Exécutable autonome Release, sans élévation, avec 80 jeux et jaquettes synthétiques, données et signaux isolés comme dans le comparatif ci-dessous. Les sondes de temps et de capture étaient limitées aux copies temporaires. La fenêtre était active et WPF indiquait le niveau graphique 2.

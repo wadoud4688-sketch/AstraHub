@@ -13,7 +13,13 @@ public static class Program
         if (Services.BlockerBridge.IsHostCall(args)) return Services.BlockerBridge.RunHost(args);
         // Jeu à lancer en administrateur : demande UAC de Windows faite par un petit AstraHub sans droits (voir Admin.StartWithUacPrompt).
         if (args.Length == 4 && args[0] == Core.Admin.AdminLaunchArg) return Core.Admin.RunAdminLaunch(args);
-        var app = new App();
+        // Pendant l'initialisation de WPF, lire uniquement les réglages d'une nouvelle session.
+        // Les auxiliaires et la relance après incident gardent leur propre ordre de démarrage.
+        Task<Models.AppSettings>? settings = null;
+        if (args.All(arg => arg is "--no-elevate" or "--elevated" or "--background") &&
+            !Core.InstanceSignal.MainRunning())
+            settings = Task.Run(() => Core.Store.Load<Models.AppSettings>(Core.AppPaths.Settings));
+        var app = new App { StartupSettings = settings };
         // Les ressources XAML sont chargées au premier affichage, y compris pour un overlay.
         app.ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown;
         return app.Run();

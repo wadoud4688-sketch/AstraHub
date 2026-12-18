@@ -355,6 +355,20 @@ public partial class DashboardView : UserControl
         RecentList.ItemsSource = shown;
     }
 
+    // Au repos la face est plane. Conserver la scène 3D dès le premier survol pour animer aussi le retour.
+    private void Recent_Enter(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        if (sender is not Button button || button.Template.FindName("CoverSlot", button) is not Border
+            { IsVisible: true, Child: null } slot) return;
+        var cover = new TiltCover { CornerRadius = 12, MaxAngle = 12, HoverTarget = button };
+        cover.SetBinding(TiltCover.SourceProperty, new System.Windows.Data.Binding(nameof(Game.CoverPath))
+        {
+            Converter = (CoverConverter)FindResource("Cover"), ConverterParameter = "card"
+        });
+        slot.Background = null;
+        slot.Child = cover;
+    }
+
     private void Recent_Click(object sender, RoutedEventArgs e)
     {
         if (sender is FrameworkElement { DataContext: Game g }) App.Shell?.Navigate("library", g);

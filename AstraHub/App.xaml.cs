@@ -8,6 +8,7 @@ namespace AstraHub;
 public partial class App : Application
 {
     public static AppSettings Settings { get; private set; } = new();
+    internal Task<AppSettings>? StartupSettings { private get; init; }
     public static LibraryService Library { get; } = new();
     public static SystemMonitor Sys { get; } = new();
     public static DiskMonitor Disk { get; } = new();
@@ -253,7 +254,7 @@ public partial class App : Application
             return;
         }
 
-        Settings = Store.Load<AppSettings>(AppPaths.Settings);
+        Settings = StartupSettings?.GetAwaiter().GetResult() ?? Store.Load<AppSettings>(AppPaths.Settings);
         // Élévation UAC : demandée au démarrage (désactivable). En cas de refus, l'application continue en mode limité.
         bool skipElevation = e.Args.Contains("--no-elevate") || e.Args.Contains("--elevated");
         if (!Admin.IsElevated && Settings.AutoElevate && !skipElevation && Admin.RelaunchElevated(background))
@@ -269,10 +270,11 @@ public partial class App : Application
             return;
         }
 
+        // La lecture JSON peut chevaucher le chargement du thème. La collection reste sur le fil WPF.
+        var games = Task.Run(() => Store.Load<List<Game>>(AppPaths.Library));
         Settings.EnsureDefaults();
         if (Settings.SoftwareRendering)
             System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
-        if (!background) EnsureVisualResources();
         Log.Info(Shield.Report);
         CheckAppFolder();
         AdBlock.EnsureDefaults(Settings.Security);
@@ -285,13 +287,16 @@ public partial class App : Application
         catch (Exception ex) { Log.Error("Pont AstraBlocker", ex); }
         Task.Run(() => { AstraBlocker.UpdateIfPrepared(); BlockerBridge.RegisterIfPrepared(); });
         // Bilan d'enregistrement au démarrage : consigné hors du dossier de données, même si celui-ci est inaccessible.
-        bool saved = Store.Save(AppPaths.Settings, Settings);
+        // Le thème ne fait que lire les réglages. Attendre la fin de l'écriture avant toute restauration.
+        var saving = Task.Run(() => Store.Save(AppPaths.Settings, Settings));
+        if (!background) EnsureVisualResources();
+        bool saved = saving.GetAwaiter().GetResult();
         Log.Fallback($"Démarrage {VersionLabel} — administrateur : {Admin.IsElevated} — données : {AppPaths.Root} — enregistrement des réglages : {(saved ? "OK" : "ÉCHEC")}");
         Admin.EnablePrivileges();
 
         // Bibliothèque chargée avant les services qui la lisent dès leur premier relevé (boost en jeu repris, Auto IA) :
         // sinon un jeu déjà ouvert au démarrage était examiné face à une liste vide, puis jamais reconnu.
-        Library.Load();
+        Library.LoadGames(games.GetAwaiter().GetResult());
 
         // Super Boost resté actif à la dernière fermeture : repris si l'option le demande, sinon annulé.
         if (Settings.Boost.KeepAfterExit) Boost.ResumeIfNeeded();
@@ -385,10 +390,10 @@ public partial class App : Application
         Updates.Found += AstraHub.Views.UpdatePrompt.OnFound;
         Engine.StartMaintenance();
         // Les analyses peuvent attendre le premier rendu, la protection reste immédiate.
-        if (background) Engine.StartScans();
+        if (background) Engine.StartScans(background: true);
         else Dispatcher.BeginInvoke(() =>
         {
-            if (!Quitting && !Dispatcher.HasShutdownStarted) Engine.StartScans();
+            if (!Quitting && !Dispatcher.HasShutdownStarted) Engine.StartScans(background: false);
         }, System.Windows.Threading.DispatcherPriority.Background);
         if (background && Shell == null) Log.Info("Moteur prêt sans tableau de bord.");
     }

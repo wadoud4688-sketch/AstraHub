@@ -28,13 +28,27 @@ internal sealed class BackgroundEngine : IDisposable
         if (App.Settings.Security.GuardEnabled) App.Guard.Start();
     }
 
-    internal void StartScans()
+    internal void StartScans(bool background)
     {
         try { App.EmuWatch.Start(); } catch (Exception ex) { Log.Error("Gestion automatique des émulateurs", ex); }
-        _ = App.Library.RescanAsync(App.Settings);
+        _ = ScanLibraryAsync(background);
         App.Updates.Start();
         _driverTimer = new Timer(_ => _ = App.RunDriverAutoUpdateAsync(), null,
             TimeSpan.FromSeconds(20), TimeSpan.FromHours(6));
+    }
+
+    private static async Task ScanLibraryAsync(bool background)
+    {
+        if (!background)
+        {
+            // Laisser le premier clic et la première transition passer avant la fusion de la bibliothèque.
+            int generation = App.Library.Generation;
+            await Task.Delay(500);
+            if (App.Quitting || App.Current?.Dispatcher.HasShutdownStarted != false ||
+                generation != App.Library.Generation) return;
+        }
+        try { await App.Library.RescanAsync(App.Settings); }
+        catch (Exception ex) { Log.Error("Analyse initiale de la bibliothèque", ex); }
     }
 
     public void Dispose()
