@@ -1,15 +1,15 @@
 # AstraHub • Feuille de route vers la 3.0
 
-| Version | Priorité | État à la reprise de la 2.26 |
+| Version | Priorité | État |
 |---|---|---|
 | 2.25 | Corrections critiques et restauration fiable | Publiée |
-| 2.26 | Tests automatisés et prévention des régressions | Candidate à la publication, PR nº 2 |
-| 2.27 | Optimisation des performances internes | Première étape sur `codex/perf-2.27` |
+| 2.26 | Tests automatisés et prévention des régressions | [Publiée](https://github.com/wadoud4688-sketch/AstraHub/releases/tag/v2.26) |
+| 2.27 | Optimisation des performances internes | En cours sur `codex/perf-2.27` |
 | 2.28 | Diagnostic matériel approfondi | Prévue |
 | 2.29 | Refonte et amélioration du Labo | Prévue |
 | 3.0 | Optimisation adaptative et expérience utilisateur premium | Objectif final |
 
-Les optimisations engagées en 2.26 restent dans la [PR nº 2](https://github.com/wadoud4688-sketch/AstraHub/pull/2). Chaque optimisation doit avoir une justification technique, une méthode de vérification et, lorsque c’est possible, une procédure de restauration.
+La [PR nº 2](https://github.com/wadoud4688-sketch/AstraHub/pull/2) a été fusionnée pour la 2.26. Chaque optimisation doit avoir une justification technique, une méthode de vérification et, lorsque c’est possible, une procédure de restauration.
 
 ## 2.25 et 2.26 • Fiabilité
 
@@ -34,7 +34,11 @@ Mesurer les coûts des minuteries, capteurs, images et animations. En jeu, diff�
 | Démarrage à chaud | Moins de 2 secondes |
 | Navigation | Aucun blocage perceptible |
 
-Consigner les mesures dans [PERFORMANCE.md](PERFORMANCE.md). Comparer les temps de trame et les 1 % low sur une même scène de jeu.
+Prochains essais locaux après le [premier audit](AUDIT-2.27.md) :
+
+- Mesurer les transitions longues sur la page Jeux à 280 Hz, écran allumé, et isoler les intervalles proches de 20 ms.
+- Refaire les cycles de l’overlay sur Cyberpunk avec la 2.27. Suivre la RAM résidente et privée après fermeture, les temps de trame et les 1 % low sur une même scène de jeu.
+- Vérifier la réouverture et la fermeture du journal après une partie réelle avec le correctif de double arrêt. Consigner les mesures dans [PERFORMANCE.md](PERFORMANCE.md).
 
 ## 2.28 • Diagnostic matériel
 
