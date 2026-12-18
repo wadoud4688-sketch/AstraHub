@@ -44,7 +44,9 @@ Identifier les limites CPU et GPU, les baisses de fréquence liées à la tempé
 
 Le rapport de partie rapproche les charges CPU et GPU et compte les relevés où les saccades coïncident avec un GPU très chargé. Les seuils sont des indices de charge système. La sonde inclut les autres applications et ne permet pas de déduire une limite par cœur. Le Labo ne déduit plus une limite CPU de la seule moyenne GPU.
 
-Le contrôle facultatif `dotnet run --project AstraHub.WindowsChecks -c Release -- --hardware` lit les capteurs pendant 40 secondes. Il ne capture pas les trames. Les tests de fusion et de relecture utilisent des données synthétiques. Reste à vérifier le rapport de bout en bout sur une partie et à étudier les fréquences, la température et la puissance.
+Le Labo vérifie la couverture des relevés avant de proposer un essai ciblé. L’enquêteur compare la fréquence des saccades selon la charge du GPU. Les anciens journaux restent consultables et les essais exploratoires restent accessibles quand la charge est indéterminée. Les seuils et les contrôles sont décrits dans [PERFORMANCE.md](PERFORMANCE.md).
+
+À poursuivre sur une partie de huit minutes mesurées au premier plan avec un jeu dont les réglages sont pris en charge. Vérifier le rapport complet et la proposition, puis étudier les fréquences, la température et la puissance.
 
 ## 2.29 • Labo
 

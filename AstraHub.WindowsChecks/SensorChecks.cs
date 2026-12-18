@@ -1,10 +1,104 @@
 using System;
 using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Windows;
+using System.Windows.Controls;
 using AstraHub;
 using AstraHub.Services;
 
 internal static class SensorChecks
 {
+    // Relecture seule, sans charger les vrais réglages, appliquer un essai ou afficher un nom de jeu.
+    internal static void Replay(string path)
+    {
+        using var input = File.OpenRead(path);
+        var journal = JsonSerializer.Deserialize<JournalData>(input, new JsonSerializerOptions
+        {
+            PropertyNameCaseInsensitive = true,
+            Converters = { new JsonStringEnumConverter() }
+        }) ?? throw new InvalidDataException("Journal vide.");
+        int cards = 0, references = 0, paired = 0;
+        foreach (var group in journal.Sessions.Where(s => s.Perf != null).GroupBy(s => s.Key))
+        {
+            var rows = group.ToList();
+            var reference = Labo.Baseline(rows, null).Ref;
+            if (reference != null)
+            {
+                references++;
+                if (reference.Perf.Load.Covers(reference.Minutes)) paired++;
+            }
+            var card = AstraHub.Views.LaboPanel.Card(new(new() { Id = "replay" }, new() { Target = 120 },
+                rows, new[] { Option(KnobKind.Gpu, 1), Option(KnobKind.Cpu, 1) }, null, 280));
+            card.Measure(new System.Windows.Size(640, double.PositiveInfinity));
+            if (!(card.DesiredSize.Height > 0)) throw new InvalidOperationException("Carte vide.");
+            cards++;
+        }
+        Console.WriteLine($"Cartes {cards}, références {references}, diagnostics couverts {paired}.");
+        if (cards == 0) throw new InvalidDataException("Aucune partie avec mesures.");
+    }
+
+    private static Knob Option(KnobKind kind, int weight) =>
+        new("test", "video", kind.ToString(), kind.ToString(), new[] { "low", "high" }, 1, weight, kind);
+
+    private static void VerifyLabo()
+    {
+        static T? Find<T>(DependencyObject root) where T : DependencyObject
+        {
+            if (root is T hit) return hit;
+            foreach (var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())
+                if (Find<T>(child) is T found) return found;
+            return null;
+        }
+        var paired = new HardwareLoad(480, 400, 0, 12, 8);
+        string comparison = paired.HitchComparison(8) ?? throw new InvalidOperationException("Comparaison absente.");
+        if (!comparison.Contains("8/400 (2 %)") || !comparison.Contains("4/80 (5 %)") ||
+            paired.HitchComparison(20) != null || paired.Covers(double.NaN) || paired.Covers(1) ||
+            paired.Covers(double.PositiveInfinity) ||
+            new HardwareLoad(480, 480, 0, 12, 12).HitchComparison(8)?.Contains("Comparaison impossible") != true)
+            throw new InvalidOperationException("Comparaison des saccades selon la charge incorrecte.");
+        if (AstraHub.Views.LaboPanel.Findings(new() { Load = paired, Minutes = 8, Stutters = 20 }, 5, 4) == null)
+            throw new InvalidOperationException("Comparaison absente de l’enquêteur.");
+        var state = new LaboGame { Target = 120 };
+        var knobs = new[] { Option(KnobKind.Cpu, 10), Option(KnobKind.Vram, 9), Option(KnobKind.Gpu, 1) };
+        var perf = new PerfReport { Fps = 90, Low1 = 60, Minutes = 8, Os = "Windows" };
+        var rows = new[] { new PlaySession { Perf = perf, Start = DateTime.Now, Minutes = 8 } };
+        var reference = Labo.Baseline(rows, null).Ref ?? throw new InvalidOperationException("Référence absente.");
+        void Expect(HardwareLoad sample, KnobKind? expected)
+        {
+            reference.Perf.Load = sample;
+            var result = Labo.Propose(state, knobs, reference);
+            if (result.Proposal?.Knob.Kind != expected || (expected == null && string.IsNullOrEmpty(result.Why)))
+                throw new InvalidOperationException($"Suggestion incorrecte pour {sample}.");
+        }
+        Expect(default, null);
+        if (Labo.Propose(state, knobs, reference, explore: true).Proposal is not { Raise: false } ||
+            Labo.Propose(state, knobs, reference with { Noise = 100 }, explore: true).Proposal != null)
+            throw new InvalidOperationException("Garde-fous de l’essai exploratoire.");
+        var legacy = AstraHub.Views.LaboPanel.Card(new(new() { Id = "test", IsRunning = true }, state, rows, knobs, null, 280));
+        legacy.Measure(new System.Windows.Size(640, double.PositiveInfinity));
+        if (Find<Expander>(legacy) is not { IsExpanded: false } expander)
+            throw new InvalidOperationException("Essai exploratoire absent ou ouvert par défaut.");
+        expander.IsExpanded = true;
+        legacy.Measure(new System.Windows.Size(640, double.PositiveInfinity));
+        if (Find<Button>(expander) is not { IsEnabled: false } || state.Trial != null)
+            throw new InvalidOperationException("Essai accessible en pleine partie.");
+        Expect(new(239, 239, 0, 0, 0), null);
+        Expect(new(240, 191, 0, 0, 0), null);
+        Expect(new(240, 192, 0, 5, 4), KnobKind.Gpu);
+        if (Labo.Propose(state, new[] { knobs[0] }, reference).Proposal != null)
+            throw new InvalidOperationException("Essai CPU proposé en cas de saturation GPU.");
+        perf.Load = reference.Perf.Load;
+        var card = AstraHub.Views.LaboPanel.Card(new(new() { Id = "test" }, state, rows, knobs, null, 280));
+        card.Measure(new System.Windows.Size(380, double.PositiveInfinity));
+        if (card.DesiredSize.Height <= 0 || Find<Expander>(card) != null)
+            throw new InvalidOperationException("Suggestion GPU masquée ou absente.");
+        reference.Perf.StutterCauses = new() { ["vram"] = 1 };
+        Expect(default, KnobKind.Vram);
+        Expect(new(480, 480, 0, 0, 0), KnobKind.Vram);
+    }
+
     internal static void Live()
     {
         using var stats = new GameStats();
@@ -23,7 +117,7 @@ internal static class SensorChecks
             gpu += usage;
         }
         if (load.Samples < 30) throw new InvalidOperationException($"Relevés valides insuffisants ({load.Samples}/40).");
-        Console.WriteLine($"CPU {cpu/load.Samples:F1} % · GPU {gpu/load.Samples:F1} % · {load.Summary()}");
+        Console.WriteLine($"CPU {cpu/load.Samples:F1} % · GPU {gpu/load.Samples:F1} % · {load.Summary(40d/60)}");
     }
 
     internal static void Verify()
@@ -32,10 +126,10 @@ internal static class SensorChecks
         if (load.Observe(90, null, true).Observe(double.NaN, 100, true).Observe(1, 101, false) != load)
             throw new InvalidOperationException("Capteur indisponible comptabilisé.");
         for (int i = 0; i < 29; i++) load = load.Observe(90, 84, i == 0);
-        if (load.Summary() != null || load.CpuPressure) throw new InvalidOperationException("Diagnostic prématuré.");
+        if (load.Covers(0.5) || load.CpuPressure) throw new InvalidOperationException("Diagnostic prématuré.");
         var merged = PerfReport.Merge(new() { Minutes = 1, Load = load }, new() { Minutes = 1, Load = default(HardwareLoad).Observe(20, 97, true) });
         var report = System.Text.Json.JsonSerializer.Deserialize<PerfReport>(System.Text.Json.JsonSerializer.Serialize(merged))!;
-        if (report.Load != new HardwareLoad(30, 1, 29, 2, 1) || !report.Load.CpuPressure || report.Load.Summary() == null)
+        if (report.Load != new HardwareLoad(30, 1, 29, 2, 1) || !report.Load.CpuPressure || !report.Load.Covers(1) || report.Load.Covers(61d / 60))
             throw new InvalidOperationException("Fusion ou relecture du diagnostic incorrecte.");
         var game = new LaboGame { Target = 100 };
         Knob KnobFor(KnobKind kind) => new("", "", "test", "", new[] { "low", "high" }, 1, 1, kind);
@@ -43,11 +137,15 @@ internal static class SensorChecks
         if (Labo.Propose(game, new[] { KnobFor(KnobKind.Cpu) }, reference).Proposal != null)
             throw new InvalidOperationException("Une charge GPU faible seule ne suffit pas.");
         reference.Perf.Load = report.Load;
+        if (Labo.Propose(game, new[] { KnobFor(KnobKind.Cpu) }, reference).Proposal != null)
+            throw new InvalidOperationException("Une courte mesure a été extrapolée à toute la partie.");
+        reference.Perf.Load = new(300, 0, 150, 0, 0);
         if (Labo.Propose(game, new[] { KnobFor(KnobKind.Cpu) }, reference).Proposal == null)
             throw new InvalidOperationException("Essai CPU manquant.");
         reference.Perf.StutterCauses = new() { ["vram"] = 1 };
         if (Labo.Propose(game, new[] { KnobFor(KnobKind.Vram) }, reference).Proposal == null)
             throw new InvalidOperationException("Essai VRAM manquant.");
+        VerifyLabo();
         string original = new string("exécutable.exe".AsSpan());
         if (!ReferenceEquals(StutterProbe.ProcessName("exécutable.exe", original), original) ||
             StutterProbe.ProcessName("autre.exe", original) != "autre.exe" ||

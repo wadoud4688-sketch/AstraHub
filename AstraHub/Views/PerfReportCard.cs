@@ -89,7 +89,7 @@ public static class PerfReportCard
         stack.Children.Add(new TextBlock { Text = sub, FontSize = 11.5, Foreground = Res("TextDim"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 1, 0, 12) });
         if (crash != null) stack.Children.Add(CrashBox(crash).Also(b => b.Margin = new Thickness(0, 0, 0, 14)));
         stack.Children.Add(grid.Panel);
-        if (p.Load.Summary() is string load)
+        if (p.Load.Summary(p.Minutes) is string load)
             stack.Children.Add(new TextBlock { Text = load, FontSize = 11.5, Foreground = Res("TextDim"),
                 TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 0) });
         if (StutterBox(p, 358) is { } st) { st.Margin = new Thickness(0, 14, 0, 0); stack.Children.Add(st); }

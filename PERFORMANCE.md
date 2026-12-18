@@ -1,5 +1,26 @@
 # AstraHub Windows • performances
 
+## 2.28 • Diagnostic du Labo en développement
+
+La référence du Labo requiert toujours au moins huit minutes de parties comparables. Une seconde de collecte fournit au plus un couple de charges CPU et GPU. Les relevés simultanés doivent couvrir au moins la moitié des secondes mesurées, avec un minimum de 30 relevés. Une partie ancienne sans ces données contribue à la durée totale mais ne fournit aucun couple. Ces seuils sont des choix de tri à évaluer en jeu.
+
+| Signal | Essai proposé sous l’objectif |
+|---|---|
+| Incident de mémoire vidéo | Priorité à un réglage de mémoire vidéo disponible |
+| CPU ≥ 90 % et GPU < 85 % sur au moins la moitié des relevés valides | Réglage CPU, après vérification des autres applications |
+| GPU ≥ 97 % sur au moins 80 % des relevés valides | Réglage GPU |
+| Couverture insuffisante ou charge ambiguë | Aucun composant désigné. Possibilité d’afficher un essai exploratoire |
+
+Ouvrir un essai exploratoire affiche le changement envisagé. Seul le bouton de lancement peut appliquer le réglage. Le contrôle de variabilité entre parties, l’historique des essais et le verrouillage en jeu restent en vigueur.
+
+L’enquêteur compte les **relevés avec au moins une saccade** dans chaque plage de charge GPU. Plusieurs saccades pendant le même relevé comptent une seule fois. Avec 30 relevés ou plus dans chaque plage, les taux sont comparables à titre descriptif. Exemple du test synthétique, 8 relevés sur 400 à forte charge (2 %) et 4 sur 80 à charge moindre (5 %). Un simple décompte de 8 contre 4 aurait masqué la différence de durée. Ces mesures système incluent les autres applications et ne permettent pas d’établir une cause.
+
+### Contrôles locaux Windows
+
+- `dotnet run --project AstraHub.WindowsChecks -c Release` vérifie les seuils, les données manquantes, la fusion et la relecture, le choix CPU/GPU/VRAM, l’affichage et le blocage de l’essai en jeu avec des données synthétiques.
+- `dotnet run --project AstraHub.WindowsChecks -c Release -- --hardware` lit les capteurs pendant 40 secondes sans mesurer les trames. Avec Path of Exile 2 ouvert, 40 relevés valides, CPU moyen de 23,8 % et GPU moyen de 99,1 %. Le GPU a atteint au moins 97 % sur les 40 relevés.
+- `dotnet run --project AstraHub.WindowsChecks -c Release -- --labo-journal "chemin/vers/journal.json"` relit un journal en mémoire et mesure les cartes WPF avec un objectif et des réglages fictifs. L’essai local a produit sept cartes et quatre références historiques, sans relevés simultanés. L’empreinte SHA-256 du journal est restée identique.
+
 ## 2.27 • candidate, transitions et Path of Exile 2
 
 Comparaison locale en Release de `949b783` et des modifications intégrées à `934178f`. Les copies instrumentées isolent chaque composant. Les chiffres ci-dessous ne représentent donc pas la consommation totale de la version installée.

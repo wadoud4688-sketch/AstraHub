@@ -184,29 +184,40 @@ public static class LaboPanel
         {
             p.Children.Add(Text($"Vos parties : {r.Perf.Fps:0} images/s, 1 % low {r.Perf.Low1:0} · {r.Sessions} partie{(r.Sessions > 1 ? "s" : "")} ({r.Minutes:0} min), "
                 + (r.NoiseKnown ? $"écart habituel ±{r.Noise:0} %" : "écart entre parties encore inconnu"), 11.5, "TextDim").With(new Thickness(0, 0, 0, 8)));
+            p.Children.Add(Text(r.Perf.Load.Summary(r.Minutes) ?? "Aucun relevé simultané du CPU et du GPU pour ces parties.",
+                11.5, "TextDim").With(new Thickness(0, 0, 0, 8)));
             var (prop, whyNot) = Labo.Propose(st, d.Knobs, r);
+            var options = new StackPanel();
             if (prop == null)
             {
                 bool met = st.Target > 0 && Labo.Met(r.Perf, st.Target);
                 p.Children.Add(Row(met ? "Good" : st.Target > 0 ? "Warn" : "TextDim", Text(whyNot, 12.5)));
                 if (d.Knobs.Count == 0)
                     p.Children.Add(Text("Le Labo surveille quand même ce jeu : il vous prévient si ses performances baissent après une mise à jour du pilote, de Windows ou du jeu.", 11.5, "TextDim").With(new Thickness(15, 6, 0, 0)));
+                prop = Labo.Propose(st, d.Knobs, r, explore: true).Proposal;
+                if (prop != null)
+                    p.Children.Add(new Expander { Header = "Voir un essai exploratoire", Content = options,
+                        Foreground = Res("Text"), Margin = new Thickness(0, 8, 0, 0) });
             }
             else
             {
                 p.Children.Add(Caps(prop.Raise ? "Prochain essai · plus beau" : "Prochain essai · plus fluide", "Accent2"));
-                p.Children.Add(Text($"{prop.Knob.Label} : {Labo.Show(prop.Knob, prop.From)} → {Labo.Show(prop.Knob, prop.ToValue)}", 15, "Text", FontWeights.SemiBold).With(new Thickness(0, 3, 0, 4)));
-                p.Children.Add(Text(prop.Why, 11.5, "TextDim"));
+                p.Children.Add(options);
+            }
+            if (prop != null)
+            {
+                options.Children.Add(Text($"{prop.Knob.Label} : {Labo.Show(prop.Knob, prop.From)} → {Labo.Show(prop.Knob, prop.ToValue)}", 15, "Text", FontWeights.SemiBold).With(new Thickness(0, 3, 0, 4)));
+                options.Children.Add(Text(prop.Why, 11.5, "TextDim"));
                 if (d.Game.Settings.Profile != LaunchProfile.None)
-                    p.Children.Add(Text("Le Labo travaille sur vos propres réglages : choisissez « Mes réglages » comme profil de lancement pour l'utiliser.", 11.5, "WarnText").With(new Thickness(0, 8, 0, 0)));
+                    options.Children.Add(Text("Le Labo travaille sur vos propres réglages : choisissez « Mes réglages » comme profil de lancement pour l'utiliser.", 11.5, "WarnText").With(new Thickness(0, 8, 0, 0)));
                 else
                 {
                     var go = new Button { Content = "Essayer ce réglage", Padding = new Thickness(16, 7, 16, 8), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 10, 0, 0), Tag = 10,
                         IsEnabled = !d.Game.IsRunning, ToolTip = d.Game.IsRunning ? "Fermez le jeu pour lancer l'essai" : null };
                     go.SetResourceReference(FrameworkElement.StyleProperty, "PrimaryButton");
                     go.Click += (_, _) => Run(go, () => Labo.Apply(d.Game, prop, r), $"Essai lancé : {prop.Knob.Label} à « {Labo.Show(prop.Knob, prop.ToValue)} ». Jouez normalement.");
-                    p.Children.Add(go);
-                    p.Children.Add(Text("Écrit dans le fichier de réglages du jeu (copie d'origine gardée). Jugé sur vos prochaines parties dans les mêmes conditions.", 10.5, "TextDim").With(new Thickness(0, 6, 0, 0)));
+                    options.Children.Add(go);
+                    options.Children.Add(Text("Écrit dans le fichier de réglages du jeu (copie d'origine gardée). Jugé sur vos prochaines parties dans les mêmes conditions.", 10.5, "TextDim").With(new Thickness(0, 6, 0, 0)));
                 }
             }
         }
@@ -358,7 +369,7 @@ public static class LaboPanel
             15, level, FontWeights.SemiBold).With(new Thickness(0, 2, 0, 8)));
         if (Findings(perf, 5, 4) is { } f) p.Children.Add(f);
         else if (perf.Stutters > 0) p.Children.Add(Text("Le détail de chaque saccade est relevé depuis AstraHub 2.17 : il s'affichera après votre prochaine partie.", 11.5, "TextDim"));
-        else p.Children.Add(Text("Rien n'a freiné le jeu pendant cette partie.", 11.5, "TextDim"));
+        else p.Children.Add(Text("Aucune saccade détectée pendant les périodes mesurées.", 11.5, "TextDim"));
         return CardFrame(p);
     }
 
@@ -380,11 +391,13 @@ public static class LaboPanel
     {
         if (p.Stutters <= 0) return null;
         var st = new StackPanel();
+        if (p.Load.HitchComparison(p.Minutes) is string comparison)
+            st.Children.Add(Text(comparison, 11.5, "TextDim").With(new Thickness(0, 0, 0, 8)));
         if (p.Incidents is { Count: > 0 } incidents)
         {
             var (explained, total) = StutterDetective.Explained(p);
             if (total > 0)
-                st.Children.Add(Text(explained == 0 ? "Aucune cause extérieure au jeu trouvée :" : $"{explained} sur {total} ont une cause précise :", 11, "Text").With(new Thickness(0, 0, 0, 3)));
+                st.Children.Add(Text(explained == 0 ? "Aucune cause extérieure au jeu identifiée." : $"Une cause possible a été repérée pour {explained} saccades sur {total}.", 11, "Text").With(new Thickness(0, 0, 0, 3)));
             foreach (var i in incidents.OrderByDescending(i => i.Count * Math.Max(1, i.WorstMs)).Take(maxIncidents).OrderBy(i => i.At))
                 st.Children.Add(Row(CauseBrush(i.Cause), Text(StutterDetective.Line(i), 11, i.Cause == "unknown" ? "TextDim" : "Text")));
         }

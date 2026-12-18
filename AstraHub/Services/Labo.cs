@@ -437,12 +437,12 @@ public static class Labo
     }
 
     /// <summary>
-    /// Prochain essai : sous l'objectif, un réglage d'un cran plus léger (textures d'abord si la mémoire vidéo saturait,
-    /// réglages du processeur d'abord si la carte graphique attendait) ; avec une large marge, un cran plus beau (en
+    /// Sous l'objectif, privilégier la mémoire vidéo en cas d'incident, puis le composant chargé.
+    /// Sans diagnostic fiable, laisser l'utilisateur explorer un essai. Avec une large marge, un cran plus beau (en
     /// commençant par défaire ce que le Labo avait baissé). Un réglage déjà essayé sans succès n'est pas reproposé avant
     /// 60 jours. Null et la raison sinon.
     /// </summary>
-    public static (Proposal? Proposal, string Why) Propose(LaboGame st, IReadOnlyList<Knob> knobs, Reference r)
+    public static (Proposal? Proposal, string Why) Propose(LaboGame st, IReadOnlyList<Knob> knobs, Reference r, bool explore = false)
     {
         if (st.Target <= 0) return (null, "Choisissez votre objectif d'images par seconde.");
         if (knobs.Count == 0) return (null, "Aucun réglage connu à essayer sur ce jeu.");
@@ -454,22 +454,35 @@ public static class Labo
         bool vram = p.Incidents?.Any(i => i.Cause == "vram") == true || p.StutterCauses?.ContainsKey("vram") == true;
         if (!Met(p, st.Target))
         {
-            bool cpuPressure = p.Load.CpuPressure;
-            var order = knobs.Where(k => k.Index > 0 && !Recent(k, k.Index - 1))
+            bool covered = p.Load.Covers(r.Minutes);
+            bool cpuPressure = covered && p.Load.CpuPressure;
+            bool gpuPressure = covered && p.Load.GpuPressure;
+            bool Preferred(Knob k) => cpuPressure ? k.Kind == KnobKind.Cpu :
+                gpuPressure ? k.Kind == KnobKind.Gpu : k.Kind != KnobKind.Cpu;
+            var pick = knobs.Where(k => k.Index > 0 && !Recent(k, k.Index - 1))
                 .OrderByDescending(k => vram && k.Kind == KnobKind.Vram)
-                .ThenByDescending(k => cpuPressure ? k.Kind == KnobKind.Cpu : k.Kind != KnobKind.Cpu)
-                .ThenByDescending(k => k.Weight).ToList();
-            var pick = order.FirstOrDefault();
-            if (!(vram && pick?.Kind == KnobKind.Vram))
-            {
-                if (cpuPressure && pick?.Kind != KnobKind.Cpu)
-                    return (null, $"Objectif non atteint ({level}). Charge CPU élevée avec une marge GPU. Vérifiez les tâches en arrière-plan et la limite de FPS.");
-                if (!cpuPressure && p.GpuAvg is >= 0 and < 85)
-                    return (null, $"Objectif non atteint ({level}). GPU à {p.GpuAvg:0} % en moyenne. Vérifiez la limite de FPS et la synchronisation verticale avant de réduire la qualité. La cause reste incertaine.");
-            }
+                .ThenByDescending(Preferred)
+                .ThenByDescending(k => k.Weight).FirstOrDefault();
             if (pick == null) return (null, $"Objectif non atteint ({level}), et tous les réglages connus sont déjà au plus léger ou ont déjà été essayés.");
-            string why = $"Objectif non atteint : {level} pour {st.Target} visées."
-                + (vram && pick.Kind == KnobKind.Vram ? " La mémoire vidéo saturait pendant vos parties." : "");
+            bool tryVram = vram && pick.Kind == KnobKind.Vram;
+            if (!tryVram)
+            {
+                if (explore && !cpuPressure && !gpuPressure)
+                    return (new Proposal(pick, pick.Index - 1, false,
+                        "Essai exploratoire sans diagnostic matériel concluant. Comparez les mêmes scènes avant et après."), "");
+                if (!covered)
+                    return (null, $"Objectif non atteint ({level}). Les mesures CPU et GPU sont insuffisantes pour choisir un réglage. Vérifiez les capteurs puis rejouez avec les mesures activées.");
+                if (cpuPressure && pick.Kind != KnobKind.Cpu)
+                    return (null, $"Objectif non atteint ({level}). Charge CPU élevée avec une marge GPU. Vérifiez les tâches en arrière-plan et la limite de FPS.");
+                if (gpuPressure && pick.Kind != KnobKind.Gpu)
+                    return (null, $"Objectif non atteint ({level}). GPU très chargé. Aucun réglage GPU disponible à tester. Comparez la même scène avec une résolution de rendu réduite.");
+                if (!cpuPressure && !gpuPressure)
+                    return (null, $"Objectif non atteint ({level}). La charge système ne permet pas de trancher. Vérifiez la limite de FPS et la synchronisation verticale avant de réduire la qualité.");
+            }
+            string why = $"Objectif de {st.Target} images/s non atteint ({level}). "
+                + (tryVram ? "La mémoire vidéo saturait pendant vos parties."
+                    : cpuPressure ? "Charge CPU élevée avec une marge GPU. Vérifiez les tâches en arrière-plan avant cet essai."
+                    : "GPU très chargé. Comparez la même scène en gardant les mêmes applications ouvertes.");
             return (new Proposal(pick, pick.Index - 1, false, why), "");
         }
         if (!Margin(p, st.Target)) return (null, $"Objectif atteint ({level}) : rien à changer.");
