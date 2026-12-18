@@ -4,8 +4,8 @@
 |---|---|---|
 | 2.25 | Corrections critiques et restauration fiable | Publiée |
 | 2.26 | Tests automatisés et prévention des régressions | [Publiée](https://github.com/wadoud4688-sketch/AstraHub/releases/tag/v2.26) |
-| 2.27 | Optimisation des performances internes | [Candidate en revue, PR nº 3](https://github.com/wadoud4688-sketch/AstraHub/pull/3) |
-| 2.28 | Diagnostic matériel approfondi | Prévue |
+| 2.27 | Optimisation des performances internes | [Publiée](https://github.com/wadoud4688-sketch/AstraHub/releases/tag/v2.27) |
+| 2.28 | Diagnostic matériel approfondi | En cours sur `codex/diagnostic-2.28` |
 | 2.29 | Refonte et amélioration du Labo | Prévue |
 | 3.0 | Optimisation adaptative et expérience utilisateur premium | Objectif final |
 
@@ -41,6 +41,10 @@ Deux points restent à confirmer pour quantifier le gain en conditions reproduct
 ## 2.28 • Diagnostic matériel
 
 Identifier les limites CPU et GPU, les baisses de fréquence liées à la température, les limites de puissance et les causes probables des micro-saccades. Justifier les recommandations par les mesures disponibles.
+
+Le rapport de partie rapproche les charges CPU et GPU et compte les relevés où les saccades coïncident avec un GPU très chargé. Les seuils sont des indices de charge système. La sonde inclut les autres applications et ne permet pas de déduire une limite par cœur. Le Labo ne déduit plus une limite CPU de la seule moyenne GPU.
+
+Le contrôle facultatif `dotnet run --project AstraHub.WindowsChecks -c Release -- --hardware` lit les capteurs pendant 40 secondes. Il ne capture pas les trames. Les tests de fusion et de relecture utilisent des données synthétiques. Reste à vérifier le rapport de bout en bout sur une partie et à étudier les fréquences, la température et la puissance.
 
 ## 2.29 • Labo
 

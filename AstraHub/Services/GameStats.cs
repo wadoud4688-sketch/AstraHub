@@ -14,6 +14,7 @@ public class PerfReport
     /// <summary>Latence d'affichage moyenne (ms) ; 0 : non mesurable dans ce mode d'affichage.</summary>
     public double LatencyMs { get; set; }
     public double CpuAvg { get; set; }
+    public HardwareLoad Load { get; set; }
     public double? CpuTempMax { get; set; }
     public double? GpuAvg { get; set; }
     public double? GpuTempMax { get; set; }
@@ -85,6 +86,7 @@ public class PerfReport
         var r = new PerfReport
         {
             Minutes = t, Fps = W(a.Fps, b.Fps), Low1 = Math.Min(a.Low1, b.Low1),
+            Load = a.Load + b.Load,
             LatencyMs = a.LatencyMs > 0 && b.LatencyMs > 0 ? W(a.LatencyMs, b.LatencyMs) : Math.Max(a.LatencyMs, b.LatencyMs),
             CpuAvg = W(a.CpuAvg, b.CpuAvg), GpuAvg = a.GpuAvg != null && b.GpuAvg != null ? W(a.GpuAvg.Value, b.GpuAvg.Value) : b.GpuAvg ?? a.GpuAvg,
             CpuTempMax = Max(a.CpuTempMax, b.CpuTempMax), GpuTempMax = Max(a.GpuTempMax, b.GpuTempMax),
@@ -187,6 +189,7 @@ public sealed class GameStats : IDisposable
         public double FtSum, LatSum, CpuSum, GpuSum;
         public long LatN;
         public int Seconds, GpuN;
+        public HardwareLoad Load;
         public double? CpuTempMax, GpuTempMax;
         public bool Boost, Latency;
         public readonly Dictionary<string, int> Modes = new();
@@ -354,7 +357,7 @@ public sealed class GameStats : IDisposable
             bool needed = _sampling.ShouldSample(generation, App.Settings.Stats.Enabled, games.Count > 0);
             if (!needed) { StopEngine(); return; }
             if (_trace == null && !StartEngine()) return;
-            if (_tick % 2 == 0) ReadSensors();
+            bool freshCpu = _tick % 2 == 0 && ReadSensors();
             if (_tick % 20 == 0) CpuTemp.Watch();
 
             // Processus mesuré : le jeu de la partie en cours, sinon l'application au premier plan qui affiche des images.
@@ -418,6 +421,7 @@ public sealed class GameStats : IDisposable
                             if (sec.ExternalFrameGen != null) { acc.ExternalSeconds++; acc.External = sec.ExternalFrameGen; }
                         }
                         acc.Seconds++;
+                        if (freshCpu) acc.Load = acc.Load.Observe(_cpu, _gpu, hitches > 0);
                         acc.CpuSum += _cpu;
                         if (_gpu is double gu) { acc.GpuSum += gu; acc.GpuN++; }
                         acc.CpuTempMax = Max(acc.CpuTempMax, CpuTemp.Value);
@@ -544,6 +548,7 @@ public sealed class GameStats : IDisposable
             Low1 = p99 > 0 ? 1000.0 / p99 : 0,
             LatencyMs = acc.LatN > acc.Frames / 4 ? acc.LatSum / acc.LatN : 0,
             CpuAvg = acc.CpuSum / acc.Seconds,
+            Load = acc.Load,
             GpuAvg = acc.GpuN > 0 ? acc.GpuSum / acc.GpuN : null,
             CpuTempMax = acc.CpuTempMax, GpuTempMax = acc.GpuTempMax,
             Boost = acc.Boost, Latency = acc.Latency,
@@ -595,18 +600,23 @@ public sealed class GameStats : IDisposable
                 () => App.Shell?.ResumeBackgroundRelease());
     }
 
-    private void ReadSensors()
+    internal bool ReadSensors()
     {
+        bool fresh = false;
         if (Native.GetSystemTimes(out long idle, out long kernel, out long user))
         {
             long dIdle = idle - _prevIdle, dTotal = kernel - _prevKernel + (user - _prevUser);
-            if (_prevKernel != 0 && dTotal > 0) _cpu = Math.Clamp((dTotal - dIdle) * 100.0 / dTotal, 0, 100);
+            fresh = _prevKernel != 0 && dTotal > 0;
+            if (fresh) _cpu = Math.Clamp((dTotal - dIdle) * 100.0 / dTotal, 0, 100);
             _prevIdle = idle; _prevKernel = kernel; _prevUser = user;
         }
-        if (Amd.ReadGpuSensors() is { } amd) { _gpu = amd.Usage; _gpuTemp = amd.Temp; _gpuHot = amd.Hotspot; return; }
-        if (Nvml.Read() is { } nv) { _gpu = nv.Usage; _gpuTemp = nv.Temp; _gpuHot = null; return; }
-        _gpu = null; _gpuTemp = null; _gpuHot = null;
+        if (Amd.ReadGpuSensors() is { } amd) { _gpu = amd.Usage; _gpuTemp = amd.Temp; _gpuHot = amd.Hotspot; }
+        else if (Nvml.Read() is { } nv) { _gpu = nv.Usage; _gpuTemp = nv.Temp; _gpuHot = null; }
+        else { _gpu = null; _gpuTemp = null; _gpuHot = null; }
+        return fresh;
     }
+
+    internal (double Cpu, double? Gpu) SensorLoad => (_cpu, _gpu);
 
     public void Dispose()
     {

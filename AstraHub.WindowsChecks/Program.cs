@@ -10,8 +10,13 @@ using AstraHub.Views;
 internal static class Program
 {
     [STAThread]
-    static void Main()
+    static void Main(string[] args)
     {
+        if (args is ["--hardware"])
+        {
+            SensorChecks.Live();
+            return;
+        }
         // Charger les ressources sans lancer OnStartup, les réglages ni les services.
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         app.Resources.MergedDictionaries.Add(new ResourceDictionary

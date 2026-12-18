@@ -454,15 +454,19 @@ public static class Labo
         bool vram = p.Incidents?.Any(i => i.Cause == "vram") == true || p.StutterCauses?.ContainsKey("vram") == true;
         if (!Met(p, st.Target))
         {
-            bool cpuBound = p.GpuAvg is double gpu && gpu < 85;
+            bool cpuPressure = p.Load.CpuPressure;
             var order = knobs.Where(k => k.Index > 0 && !Recent(k, k.Index - 1))
                 .OrderByDescending(k => vram && k.Kind == KnobKind.Vram)
-                .ThenByDescending(k => cpuBound ? k.Kind == KnobKind.Cpu : k.Kind != KnobKind.Cpu)
+                .ThenByDescending(k => cpuPressure ? k.Kind == KnobKind.Cpu : k.Kind != KnobKind.Cpu)
                 .ThenByDescending(k => k.Weight).ToList();
             var pick = order.FirstOrDefault();
-            if (cpuBound && (pick == null || pick.Kind != KnobKind.Cpu))
-                return (null, $"Objectif non atteint ({level}), mais c'est le processeur qui limite : la carte graphique n'est occupée qu'à {p.GpuAvg:0} %. "
-                    + "Baisser les graphismes aiderait peu ; fermer les programmes en arrière-plan ou le Super Boost aidera plus.");
+            if (!(vram && pick?.Kind == KnobKind.Vram))
+            {
+                if (cpuPressure && pick?.Kind != KnobKind.Cpu)
+                    return (null, $"Objectif non atteint ({level}). Charge CPU élevée avec une marge GPU. Vérifiez les tâches en arrière-plan et la limite de FPS.");
+                if (!cpuPressure && p.GpuAvg is >= 0 and < 85)
+                    return (null, $"Objectif non atteint ({level}). GPU à {p.GpuAvg:0} % en moyenne. Vérifiez la limite de FPS et la synchronisation verticale avant de réduire la qualité. La cause reste incertaine.");
+            }
             if (pick == null) return (null, $"Objectif non atteint ({level}), et tous les réglages connus sont déjà au plus léger ou ont déjà été essayés.");
             string why = $"Objectif non atteint : {level} pour {st.Target} visées."
                 + (vram && pick.Kind == KnobKind.Vram ? " La mémoire vidéo saturait pendant vos parties." : "");

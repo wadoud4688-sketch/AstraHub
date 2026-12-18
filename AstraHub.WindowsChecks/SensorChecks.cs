@@ -5,8 +5,49 @@ using AstraHub.Services;
 
 internal static class SensorChecks
 {
+    internal static void Live()
+    {
+        using var stats = new GameStats();
+        HardwareLoad load = default;
+        double cpu = 0, gpu = 0;
+        stats.ReadSensors();
+        for (int i = 0; i < 40; i++)
+        {
+            System.Threading.Thread.Sleep(1000);
+            if (!stats.ReadSensors()) continue;
+            var sample = stats.SensorLoad;
+            var next = load.Observe(sample.Cpu, sample.Gpu, false);
+            if (next == load || sample.Gpu is not double usage) continue;
+            load = next;
+            cpu += sample.Cpu;
+            gpu += usage;
+        }
+        if (load.Samples < 30) throw new InvalidOperationException($"Relevés valides insuffisants ({load.Samples}/40).");
+        Console.WriteLine($"CPU {cpu/load.Samples:F1} % · GPU {gpu/load.Samples:F1} % · {load.Summary()}");
+    }
+
     internal static void Verify()
     {
+        HardwareLoad load = default;
+        if (load.Observe(90, null, true).Observe(double.NaN, 100, true).Observe(1, 101, false) != load)
+            throw new InvalidOperationException("Capteur indisponible comptabilisé.");
+        for (int i = 0; i < 29; i++) load = load.Observe(90, 84, i == 0);
+        if (load.Summary() != null || load.CpuPressure) throw new InvalidOperationException("Diagnostic prématuré.");
+        var merged = PerfReport.Merge(new() { Minutes = 1, Load = load }, new() { Minutes = 1, Load = default(HardwareLoad).Observe(20, 97, true) });
+        var report = System.Text.Json.JsonSerializer.Deserialize<PerfReport>(System.Text.Json.JsonSerializer.Serialize(merged))!;
+        if (report.Load != new HardwareLoad(30, 1, 29, 2, 1) || !report.Load.CpuPressure || report.Load.Summary() == null)
+            throw new InvalidOperationException("Fusion ou relecture du diagnostic incorrecte.");
+        var game = new LaboGame { Target = 100 };
+        Knob KnobFor(KnobKind kind) => new("", "", "test", "", new[] { "low", "high" }, 1, 1, kind);
+        var reference = new Labo.Reference(new() { Fps = 60, GpuAvg = 60 }, 1, 5, 0, true, null);
+        if (Labo.Propose(game, new[] { KnobFor(KnobKind.Cpu) }, reference).Proposal != null)
+            throw new InvalidOperationException("Une charge GPU faible seule ne suffit pas.");
+        reference.Perf.Load = report.Load;
+        if (Labo.Propose(game, new[] { KnobFor(KnobKind.Cpu) }, reference).Proposal == null)
+            throw new InvalidOperationException("Essai CPU manquant.");
+        reference.Perf.StutterCauses = new() { ["vram"] = 1 };
+        if (Labo.Propose(game, new[] { KnobFor(KnobKind.Vram) }, reference).Proposal == null)
+            throw new InvalidOperationException("Essai VRAM manquant.");
         string original = new string("exécutable.exe".AsSpan());
         if (!ReferenceEquals(StutterProbe.ProcessName("exécutable.exe", original), original) ||
             StutterProbe.ProcessName("autre.exe", original) != "autre.exe" ||
