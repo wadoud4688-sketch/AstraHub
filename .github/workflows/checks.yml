@@ -4,9 +4,39 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      installer:
+        description: Tester la migration Windows 2.25 vers 2.26
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
+  migration:
+    if: github.event_name == 'workflow_dispatch' && inputs.installer
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: c7d3f0beffd4fc1c69564570b0aee4a37b69ae7e
+          path: before
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: efbd0cc4b1f3f19f8653b19a27ba841912ec2a3e
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Installation, migration et désinstallation
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: ./tools/Test-Migration.ps1
   checks:
     strategy:
       fail-fast: false
