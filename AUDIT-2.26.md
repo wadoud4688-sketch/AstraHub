@@ -1,6 +1,6 @@
 # AstraHub 2.26 — audit avant publication
 
-Contrôle local du 18 décembre 2026 sur Windows x64, branche `perf/gaming-idle`, base `fb01e0f`. Comparaison avec `v2.25`. Les numéros de version restent en 2.25 jusqu’à la préparation de la publication.
+Contrôle local du 18 décembre 2026 sur Windows x64, branche `perf/gaming-idle`, base `fb01e0f`. Comparaison avec `v2.25`. La candidate porte le numéro 2.26 (2.2.6 pour les métadonnées Windows).
 
 ## Corrections et contrôles
 
@@ -79,6 +79,27 @@ L’application complète a été recompilée en Release avec le runtime install
 
 Aucune perte de focus échantillonnée et fermeture normale à chaque fois. Les durées, le conditionnement du binaire et le protocole de capture diffèrent de la série longue. Ne pas attribuer l’écart de RAM entre les deux séries au seul changement du décodeur. Une répétition prolongée sur le binaire autonome corrigé reste nécessaire pour évaluer son effet durable.
 
+## Bandeau natif et version autonome 2.26
+
+Même partie de Cyberpunk 2077, caméra fixe, RX 7900 XT, écran à 280 Hz. Application complète en zone de notification, profil temporaire, exécutable autonome et captures PresentMon DXGI continues. La commande de bascule est déclenchée directement depuis le dispatcher de la copie de test. La durée inclut la sauvegarde du réglage, sans compter le délai clavier ni le balayage de l’écran. Les temps d’image sont mesurés séparément avec l’horloge haute résolution Windows.
+
+| Mesure | Ancien bandeau WPF | Nouveau bandeau Windows |
+|---|---:|---:|
+| Durée capturée | 275 s | 643 s |
+| Cycles complets | 5 | 13 |
+| Images dans la capture | 27 913 | 65 632 |
+| Première commande d’ouverture | 341,11 ms | 9,50 ms |
+| Commandes d’ouverture suivantes | 86,23 à 92,81 ms | 7,06 à 9,94 ms |
+| RAM résidente après 5 fermetures | 239,4 Mio | 173,7 Mio |
+| Mémoire privée après 5 fermetures | 144,0 Mio | 88,8 Mio |
+| Handles après 5 fermetures | 1 909 | 888 |
+
+La mémoire est moyennée de 5 à 21 secondes après la fermeture. Sur les cinq dernières fermetures de la nouvelle série, la RAM résidente varie de 191,6 à 192,8 Mio et la mémoire privée de 105,7 à 106,4 Mio. Le rendu de secours WPF n’a pas été sollicité. Les contrôles Windows vérifient les quatre coins sur un écran décalé, les températures absentes, les thèmes, la transparence et le nombre d’objets GDI sur 120 rendus.
+
+Dans la série longue, les périodes avec bandeau donnent 102,07 FPS et 95,30 FPS en 1 % low. Les périodes sans bandeau après première ouverture donnent 101,99 et 95,28 FPS. Ces comptages incluent les transitions. Les trois premières bascules ont coïncidé avec des intervalles de 22,00, 29,73 et 21,80 ms dans le jeu. Le maximum de la série (102,81 ms) est intervenu 9,85 secondes après une activation. La réduction du délai de commande ne garantit donc pas la disparition de toutes les saccades.
+
+Après redémarrage de l’exécutable, une capture supplémentaire de 133 s couvre quatre cycles et 13 716 images. Les ouvertures prennent de 6,33 à 10,97 ms. Dans les intervalles allant de 100 ms avant chaque bascule à 1,5 s après, le temps d’image maximal atteint 11,05 ms. Les trois pics initiaux de la série longue ne se reproduisent pas sur ce contrôle.
+
 ## Avant diffusion
 
-Vérifier sur une installation de test la migration depuis 2.25, le démarrage automatique, les permissions et la désinstallation. Mesurer une partie prolongée avec overlay, cadence réelle sur écran 280 Hz, pilotes AMD et restauration des réglages système. Les tests de crash emploient des services simulés pour les opérations sensibles. Les intégrations navigateur et les cas nécessitant une élévation restent à valider séparément.
+Vérifier sur une installation de test la migration depuis 2.25, le démarrage automatique, les permissions et la désinstallation. Les essais en jeu couvrent une scène fixe et les présentations DXGI. La cadence physique après interpolation, les combats et les changements de pilote ne sont pas couverts. Les tests de crash emploient des services simulés pour les opérations sensibles. Les intégrations navigateur et les cas nécessitant une élévation restent à valider séparément.

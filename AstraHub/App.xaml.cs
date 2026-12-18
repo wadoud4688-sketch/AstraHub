@@ -31,7 +31,7 @@ public partial class App : Application
     /// <summary>Mesures en jeu : images, processeur, carte graphique.</summary>
     public static GameStats Perf { get; } = new();
     public static bool RecoveredBoost { get; private set; }
-    public const string VersionLabel = "2.25";
+    public const string VersionLabel = "2.26";
     /// <summary>Sous le logo de la barre latérale : suit toujours le numéro de version.</summary>
     public const string SidebarVersion = "CENTRE DE JEU · V" + VersionLabel;
 
@@ -459,6 +459,7 @@ public partial class App : Application
             Step("super boost en jeu", GameBoost.Stop);
             Step("priorité réseau du jeu", NetworkService.StopGamePriority);
             Step("restauration", RestoreEverything);
+            Step("affichage en jeu", Views.StatsOverlay.CloseOverlay);
             Step("mesures en jeu", Perf.Dispose);
             Step("journal", Play.Dispose);
             Step("moteur", Engine.Dispose);

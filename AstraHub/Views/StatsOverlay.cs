@@ -17,6 +17,8 @@ namespace AstraHub.Views;
 public sealed class StatsOverlay : Window
 {
     public static StatsOverlay? Instance { get; private set; }
+    private static GameHud? _hud;
+    internal static bool VisibleInGame => _hud?.Visible == true || Instance?._shown == true;
 
     private readonly TextBlock _fps = Big(), _low = Value(), _lat = Value(), _cpu = Value(), _gpu = Value();
     private readonly TextBlock _cpuT = Value(), _gpuT = Value(), _stut = Value();
@@ -29,12 +31,29 @@ public sealed class StatsOverlay : Window
     {
         if (App.Settings.Stats.Enabled && App.Settings.Stats.Overlay)
         {
-            if (Instance != null) return;
-            App.EnsureVisualResources();
-            Instance = new StatsOverlay();
-            Instance.Show();
+            if (Instance != null || _hud != null) return;
+            _hud = new GameHud(Fallback);
+            _hud.Start();
         }
-        else { Instance?.Close(); Instance = null; }
+        else CloseOverlay();
+    }
+
+    internal static void CloseOverlay()
+    {
+        _hud?.Dispose();
+        _hud = null;
+        Instance?.Close();
+        Instance = null;
+    }
+
+    private static void Fallback(Exception error)
+    {
+        Log.Error("Affichage en jeu, retour au rendu WPF", error);
+        CloseOverlay();
+        if (App.Quitting) return;
+        App.EnsureVisualResources();
+        Instance = new StatsOverlay();
+        Instance.Show();
     }
 
     /// <summary>Raccourci Ctrl+Maj+F : affiche ou masque.</summary>

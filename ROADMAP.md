@@ -3,7 +3,7 @@
 | Version | Priorité | État à la reprise de la 2.26 |
 |---|---|---|
 | 2.25 | Corrections critiques et restauration fiable | Publiée |
-| 2.26 | Tests automatisés et prévention des régressions | En cours |
+| 2.26 | Tests automatisés et prévention des régressions | Candidate à la publication, PR nº 2 |
 | 2.27 | Optimisation des performances internes | Déjà entamée |
 | 2.28 | Diagnostic matériel approfondi | Prévue |
 | 2.29 | Refonte et amélioration du Labo | Prévue |
