@@ -49,7 +49,8 @@ public sealed class StutterProbe : IDisposable
     private readonly record struct Proc(string Name, long Cpu, long Io, long Read, uint HardFaults, int Parent);
     private IntPtr _buf;
     private int _bufSize;
-    private Dictionary<int, Proc> _prev = new();
+    // Deux générations suffisent pour comparer les compteurs d'une seconde à la suivante.
+    private Dictionary<int, Proc> _prev = new(400), _next = new(400);
     private DateTime _prevAt;
     private readonly ShaderCacheWatch? _shaders;
 
@@ -59,18 +60,24 @@ public sealed class StutterProbe : IDisposable
     }
 
     /// <summary>Instantané des processus (SystemProcessInformation, disposition x64).</summary>
-    private Dictionary<int, Proc> Snapshot()
+    internal static string ProcessName(ReadOnlySpan<char> name, string? previous) =>
+        previous != null && name.SequenceEqual(previous) ? previous : name.ToString();
+
+    private unsafe Dictionary<int, Proc> Snapshot()
     {
-        var map = new Dictionary<int, Proc>(400);
+        var map = _next;
+        map.Clear();
         if (_buf == IntPtr.Zero) { _bufSize = 1 << 20; _buf = Marshal.AllocHGlobal(_bufSize); }
         for (int attempt = 0; attempt < 4; attempt++)
         {
             int status = NtQuerySystemInformation(5, _buf, _bufSize, out int needed);
             if (status == unchecked((int)0xC0000004))   // tampon trop petit
             {
+                int size = checked(Math.Max(needed, _bufSize) + (256 << 10));
+                var larger = Marshal.AllocHGlobal(size);
                 Marshal.FreeHGlobal(_buf);
-                _bufSize = Math.Max(needed, _bufSize) + (256 << 10);
-                _buf = Marshal.AllocHGlobal(_bufSize);
+                _buf = larger;
+                _bufSize = size;
                 continue;
             }
             if (status != 0) return map;
@@ -82,7 +89,13 @@ public sealed class StutterProbe : IDisposable
                 int parent = (int)Marshal.ReadIntPtr(p, 0x58);
                 int len = Marshal.ReadInt16(p, 0x38);
                 IntPtr namePtr = Marshal.ReadIntPtr(p, 0x40);
-                string name = pid == 0 ? "Idle" : namePtr != IntPtr.Zero && len > 0 ? Marshal.PtrToStringUni(namePtr, len / 2) : "System";
+                string name = pid == 0 ? "Idle" : "System";
+                long nameOffset = namePtr.ToInt64() - _buf.ToInt64();
+                if (pid != 0 && len > 0 && nameOffset >= 0 && nameOffset <= _bufSize - len)
+                {
+                    _prev.TryGetValue(pid, out var previous);
+                    name = ProcessName(new ReadOnlySpan<char>((void*)namePtr, len / 2), previous.Name);
+                }
                 long cpu = Marshal.ReadInt64(p, 0x28) + Marshal.ReadInt64(p, 0x30);
                 long read = Marshal.ReadInt64(p, 0xE8), write = Marshal.ReadInt64(p, 0xF0);
                 map[pid] = new Proc(name, cpu, read + write, read, (uint)Marshal.ReadInt32(p, 0x10), parent);
@@ -269,6 +282,7 @@ public sealed class StutterProbe : IDisposable
                 if (cpu > topCpu) { topCpu = cpu; topCpuName = p.Name; }
             }
         }
+        _next = _prev;
         _prev = snap;
         _prevAt = now;
         Counters c;

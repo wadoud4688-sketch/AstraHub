@@ -4,7 +4,7 @@
 |---|---|---|
 | 2.25 | Corrections critiques et restauration fiable | Publiée |
 | 2.26 | Tests automatisés et prévention des régressions | Candidate à la publication, PR nº 2 |
-| 2.27 | Optimisation des performances internes | Déjà entamée |
+| 2.27 | Optimisation des performances internes | Première étape sur `codex/perf-2.27` |
 | 2.28 | Diagnostic matériel approfondi | Prévue |
 | 2.29 | Refonte et amélioration du Labo | Prévue |
 | 3.0 | Optimisation adaptative et expérience utilisateur premium | Objectif final |
@@ -21,6 +21,9 @@ Les optimisations engagées en 2.26 restent dans la [PR nº 2](https://github.co
 ## 2.27 • Performances internes
 
 Mesurer les coûts des minuteries, capteurs, images et animations. En jeu, différer le travail inutile en conservant les mesures demandées et les optimisations actives.
+
+1. **Minuteries et capteurs.** Arrêt du journal au repos quand il est désactivé, mutualisation des relevés de puissance et réutilisation des instantanés de processus.
+2. **Images et animations.** Mesurer la mémoire des jaquettes et le coût des animations masquées. Refaire les parcours avec de grandes bibliothèques et comparer les temps d’image à haute fréquence.
 
 | Indicateur | Cible à vérifier sur le matériel |
 |---|---|

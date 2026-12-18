@@ -1,4 +1,16 @@
-# AstraHub Windows • audit de performance 2.26
+# AstraHub Windows • performances
+
+## 2.27 • première étape, minuteries et capteurs
+
+Base `efbd0cc`. La minuterie de cinq secondes du journal s’arrête quand le journal est désactivé et qu’aucune partie ne reste à clôturer. Reprendre le journal réinitialise son horloge. La partie déjà suivie continue d’alimenter son rapport après la mise en pause.
+
+Le journal et le tableau de bord utilisent un même lecteur de puissance synchronisé. Le journal réutilise un relevé de moins d’une seconde ou exactement une seconde si la charge est complète ou si la batterie fournit le total. Le tableau de bord peut réutiliser un relevé de moins de 200 ms. Les pics et les notifications du tableau de bord restent réservés aux mises à jour de la vue.
+
+La sonde de saccades alterne deux tables de processus et conserve la chaîne du nom seulement si son contenu correspond toujours au même identifiant. Sur le même PC avec Cyberpunk 2077, après quatre lectures de chauffe, 24 appels de `StutterProbe.Sample` espacés de 260 ms, surveillance des shaders désactivée, ont alloué 1 137 648 octets puis 146 688 octets sur le fil de mesure (−87,1 %). Durée cumulée hors attente de 131,96 puis 116,69 ms. La population de processus et la charge système peuvent varier. Ce test ne mesure ni la RAM résidente ni un gain de FPS.
+
+Contrôle intégré de 100 s sur Cyberpunk, exécutable Release et profil temporaire. Journal désactivé au départ, minuterie arrêtée. À la réactivation, une partie est détectée. Sa mesure continue pendant une pause du journal, sans doublon à la reprise. Fermeture normale avec un rapport de 85 s, 100,87 FPS, 92,64 FPS en 1 % low et 57 °C maximum pour le GPU. Les contrôles Windows couvrent également 50 pauses et reprises, la réutilisation des noms et les limites de fraîcheur de la puissance.
+
+## 2.26 • audit de performance
 
 Base étudiée, 2.25. Les fréquences ci-dessous sont celles du code. Elles ne permettent pas de déduire un gain de FPS ou une consommation sur un PC de jeu.
 
