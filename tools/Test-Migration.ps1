@@ -52,10 +52,14 @@ function Test-Install([string]$Source, [string]$Version) {
         $app = Get-Process AstraHub -ErrorAction Ignore | Where-Object { $_.Path -eq $exe -and $_.MainWindowHandle -ne 0 } | Select-Object -First 1
     } until ($app -or [DateTime]::UtcNow -gt $deadline)
     if (!$app) { throw 'Relance automatique absente' }
-    $quit = Start-Process -FilePath $exe -ArgumentList '--quitter' -WindowStyle Hidden -PassThru
-    if (!$quit.WaitForExit(15000) -or $quit.ExitCode -ne 0 -or !$app.WaitForExit(30000) -or $app.ExitCode -ne 0) {
-        throw 'Fermeture incorrecte'
-    }
+    # L'installeur a créé le processus. Garder son handle ouvert avant de demander
+    # la fermeture pour pouvoir lire son code de sortie après sa disparition.
+    $null = $app.Handle
+    Write-Host "Processus $($app.Id), fenêtre $($app.MainWindowHandle), version $Version"
+    if (!$app.WaitForInputIdle(30000)) { throw "Fenêtre non prête en $Version" }
+    if (!$app.CloseMainWindow()) { throw "Fermeture refusée en $Version" }
+    if (!$app.WaitForExit(45000)) { throw "Délai de fermeture dépassé en $Version" }
+    if ($app.ExitCode -ne 0) { throw "Sortie de $Version avec le code [$($app.ExitCode)]" }
     Confirm-Profile
     Write-Host "$Version validée, $($files.Count) fichiers contrôlés, relance et fermeture réussies"
 }
