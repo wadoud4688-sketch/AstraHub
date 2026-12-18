@@ -45,6 +45,40 @@ Le suivi et l’overlay WPF ont tourné sans élévation grâce aux permissions 
 
 Limite de la référence « sans AstraHub » : le processus du premier essai interrompu était encore présent pendant les six passages, sans fenêtre et après arrêt du suivi et fermeture des services consignés dans son journal. Il a été terminé après les mesures. Refaire une série sans ce processus pour confirmer le coût absolu.
 
+## Cyberpunk 2077 — application complète, deuxième série du 18 décembre
+
+Lancement normal du moteur en zone de notification avec le tableau de bord fermé, journal de jeu actif et profil temporaire limité à Cyberpunk. L’exécutable autonome Release a utilisé les mêmes services et la même fenêtre d’overlay que la branche `0562a75`. L’instrumentation relève les compteurs toutes les deux secondes et commande les bascules. Profil et signaux isolés, intégrations navigateur et raccourci global neutralisés, aucune élévation, mise à jour, sauvegarde automatique ou recherche dans les boutiques. Les contrôles de processus ont confirmé l’absence d’AstraHub avant et après. Le programme s’est fermé avec le code 0.
+
+PresentMon AMD, RX 7900 XT à 280 Hz. Deux captures de 60 s encadrent quatre captures de 150 s. Les deux premières et dernières secondes de chaque capture sont exclues. Les FPS correspondent aux intervalles entre présentations de la chaîne principale. Le 1 % low se calcule comme dans le premier essai. Les bascules sont mesurées séparément des phases stables.
+
+| État | Images retenues | FPS | 1 % low | RAM résidente moyenne (Mio) | Mémoire privée moyenne (Mio) |
+|---|---:|---:|---:|---:|---:|
+| Sans AstraHub, début | 5 614 | 100,25 | 93,87 | — | — |
+| Suivi seul | 14 712 | 100,77 | 93,67 | 183,0 | 102,9 |
+| Overlay actif | 14 716 | 100,79 | 93,60 | 252,6 | 164,1 |
+| Overlay fermé | 14 659 | 100,40 | 92,89 | 229,3 | 159,8 |
+| Overlay rouvert | 14 688 | 100,60 | 93,21 | 240,7 | 155,4 |
+| Sans AstraHub, fin | 5 608 | 100,15 | 93,39 | — | — |
+
+69 997 images retenues. Sur 292 échantillons de l’application, le jeu, sa session et l’état de l’overlay correspondent à l’état attendu. GPU à 56–57 °C. Sur les 10 min 30 du journal, AstraHub indique 100,63 FPS et 93,57 FPS en 1 % low. Trois saccades signalées, dont une proche de la fermeture de l’overlay. Le 1 % low glissant sur une seconde est descendu brièvement à 42,61 FPS autour de la première ouverture. Les mesures ne suffisent pas à attribuer les saccades à l’application.
+
+La première initialisation de WPF laisse une partie de la mémoire résidente après fermeture de la fenêtre. La deuxième ouverture reste sous le premier pic. Sur ces deux cycles, les compteurs de ressources Windows sont restés entre 1 923 et 1 939 après initialisation. Il faudra davantage de cycles pour exclure une fuite lente. Aucun gain ou coût durable en FPS ne se dégage à cette échelle.
+
+### Décodeur ETW
+
+Les quatre tableaux de travail créés à chaque événement sont remplacés par un espace temporaire de 32 champs sur la pile, avec un tableau de repli pour les grands schémas. La lecture tient compte des tableaux vides et vérifie la longueur restante avant de calculer les offsets. Comparaison sur 46 832 événements réels après exclusion des 100 premiers pour les compteurs d’allocation. Les champs renseignés concordent. Les 2 017 champs vides sont traités à part, car l’ancien accès scalaire pouvait lire la valeur suivante. Pour la seule construction du décodeur, les allocations mesurées passent de 14 252 600 octets à zéro. Cette mesure ne quantifie pas le gain de mémoire résidente de l’application.
+
+### Contrôle après modification
+
+L’application complète a été recompilée en Release avec le runtime installé. PresentMon ayant interrompu une capture à 39 s puis omis un fichier, les essais incomplets sont écartés. Les deux contrôles retenus utilisent les présentations DXGI seules, sans corrélation GPU ou écran de PresentMon. Les sondes AMD d’AstraHub restent actives. Chaque lancement séparé dure 55 secondes de capture, dont 51 analysées, sur le même processus de jeu.
+
+| État | Images | FPS | 1 % low | RAM résidente moyenne (Mio) | Mémoire privée moyenne (Mio) |
+|---|---:|---:|---:|---:|---:|
+| Suivi seul | 5 160 | 101,18 | 93,41 | 126,2 | 48,4 |
+| Overlay actif | 5 104 | 100,09 | 92,94 | 176,2 | 104,4 |
+
+Aucune perte de focus échantillonnée et fermeture normale à chaque fois. Les durées, le conditionnement du binaire et le protocole de capture diffèrent de la série longue. Ne pas attribuer l’écart de RAM entre les deux séries au seul changement du décodeur. Une répétition prolongée sur le binaire autonome corrigé reste nécessaire pour évaluer son effet durable.
+
 ## Avant diffusion
 
 Vérifier sur une installation de test la migration depuis 2.25, le démarrage automatique, les permissions et la désinstallation. Mesurer une partie prolongée avec overlay, cadence réelle sur écran 280 Hz, pilotes AMD et restauration des réglages système. Les tests de crash emploient des services simulés pour les opérations sensibles. Les intégrations navigateur et les cas nécessitant une élévation restent à valider séparément.

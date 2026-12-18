@@ -24,6 +24,7 @@ internal static class Program
         // Comme dans Application.Run, les continuations des vues reviennent sur le dispatcher WPF.
         SynchronizationContext.SetSynchronizationContext(
             new System.Windows.Threading.DispatcherSynchronizationContext(app.Dispatcher));
+        FrameChecks.Verify();
         // Le 1 % low de l'overlay utilise le 99e centile des intervalles entre présentations.
         var frames = new System.Collections.Generic.List<double>();
         for (int i = 0; i < 98; i++) frames.Add(10);
