@@ -574,7 +574,7 @@ public class TiltCover : FrameworkElement
         // et un mouvement réglé sur le temps écoulé : même vitesse sur un écran 60 Hz ou 280 Hz.
         long now = System.Diagnostics.Stopwatch.GetTimestamp();
         double dt = _lastFrame == 0 ? 1 / 60.0 : (now - _lastFrame) / (double)System.Diagnostics.Stopwatch.Frequency;
-        if (dt < 1 / (MaxRate + 2.0)) return;
+        if (_lastFrame != 0 && !FrameDue(dt, MaxRate)) return;
         _lastFrame = now;
         double frames = Math.Min(dt * 60, 6);
         bool idle = Idle && IsVisible && !_hovered && !Paused;
@@ -615,6 +615,12 @@ public class TiltCover : FrameworkElement
             StopAnimation(); // un nouveau mouvement ou MouseLeave relance le rendu
         }
     }
+
+    // En mode canapé, MaxRate suit déjà le moniteur. Rejeter une trame légèrement
+    // en avance peut laisser WPF sans modification à présenter pendant ~16 ms.
+    // Comme CouchWindow, filtrer seulement les rappels très rapprochés à haute fréquence.
+    internal static bool FrameDue(double seconds, double rate) =>
+        seconds >= (rate > 60 ? 0.5 / rate : 1 / (rate + 2.0));
 
     /// <summary>Inclinaison actuelle (degrés autour de X et de Y) et survol (0 à 1), pour les tests.</summary>
     public (double X, double Y, double Hover) Current => (_cx, _cy, _hover);

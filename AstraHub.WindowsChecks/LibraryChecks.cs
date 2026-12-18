@@ -112,6 +112,7 @@ internal static class LibraryChecks
             library.CloseGame();
             Flush();
             if (library.GameList.Items.Count != 34) throw new InvalidOperationException("Bibliothèque périmée après veille");
+            CheckLargeLibrary(window, Flush);
             Console.WriteLine("Bibliothèque après veille : recherche, défilement, fiche et actualisation vérifiés");
         }
         finally
@@ -119,6 +120,72 @@ internal static class LibraryChecks
             window.Close();
             App.Library.LoadGames([]);
         }
+    }
+
+    private static void CheckLargeLibrary(Window window, Action flush)
+    {
+        var saved = App.Settings.LibraryList;
+        try
+        {
+            window.Content = null;
+            App.Library.LoadGames(Enumerable.Range(0, 2000).Select(i => new Game
+                { Id = $"emu_{i}", Name = $"Test {i:D4}", Source = GameSource.Manuel }).ToArray());
+            foreach (bool rows in new[] { false, true })
+            {
+                App.Settings.LibraryList = rows;
+                var view = new LibraryView();
+                window.Content = view;
+                flush();
+                void Check(int index)
+                {
+                    if (view.GameList.ItemContainerGenerator.ContainerFromIndex(index) is not FrameworkElement item ||
+                        item.DataContext != view.GameList.Items[index])
+                        throw new InvalidOperationException($"Carte absente ou incorrecte à l’index {index}");
+                    int realized = Enumerable.Range(0, view.GameList.Items.Count)
+                        .Count(i => view.GameList.ItemContainerGenerator.ContainerFromIndex(i) != null);
+                    if (realized > 80) throw new InvalidOperationException($"Trop de cartes créées : {realized}");
+                }
+                Check(0);
+                view.Scroller.ScrollToBottom();
+                flush();
+                Check(1999);
+                var last = (Game)view.GameList.Items[1999];
+                App.Library.Games.Remove(last);
+                flush();
+                Check(1998);
+                App.Library.Games.Add(last);
+                flush();
+                view.Scroller.ScrollToBottom();
+                flush();
+                Check(1999);
+                window.Width = 740;
+                flush();
+                view.Scroller.ScrollToBottom();
+                flush();
+                Check(1999);
+                view.SearchBox.Text = "1999";
+                flush();
+                Check(0);
+                view.SearchBox.Text = "inexistant";
+                flush();
+                view.SearchBox.Text = "";
+                flush();
+                Check(0);
+                view.Scroller.ScrollToVerticalOffset(3400);
+                flush();
+                var offset = view.Scroller.VerticalOffset;
+                view.ReleaseCards();
+                flush();
+                view.RestoreCards();
+                flush();
+                if (Math.Abs(view.Scroller.VerticalOffset - offset) > 1)
+                    throw new InvalidOperationException("Position perdue dans la grande bibliothèque");
+                window.Content = null;
+                window.Width = 1000;
+                flush();
+            }
+        }
+        finally { App.Settings.LibraryList = saved; }
     }
 
     internal static void Verify()

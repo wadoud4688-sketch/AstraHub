@@ -103,6 +103,9 @@ internal static class GraphicsChecks
         }
         finally { temp.Delete(true); }
 
+        if (!TiltCover.FrameDue(.0034, 280) || TiltCover.FrameDue(.0005, 280) ||
+            TiltCover.FrameDue(.004, 60) || !TiltCover.FrameDue(1d / 60, 60))
+            throw new InvalidOperationException("Cadence des jaquettes incorrecte");
         var cover = new TiltCover { Idle = true };
         var window = new Window { Content = cover, Width = 180, Height = 270, ShowActivated = false };
         Application.Current.ShutdownMode = ShutdownMode.OnExplicitShutdown;
@@ -116,6 +119,9 @@ internal static class GraphicsChecks
                 window.Topmost = true;
                 try
                 {
+                    var screen = System.Windows.Forms.Screen.FromHandle(new System.Windows.Interop.WindowInteropHelper(window).Handle);
+                    cover.MaxRate = CouchWindow.Rate(AstraHub.Core.Screens.CurrentHz(screen.DeviceName));
+                    Console.WriteLine($"Cadence de la vitrine : {cover.MaxRate} Hz");
                     SampleFrames(cover);
                     SampleFrames(cover);
                 }

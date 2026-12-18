@@ -5,8 +5,8 @@
              xmlns:v="clr-namespace:AstraHub.Views">
     <UserControl.Resources>
         <v:PlayedText x:Key="Played"/>
-        <ItemsPanelTemplate x:Key="GridPanel"><WrapPanel/></ItemsPanelTemplate>
-        <ItemsPanelTemplate x:Key="ListPanel"><StackPanel/></ItemsPanelTemplate>
+        <ItemsPanelTemplate x:Key="GridPanel"><c:LibraryPanel/></ItemsPanelTemplate>
+        <ItemsPanelTemplate x:Key="ListPanel"><c:LibraryPanel Rows="True"/></ItemsPanelTemplate>
 
         <!-- Pochette : sans cadre, inclinée vers la souris avec son reflet. Au survol : Jouer, nom et dernière partie.
              Un clic ouvre la page du jeu ; clic droit : les actions rapides. -->

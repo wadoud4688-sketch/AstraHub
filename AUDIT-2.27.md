@@ -12,6 +12,10 @@ Les contrôles Windows couvrent également 50 changements du journal, les limite
 
 Le parcours local vérifie le cache avec 80 copies, la disparition et le remplacement de fichiers, la pause et la reprise de la vitrine, les reflets différés et 20 cycles de retrait des fiches et jaquettes. Le test de chargement traite 2 000 jeux. Les essais à 280 Hz ne montrent pas de gain de fluidité au premier plan. Le 95e centile proche de 20 ms reste à examiner sur des transitions longues et en navigation réelle.
 
+## Suite des essais locaux
+
+Les nouveaux contrôles couvrent la grille et la liste de 2 000 jeux, le dernier élément, le redimensionnement, la suppression et le réajout, la recherche vide, la restauration du défilement, le seuil à 280 Hz et la réutilisation de la surface du bandeau. Les [mesures comparatives](PERFORMANCE.md) isolent un défaut du limiteur de la vitrine. Quelques intervalles longs subsistent pendant les changements de page.
+
 ## Limites
 
 Les contrôles automatisés ne couvrent pas toutes les configurations matérielles, les pilotes ou les scénarios de jeu. Le test de migration des installeurs concerne exclusivement les révisions 2.25 et 2.26 épinglées dans le workflow. La branche 2.27 conserve les métadonnées 2.26 en attendant la préparation de sa propre candidate.

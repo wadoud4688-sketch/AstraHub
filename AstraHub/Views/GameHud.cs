@@ -14,6 +14,7 @@ namespace AstraHub.Views;
 internal sealed class GameHud(Action<Exception> fallback) : Forms.NativeWindow, IDisposable
 {
     private readonly Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
+    private Bitmap? _surface;
     private bool _disposed, _started;
     internal bool Visible { get; private set; }
 
@@ -35,8 +36,15 @@ internal sealed class GameHud(Action<Exception> fallback) : Forms.NativeWindow, 
             App.Perf.Updated -= OnLive;
             App.Perf.Release();
         }
-        Visible = false;
+        ReleaseSurface();
         if (Handle != 0) DestroyHandle();
+    }
+
+    private void ReleaseSurface()
+    {
+        Visible = false;
+        _surface?.Dispose();
+        _surface = null;
     }
 
     private void OnLive(GameStats.Live live) =>
@@ -52,85 +60,105 @@ internal sealed class GameHud(Action<Exception> fallback) : Forms.NativeWindow, 
             if (live.Pid <= 0 || live.Frames == null || pid != live.Pid)
             {
                 if (Visible) ShowWindow(Handle, 0);
-                Visible = false;
+                ReleaseSurface();
                 return;
             }
-            if (Handle == 0)
-                CreateHandle(new Forms.CreateParams
-                {
-                    Caption = "AstraHub.Stats",
-                    Style = unchecked((int)0x80000000), // WS_POPUP
-                    // LAYERED, TRANSPARENT, NOACTIVATE, TOOLWINDOW, TOPMOST
-                    ExStyle = 0x80000 | 0x20 | 0x08000000 | 0x80 | 0x8,
-                });
             var screen = Forms.Screen.FromHandle(game).Bounds;
             float scale = Math.Clamp(GetDpiForWindow(game) / 96f, 1, 5);
-            using var image = Draw(live, Math.Min(scale, (screen.Width - 32) / 640f));
-            Present(image, Position(screen, image.Size, App.Settings.Stats.Corner));
+            DrawOnScreen(live, screen, scale);
         }
         catch (Exception ex) { fallback(ex); }
+    }
+
+    internal void DrawOnScreen(GameStats.Live live, Rectangle screen, float scale)
+    {
+        if (_disposed) return;
+        if (Handle == 0)
+            CreateHandle(new Forms.CreateParams
+            {
+                Caption = "AstraHub.Stats",
+                Style = unchecked((int)0x80000000), // WS_POPUP
+                // LAYERED, TRANSPARENT, NOACTIVATE, TOOLWINDOW, TOPMOST
+                ExStyle = 0x80000 | 0x20 | 0x08000000 | 0x80 | 0x8,
+            });
+        scale = Math.Min(scale, (screen.Width - 32) / 640f);
+        var image = Draw(live, scale);
+        Present(image, Position(screen, image.Size, App.Settings.Stats.Corner));
+    }
+
+    // La surface appartient au bandeau, jusqu'au masquage ou au changement de dimensions.
+    internal Bitmap Draw(GameStats.Live live, float scale)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var size = SurfaceSize(live, scale);
+        if (_surface?.Size != size)
+        {
+            _surface?.Dispose();
+            _surface = new Bitmap(size.Width, size.Height, PixelFormat.Format32bppPArgb);
+        }
+        Paint(_surface, live, scale);
+        return _surface;
     }
 
     internal static Point Position(Rectangle screen, Size size, string corner) => new(
         corner.EndsWith("droite") ? screen.Right - size.Width - 16 : screen.Left + 16,
         corner.StartsWith("bas") ? screen.Bottom - size.Height - 16 : screen.Top + 16);
 
-    internal static Bitmap Draw(GameStats.Live live, float scale)
+    private static Size SurfaceSize(GameStats.Live live, float scale) =>
+        new((int)Math.Ceiling((live.Stutters >= 0 ? 588 : 504) * scale), (int)Math.Ceiling(54 * scale));
+
+    private static void Paint(Bitmap image, GameStats.Live live, float scale)
     {
         var frames = live.Frames!;
         var theme = ThemeService.Get(App.Settings.Theme);
         string mode = App.Settings.ThemeMode;
         bool light = mode == "clair" || (mode == "auto" && ThemeService.WindowsIsLight());
-        Color Hex(string hex) => ColorTranslator.FromHtml(hex);
+        static Color Hex(string hex) => Color.FromArgb(unchecked((int)0xff000000) |
+            int.Parse(hex.AsSpan(1), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture));
         var accent = Hex(light ? theme.LightAccent : theme.Accent);
         var end = Hex(light ? theme.LightAccent2 : theme.Accent2);
         var card = light ? Color.White : Hex(mode == "oled" ? "#0B0B0E" : theme.Card);
         int width = live.Stutters >= 0 ? 588 : 504;
-        var image = new Bitmap((int)Math.Ceiling(width * scale), (int)Math.Ceiling(54 * scale), PixelFormat.Format32bppPArgb);
-        try
+        using var g = Graphics.FromImage(image);
+        g.Clear(Color.Transparent);
+        g.ScaleTransform(scale, scale);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+        using var path = new GraphicsPath();
+        path.AddArc(1, 1, 22, 22, 180, 90);
+        path.AddArc(width - 23, 1, 22, 22, 270, 90);
+        path.AddArc(width - 23, 31, 22, 22, 0, 90);
+        path.AddArc(1, 31, 22, 22, 90, 90);
+        path.CloseFigure();
+        using var background = new SolidBrush(Color.FromArgb(224, card));
+        using var text = new SolidBrush(light ? Hex("#141722") : Hex("#F3F3F6"));
+        using var dim = new SolidBrush(light ? Hex("#505569") : Hex("#BCC2D5"));
+        using var bad = new SolidBrush(light ? Hex("#B91C1C") : Hex("#FF737D"));
+        using var warn = new SolidBrush(light ? Hex("#92400E") : Hex("#FFCA69"));
+        using var line = new Pen(Color.FromArgb(50, text.Color));
+        using var gradient = new LinearGradientBrush(new Rectangle(0, 0, 96, 54), accent, end, 15f);
+        using var big = new Font("Segoe UI", 22, FontStyle.Bold, GraphicsUnit.Pixel);
+        using var label = new Font("Segoe UI", 10, FontStyle.Bold, GraphicsUnit.Pixel);
+        using var value = new Font("Segoe UI", 13, FontStyle.Bold, GraphicsUnit.Pixel);
+        g.FillPath(background, path);
+        g.DrawPath(line, path);
+        g.FillRectangle(gradient, 7, 12, 3, 30);
+        g.DrawString($"{frames.Fps:0}", big, gradient, 13, 11);
+        g.DrawString("FPS", label, dim, 74, 22);
+        void Cell(int x, string title, string number, Brush brush, double? temp = null, int warm = 83, int hot = 90)
         {
-            using var g = Graphics.FromImage(image);
-            g.ScaleTransform(scale, scale);
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-            using var path = new GraphicsPath();
-            path.AddArc(1, 1, 22, 22, 180, 90);
-            path.AddArc(width - 23, 1, 22, 22, 270, 90);
-            path.AddArc(width - 23, 31, 22, 22, 0, 90);
-            path.AddArc(1, 31, 22, 22, 90, 90);
-            path.CloseFigure();
-            using var background = new SolidBrush(Color.FromArgb(224, card));
-            using var text = new SolidBrush(light ? Hex("#141722") : Hex("#F3F3F6"));
-            using var dim = new SolidBrush(light ? Hex("#505569") : Hex("#BCC2D5"));
-            using var bad = new SolidBrush(light ? Hex("#B91C1C") : Hex("#FF737D"));
-            using var warn = new SolidBrush(light ? Hex("#92400E") : Hex("#FFCA69"));
-            using var line = new Pen(Color.FromArgb(50, text.Color));
-            using var gradient = new LinearGradientBrush(new Rectangle(0, 0, 96, 54), accent, end, 15f);
-            using var big = new Font("Segoe UI", 22, FontStyle.Bold, GraphicsUnit.Pixel);
-            using var label = new Font("Segoe UI", 10, FontStyle.Bold, GraphicsUnit.Pixel);
-            using var value = new Font("Segoe UI", 13, FontStyle.Bold, GraphicsUnit.Pixel);
-            g.FillPath(background, path);
-            g.DrawPath(line, path);
-            g.FillRectangle(gradient, 7, 12, 3, 30);
-            g.DrawString($"{frames.Fps:0}", big, gradient, 13, 11);
-            g.DrawString("FPS", label, dim, 74, 22);
-            void Cell(int x, string title, string number, Brush brush, double? temp = null, int warm = 83, int hot = 90)
-            {
-                g.DrawLine(line, x, 10, x, 44);
-                g.DrawString(title, label, dim, x + 8, 9);
-                g.DrawString(number, value, brush, x + 8, 23);
-                if (temp is double t)
-                    g.DrawString($"{t:0}°", value, t >= hot ? bad : t >= warm ? warn : dim, x + 57, 23);
-            }
-            Cell(104, "1 % LOW", $"{frames.Low1Fps:0}", text);
-            Cell(183, "LATENCE", double.IsNaN(frames.LatencyMs) ? "—" : $"{frames.LatencyMs:0.0} ms", text);
-            Cell(286, "CPU", $"{live.Cpu:0} %", text, live.CpuTemp, 85, 95);
-            Cell(394, "GPU", live.Gpu is double gpu ? $"{gpu:0} %" : "—", text, live.GpuTemp);
-            if (live.Stutters >= 0)
-                Cell(502, "SACCADES", live.Stutters.ToString(), (DateTime.Now - live.StutterAt).TotalSeconds < 4 ? bad : text);
-            return image;
+            g.DrawLine(line, x, 10, x, 44);
+            g.DrawString(title, label, dim, x + 8, 9);
+            g.DrawString(number, value, brush, x + 8, 23);
+            if (temp is double t)
+                g.DrawString($"{t:0}°", value, t >= hot ? bad : t >= warm ? warn : dim, x + 57, 23);
         }
-        catch { image.Dispose(); throw; }
+        Cell(104, "1 % LOW", $"{frames.Low1Fps:0}", text);
+        Cell(183, "LATENCE", double.IsNaN(frames.LatencyMs) ? "—" : $"{frames.LatencyMs:0.0} ms", text);
+        Cell(286, "CPU", $"{live.Cpu:0} %", text, live.CpuTemp, 85, 95);
+        Cell(394, "GPU", live.Gpu is double gpu ? $"{gpu:0} %" : "—", text, live.GpuTemp);
+        if (live.Stutters >= 0)
+            Cell(502, "SACCADES", live.Stutters.ToString(), (DateTime.Now - live.StutterAt).TotalSeconds < 4 ? bad : text);
     }
 
     private void Present(Bitmap image, Point destination)

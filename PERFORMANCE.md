@@ -1,5 +1,32 @@
 # AstraHub Windows • performances
 
+## 2.27 • cadence, bibliothèque et fermeture du bandeau
+
+Essais locaux Release depuis `799b0de`, Radeon RX 7900 XT, écran à 280 Hz. Cyberpunk était fermé. Les copies instrumentées utilisent des données fictives et une session ETW séparée de l’instance installée.
+
+### Jaquette 3D et transitions
+
+Sur une période de 3,57 ms, le filtre précédent rejetait les rappels espacés de moins de 3,55 ms. Un léger décalage pouvait donc interrompre les mises à jour WPF. Sur la même jaquette animée de 240 × 360 sans ombre, le 95e centile des intervalles entre rappels était de 17,08 puis 16,44 ms avec le filtre initial. Entre ces deux essais, relâcher le seuil ou animer simultanément une opacité à 280 Hz donnait environ 3,8 ms. Une minuterie plus précise seule n’a pas résolu le problème.
+
+Au-dessus de 60 Hz, la vitrine utilise maintenant le même seuil de demi-période que la manette du mode canapé. La vitesse dépend toujours du temps écoulé. Les deux séries finales de 3,2 secondes à la fréquence du moniteur donnent 4,05 et 4,06 ms au 95e centile, sans intervalle supérieur à 16 ms. Ces mesures portent sur le dispatcher WPF, pas sur les images physiques de la dalle. Le plafond de la fenêtre principale reste à 60 Hz.
+
+Sur deux séries de 16 transitions alternant une surface unie et la bibliothèque, le 95e centile des intervalles WPF dans les 190 premières ms atteint 4,28 et 4,30 ms. Il reste respectivement 11 et 10 intervalles supérieurs à 16 ms. Avant virtualisation, la première mise en page pouvait dépasser la durée entière de l’animation.
+
+### Fenêtre principale et mémoire
+
+Deux copies d’AstraHub.exe avec point d’entrée instrumenté, sans démarrage des intégrations externes. Le parcours ouvre Accueil, effectue trois passages vers Jeux avec 2 000 jeux fictifs, active le suivi et le bandeau, masque la fenêtre pendant cinq secondes, ferme le bandeau et mesure la mémoire 8,8 secondes après fermeture. La durée couvre la navigation et UpdateLayout, sans attendre la fin de l’animation. Les chiffres de mémoire concernent tout le processus.
+
+| Mesure | Référence | Nouvelle version | Répétition |
+|---|---:|---:|---:|
+| Première mise en page de Jeux | 3 958 ms | 147 ms | 137 ms |
+| Deux retours sur Jeux | 3 108 et 2 641 ms | 84 et 96 ms | 108 et 95 ms |
+| RAM résidente après fermeture et attente | 732,1 Mio | 192,2 Mio | 183,1 Mio |
+| Mémoire privée au même instant | 722,2 Mio | 128,8 Mio | 120,7 Mio |
+
+La grille et la liste ne matérialisent que les rangées proches du défilement et conservent le focus clavier. Le nettoyage prévu en arrière-plan, auparavant abandonné pendant les mesures, est repris cinq secondes après leur arrêt si la fenêtre reste masquée et sans partie active. Un retour anticipé a annulé la collecte lors du second essai.
+
+Le bandeau natif réutilise sa surface à dimensions constantes et la libère au masquage. Lors de cinq cycles séparés avec suivi ETW réel et chiffres simulés hors écran, la RAM résidente finale avec la bibliothèque ouverte est passée de 448,6 à 175,5 Mio. Sans bibliothèque, elle est passée de 134,3 à 139,3 Mio. Aucun gain du bandeau seul n’est démontré. Un essai de collecte systématique des jeunes générations a été écarté faute de gain résident. La validation en jeu reste à faire.
+
 ## 2.27 • jaquettes et animations
 
 Comparaison locale à partir de `a4a5c8b` sur Radeon RX 7900 XT, écran réglé à 280 Hz. Pour répéter le microtest, définir `ASTRA_BENCH_COVERS=1` dans le processus lançant `dotnet run --project AstraHub.WindowsChecks -c Release`. Le premier passage sert à la chauffe.

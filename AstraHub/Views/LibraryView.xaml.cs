@@ -192,12 +192,14 @@ public partial class LibraryView : UserControl
     private void Search_Changed(object sender, TextChangedEventArgs e)
     {
         SearchHint.Visibility = SearchBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        Scroller.ScrollToTop();
         ApplySort(refresh: true);
         UpdateCount();
     }
 
     private void Filter_Click(object sender, RoutedEventArgs e)
     {
+        Scroller.ScrollToTop();
         ApplySort(refresh: true);
         UpdateCount();
     }

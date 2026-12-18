@@ -36,7 +36,7 @@ Mesurer les coûts des minuteries, capteurs, images et animations. En jeu, diff�
 
 Prochains essais locaux après le [premier audit](AUDIT-2.27.md) :
 
-- Mesurer les transitions longues sur la page Jeux à 280 Hz, écran allumé, et isoler les intervalles proches de 20 ms.
+- Le filtre de la vitrine à 280 Hz est corrigé et la bibliothèque virtualisée. Examiner les quelques intervalles supérieurs à 16 ms qui persistent lors des changements de page.
 - Refaire les cycles de l’overlay sur Cyberpunk avec la 2.27. Suivre la RAM résidente et privée après fermeture, les temps de trame et les 1 % low sur une même scène de jeu.
 - Vérifier la réouverture et la fermeture du journal après une partie réelle avec le correctif de double arrêt. Consigner les mesures dans [PERFORMANCE.md](PERFORMANCE.md).
 

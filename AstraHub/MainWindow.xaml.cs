@@ -16,12 +16,14 @@ public partial class MainWindow : Window
     private string _current = "";
     private bool _background;
     private int _visibilityGeneration;
+    private bool _releasePending;
     private LibraryView? CachedLibrary => (_pages.GetValueOrDefault("games") as HubView)?.CachedLibrary;
 
     internal void SetBackground(bool background)
     {
         if (background == _background) return;
         _background = background;
+        _releasePending = false;
         int generation = ++_visibilityGeneration;
         if (background) ReleaseAfterDelay(generation);
         else if (CachedLibrary is { IsVisible: true } library) library.RestoreCards();
@@ -36,8 +38,29 @@ public partial class MainWindow : Window
         Controls.CoverArt.ReleaseBackgroundCache();
         // Laisser WPF traiter les déchargements avant de rendre les segments inutilisés au système.
         await Task.Delay(500);
-        if (generation != _visibilityGeneration || App.Quitting || Dispatcher.HasShutdownStarted ||
-            App.Perf.Measuring || GC.GetGCMemoryInfo().TotalCommittedBytes < 16 * 1024 * 1024) return;
+        ReleaseIfIdle(generation);
+    }
+
+    internal async void ResumeBackgroundRelease()
+    {
+        if (!_releasePending) return;
+        int generation = _visibilityGeneration;
+        _releasePending = false;
+        // Une bascule rapide du bandeau ne doit pas déclencher de collecte en jeu.
+        await Task.Delay(5000);
+        ReleaseIfIdle(generation);
+    }
+
+    private void ReleaseIfIdle(int generation)
+    {
+        if (generation != _visibilityGeneration || !_background || App.Quitting || Dispatcher.HasShutdownStarted) return;
+        if (App.Perf.Measuring)
+        {
+            _releasePending = true;
+            return;
+        }
+        if (App.Play.Current.Length != 0 || Views.CouchWindow.Instance?.IsActive == true ||
+            GC.GetGCMemoryInfo().TotalCommittedBytes < 16 * 1024 * 1024) return;
         GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
     }
 
