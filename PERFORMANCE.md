@@ -1,5 +1,50 @@
 # AstraHub Windows • performances
 
+## 2.27 • candidate, transitions et Path of Exile 2
+
+Comparaison locale en Release de `949b783` et des modifications intégrées à `934178f`. Les copies instrumentées isolent chaque composant. Les chiffres ci-dessous ne représentent donc pas la consommation totale de la version installée.
+
+### Transitions de la bibliothèque
+
+À 280 Hz, sur 2 000 jeux fictifs sans jaquettes, deux séries de 12 transitions par variante. Fenêtre WPF hors écran sans activation pendant la partie. Mesure des intervalles entre rappels de rendu sur les 190 premières millisecondes. Ce protocole ne mesure pas directement les images affichées à l’écran.
+
+| Variante | Intervalles > 16 ms | 95e centile par série |
+|---|---:|---:|
+| Initiale | 16 / 460 (3,48 %) | 13,38 et 14,40 ms |
+| Création 3D au survol et fondu synchronisé | 3 / 481 (0,62 %) | 15,43 et 12,66 ms |
+
+Raccourcir la transition à 140 ms a produit 34 dépassements. Allonger uniquement le fondu a laissé 16 dépassements. La candidate reporte la création des surfaces 3D jusqu’au premier survol et synchronise le fondu avec le déplacement à haute fréquence. Les contrôles vérifient le premier survol et la place réservée aux deux légendes. Les pics persistent et le 95e centile varie selon la série. À confirmer au premier plan avec de vraies jaquettes.
+
+### Coût du bandeau seul
+
+Quatre processus séparés dans l’ordre avant, après, après, avant. Chaque processus effectue 12 cycles de 8 rendus hors écran, avec les mêmes statistiques et sans collecte ETW. Après fermeture, le bandeau libère la fenêtre native et la surface de dessin.
+
+| Mémoire en Mio | Avant, début → fin | Candidate, début → fin |
+|---|---|---|
+| Résidente | 38,9 → 63,2 et 38,9 → 63,3 | 38,0 → 59,9 deux fois |
+| Privée | 11,9 → 23,1 deux fois | 11,2 → 21,8 et 11,1 → 21,8 |
+
+La hausse résidente après les cycles passe de 24,3–24,4 à 21,9 Mio, soit environ 10 % de moins. Elle inclut aussi l’initialisation du rendu. Cette différence ne suffit pas à caractériser une fuite.
+
+### Path of Exile 2 en partie réelle
+
+Radeon RX 7900 XT, écran 280 Hz, superposition YouTube signalée en parallèle. L’instance installée reste ouverte avec son bandeau désactivé. Les copies Release utilisent un profil isolé, sans tableau de bord, et une session ETW distincte. La collecte reste active même bandeau fermé. Seuls les temps de trame du processus de jeu sont retenus, avec le jeu au premier plan et le bandeau dans l’état attendu. YouTube peut toujours solliciter le GPU.
+
+7 puis 11 périodes de 45 s, alternativement sans puis avec bandeau, soit 13 min 30 s programmées. Exclusion des trois premières secondes environ de chaque période. Les valeurs ne mesurent donc pas la saccade éventuelle à l’activation. Les FPS correspondent au nombre d’intervalles divisé par leur durée cumulée et le 1 % low à 1 000 divisé par le 99e centile en ms.
+
+| Série | Bandeau | Intervalles | Durée retenue | FPS | 1 % low |
+|---|---|---:|---:|---:|---:|
+| Initiale | Fermé | 18 789 | 164,6 s | 114,12 | 87,14 |
+| Initiale | Affiché | 11 035 | 94,7 s | 116,53 | 102,26 |
+| Optimisée | Fermé | 24 252 | 249,6 s | 97,18 | 80,35 |
+| Optimisée | Affiché | 20 672 | 209,7 s | 98,56 | 65,35 |
+| Optimisée, 8 dernières périodes | Fermé | 15 603 | 165,9 s | 94,03 | 80,98 |
+| Optimisée, 8 dernières périodes | Affiché | 16 115 | 168,6 s | 95,60 | 73,87 |
+
+Les huit dernières périodes évitent les compilations et contrôles WPF locaux. Sur cet extrait équilibré, 62 intervalles dépassent 16 ms sans bandeau et 118 avec. Parmi ces 118 intervalles, 89 se concentrent dans une période dont le 1 % low tombe à 26,69 FPS. Les scènes diffèrent et le parcours n’est pas reproductible. Impossible d’attribuer cet écart au bandeau ou de conclure à un gain de FPS.
+
+À 300 s, après trois cycles et bandeau fermé, la mémoire résidente passe de 108,1 à 92,8 Mio, la privée de 53,5 à 41,1 Mio et les allocations managées cumulées de 28,2 à 17,3 Mio. À 495 s, la copie optimisée atteint 103,2 Mio résidents et 51,6 Mio privés, puis 101,5 et 49,7 Mio après 12 s de repos. L’enregistrement des trames contribue aux allocations. Le maintien sous 100 Mio sur la durée reste à vérifier.
+
 ## 2.27 • cadence, bibliothèque et fermeture du bandeau
 
 Essais locaux Release depuis `799b0de`, Radeon RX 7900 XT, écran à 280 Hz. Cyberpunk était fermé. Les copies instrumentées utilisent des données fictives et une session ETW séparée de l’instance installée.

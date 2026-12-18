@@ -16,6 +16,14 @@ Le parcours local vérifie le cache avec 80 copies, la disparition et le remplac
 
 Les nouveaux contrôles couvrent la grille et la liste de 2 000 jeux, le dernier élément, le redimensionnement, la suppression et le réajout, la recherche vide, la restauration du défilement, le seuil à 280 Hz et la réutilisation de la surface du bandeau. Les [mesures comparatives](PERFORMANCE.md) isolent un défaut du limiteur de la vitrine. Quelques intervalles longs subsistent pendant les changements de page.
 
+## Candidate 2.27
+
+Les [contrôles du commit `934178f`](https://github.com/wadoud4688-sketch/AstraHub/actions/runs/50394968532) ont réussi sous Linux et Windows, y compris le parcours de l’exécutable et la migration de la 2.26 vers la 2.27 sur une machine Windows jetable. Les 31 tests locaux et les contrôles WPF passent également.
+
+Sur le PC de jeu, une copie isolée a reconnu le processus de Path of Exile 2 au premier plan. Après environ 70 secondes de suivi, deux appels de fermeture du journal ont produit un seul rappel de fin et une seule session à la relecture. Le jeu est resté ouvert. Ce contrôle couvre l’arrêt du suivi en cours de partie.
+
+Les [mesures de la candidate](PERFORMANCE.md) détaillent le coût du bandeau seul, les temps de trame en jeu et les transitions à 280 Hz.
+
 ## Limites
 
-Les contrôles automatisés ne couvrent pas toutes les configurations matérielles, les pilotes ou les scénarios de jeu. Le test de migration des installeurs concerne exclusivement les révisions 2.25 et 2.26 épinglées dans le workflow. La branche 2.27 conserve les métadonnées 2.26 en attendant la préparation de sa propre candidate.
+Les contrôles automatisés ne couvrent pas toutes les configurations matérielles, les pilotes ou les scénarios de jeu. Les transitions hors écran présentent encore quelques intervalles longs. Le coût du bandeau sur les 1 % low reste à isoler sur une scène reproductible. La migration locale du profil réel et la publication ne font pas partie de cette validation.

@@ -4,7 +4,7 @@
 |---|---|---|
 | 2.25 | Corrections critiques et restauration fiable | Publiée |
 | 2.26 | Tests automatisés et prévention des régressions | [Publiée](https://github.com/wadoud4688-sketch/AstraHub/releases/tag/v2.26) |
-| 2.27 | Optimisation des performances internes | En cours sur `codex/perf-2.27` |
+| 2.27 | Optimisation des performances internes | [Candidate en revue, PR nº 3](https://github.com/wadoud4688-sketch/AstraHub/pull/3) |
 | 2.28 | Diagnostic matériel approfondi | Prévue |
 | 2.29 | Refonte et amélioration du Labo | Prévue |
 | 3.0 | Optimisation adaptative et expérience utilisateur premium | Objectif final |
@@ -34,11 +34,9 @@ Mesurer les coûts des minuteries, capteurs, images et animations. En jeu, diff�
 | Démarrage à chaud | Moins de 2 secondes |
 | Navigation | Aucun blocage perceptible |
 
-Prochains essais locaux après le [premier audit](AUDIT-2.27.md) :
+Le [bilan de la candidate](AUDIT-2.27.md) complète les [mesures locales](PERFORMANCE.md). La bibliothèque est virtualisée, les jaquettes 3D sont créées au survol et la fermeture du bandeau libère sa fenêtre native. Les essais sur Path of Exile 2 alternent les périodes avec et sans bandeau.
 
-- Le filtre de la vitrine à 280 Hz est corrigé et la bibliothèque virtualisée. Examiner les quelques intervalles supérieurs à 16 ms qui persistent lors des changements de page.
-- Refaire les cycles de l’overlay sur Cyberpunk avec la 2.27. Suivre la RAM résidente et privée après fermeture, les temps de trame et les 1 % low sur une même scène de jeu.
-- Vérifier la réouverture et la fermeture du journal après une partie réelle avec le correctif de double arrêt. Consigner les mesures dans [PERFORMANCE.md](PERFORMANCE.md).
+Deux points restent à confirmer pour quantifier le gain en conditions reproductibles. Refaire les transitions au premier plan avec de vraies jaquettes et comparer les temps de trame sur un parcours de jeu identique. Les cibles ci-dessus restent des objectifs matériels.
 
 ## 2.28 • Diagnostic matériel
 
