@@ -145,7 +145,11 @@ public sealed class GameView : UserControl
 
         this.Bind<Action>(h => App.Play.Changed += h, h => App.Play.Changed -= h, () => Dispatcher.BeginInvoke(Refresh));
         this.Bind<Action<string>>(h => Labo.Changed += h, h => Labo.Changed -= h, id => { if (id == _game.Id) Dispatcher.BeginInvoke(Refresh); });
-        _game.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(Game.IsRunning)) Dispatcher.BeginInvoke(ShowRunning); };
+        // Une fiche est recréée à chaque ouverture. Le jeu reste dans la bibliothèque.
+        this.Bind<System.ComponentModel.PropertyChangedEventHandler>(
+            h => _game.PropertyChanged += h, h => _game.PropertyChanged -= h,
+            (_, e) => { if (e.PropertyName == nameof(Game.IsRunning)) Dispatcher.BeginInvoke(ShowRunning); });
+        Loaded += (_, _) => ShowRunning();
         Refresh();
         LoadArtAsync();
     }
@@ -315,6 +319,8 @@ public sealed class GameView : UserControl
 
     // ───────────── Données ─────────────
     private string Key => "pc:" + _game.Id;
+
+    internal bool ShowsRunning => !_play.IsEnabled;
 
     private void ShowRunning()
     {

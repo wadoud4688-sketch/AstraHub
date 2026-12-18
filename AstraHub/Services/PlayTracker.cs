@@ -52,6 +52,7 @@ public sealed class PlayTracker : IDisposable
     private PowerMonitor? _power;
 
     public event Action? Changed;
+    internal event Action? SessionStarted;
     /// <summary>Une partie vient de se terminer (clé, nom).</summary>
     public event Action<string, string>? Ended;
 
@@ -120,6 +121,7 @@ public sealed class PlayTracker : IDisposable
     {
         a.Listed = _data.Sessions.Contains(a.Session);
         _active.Add(a);
+        SessionStarted?.Invoke();
         _power ??= new PowerMonitor();
     }
 

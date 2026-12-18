@@ -14,6 +14,32 @@ public partial class MainWindow : Window
 {
     private readonly Dictionary<string, UserControl> _pages = new();
     private string _current = "";
+    private bool _background;
+    private int _visibilityGeneration;
+    private LibraryView? CachedLibrary => (_pages.GetValueOrDefault("games") as HubView)?.CachedLibrary;
+
+    internal void SetBackground(bool background)
+    {
+        if (background == _background) return;
+        _background = background;
+        int generation = ++_visibilityGeneration;
+        if (background) ReleaseAfterDelay(generation);
+        else if (CachedLibrary is { IsVisible: true } library) library.RestoreCards();
+    }
+
+    private async void ReleaseAfterDelay(int generation)
+    {
+        // Éviter de reconstruire la grille lors d'un aller-retour rapide.
+        await Task.Delay(3000);
+        if (generation != _visibilityGeneration || App.Quitting || Dispatcher.HasShutdownStarted) return;
+        CachedLibrary?.ReleaseCards();
+        Controls.CoverArt.ReleaseBackgroundCache();
+        // Laisser WPF traiter les déchargements avant de rendre les segments inutilisés au système.
+        await Task.Delay(500);
+        if (generation != _visibilityGeneration || App.Quitting || Dispatcher.HasShutdownStarted ||
+            App.Perf.Measuring || GC.GetGCMemoryInfo().TotalCommittedBytes < 16 * 1024 * 1024) return;
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+    }
 
     public MainWindow()
     {
@@ -24,8 +50,8 @@ public partial class MainWindow : Window
             // Coins arrondis natifs sous Windows 11 (sans effet sous Windows 10).
             int round = 2;
             Native.DwmSetWindowAttribute(new WindowInteropHelper(this).Handle, 33, ref round, sizeof(int));
-            InstanceSignal.Listen(this, App.ShowMain, App.Quit);
-            RegisterStatsHotkey();
+            StatsOverlay.Changed += () => Dispatcher.BeginInvoke(UpdateStatsIcon);
+            UpdateStatsIcon();
         };
         // La croix réduit AstraHub dans la zone de notification (option) ; « Quitter » le ferme vraiment.
         Closing += (_, e) =>
@@ -69,7 +95,6 @@ public partial class MainWindow : Window
         App.Boost.Changed += () => Dispatcher.BeginInvoke(UpdateModeBars);
         App.Latency.Changed += () => Dispatcher.BeginInvoke(UpdateModeBars);
         UpdateModeBars();
-        App.Launcher.Status += (_, message) => App.Toast(message);
 
         Loaded += (_, _) =>
         {
@@ -142,14 +167,16 @@ public partial class MainWindow : Window
             };
             _pages[key] = page;
         }
-        _current = key;
+        bool first = PageHost.Content == null;
         bool settings = key == "settings";
-        SettingsOn.BeginAnimation(OpacityProperty, new DoubleAnimation(settings ? 1 : 0, TimeSpan.FromMilliseconds(250)));
-        SettingsOutline.BeginAnimation(OpacityProperty, new DoubleAnimation(settings ? 0 : 1, TimeSpan.FromMilliseconds(250)));
+        if (settings != (_current == "settings"))
+        {
+            SettingsOn.BeginAnimation(OpacityProperty, new DoubleAnimation(settings ? 1 : 0, TimeSpan.FromMilliseconds(250)));
+            SettingsOutline.BeginAnimation(OpacityProperty, new DoubleAnimation(settings ? 0 : 1, TimeSpan.FromMilliseconds(250)));
+        }
+        _current = key;
         PageHost.Content = page;
-        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-        PageHost.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(240)));
-        PageShift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(16, 0, TimeSpan.FromMilliseconds(320)) { EasingFunction = ease });
+        if (!first) PageTransition.Play(PageHost, PageShift);
     }
 
     // ───────────── Thèmes (bouton carré « T-shirt ») ─────────────
@@ -339,25 +366,7 @@ public partial class MainWindow : Window
     private void BoostIcon_Click(object sender, RoutedEventArgs e) => Navigate("boost");
 
     // ───────────── Mesures en jeu (bouton carré « compteur », Ctrl+Maj+F) ─────────────
-    private const int StatsHotkeyId = 0xA570;
     private System.Windows.Threading.DispatcherTimer? _statsLive;
-
-    private void RegisterStatsHotkey()
-    {
-        var hwnd = new WindowInteropHelper(this).Handle;
-        // Ctrl+Maj+F, sans répétition : fonctionne même quand le jeu est au premier plan.
-        if (!RegisterHotKey(hwnd, StatsHotkeyId, 0x0002 | 0x0004 | 0x4000, 0x46)) Log.Info("Raccourci Ctrl+Maj+F déjà pris par une autre application.");
-        HwndSource.FromHwnd(hwnd)?.AddHook((IntPtr h, int msg, IntPtr w, IntPtr l, ref bool handled) =>
-        {
-            if (msg == 0x0312 && (int)w == StatsHotkeyId) { StatsOverlay.Toggle(); handled = true; }
-            return IntPtr.Zero;
-        });
-        StatsOverlay.Changed += () => Dispatcher.BeginInvoke(UpdateStatsIcon);
-        StatsOverlay.Apply();
-        UpdateStatsIcon();
-    }
-
-    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool RegisterHotKey(IntPtr hwnd, int id, uint modifiers, uint vk);
 
     private void UpdateStatsIcon()
     {
@@ -457,6 +466,7 @@ public partial class MainWindow : Window
     private void StatsEnabled_Click(object sender, RoutedEventArgs e)
     {
         App.Settings.Stats.Enabled = StatsEnabledToggle.IsChecked == true;
+        App.Perf.SettingsChanged();
         App.SaveSettings();
         StatsOverlay.Apply();
         UpdateStatsIcon();

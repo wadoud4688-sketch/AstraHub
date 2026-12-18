@@ -133,7 +133,14 @@
             <!-- ═════════ Fenêtre ═════════ -->
             <Border Style="{StaticResource CardBorder}" Margin="0,16,0,0">
                 <StackPanel>
-                    <TextBlock Text="Fermeture de la fenêtre" Style="{StaticResource H2}"/>
+                    <TextBlock Text="Fenêtre et affichage" Style="{StaticResource H2}"/>
+                    <DockPanel Margin="0,16,0,0">
+                        <CheckBox x:Name="SoftwareToggle" DockPanel.Dock="Right" Style="{StaticResource Switch}" AutomationProperties.Name="Rendu logiciel de l’interface" Checked="SoftwareToggle_Changed" Unchecked="SoftwareToggle_Changed"/>
+                        <StackPanel Margin="0,0,16,0">
+                            <TextBlock Text="Rendu logiciel de l’interface" FontWeight="SemiBold"/>
+                            <TextBlock Style="{StaticResource Dim}" TextWrapping="Wrap" Text="Au prochain démarrage, le processeur dessinera l’interface à la place du GPU. Cela peut réduire la mémoire privée, mais augmenter la charge CPU et rendre les animations moins fluides. Désactivez cette option puis relancez AstraHub pour revenir au rendu habituel."/>
+                        </StackPanel>
+                    </DockPanel>
                     <DockPanel Margin="0,16,0,0">
                         <CheckBox x:Name="TrayToggle" DockPanel.Dock="Right" Style="{StaticResource Switch}" Click="TrayToggle_Click"/>
                         <StackPanel Margin="0,0,16,0">

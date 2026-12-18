@@ -9,14 +9,14 @@
 [Setup]
 AppId={{6F0B7C1E-5B7A-4E0E-9B1B-A57A4B0C2D11}
 AppName=AstraHub
-AppVersion=2.25
+AppVersion=2.26
 AppPublisher=AstraHub
 DefaultDirName={autopf}\AstraHub
 DefaultGroupName=AstraHub
 DisableProgramGroupPage=yes
 OutputDir=Output
 OutputBaseFilename=AstraHub-Setup-{#SetupSetting("AppVersion")}
-VersionInfoVersion=2.2.5
+VersionInfoVersion=2.2.6
 UninstallDisplayName=AstraHub
 SetupIconFile=..\AstraHub\Assets\app.ico
 UninstallDisplayIcon={app}\AstraHub.exe
@@ -43,6 +43,7 @@ Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\AstraHub"; Filename: "{app}\AstraHub.exe"
+Name: "{group}\AstraHub en arrière-plan"; Filename: "{app}\AstraHub.exe"; Parameters: "--background"
 Name: "{autodesktop}\AstraHub"; Filename: "{app}\AstraHub.exe"; Tasks: desktopicon; Check: WantDesktopIcon
 
 [Registry]

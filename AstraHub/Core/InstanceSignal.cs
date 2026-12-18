@@ -1,6 +1,6 @@
 ﻿using System.Runtime.InteropServices;
-using System.Windows;
-using System.Windows.Interop;
+using System.Windows.Threading;
+using Forms = System.Windows.Forms;
 
 namespace AstraHub.Core;
 
@@ -44,17 +44,41 @@ public static class InstanceSignal
         PostMessageW((IntPtr)0xFFFF /*HWND_BROADCAST*/, ShowMessage, IntPtr.Zero, IntPtr.Zero);
     }
 
-    /// <summary>À appeler par la fenêtre principale : écoute la demande de réaffichage.</summary>
-    public static void Listen(Window window, Action show, Action quit)
+    [DllImport("user32.dll")] private static extern bool RegisterHotKey(IntPtr hwnd, int id, uint modifiers, uint vk);
+    [DllImport("user32.dll")] private static extern bool UnregisterHotKey(IntPtr hwnd, int id);
+
+    // Fenêtre native invisible de premier niveau : HWND_BROADCAST ne touche pas HWND_MESSAGE.
+    // La réception des commandes reste indépendante de la création du tableau de bord.
+    internal sealed class Listener : Forms.NativeWindow, IDisposable
     {
-        IntPtr hwnd = new WindowInteropHelper(window).Handle;
-        ChangeWindowMessageFilterEx(hwnd, ShowMessage, 1 /*MSGFLT_ALLOW*/, IntPtr.Zero);
-        ChangeWindowMessageFilterEx(hwnd, QuitMessage, 1, IntPtr.Zero);
-        HwndSource.FromHwnd(hwnd)?.AddHook((IntPtr h, int msg, IntPtr w, IntPtr l, ref bool handled) =>
+        private const int StatsHotkeyId = 0xA570;
+        private readonly Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
+        private readonly Action _show, _quit, _stats;
+        private readonly bool _registered;
+
+        internal Listener(Action show, Action quit, Action stats)
         {
-            if ((uint)msg == ShowMessage) { show(); handled = true; }
-            else if ((uint)msg == QuitMessage) { handled = true; window.Dispatcher.BeginInvoke(quit); }
-            return IntPtr.Zero;
-        });
+            (_show, _quit, _stats) = (show, quit, stats);
+            CreateHandle(new Forms.CreateParams { Caption = "AstraHub.Commands" });
+            ChangeWindowMessageFilterEx(Handle, ShowMessage, 1, IntPtr.Zero);
+            ChangeWindowMessageFilterEx(Handle, QuitMessage, 1, IntPtr.Zero);
+            _registered = RegisterHotKey(Handle, StatsHotkeyId, 0x0002 | 0x0004 | 0x4000, 0x46);
+            if (!_registered) Log.Info("Raccourci Ctrl+Maj+F déjà pris par une autre application.");
+        }
+
+        protected override void WndProc(ref Forms.Message m)
+        {
+            if ((uint)m.Msg == ShowMessage) _dispatcher.BeginInvoke(_show);
+            else if ((uint)m.Msg == QuitMessage) _dispatcher.BeginInvoke(_quit);
+            else if (m.Msg == 0x0312 && (int)m.WParam == StatsHotkeyId) _dispatcher.BeginInvoke(_stats);
+            else base.WndProc(ref m);
+        }
+
+        public void Dispose()
+        {
+            if (Handle == IntPtr.Zero) return;
+            if (_registered) UnregisterHotKey(Handle, StatsHotkeyId);
+            DestroyHandle();
+        }
     }
 }

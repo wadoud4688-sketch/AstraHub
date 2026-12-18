@@ -11,6 +11,22 @@ namespace AstraHub.Views;
 public partial class LibraryView : UserControl
 {
     private readonly ListCollectionView _view;
+    private double _savedOffset;
+
+    // Garder le modèle, le tri, la recherche et la fiche ouverte. Seules les cartes sont recréées.
+    internal void ReleaseCards()
+    {
+        if (GameList.ItemsSource == null) return;
+        _savedOffset = Scroller.VerticalOffset;
+        GameList.ItemsSource = null;
+    }
+
+    internal void RestoreCards()
+    {
+        if (GameList.ItemsSource != null) return;
+        GameList.ItemsSource = _view;
+        Scroller.ScrollToVerticalOffset(_savedOffset);
+    }
 
     public LibraryView()
     {
@@ -20,14 +36,23 @@ public partial class LibraryView : UserControl
         SortBox.SelectedItem = SortBox.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == App.Settings.LibrarySort) ?? SortBox.Items[0];
         (App.Settings.LibraryList ? ListMode : GridMode).IsChecked = true;
         _loading = false;
+        PlayedText.Reset();
         ApplySort();
         ApplyLayout();
         GameList.ItemsSource = _view;
         this.Bind<Action>(h => App.Library.Changed += h, h => App.Library.Changed -= h, () => Dispatcher.BeginInvoke(RefreshState));
         this.Bind<Action>(h => App.Play.Changed += h, h => App.Play.Changed -= h, () => Dispatcher.BeginInvoke(() => { PlayedText.Reset(); if (IsVisible) { ApplySort(); } }));
-        App.Library.Games.CollectionChanged += (_, _) => Dispatcher.BeginInvoke(UpdateCount);
-        IsVisibleChanged += (_, _) => { if (IsVisible) { PlayedText.Reset(); ApplySort(); _view.Refresh(); RefreshState(); } };
-        RefreshState();
+        this.Bind<System.Collections.Specialized.NotifyCollectionChangedEventHandler>(
+            h => App.Library.Games.CollectionChanged += h, h => App.Library.Games.CollectionChanged -= h,
+            (_, _) => Dispatcher.BeginInvoke(() => { if (IsVisible) UpdateCount(); }));
+        IsVisibleChanged += (_, _) =>
+        {
+            if (!IsVisible) return;
+            PlayedText.Reset();
+            ApplySort();
+            RestoreCards();
+            RefreshState();
+        };
     }
 
     private bool Matches(object item)
@@ -59,10 +84,16 @@ public partial class LibraryView : UserControl
     /// <summary>Filtres avec leur nombre de jeux ; « Ajouts manuels » et « Masqués » n'apparaissent que s'ils ont des jeux.</summary>
     private void UpdateCount()
     {
-        var games = App.Library.Games.ToList();
-        int total = games.Count(g => !g.Hidden), steam = games.Count(g => !g.Hidden && g.Source == GameSource.Steam);
-        int folder = games.Count(g => !g.Hidden && g.Source == GameSource.Dossier), manual = games.Count(g => !g.Hidden && g.Source == GameSource.Manuel);
-        int hidden = games.Count(g => g.Hidden), stores = games.Count(g => !g.Hidden && g.IsStore);
+        int total = 0, steam = 0, folder = 0, manual = 0, hidden = 0, stores = 0;
+        foreach (var game in App.Library.Games)
+        {
+            if (game.Hidden) { hidden++; continue; }
+            total++;
+            if (game.Source == GameSource.Steam) steam++;
+            if (game.Source == GameSource.Dossier) folder++;
+            if (game.Source == GameSource.Manuel) manual++;
+            if (game.IsStore) stores++;
+        }
         Chip(FilterAll, "Tous", total, true);
         Chip(FilterSteam, "Steam", steam, steam > 0);
         Chip(FilterStores, "Autres lanceurs", stores, stores > 0);
@@ -77,6 +108,8 @@ public partial class LibraryView : UserControl
     {
         // Un filtre choisi reste affiché même vide (sinon on ne pourrait plus en sortir).
         chip.Visibility = show || chip.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        if (chip.Tag is int previous && previous == count) return;
+        chip.Tag = count;
         var text = new StackPanel { Orientation = Orientation.Horizontal };
         text.Children.Add(new TextBlock { Text = name });
         text.Children.Add(new TextBlock { Text = count.ToString(), FontWeight = FontWeights.Normal, Opacity = 0.75, Margin = new Thickness(6, 0, 0, 0) });
@@ -93,9 +126,36 @@ public partial class LibraryView : UserControl
         ApplySort();
     }
 
-    private void ApplySort()
+    // Réaffecter CustomSort force WPF à recréer toutes les cartes, même à ordre identique.
+    // Les données du journal peuvent changer pendant que la vue est détachée.
+    private readonly record struct SortInput(string Id, string Name, GameSource Source, bool Hidden,
+        DateTime Last, double Minutes);
+    private SortInput[] _inputs = [];
+    private string? _sort;
+    private DateTime _day;
+
+    private void ApplySort(bool refresh = false)
     {
         string sort = App.Settings.LibrarySort;
+        var games = App.Library.Snapshot();
+        var today = DateTime.Today;
+        bool changed = sort != _sort || _day != today || _inputs.Length != games.Length;
+        if (_inputs.Length != games.Length) _inputs = new SortInput[games.Length];
+        for (int i = 0; i < games.Length; i++)
+        {
+            var g = games[i];
+            var (last, duration) = PlayedText.Stats(g);
+            var input = new SortInput(g.Id, g.Name, g.Source, g.Hidden, last, duration);
+            changed |= input != _inputs[i];
+            _inputs[i] = input;
+        }
+        if (!changed)
+        {
+            if (refresh) _view.Refresh();
+            return;
+        }
+        _sort = sort;
+        _day = today;
         var minutes = sort == "temps" ? PlayedText.Minutes() : null;
         _view.CustomSort = new GameOrder(sort, minutes);
     }
@@ -132,20 +192,20 @@ public partial class LibraryView : UserControl
     private void Search_Changed(object sender, TextChangedEventArgs e)
     {
         SearchHint.Visibility = SearchBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        _view.Refresh();
+        ApplySort(refresh: true);
         UpdateCount();
     }
 
     private void Filter_Click(object sender, RoutedEventArgs e)
     {
-        _view.Refresh();
+        ApplySort(refresh: true);
         UpdateCount();
     }
 
     private async void Rescan_Click(object sender, RoutedEventArgs e)
     {
         await App.Library.RescanAsync(App.Settings);
-        _view.Refresh();
+        ApplySort(refresh: true);
         App.Toast($"Analyse terminée : {App.Library.Games.Count} jeu(x) dans la bibliothèque.");
     }
 
@@ -160,7 +220,7 @@ public partial class LibraryView : UserControl
         if (dlg.ShowDialog(Window.GetWindow(this)) != true) return;
         var g = App.Library.AddManual(dlg.FileName);
         if (g == null) { App.Toast("Fichier introuvable.", true); return; }
-        _view.Refresh();
+        ApplySort(refresh: true);
         App.Toast($"{g.Name} ajouté à la bibliothèque.");
     }
 
@@ -236,7 +296,7 @@ public partial class LibraryView : UserControl
         GamePane.Visibility = Visibility.Collapsed;
         GamePane.Content = null;
         ListPane.Visibility = Visibility.Visible;
-        _view.Refresh();
+        ApplySort(refresh: true);
         UpdateCount();
     }
 
@@ -248,7 +308,7 @@ public partial class LibraryView : UserControl
     private void OpenSettings(Game g)
     {
         new GameSettingsWindow(g) { Owner = Window.GetWindow(this) }.ShowDialog();
-        _view.Refresh();
+        ApplySort(refresh: true);
         UpdateCount();
     }
 
@@ -262,7 +322,7 @@ public partial class LibraryView : UserControl
     {
         g.Hidden = !g.Hidden;
         App.Library.Save();
-        _view.Refresh();
+        ApplySort(refresh: true);
         UpdateCount();
         App.Toast(g.Hidden ? $"{g.Name} masqué (visible dans le filtre « Masqués »)." : $"{g.Name} réaffiché.");
     }
@@ -292,21 +352,21 @@ public sealed class PlayedText : IValueConverter
 
     public static Dictionary<string, double> Minutes() => Data().ToDictionary(k => k.Key, k => k.Value.Minutes);
 
-    public static DateTime Last(Game g)
+    public static DateTime Last(Game g) => Stats(g).Last;
+
+    internal static (DateTime Last, double Minutes) Stats(Game g)
     {
-        var when = g.LastPlayed;
-        if (Data().TryGetValue("pc:" + g.Id, out var v) && v.Last > when) when = v.Last;
-        return when;
+        var v = Data().GetValueOrDefault("pc:" + g.Id);
+        return (v.Last > g.LastPlayed ? v.Last : g.LastPlayed, v.Minutes);
     }
 
     public object Convert(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture)
     {
         if (value is not Game g) return "";
-        var last = Last(g);
+        var (last, minutes) = Stats(g);
         if (last < DateTime.MinValue.AddYears(1)) return "Jamais lancé";
         int days = (DateTime.Today - last.Date).Days;
         string when = days switch { <= 0 => "aujourd'hui", 1 => "hier", < 7 => $"il y a {days} jours", _ => $"le {last:d MMM}" };
-        double minutes = Data().GetValueOrDefault("pc:" + g.Id).Minutes;
         return minutes > 0 ? $"{GameView.Duration(minutes)} · {when}" : $"Joué {when}";
     }
 

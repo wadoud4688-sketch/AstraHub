@@ -20,7 +20,7 @@ namespace AstraHub.Core;
 ///    → bascule de DWM.
 /// Les anciens modes « copie » (blit) ne donnent que les FPS (pas de latence) : c'est dit tel quel.
 ///
-/// Lecture seule, demande l'administrateur (sessions ETW noyau). Les champs sont décodés par
+/// Lecture seule, nécessite les droits de journalisation ETW. Les champs sont décodés par
 /// nom via le schéma que Windows fournit (TDH) : pas d'offsets figés qui casseraient d'une
 /// version de Windows à l'autre.
 /// </summary>
@@ -124,8 +124,14 @@ public sealed unsafe class FrameTrace : IDisposable
             int err = StartTraceW(out _session, SessionName, p);
             if (err != 0) { Error = $"session ETW refusée ({err})" + (err == 5 ? " : administrateur requis" : ""); return false; }
 
-            Enable(DxgiId, 5, 0x8000000000000003, DxgiPresentStart, DxgiPresentStop, DxgiMpoStart, DxgiMpoStop);
-            Enable(D3d9Id, 5, 0x8000000000000002, D3d9PresentStart, D3d9PresentStop);
+            int dxgi = Enable(DxgiId, 5, 0x8000000000000003, DxgiPresentStart, DxgiPresentStop, DxgiMpoStart, DxgiMpoStop);
+            int d3d9 = Enable(D3d9Id, 5, 0x8000000000000002, D3d9PresentStart, D3d9PresentStop);
+            if (dxgi != 0 && d3d9 != 0)
+            {
+                Error = $"Sources ETW indisponibles (DXGI {dxgi}, D3D9 {d3d9})";
+                StopSession();
+                return false;
+            }
             Enable(DxgKrnlId, 5, 0x4000000008000001, KVSyncDpc, KMmioFlip, KQueuePacketStart, KMmioFlipMpo, KVSyncDpcMpo);
             Enable(Win32kId, 4, 0x8000000400001000, WTokenSurface, WTokenState);
 
@@ -154,7 +160,7 @@ public sealed unsafe class FrameTrace : IDisposable
         if (_current == this) _current = null;
     }
 
-    private void Enable(Guid provider, byte level, ulong keywords, params int[] ids)
+    private int Enable(Guid provider, byte level, ulong keywords, params int[] ids)
     {
         // Filtre par numéro d'événement : le noyau graphique n'envoie que ce qu'on lit (charge minimale).
         int fsize = 4 + 2 * ids.Length;
@@ -165,6 +171,7 @@ public sealed unsafe class FrameTrace : IDisposable
         var prm = new EnableTraceParameters { Version = 2, EnableFilterDesc = &desc, FilterDescCount = 1 };
         int err = EnableTraceEx2(_session, &provider, 1, level, keywords, 0, 0, &prm);
         if (err != 0) err = EnableTraceEx2(_session, &provider, 1, level, keywords, 0, 0, null);   // Windows sans filtre
+        return err;
     }
 
     private static void StopSession()
@@ -288,7 +295,7 @@ public sealed unsafe class FrameTrace : IDisposable
                 bool dxgi = prov == DxgiId;
                 if ((dxgi && id is DxgiPresentStart or DxgiMpoStart) || (!dxgi && id == D3d9PresentStart))
                 {
-                    var ev = new Fields(r);
+                    var ev = Decode(r, stackalloc FieldSlot[InlineFields]);
                     ulong swap = ev.At(0);
                     if (dxgi && (ev.Get("Flags") & 1) != 0) return;      // DXGI_PRESENT_TEST : pas une vraie image
                     var pr = ProcOf(pid, ts); pr.HasRuntime = true;
@@ -314,7 +321,7 @@ public sealed unsafe class FrameTrace : IDisposable
                 {
                     case KQueuePacketStart:
                     {
-                        var ev = new Fields(r);
+                        var ev = Decode(r, stackalloc FieldSlot[InlineFields]);
                         if (ev.Get("bPresent") == 0) return;
                         uint seq = (uint)ev.Get("SubmitSequence");
                         var pr = ProcOf(pid, ts);
@@ -340,7 +347,7 @@ public sealed unsafe class FrameTrace : IDisposable
                     case KMmioFlip:
                     case KMmioFlipMpo:
                     {
-                        var ev = new Fields(r);
+                        var ev = Decode(r, stackalloc FieldSlot[InlineFields]);
                         uint seq = (uint)(ev.Get("FlipSubmitSequence") >> 32);
                         if (!_bySeq.TryGetValue(seq, out var f)) return;
                         if (ev.Get("FlipEntryStatusAfterFlip") == 11) Display(f, ts, "Bascule immédiate");   // FlipWaitComplete : à l'écran tout de suite
@@ -349,14 +356,14 @@ public sealed unsafe class FrameTrace : IDisposable
                     }
                     case KVSyncDpc:
                     {
-                        var ev = new Fields(r);
+                        var ev = Decode(r, stackalloc FieldSlot[InlineFields]);
                         uint seq = (uint)(ev.Get("FlipFenceId") >> 32);
                         if (seq != 0 && _bySeq.TryGetValue(seq, out var f) && f.WaitVsync) Display(f, ts, "VSync");
                         return;
                     }
                     case KVSyncDpcMpo:
                     {
-                        var ev = new Fields(r);
+                        var ev = Decode(r, stackalloc FieldSlot[InlineFields]);
                         foreach (ulong v in ev.Array("FlipSubmitSequence"))
                         {
                             uint seq = (uint)(v >> 32);
@@ -370,7 +377,7 @@ public sealed unsafe class FrameTrace : IDisposable
 
             if (prov == Win32kId)
             {
-                var ev = new Fields(r);
+                var ev = Decode(r, stackalloc FieldSlot[InlineFields]);
                 var key = (ev.Get("CompositionSurfaceLuid"), ev.Get("PresentCount"), ev.Get("BindId"));
                 if (id == WTokenSurface)
                 {
@@ -465,14 +472,14 @@ public sealed unsafe class FrameTrace : IDisposable
     }
 
     // ───────────── Décodage des champs par nom (schéma TDH) ─────────────
-    private sealed class Schema
+    internal sealed class Schema
     {
         public required Prop[] Props;
         public required int Top;
         public readonly Dictionary<string, int> Index = new();
     }
 
-    private struct Prop
+    internal struct Prop
     {
         public string Name;
         public ushort InType, Flags, Count, Length, StructStart, StructCount;
@@ -517,37 +524,53 @@ public sealed unsafe class FrameTrace : IDisposable
         return s;
     }
 
-    /// <summary>Champs d'un événement : position de chaque propriété de premier niveau.</summary>
-    private readonly ref struct Fields
+    // Un événement est décodé puis consommé dans le même rappel ETW. Garder la taille
+    // sur la pile bornée, même si un pilote expose un schéma plus grand que prévu.
+    internal const int InlineFields = 32;
+    internal struct FieldSlot
     {
-        private readonly byte* _data;
-        private readonly int _len, _ptr;
-        private readonly Schema? _s;
-        private readonly int[] _off, _size, _n;
+        public int Offset, Size, Count;
+        public ulong Value;
+    }
 
-        public Fields(EventRecord* r)
+    private static Fields Decode(EventRecord* r, Span<FieldSlot> scratch) =>
+        new(SchemaOf(r), new ReadOnlySpan<byte>((void*)r->UserData, r->UserDataLength),
+            (r->Header.Flags & 0x20) != 0 ? 4 : 8, scratch);
+
+    /// <summary>Champs d'un événement : position de chaque propriété de premier niveau.</summary>
+    internal readonly ref struct Fields
+    {
+        private readonly ReadOnlySpan<byte> _data;
+        private readonly int _ptr;
+        private readonly Schema? _s;
+        private readonly Span<FieldSlot> _slots;
+
+        public Fields(Schema? schema, ReadOnlySpan<byte> data, int pointerSize, Span<FieldSlot> scratch)
         {
-            _data = (byte*)r->UserData; _len = r->UserDataLength;
-            _ptr = (r->Header.Flags & 0x20) != 0 ? 4 : 8;
-            _s = SchemaOf(r);
+            _data = data;
+            _ptr = pointerSize;
+            _s = schema;
             int top = _s?.Top ?? 0;
-            _off = new int[top]; _size = new int[top]; _n = new int[top];
+            _slots = top <= scratch.Length ? scratch[..top] : new FieldSlot[top];
+            _slots.Clear();
             if (_s == null) return;
-            var vals = new ulong[top];
             int pos = 0;
             for (int i = 0; i < top; i++)
             {
                 ref var pr = ref _s.Props[i];
-                int n = (pr.Flags & 4) != 0 ? (int)vals[pr.Count] : Math.Max((int)pr.Count, 1);
-                int elem = ElemSize(_s, i, vals, pos);
-                if (elem < 0 || pos + elem * n > _len) { for (int j = i; j < top; j++) _off[j] = -1; return; }
-                _off[i] = pos; _size[i] = elem; _n[i] = n;
-                if (n == 1 && elem is 1 or 2 or 4 or 8) vals[i] = Read(pos, elem);
+                int n = (pr.Flags & 4) != 0 ? (int)_slots[pr.Count].Value : Math.Max((int)pr.Count, 1);
+                int elem = ElemSize(_s, i, pos);
+                if (elem < 0 || n < 0 || (long)elem * n > _data.Length - pos) return;
+                ref var slot = ref _slots[i];
+                slot.Offset = pos;
+                slot.Size = elem;
+                slot.Count = n;
+                if (n == 1) slot.Value = Read(pos, elem);
                 pos += elem * n;
             }
         }
 
-        private int ElemSize(Schema s, int i, ulong[] vals, int pos)
+        private int ElemSize(Schema s, int i, int pos)
         {
             ref var p = ref s.Props[i];
             if (p.IsStruct)
@@ -565,17 +588,17 @@ public sealed unsafe class FrameTrace : IDisposable
             }
             int f = Fixed(p.InType);
             if (f >= 0) return f;
-            int len = (p.Flags & 2) != 0 ? (int)vals[p.Length] : p.Length;
+            int len = (p.Flags & 2) != 0 ? (int)_slots[p.Length].Value : p.Length;
             switch (p.InType)
             {
                 case 14: return len;                                              // binaire
                 case 1:                                                           // chaîne UTF-16
                     if (len > 0) return len * 2;
-                    for (int k = pos; k + 1 < _len; k += 2) if (*(ushort*)(_data + k) == 0) return k - pos + 2;
+                    for (int k = pos; k + 1 < _data.Length; k += 2) if (MemoryMarshal.Read<ushort>(_data[k..]) == 0) return k - pos + 2;
                     return -1;
                 case 2:                                                           // chaîne ANSI
                     if (len > 0) return len;
-                    for (int k = pos; k < _len; k++) if (_data[k] == 0) return k - pos + 1;
+                    for (int k = pos; k < _data.Length; k++) if (_data[k] == 0) return k - pos + 1;
                     return -1;
                 default: return -1;
             }
@@ -595,9 +618,9 @@ public sealed unsafe class FrameTrace : IDisposable
         private ulong Read(int pos, int size) => size switch
         {
             1 => _data[pos],
-            2 => *(ushort*)(_data + pos),
-            4 => *(uint*)(_data + pos),
-            8 => *(ulong*)(_data + pos),
+            2 => MemoryMarshal.Read<ushort>(_data[pos..]),
+            4 => MemoryMarshal.Read<uint>(_data[pos..]),
+            8 => MemoryMarshal.Read<ulong>(_data[pos..]),
             _ => 0,
         };
 
@@ -605,14 +628,21 @@ public sealed unsafe class FrameTrace : IDisposable
         public ulong Get(string name) => _s != null && _s.Index.TryGetValue(name, out int i) ? At(i) : 0;
 
         /// <summary>Valeur entière du i-ème champ.</summary>
-        public ulong At(int i) => _s != null && i < _off.Length && _off[i] >= 0 && _size[i] is 1 or 2 or 4 or 8 ? Read(_off[i], _size[i]) : 0;
+        public ulong At(int i)
+        {
+            if ((uint)i >= (uint)_slots.Length) return 0;
+            ref readonly var slot = ref _slots[i];
+            return slot.Count switch { 0 => 0, 1 => slot.Value, _ => Read(slot.Offset, slot.Size) };
+        }
 
         /// <summary>Éléments d'un tableau d'entiers nommé.</summary>
         public List<ulong> Array(string name)
         {
             var list = new List<ulong>();
-            if (_s == null || !_s.Index.TryGetValue(name, out int i) || _off[i] < 0 || _size[i] is not (4 or 8)) return list;
-            for (int k = 0; k < _n[i]; k++) list.Add(Read(_off[i] + k * _size[i], _size[i]));
+            if (_s == null || !_s.Index.TryGetValue(name, out int i)) return list;
+            ref readonly var slot = ref _slots[i];
+            if (slot.Size is not (4 or 8)) return list;
+            for (int k = 0; k < slot.Count; k++) list.Add(Read(slot.Offset + k * slot.Size, slot.Size));
             return list;
         }
     }

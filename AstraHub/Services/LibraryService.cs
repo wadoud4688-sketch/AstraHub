@@ -14,7 +14,21 @@ namespace AstraHub.Services;
 /// <summary>Bibliothèque : fusion des jeux Steam, des dossiers analysés et des ajouts manuels.</summary>
 public class LibraryService
 {
-    public ObservableCollection<Game> Games { get; } = new();
+    private sealed class GameCollection : ObservableCollection<Game>
+    {
+        public void Replace(Game[] sorted)
+        {
+            CheckReentrancy();
+            Items.Clear();
+            foreach (var game in sorted) Items.Add(game);
+            OnPropertyChanged(new(nameof(Count)));
+            OnPropertyChanged(new("Item[]"));
+            OnCollectionChanged(new(System.Collections.Specialized.NotifyCollectionChangedAction.Reset));
+        }
+    }
+
+    private readonly GameCollection _games = new();
+    public ObservableCollection<Game> Games => _games;
     public event Action? Changed;
 
     // Copie figée de la liste, refaite après chaque changement par le fil d'interface, seul à modifier la liste. Les
@@ -32,11 +46,21 @@ public class LibraryService
         @"handler|notification|overlay|bootstrap|quicksfv|dump|vc_|vcredist",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-    public void Load()
+    public void Load() => LoadGames(ReadGames(AppPaths.Library));
+
+    internal static List<Game> ReadGames(string path)
     {
-        foreach (var g in Store.Load<List<Game>>(AppPaths.Library).OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase))
-            Games.Add(g);
+        var games = Store.LoadProfile<List<Game>>(path);
+        var ids = new HashSet<string>(games.Count, StringComparer.Ordinal);
+        foreach (var game in games)
+            if (game == null || string.IsNullOrWhiteSpace(game.Id) || !ids.Add(game.Id))
+                throw new InvalidDataException("Jeu absent ou identifiant invalide ou dupliqué.");
+        return games;
     }
+
+    // Matérialiser avant de remplacer la liste : un seul événement WPF et une seule copie pour les services.
+    internal void LoadGames(IEnumerable<Game> games) =>
+        _games.Replace(games.OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase).ToArray());
 
     public void Save() => Store.Save(AppPaths.Library, Snapshot());
 
@@ -92,13 +116,15 @@ public class LibraryService
         Changed?.Invoke();
         try
         {
-            string steamPath = settings.ScanSteam ? SteamScanner.FindSteamPath(settings.SteamPath) : "";
+            bool scanSteam = settings.ScanSteam;
+            string configuredPath = settings.SteamPath;
             bool stores = settings.ScanStores;
             var folders = settings.GameFolders.ToList();
-            var found = await Task.Run(() =>
+            var (found, steamPath) = await Task.Run(() =>
             {
+                string path = scanSteam ? SteamScanner.FindSteamPath(configuredPath) : "";
                 var list = new List<Game>();
-                if (steamPath.Length > 0) list.AddRange(SteamScanner.Scan(steamPath));
+                if (path.Length > 0) list.AddRange(SteamScanner.Scan(path));
                 if (stores) list.AddRange(StoreScanner.Scan());
                 // Un jeu de Steam ou d'un autre lanceur n'est pas compté une seconde fois par l'analyse des dossiers.
                 var launcherDirs = list.Select(g => g.InstallDir).ToList();
@@ -114,7 +140,7 @@ public class LibraryService
                     g.Executables = RankExes(g.InstallDir, g.Name).Where(e => !NotAGame.IsMatch(Path.GetFileNameWithoutExtension(e))).ToList();
                     if (g.ExePath.Length == 0) g.ExePath = g.Executables.FirstOrDefault() ?? "";
                 }
-                return list;
+                return (list, path);
             });
 
             // Fusion sur le fil d'interface : on conserve les réglages propres à chaque jeu.
@@ -125,7 +151,7 @@ public class LibraryService
             if (kept > 0) Log.Info($"Analyse : {kept} jeu(x) non relu(s) mais toujours installé(s), gardé(s) avec leurs réglages.");
             // Jeu désinstallé : gardé pour « À finir » (accueil) avec son temps de jeu, avant qu'il quitte la bibliothèque.
             foreach (var old in removed) UnfinishedGames.Remember(old);
-            foreach (var old in removed) Games.Remove(old);
+            var added = new List<Game>();
             foreach (var g in found)
             {
                 if (byId.TryGetValue(g.Id, out var existing))
@@ -150,14 +176,18 @@ public class LibraryService
                         if (twin.CustomCover) { g.CoverPath = twin.CoverPath; g.CoverIsIcon = twin.CoverIsIcon; g.CustomCover = true; }
                         if (twin.CustomExe) { g.ExePath = twin.ExePath; g.CustomExe = true; }
                     }
-                    InsertSorted(g);
+                    added.Add(g);
                 }
+            }
+            if (removed.Count != 0 || added.Count != 0)
+            {
+                var removedIds = removed.Select(g => g.Id).ToHashSet();
+                LoadGames(Games.Where(g => !removedIds.Contains(g.Id)).Concat(added));
             }
             Interlocked.Increment(ref _generation);
             Save();
             Log.Info($"Analyse : {found.Count} jeux détectés ({found.Count(g => g.Source == GameSource.Steam)} Steam, {found.Count(g => g.IsStore)} autres lanceurs).");
-            await ResolveCoversAsync(steamPath, settings.DownloadCovers);
-            Save();
+            if (await ResolveCoversAsync(steamPath, settings.DownloadCovers)) Save();
         }
         finally
         {
@@ -326,14 +356,15 @@ public class LibraryService
     }
 
     // ───────────── Pochettes ─────────────
-    public async Task ResolveCoversAsync(string steamPath, bool allowDownload)
+    /// <summary>Indique si des recherches ont pu modifier la bibliothèque depuis le dernier enregistrement.</summary>
+    public async Task<bool> ResolveCoversAsync(string steamPath, bool allowDownload)
     {
         var now = DateTime.Now;
         // Jeu installé hors de Steam : sa pochette Steam est cherchée par son nom, une fois par mois au plus.
         bool Search(Game g) => allowDownload && g.Source != GameSource.Steam && !g.Id.StartsWith("emu_") && now - g.CoverSearched > TimeSpan.FromDays(30);
         var pending = Games.Where(g => !g.CustomCover && (g.CoverPath.Length == 0 || !File.Exists(g.CoverPath)
             || (g.CoverIsIcon && (g.Source == GameSource.Steam || Search(g))))).ToList();
-        if (pending.Count == 0) return;
+        if (pending.Count == 0) return false;
 
         using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(8) };
         http.DefaultRequestHeaders.UserAgent.ParseAdd($"AstraHub/{App.VersionLabel} (Windows)");
@@ -395,6 +426,7 @@ public class LibraryService
             }
             catch (Exception e) { Log.Error("Pochette de " + g.Name, e); }
         }
+        return true;
     }
 
     private static async Task<string?> DownloadImageAsync(HttpClient http, string url, string target)

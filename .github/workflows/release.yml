@@ -45,6 +45,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'compilation' }
           $got = (Get-Item publish-setup/AstraHub.exe).VersionInfo.ProductVersion
           if ($got -ne $env:VERSION) { throw "AstraHub.exe est en $got" }
+      - name: Parcours du véritable exécutable Windows
+        if: runner.os == 'Windows'
+        timeout-minutes: 3
+        shell: powershell
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: ./tools/Test-AstraHub.ps1 -Executable publish-setup/AstraHub.exe
       - name: Setup et zip
         run: |
           $ErrorActionPreference = 'Stop'

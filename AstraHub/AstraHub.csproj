@@ -6,14 +6,15 @@
     <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
     <UseWPF>true</UseWPF>
+    <PublishReadyToRun Condition="'$(Configuration)' == 'Release' and '$(RuntimeIdentifier)' == 'win-x64' and '$(PublishSingleFile)' == 'true'">true</PublishReadyToRun>
     <!-- Icône de la zone de notification (NotifyIcon) -->
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>AstraHub</AssemblyName>
     <RootNamespace>AstraHub</RootNamespace>
-    <Version>2.2.5</Version>
-    <InformationalVersion>2.25</InformationalVersion>
+    <Version>2.2.6</Version>
+    <InformationalVersion>2.26</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Product>AstraHub</Product>
@@ -28,6 +29,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="AstraHub.WindowsChecks" />
     <Resource Include="Assets\app.ico" />
     <!-- Logos des consoles du mode canapé (Wikimedia Commons, domaine public) : voir Assets\consoles\SOURCES.txt. -->
     <Resource Include="Assets\consoles\*.png" />

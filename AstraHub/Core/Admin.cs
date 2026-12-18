@@ -22,7 +22,7 @@ public static class Admin
     }
 
     /// <summary>Relance l'application avec une invite UAC. Retourne false si l'utilisateur refuse.</summary>
-    public static bool RelaunchElevated()
+    public static bool RelaunchElevated(bool background = false)
     {
         try
         {
@@ -30,7 +30,7 @@ public static class Admin
             {
                 UseShellExecute = true,
                 Verb = "runas",
-                Arguments = "--elevated"
+                Arguments = background ? "--elevated --background" : "--elevated"
             });
             return true;
         }

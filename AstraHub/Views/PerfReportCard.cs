@@ -19,7 +19,7 @@ public static class PerfReportCard
         // Un plantage est toujours signalé ; le bilan de performances suit les réglages des mesures.
         bool perf = App.Settings.Stats.Enabled && App.Settings.Stats.Report && s.Perf != null;
         if (!perf && s.Crash == null) return;
-        Application.Current?.Dispatcher.BeginInvoke(() => { try { Show(s); } catch (Exception e) { Core.Log.Error("Rapport de partie", e); } });
+        Application.Current?.Dispatcher.BeginInvoke(() => { try { App.EnsureVisualResources(); Show(s); } catch (Exception e) { Core.Log.Error("Rapport de partie", e); } });
     }
 
     private static Brush Res(string key) => (Brush)Application.Current.FindResource(key);

@@ -101,8 +101,6 @@ public sealed class HomeTop : UserControl
         this.Bind<Action>(h => App.Play.Changed += h, h => App.Play.Changed -= h, () => Dispatcher.BeginInvoke(RefreshGame));
         this.Bind<Action>(h => App.Library.Changed += h, h => App.Library.Changed -= h, () => Dispatcher.BeginInvoke(RefreshGame));
         IsVisibleChanged += (_, _) => { if (IsVisible) { RefreshTiles(); RefreshGame(); } };
-        RefreshTiles();
-        RefreshGame();
     }
 
     private static T Res<T>(string key) => (T)Application.Current.FindResource(key);
@@ -148,9 +146,9 @@ public sealed class HomeTop : UserControl
         var (game, when) = LastGame();
         if (!ReferenceEquals(game, _game))
         {
-            if (_game != null) _game.PropertyChanged -= OnGameChanged;
+            if (_game != null) PropertyChangedEventManager.RemoveHandler(_game, OnGameChanged, nameof(Game.IsRunning));
             _game = game;
-            if (_game != null) _game.PropertyChanged += OnGameChanged;
+            if (_game != null) PropertyChangedEventManager.AddHandler(_game, OnGameChanged, nameof(Game.IsRunning));
             _art.BeginAnimation(OpacityProperty, null);
             _art.Opacity = 0;
             _art.Source = null;

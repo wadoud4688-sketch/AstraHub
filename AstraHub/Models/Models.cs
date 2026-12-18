@@ -437,6 +437,7 @@ public class AppSettings
     public bool LibraryList { get; set; }
     /// <summary>La croix de la fenêtre réduit AstraHub dans la zone de notification au lieu de le quitter.</summary>
     public bool CloseToTray { get; set; } = true;
+    public bool SoftwareRendering { get; set; }
     /// <summary>Rappel « AstraHub reste ouvert » à la première réduction de chaque session.</summary>
     public bool TrayHint { get; set; } = true;
     public List<Emulator> Emulators { get; set; } = new();

@@ -235,7 +235,7 @@ public sealed class ModsView : UserControl
         var back = new Border { CornerRadius = new CornerRadius(5) };
         back.SetResourceReference(Border.BackgroundProperty, "CardAlt");
         cover.Children.Add(back);
-        if (Covers.Convert(g.CoverPath, typeof(ImageSource), null!, CultureInfo.CurrentCulture) is ImageSource src)
+        if (Covers.Convert(g.CoverPath, typeof(ImageSource), "small", CultureInfo.CurrentCulture) is ImageSource src)
             cover.Children.Add(new Image { Source = src, Stretch = g.CoverIsIcon ? Stretch.Uniform : Stretch.UniformToFill, Margin = new Thickness(g.CoverIsIcon ? 4 : 0) });
         else cover.Children.Add(Glyph("\uE7FC", 13).Tweak(t => { t.HorizontalAlignment = HorizontalAlignment.Center; Dimmed(t); }));
         cover.Clip = new RectangleGeometry(new Rect(0, 0, 28, 38), 5, 5);

@@ -64,6 +64,7 @@ public partial class SettingsView : UserControl
         CoversToggle.IsChecked = s.DownloadCovers;
         ElevateToggle.IsChecked = s.AutoElevate;
         TrayToggle.IsChecked = s.CloseToTray;
+        SoftwareToggle.IsChecked = s.SoftwareRendering;
         TrayHintToggle.IsChecked = s.TrayHint;
         DeepToggle.IsChecked = s.DeepClean;
         ExclusionsBox.Text = string.Join(", ", s.RamExclusions);
@@ -185,6 +186,14 @@ public partial class SettingsView : UserControl
     private void TrayHintToggle_Click(object sender, RoutedEventArgs e)
     {
         App.Settings.TrayHint = TrayHintToggle.IsChecked == true;
+        App.SaveSettings();
+    }
+
+    private void SoftwareToggle_Changed(object sender, RoutedEventArgs e)
+    {
+        bool enabled = SoftwareToggle.IsChecked == true;
+        if (App.Settings.SoftwareRendering == enabled) return;
+        App.Settings.SoftwareRendering = enabled;
         App.SaveSettings();
     }
 

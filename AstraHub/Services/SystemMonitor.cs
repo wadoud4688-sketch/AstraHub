@@ -24,9 +24,9 @@ public sealed class SystemMonitor : IDisposable
     private Dictionary<string, CounterSample> _gpuPrev = new();
     private bool _gpuUnavailable;
 
-    public void Start() => _timer ??= new Timer(Tick, null, 0, 1000);
+    public void Start() => _timer ??= new Timer(Tick, null, Timeout.Infinite, Timeout.Infinite);
 
-    private int _interval = 1000;
+    private int _interval;
 
     /// <summary>
     /// Cadence des mesures : 1 s fenêtre au premier plan, plus lente derrière un jeu, arrêtées (0) quand personne ne les

@@ -1,0 +1,44 @@
+using System;
+using System.Linq;
+using static AstraHub.Core.FrameTrace;
+
+internal static class FrameChecks
+{
+    internal static void Verify()
+    {
+        var schema = new Schema
+        {
+            Top = 3,
+            Props = [new Prop { InType = 4 }, new Prop { InType = 8, Flags = 4, Count = 0 }, new Prop { InType = 16 }]
+        };
+        schema.Index.Add("sequence", 1);
+        schema.Index.Add("pointer", 2);
+        byte[] data = [2, 1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 4, 0, 0, 0];
+        Span<FieldSlot> scratch = stackalloc FieldSlot[InlineFields];
+        var fields = new Fields(schema, data, 8, scratch);
+        if (fields.Get("pointer") != 0x400000003UL || !fields.Array("sequence").SequenceEqual(new ulong[] { 1, 2 }))
+            throw new InvalidOperationException("Décodage des séquences ETW incorrect.");
+
+        var shortEvent = new Fields(schema, data.AsSpan(0, 6), 8, scratch);
+        if (shortEvent.At(0) != 2 || shortEvent.At(1) != 0 || shortEvent.Get("pointer") != 0)
+            throw new InvalidOperationException("Champ résiduel après événement tronqué.");
+        var emptyArray = new Fields(schema, new byte[] { 0, 5, 0, 0, 0 }, 4, scratch);
+        if (emptyArray.At(1) != 0 || emptyArray.At(2) != 5)
+            throw new InvalidOperationException("Tableau vide ou pointeur 32 bits incorrect.");
+
+        var large = new Schema { Top = InlineFields + 1, Props = new Prop[InlineFields + 1] };
+        Array.Fill(large.Props, new Prop { InType = 4 });
+        var bytes = new byte[large.Top];
+        bytes[^1] = 42;
+        if (new Fields(large, bytes, 8, scratch).At(large.Top - 1) != 42)
+            throw new InvalidOperationException("Grand schéma ETW tronqué.");
+
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 10000; i++)
+            if (new Fields(schema, data, 4, scratch).Get("pointer") != 3)
+                throw new InvalidOperationException("Pointeur ETW incorrect.");
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        Console.WriteLine($"Décodage de 10 000 événements ETW synthétiques : {allocated} octets alloués.");
+        if (allocated > 1024) throw new InvalidOperationException("Allocations répétées du décodeur ETW.");
+    }
+}

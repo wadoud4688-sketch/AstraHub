@@ -1,4 +1,6 @@
 using System;
+using System.Diagnostics;
+using System.Threading;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -11,8 +13,64 @@ internal static class Program
     static void Main()
     {
         // Charger les ressources sans lancer OnStartup, les réglages ni les services.
-        var app = new App();
-        app.InitializeComponent();
+        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        app.Resources.MergedDictionaries.Add(new ResourceDictionary
+        {
+            Source = new Uri("/AstraHub;component/Themes/Theme.xaml", UriKind.Relative)
+        });
+        app.Resources["Cover"] = new AstraHub.Controls.CoverConverter();
+        app.Resources["BoolVis"] = new AstraHub.Controls.BoolToVisibilityConverter();
+        app.Resources["NotBoolVis"] = new AstraHub.Controls.BoolToVisibilityConverter { Invert = true };
+        // Comme dans Application.Run, les continuations des vues reviennent sur le dispatcher WPF.
+        SynchronizationContext.SetSynchronizationContext(
+            new System.Windows.Threading.DispatcherSynchronizationContext(app.Dispatcher));
+        FrameChecks.Verify();
+        HudChecks.Verify();
+        // Le 1 % low de l'overlay utilise le 99e centile des intervalles entre présentations.
+        var frames = new System.Collections.Generic.List<double>();
+        for (int i = 0; i < 98; i++) frames.Add(10);
+        frames.Insert(0, 100);
+        frames.Insert(1, 20);
+        if (AstraHub.Core.FrameTrace.Low1(frames) != 50 || frames[0] != 100 ||
+            AstraHub.Core.FrameTrace.Low1([]) != 0)
+            throw new InvalidOperationException("Calcul du 1 % low incorrect ou ordre des images modifié.");
+        // Seul le service de statistiques tourne. Aucun jeu, overlay ou profil actif.
+        using (var stats = new AstraHub.Services.GameStats())
+        {
+            stats.Start();
+            if (!SpinWait.SpinUntil(() => stats.SamplingTicks > 0, 5000))
+                throw new InvalidOperationException("La minuterie ne démarre pas.");
+            Thread.Sleep(500);
+            int initial = stats.SamplingTicks;
+            long before = GC.GetTotalAllocatedBytes(true);
+            using var process = Process.GetCurrentProcess();
+            var cpu = process.TotalProcessorTime;
+            Thread.Sleep(3000);
+            process.Refresh();
+            Console.WriteLine($"Repos 3 s, processus de contrôle : CPU {(process.TotalProcessorTime - cpu).TotalMilliseconds:F1} ms, allocations {GC.GetTotalAllocatedBytes(true) - before} octets, mémoire résidente {process.WorkingSet64 / 1048576d:F1} Mio");
+            Console.WriteLine($"Réveils du suivi FPS en 3 s au repos : {stats.SamplingTicks - initial}");
+            if (stats.SamplingTicks != initial) throw new InvalidOperationException("Minuterie active au repos.");
+            if (stats.Measuring) throw new InvalidOperationException("Mesures actives sans jeu.");
+        }
+        for (int i = 0; i < 50; i++)
+        {
+            using var stats = new AstraHub.Services.GameStats();
+            stats.Start();
+            stats.SettingsChanged();
+            stats.Dispose();
+            int stopped = stats.SamplingTicks;
+            stats.Start();
+            stats.SettingsChanged();
+            Thread.Sleep(10);
+            if (stats.SamplingTicks != stopped || stats.Measuring)
+                throw new InvalidOperationException("Relevé après arrêt du suivi FPS.");
+        }
+        Console.WriteLine("50 arrêts du suivi FPS vérifiés");
+        LibraryChecks.Verify();
+        _ = AstraHub.Core.AppIcon.WindowIcon(AstraHub.Core.AppIcon.Build(AstraHub.Services.ThemeService.Get(AstraHub.Services.ThemeService.DefaultId)));
+        GraphicsChecks.Verify();
+        LibraryChecks.VerifyStartup();
+        LibraryChecks.VerifyResume();
         var view = new BoostView();
         foreach (var size in new[] { new Size(1080, 720), new Size(1440, 900) })
         {

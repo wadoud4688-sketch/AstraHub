@@ -1,0 +1,215 @@
+# AstraHub Windows • audit de performance 2.26
+
+Base étudiée, 2.25. Les fréquences ci-dessous sont celles du code. Elles ne permettent pas de déduire un gain de FPS ou une consommation sur un PC de jeu.
+
+## Démarrage WPF avec précompilation, 18 décembre 2026
+
+La publication Release autonome en fichier unique pour win-x64 active ReadyToRun. Les réglages sont lus pendant la création de l’application WPF pour une nouvelle session normale. La relance après incident attend toujours la fin de la session précédente. La bibliothèque est lue après acquisition du verrou, puis appliquée sur le fil WPF avant la restauration des profils. L’écriture des réglages et le chargement du thème se chevauchent.
+
+Les jaquettes récentes montrent immédiatement leur image arrondie. La première entrée du pointeur crée la scène 3D qui reste disponible pour la sortie du pointeur et les survols suivants. Le démarrage avec fenêtre laisse 500 ms avant l’analyse automatique de la bibliothèque. Le démarrage en arrière-plan conserve l’analyse immédiate. Si aucune pochette ne nécessite de recherche, la fusion évite une deuxième écriture de la bibliothèque.
+
+### Comparaison avec 398cddf sur le même PC
+
+Profils temporaires et signaux séparés, sans intégration navigateur, sans élévation ni recherche dans les boutiques. Les deux bibliothèques contiennent 80 jeux manuels et les mêmes images synthétiques. Ordre AB puis ABBA BAAB ABBA. Le premier lancement de chaque version est séparé des six suivants. Les mesures ci-dessous sont les médianes de ces six relances en millisecondes.
+
+| Mesure | Référence | Nouvelle version |
+|---|---:|---:|
+| Du début du XAML de la fenêtre au retour de Show | 436 | 358,5 |
+| Création du processus → ContentRendered | 822,5 | 638 |
+| Lancement → accueil accessible | 932 | 677 |
+| Lancement → première ouverture de Jeux | 1 329 | 1 051,5 |
+
+Le relevé historique de 527 ms pour la fenêtre provient d’une autre série. La comparaison alternée donne une baisse de 77,5 ms sur ce segment. Les sondes internes s’arrêtent au premier ContentRendered. Depuis un processus externe, Windows UI Automation cherche le texte d’accueil puis sélectionne Jeux et attend le sélecteur Bibliothèque, avec interrogation toutes les 10 ms. Cette dernière mesure ne couvre pas le décodage de toutes les jaquettes.
+
+L’accueil a été détecté en 694, 685, 681, 673, 665 et 672 ms après échauffement. Au premier lancement de la série, il a fallu 778 ms contre 1 037 ms pour la référence. Les résultats ne garantissent pas 750 ms après redémarrage de Windows, avec demande UAC, analyse Steam ou profil personnel. La précompilation augmente la taille de l’exécutable isolé d’environ 65 Mio avant compression de l’installateur.
+
+### Contrôle de la publication sans sondes internes
+
+Sur la copie isolée sans instrumentation WPF, le premier démarrage du parcours complet a pris 951 ms avec les délais d’interrogation habituels du script. Après les contrôles de rendu et de réduction, six relances normales mesurées à 10 ms d’intervalle d’interrogation ont donné 651, 637, 633, 627, 633 et 615 ms, soit 633 ms en médiane. Le moteur sans tableau de bord a occupé 97,1 Mio résidents et 34,4 Mio privés au relevé court. La réduction classique après navigation a donné 239,2 Mio résidents au troisième relevé.
+
+## Profil du démarrage et transitions sur écran 280 Hz, 18 décembre 2026
+
+Essais locaux sur Radeon RX 7900 XT, écran actif vérifié à 2560 × 1440 et 280 Hz. Exécutable autonome Release, sans élévation, avec 80 jeux et jaquettes synthétiques, données et signaux isolés comme dans le comparatif ci-dessous. Les sondes de temps et de capture étaient limitées aux copies temporaires. La fenêtre était active et WPF indiquait le niveau graphique 2.
+
+### Où passe la première seconde
+
+Sept lancements de la référence 900af53. Horloge haute résolution, origine estimée par la date de création du processus. La médiane de création du processus à l’événement WPF `ContentRendered` atteint **1 005 ms** (910 à 1 056 ms). Cet événement diffère de la détection de l’accueil par UI Automation. Les médianes de chaque intervalle ne s’additionnent pas exactement.
+
+| Intervalle | Médiane |
+|---|---:|
+| Création du processus → Main | 58 ms |
+| Main → entrée dans OnStartup | 73 ms |
+| Initialisation, réglages, thème, bibliothèque et récupération avant le moteur | 209 ms |
+| Démarrage du moteur et préparation de la fenêtre avant le XAML | 33 ms |
+| Initialisation XAML et fin du constructeur de la fenêtre | 171 ms |
+| Affichage de la fenêtre, accueil et mise en page inclus | 350 ms |
+| Création de l’icône et du menu de notification | 71 ms |
+| Icône prête → premier ContentRendered | 34 ms |
+
+La construction et l’affichage de la fenêtre occupent ensemble 527 ms en médiane. Le chargement de la bibliothèque représente environ 39 ms dans les 209 ms de préparation. Ces durées incluent l’attente du système et la compilation à la volée. La seconde série, après modification des transitions, donne 896 ms jusqu’à ContentRendered. Les séries étant successives, cet écart ne démontre pas une accélération du lancement.
+
+### Fluidité des changements de page
+
+À 280 Hz, un rafraîchissement dure 3,57 ms. La consigne WPF par défaut mesurée est de 60 images/s. La nouvelle version adapte uniquement les transitions de pages et d’onglets à la fréquence du moniteur de la fenêtre, jusqu’à 280 Hz, sur matériel de niveau 2 et hors rendu logiciel. Le cache graphique de la page évite de redessiner systématiquement les jaquettes 3D pendant le mouvement. Il est détaché à la fin de la transition, y compris après des navigations rapprochées.
+
+Intervalles médians entre changements de la position verticale de la page, mesurés dans `CompositionTarget.Rendering` sans capture Windows. Chaque série comporte six transitions d’échauffement exclues, puis des cycles Jeux → Performances → Accueil espacés d’au moins 425 ms. Quatre passages par page pour chaque consigne de référence et douze par page sur la version intégrée.
+
+| Page | Référence à 60 | Essai à 280 sans cache | Version intégrée à 280 avec cache |
+|---|---:|---:|---:|
+| Jeux | 43,7 ms | 43,9 ms | 10,5 ms |
+| Performances | 16,5 ms | 6,0 ms | 10,4 ms |
+| Accueil | 15,3 ms | 15,5 ms | 10,5 ms |
+
+Sur l’ensemble des pages, le 95e centile des intervalles WPF est passé de 45,5 à 24,6 ms. Les transitions de Jeux restent irrégulières. Lors d’une seconde passe, Windows Graphics Capture a fourni les horodatages de la seule fenêtre de test, sans sauvegarde d’image. Sur les 190 premières millisecondes de chaque transition, l’intervalle médian entre trames capturées est passé de 27,0 à 21,4 ms. Cette mesure inclut le coût de la capture. Ni les positions WPF ni les trames capturées ne mesurent directement la présentation physique de la dalle. Aucun résultat à 280 images/s soutenues, ni gain de FPS en jeu, n’est établi.
+
+## Démarrage et navigation, essais Windows de la 2.26
+
+L’accueil s’affiche sans fondu initial. Les onglets utilisent une seule transition à la fois, avec un fondu de 140 ms et un déplacement de 8 pixels indépendants de la résolution sur 190 ms. Ces transitions respectent le réglage d’animation de Windows. La bibliothèque compare les données de tri, de filtrage et du journal avant de réaffecter le tri WPF. Les cartes restent en place lors d’un retour sans changement.
+
+La recherche du dossier Steam rejoint l’analyse en tâche de fond. Au lancement avec fenêtre, le dispatcher donne la priorité au rendu sur les analyses automatiques. La protection et la récupération de session restent immédiates. Les choix d’alimentation sont préparés à la première ouverture du panneau. Le menu de notification détermine le jeu à reprendre à son ouverture, avec un seul parcours du journal et de la bibliothèque.
+
+### Comparaison locale avec 3f12d5f
+
+Deux exécutables autonomes win-x64, chacun avec 80 jeux fictifs illustrés, un profil temporaire et des signaux isolés. Synchronisation des extensions, recherche des boutiques, téléchargement des jaquettes, gestion automatique des émulateurs et mises à jour désactivés. Après échauffement, quatre lancements de chaque version dans l’ordre ABBA BAAB, trois cycles Jeux → Performances → Accueil par lancement. Attente de 450 ms après détection de chaque page. Les valeurs sont des médianes en millisecondes.
+
+| Mesure | Référence | 2.26 | Observations par version |
+|---|---:|---:|---:|
+| Lancement jusqu’à l’accueil accessible | 1 051 | 1 035 | 4 |
+| Retour dans Jeux | 249 | 104,5 | 8 |
+| Retour dans Performances | 69,5 | 81,5 | 8 |
+| Retour dans Accueil | 58,5 | 68 | 8 |
+| Transition principale proche de son état final | 271,5 | 142,5 | 36 |
+
+Les retours excluent le premier cycle et incluent Windows UI Automation. Pour la dernière ligne, une sonde temporaire dans les deux copies chronomètre depuis la demande de page jusqu’au premier événement `CompositionTarget.Rendering` avec une opacité du conteneur principal d’au moins 99 % et un déplacement résiduel inférieur à 0,5 unité. Le raccourcissement volontaire des animations contribue à ce résultat. Cette mesure inclut le premier cycle et ne mesure ni les FPS ni la présentation physique par le moniteur.
+
+Le gain sur le retour dans Jeux est net. Les deux autres pages sont un peu plus lentes à détecter sur ce parcours. Les plages de démarrage se recouvrent, sans accélération démontrée. Un prototype qui préparait l’accueil avant l’événement Loaded a été écarté après un second essai alterné (1 068,5 ms contre 1 031,5 ms pour la référence). Les essais ne couvrent pas les lancements après redémarrage de Windows ni une vraie bibliothèque Steam.
+
+## Moteur sans tableau de bord, essais Windows du 17 décembre 2026
+
+Le mode `--background` démarre les services et l’icône dans un seul processus. La boucle de messages WPF reste présente. Le tableau de bord, les ressources XAML et le thème sont chargés à la demande. Les commandes de réouverture, de sortie et de bascule de l’overlay passent par une fenêtre native invisible. La réduction classique garde les pages. Pour repartir sans tableau de bord, quitter AstraHub puis le relancer avec `--background`.
+
+Essai local Release avec 80 jeux et jaquettes synthétiques, profil et signaux isolés, sans synchronisation des extensions, recherche des boutiques, mise à jour ni gestion automatique des émulateurs. Après 64 cycles Jeux → Performances → Accueil, on réduit la fenêtre pendant 15 secondes puis on relance le moteur seul avec le bouton du prototype 95834c3, retiré depuis pour simplifier les paramètres.
+
+| État du processus | Mémoire résidente | Mémoire privée |
+|---|---:|---:|
+| Fenêtre réduite, dernier relevé | 239,6 Mio | 154,4 Mio |
+| Moteur relancé, moyenne de 60 relevés espacés de 5 s | 88,2 Mio | 22,9 Mio |
+| Moteur relancé, plage observée | 87,0 à 93,4 Mio | 22,0 à 28,6 Mio |
+
+L’essai long a précédé l’extraction du démarrage des services dans `BackgroundEngine`. Un second essai court avec cette classe et les mêmes 80 jeux donne 86,8 Mio résidents après 15 s. Le binaire autonome win-x64 sur profil neuf donne 89,7 Mio avant ouverture. Sur une copie de test, ouvrir et refermer l’overlay avant l’accueil laisse 147,5 Mio résidents au premier relevé. La création de fenêtres peut donc dépasser le budget même après fermeture.
+
+Le seuil concerne les échantillons du moteur au repos. Les pics entre relevés, les parties réelles, les bibliothèques personnelles et les sessions de plusieurs heures restent à mesurer. La mémoire privée et la mémoire résidente se recouvrent et ne s’additionnent pas.
+
+## Travail suspendu ou différé
+
+| Composant | Comportement observé en 2.25 | Modification proposée |
+|---|---|---|
+| GameStats | Réveil toutes les 500 ms même sans demande, avec construction de la liste des parties | Arrêt après le premier constat d’inactivité. Réveil lors d’une partie, d’une demande de mesures ou d’un changement de réglage |
+| EmuWatcher | Détection après 15 s puis toutes les 15 min et après modification des dossiers | Report du démarrage des analyses automatiques si une partie est détectée. Regroupement des demandes, priorité à la plus complète |
+| SystemMonitor et DiskMonitor | Première lecture possible avant la construction de la fenêtre | Minuteries initialement arrêtées, activation selon la visibilité réelle |
+
+L’affichage en jeu, SmartCap et les tests précis conservent leurs demandes de mesures indépendantes. Le report des analyses ne coupe pas une analyse déjà démarrée. Quand le journal est désactivé, un jeu lancé hors d’AstraHub peut échapper à la détection.
+
+## Mesures reproductibles
+
+Le contrôle Windows vérifie que le compteur de GameStats reste stable pendant trois secondes sans partie ni client. Les chiffres de mémoire et de CPU concernent le processus de contrôle, avec les ressources WPF chargées. Ils ne représentent pas une session complète d’AstraHub.
+
+Pour comparer les versions sur une machine de jeu, conserver la même bibliothèque, le même pilote et les mêmes options. Répéter trois fois chaque scénario après une minute de stabilisation.
+
+1. Mesurer cinq minutes sur le tableau de bord, puis cinq minutes dans la zone de notification.
+2. Relancer la même scène de jeu, une fois avec les mesures désactivées et une fois avec l’affichage en jeu. Vérifier la réactivation après Alt+Tab.
+3. Relever le temps processeur du processus, sa mémoire privée et résidente, l’activité GPU par moteur, les temps de trame et les 1 % low. Comparer les médianes et la dispersion.
+4. Ajouter une ROM pendant la partie. Vérifier que la recherche différée se termine après la fermeture du jeu et qu’une seule notification est émise.
+5. Contrôler les objets conservés après vingt ouvertures et fermetures de la bibliothèque, du tableau de bord et de la vue des émulateurs.
+
+## Essais locaux de la 2.26 avec 80 jeux
+
+Les cartes de 128 et 140 DIP partagent des images de 240 pixels de large jusqu’à 150 % de mise à l’échelle, 300 jusqu’à 200 % et 360 au-delà. La densité est lue lors de la conversion de la jaquette. Le cache passe de 48 à 8 Mio quand la fenêtre est réduite ou masquée, sauf si le mode canapé est actif. Les images encore affichées ou référencées par les pages peuvent rester en mémoire. Les capteurs de batterie démarrent quand le dispatcher WPF atteint la priorité ApplicationIdle.
+
+Deux passages par version sur le même PC Windows, dans les ordres référence → modification puis modification → référence. Copies Release avec dossier de données et identifiants d’instance isolés, sans élévation. Réglages du scénario de bureau, 80 jeux manuels fictifs avec chacun une image PNG unie de 360 × 540 pixels. Après huit cycles Jeux → Performances → Accueil, relevé du troisième échantillon de cinq secondes en fenêtre réduite, puis restauration, fermeture et relance.
+
+| Version | Accueil (ms) | Résidente après 24 navigations (Mio) | Résidente réduite (Mio) | Privée réduite (Mio) | Relance (ms) |
+|---|---:|---:|---:|---:|---:|
+| 16fe6ee, essai 1 | 1 532 | 400,6 | 327,8 | 289,5 | 1 068 |
+| Modifiée, essai 1 | 1 398 | 334,1 | 326,3 | 251,4 | 995 |
+| Modifiée, essai 2 | 1 274 | 333,3 | 320,0 | 241,4 | 905 |
+| 16fe6ee, essai 2 | 1 233 | 407,0 | 394,6 | 358,7 | 903 |
+
+La mémoire privée réduite est plus basse lors des deux essais. La dispersion de la référence et le faible nombre de passages empêchent de chiffrer un gain typique. Le second passage de référence a coïncidé avec d’autres contrôles .NET. Aucun gain de démarrage établi. Ces essais courts ne couvrent ni la zone de notification sur cinq minutes, ni les performances en partie, ni une bibliothèque personnelle.
+
+## Retour depuis la zone de notification en 2.26
+
+Après la relance normale, le scénario Windows active la fermeture vers la zone de notification dans le profil jetable. Deux fois de suite, il ferme la fenêtre, vérifie que le processus reste vivant sans fenêtre principale visible pendant cinq secondes, puis relance l’exécutable. Le deuxième processus doit se terminer et le premier doit de nouveau afficher l’accueil. Enfin, la commande de sortie explicite doit fermer proprement l’instance initiale. Ce test contrôle le comportement de la fenêtre et du processus. Il ne clique pas sur l’icône de notification.
+
+Essai local sur le code applicatif de `1845b06`, en Release avec profil vide, verrou et messages d’instance isolés. Les deux retours ont réussi.
+
+| État | Résidente (Mio) | Privée (Mio) |
+|---|---:|---:|
+| Fenêtre réduite après 24 navigations, troisième relevé | 264,2 | 178,4 |
+| Nouveau processus masqué depuis l’accueil, premier cycle | 211,3 | 136,9 |
+| Même processus masqué depuis l’accueil, deuxième cycle | 224,4 | 141,0 |
+
+Les parcours diffèrent. On ne peut pas attribuer l’écart de mémoire à la seule façon de masquer la fenêtre. La cible de 100 Mo reste à atteindre.
+
+## Recherche de fuites sur la 2.26
+
+Le contrôle WPF garde le jeu et la cible du survol en vie. Il ouvre et retire 20 fiches et 20 jaquettes distinctes. Après traitement des événements WPF et collecte forcée dans le processus de contrôle uniquement, les références faibles permettent de compter les vues encore accessibles.
+
+Avant correction, les gestionnaires de souris d’une cible persistante retenaient 20 jaquettes sur 20. Après désabonnement au déchargement, aucune jaquette ni fiche ne restait accessible. Le contrôle vérifie aussi le changement de cible et la reprise du survol au rechargement. Ce cas ciblé ne mesure pas la fréquence de cette situation en usage normal.
+
+Sur le PC Windows, deux copies Release isolées ont effectué chacune 64 cycles Jeux → Performances → Accueil, avec 80 jeux fictifs illustrés et 450 ms de pause entre les pages. Le tableau compare les médianes de deux séries de 16 relevés, après huit cycles de chauffe. Les mesures portent sur le processus complet, sans collecte forcée. Des contrôles WPF distincts ont aussi tourné pendant les essais.
+
+| Version | Cycles | Résidente (Mio) | Privée (Mio) | Handles Windows |
+|---|---|---:|---:|---:|
+| b26b22e | 9 à 24 | 325,45 | 449,95 | 1 464 |
+| b26b22e | 49 à 64 | 319,35 | 440,90 | 1 455 |
+| Survol corrigé | 9 à 24 | 329,35 | 441,65 | 1 467,5 |
+| Survol corrigé | 49 à 64 | 322,55 | 437,20 | 1 461 |
+
+Les médianes n’indiquent pas de hausse continue sur ce parcours. Après une minute en fenêtre réduite, le dernier relevé donne 309,6 Mio résidents et 227,7 Mio privés avant correction, puis 323,5 Mio résidents et 235,5 Mio privés après. Ces deux valeurs finales ont augmenté. Un seul passage par version ne permet pas d’attribuer cet écart au correctif ni d’exclure des fuites sur d’autres écrans.
+
+## Mémoire après réduction et rendu logiciel
+
+Une copie instrumentée a servi à isoler les coûts en cinq cycles avec 80 jeux illustrés. Fenêtre réduite, après collecte et finalisation des objets inaccessibles, elle occupait environ 197 Mio privés. Le retrait des cartes de la bibliothèque a ramené ce chiffre à 160 Mio, puis la libération des images du cache à 150 Mio. Retirer également les pages Jeux et Performances n’a récupéré qu’environ 1 Mio supplémentaire. Ces différences dépendent de l’ordre des opérations et des allocations natives de WPF. Elles ne constituent pas une ventilation exacte de la mémoire.
+
+Le changement de mode graphique une fois la fenêtre réduite n’a pas libéré les ressources initialisées au démarrage. Avec le rendu logiciel dès le lancement, la même expérience s’est terminée autour de 74 Mio privés. Cette comparaison inclut les allocations de WPF et du pilote. Elle ne permet pas de les séparer.
+
+### Comportement retenu
+
+- Après trois secondes de réduction ou de masquage hors mode canapé actif, la fenêtre détache les cartes et vide le cache de jaquettes. La collection, le tri, la recherche, la position de défilement et la fiche ouverte sont conservés. Les cartes sont recréées quand la bibliothèque redevient visible.
+- Après 500 ms supplémentaires, si la fenêtre est toujours en arrière-plan, le tas .NET occupe au moins 16 Mio engagés et le suivi de trames est inactif, une collecte compacte le tas une fois. Elle peut suspendre brièvement les fils .NET. Aucune purge de la mémoire des autres processus ou de la liste de veille de Windows.
+- Le rendu accéléré reste le choix par défaut. Dans Paramètres → Fenêtre et affichage, activer **Rendu logiciel de l’interface** puis quitter complètement AstraHub et le relancer. Pour revenir au mode habituel, désactiver l’option et relancer. Le rendu logiciel peut coûter davantage de CPU lorsque la fenêtre est visible et diminuer la fluidité des animations.
+
+### Essais sur le PC Windows
+
+Même parcours sur 80 jeux fictifs illustrés, en Release avec profil et identifiants d’instance temporaires. Chaque essai long enchaîne 64 cycles Jeux → Performances → Accueil (192 navigations, 450 ms d’attente après chaque page), puis douze échantillons de cinq secondes en fenêtre réduite. Dernier relevé de chaque passage, en Mio.
+
+| Version | Mémoire privée | Mémoire résidente |
+|---|---:|---:|
+| Référence ba40ea1 | 235,5 | 323,5 |
+| Libération différée, rendu par défaut | 157,4 | 238,4 |
+| Libération différée, rendu logiciel | 142,6 | 275,2 |
+
+Un essai court en rendu logiciel (24 navigations, 25 secondes en réduction) a donné 78,7 Mio privés et 209,3 Mio résidents. Ce résultat sous 100 Mo privés ne se maintient pas sur le parcours long. Sur ce dernier, le rendu logiciel réduit la mémoire privée mais occupe davantage de mémoire résidente que le rendu par défaut. Les chiffres proviennent d’un passage par configuration et ne quantifient pas l’impact en jeu.
+
+Les contrôles WPF vérifient la restauration de la recherche, du défilement, de la fiche ouverte et de la liste des jeux après modification de la collection en veille. Le parcours local en rendu logiciel a aussi conservé une recherche après une réduction de 400 ms puis une autre de six secondes.
+
+### Isolation des essais locaux
+
+Conserver la protection de `tools/Test-AstraHub.ps1` réservée aux machines GitHub jetables. Une redirection du dossier de données ne suffit pas à isoler une copie locale. Dans la copie temporaire, utiliser un dossier neuf, des identifiants de messages et de verrou distincts, et neutraliser au démarrage la synchronisation des extensions ainsi que l’enregistrement du pont navigateur. Vérifier ces précautions avant de lancer l’exécutable. Ne jamais adresser une demande de fermeture à l’instance installée.
+
+## Points à mesurer ensuite
+
+- Coût de la lecture de la catégorie GPU Engine et des capteurs de puissance avec le tableau de bord sur un second écran.
+- Temps de décodage et mémoire des jaquettes sur une grande bibliothèque.
+- Activité de PictureService avec le profil automatique et de PlayTracker pour les jeux lancés hors d’AstraHub.
+
+## Parcours de l’application complète
+
+Sur les machines Windows éphémères de GitHub, le script tools/Test-AstraHub.ps1 lance AstraHub.exe sans demande d’élévation avec un profil neuf. Les mises à jour, les recherches de jeux dans les boutiques, la gestion automatique des émulateurs et le téléchargement des jaquettes sont désactivés pour ce scénario. Le contrôle utilise Windows UI Automation depuis un processus distinct.
+
+Le chronomètre de démarrage s’arrête quand le texte d’accueil devient accessible. Les huit cycles Jeux → Performances → Accueil mesurent le délai entre la sélection du bouton et la détection du repère de la page, avec le coût de l’automatisation. Ce délai ne mesure pas la fin de l’animation. La mémoire résidente et la mémoire privée sont relevées à chaque cycle. Trois échantillons de cinq secondes mesurent ensuite le CPU normalisé sur les processeurs logiques, fenêtre réduite. La fenêtre doit pouvoir revenir à l’écran et se fermer normalement.
+
+Sur deux relances, le contrôle vérifie aussi l’activation du rendu logiciel dans les paramètres, sa persistance et le retour au réglage par défaut. Il s’applique au binaire compilé dans les pull requests et sur main, puis au binaire autonome avant publication. Les machines et pilotes varient entre exécutions. Les mesures sont indicatives. Les erreurs de navigation, la disparition du processus et les exceptions non gérées font échouer le contrôle.
+
+Les tests WPF complémentaires chargent des jaquettes synthétiques, vérifient le cache partagé de 48 Mio estimés, et contrôlent l’arrêt et la reprise de l’animation 3D. Ce plafond concerne les références gardées par le cache. Les vues visibles peuvent conserver des images supplémentaires. La charge GPU et la fluidité sur écran à fréquence élevée restent à mesurer sur machine physique.

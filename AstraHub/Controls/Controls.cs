@@ -3,7 +3,6 @@ using System.Windows;
 using System.Windows.Data;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
-using System.Windows.Media.Imaging;
 
 namespace AstraHub.Controls;
 
@@ -104,28 +103,15 @@ public class Sparkline : FrameworkElement
 /// <summary>Chemin de fichier → image décodée à taille réduite, sans verrouiller le fichier.</summary>
 public class CoverConverter : IValueConverter
 {
-    private static readonly Dictionary<string, BitmapSource> Cache = new();
+    // Cartes de 128 et 140 DIP : même décodage, avec une marge pour le survol.
+    internal static int CardWidth(double scale) => scale <= 1.5 ? 240 : scale <= 2 ? 300 : 360;
 
     public object? Convert(object value, Type targetType, object parameter, CultureInfo culture)
     {
-        if (value is not string path || path.Length == 0 || !File.Exists(path)) return null;
-        try
-        {
-            string key = path + "|" + File.GetLastWriteTimeUtc(path).Ticks;
-            if (Cache.TryGetValue(key, out var cached)) return cached;
-            var bmp = new BitmapImage();
-            bmp.BeginInit();
-            bmp.CacheOption = BitmapCacheOption.OnLoad;
-            bmp.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
-            bmp.DecodePixelWidth = 360;
-            bmp.UriSource = new Uri(path);
-            bmp.EndInit();
-            bmp.Freeze();
-            if (Cache.Count > 300) Cache.Clear();   // anciennes versions d'images remplacées : la mémoire ne grossit pas sans fin
-            Cache[key] = bmp;
-            return bmp;
-        }
-        catch { return null; }
+        int width = parameter is "small" ? 96 : 360;
+        if (parameter is "card" && Application.Current?.MainWindow is { } window)
+            width = CardWidth(VisualTreeHelper.GetDpi(window).DpiScaleX);
+        return CoverArt.Thumbnail(value as string, width);
     }
 
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => Binding.DoNothing;

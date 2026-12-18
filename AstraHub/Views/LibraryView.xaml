@@ -23,12 +23,12 @@
                         <Border.Background><StaticResource ResourceKey="CoverGradient"/></Border.Background>
                     </Border>
                     <StackPanel VerticalAlignment="Center" Visibility="{Binding CoverIsIcon, Converter={StaticResource BoolVis}}">
-                        <Image Source="{Binding CoverPath, Converter={StaticResource Cover}}" Width="76" Height="76" RenderOptions.BitmapScalingMode="HighQuality"/>
+                        <Image Source="{Binding CoverPath, Converter={StaticResource Cover}, ConverterParameter=card}" Width="76" Height="76" RenderOptions.BitmapScalingMode="HighQuality"/>
                         <TextBlock Text="{Binding Name}" Margin="12,14,12,0" TextAlignment="Center" TextWrapping="Wrap" MaxHeight="40" Foreground="{DynamicResource Text}"
                                    FontWeight="SemiBold" FontSize="12.5" TextTrimming="CharacterEllipsis"/>
                     </StackPanel>
                     <!-- Pochette en 3D ; son dégradé sombre du survol s'incline avec elle -->
-                    <c:TiltCover Source="{Binding CoverPath, Converter={StaticResource Cover}}" HoverTarget="{Binding ElementName=CardRoot}" CornerRadius="12" MaxAngle="12" ShadeOnHover="True"
+                    <c:TiltCover Source="{Binding CoverPath, Converter={StaticResource Cover}, ConverterParameter=card}" HoverTarget="{Binding ElementName=CardRoot}" CornerRadius="12" MaxAngle="12" ShadeOnHover="True"
                                  Visibility="{Binding CoverIsIcon, Converter={StaticResource NotBoolVis}}"/>
 
                     <Border HorizontalAlignment="Right" VerticalAlignment="Top" Margin="8" Padding="7,3" CornerRadius="6" Background="{DynamicResource Good}"
@@ -89,11 +89,11 @@
                     <Grid DockPanel.Dock="Left" Width="40" Height="60" Margin="0,0,16,0">
                         <Border CornerRadius="7" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" Visibility="{Binding CoverIsIcon, Converter={StaticResource BoolVis}}">
                             <Border.Background><StaticResource ResourceKey="CoverGradient"/></Border.Background>
-                            <Image Source="{Binding CoverPath, Converter={StaticResource Cover}}" Width="26" Height="26"/>
+                            <Image Source="{Binding CoverPath, Converter={StaticResource Cover}, ConverterParameter=small}" Width="26" Height="26"/>
                         </Border>
                         <Border CornerRadius="7" Visibility="{Binding CoverIsIcon, Converter={StaticResource NotBoolVis}}">
                             <Border.Background>
-                                <ImageBrush ImageSource="{Binding CoverPath, Converter={StaticResource Cover}}" Stretch="UniformToFill"/>
+                                <ImageBrush ImageSource="{Binding CoverPath, Converter={StaticResource Cover}, ConverterParameter=small}" Stretch="UniformToFill"/>
                             </Border.Background>
                         </Border>
                     </Grid>

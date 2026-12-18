@@ -39,6 +39,20 @@ public static class Store
         Converters = { new JsonStringEnumConverter() }
     };
 
+    // Un profil illisible ne doit jamais être remplacé par les valeurs par défaut à la fermeture.
+    private static readonly JsonSerializerOptions ProfileOptions = new(Options) { RespectNullableAnnotations = true };
+
+    public static T LoadProfile<T>(string path) where T : class, new()
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<T>(File.ReadAllText(path), ProfileOptions)
+                ?? throw new InvalidDataException("Profil vide.");
+        }
+        catch (FileNotFoundException) { return new T(); }
+        catch (DirectoryNotFoundException) { return new T(); }
+    }
+
     public static T ReadJournal<T>(string path) where T : class, new()
     {
         lock (SaveGate)

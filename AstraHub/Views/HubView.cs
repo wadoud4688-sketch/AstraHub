@@ -1,5 +1,6 @@
 ﻿using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using Path = System.Windows.Shapes.Path;
@@ -36,6 +37,7 @@ public sealed class HubView : UserControl
             content.Children.Add(new TextBlock { Text = tab.Text, VerticalAlignment = VerticalAlignment.Center });
             var chip = new RadioButton { Style = (Style)FindResource("Chip"), GroupName = "Hub_" + hub, Content = content, Margin = new Thickness(_tabs.Count == 0 ? 0 : 3, 0, 0, 0), Padding = new Thickness(15, 7, 16, 7) };
             System.Windows.Automation.AutomationProperties.SetName(chip, tab.Text);
+            System.Windows.Automation.AutomationProperties.SetAutomationId(chip, "Tab-" + tab.Key);
             chip.Checked += (_, _) => Show(tab.Key);
             _tabs[tab.Key] = chip;
             bar.Children.Add(chip);
@@ -64,6 +66,8 @@ public sealed class HubView : UserControl
 
     public bool Has(string key) => _tabs.ContainsKey(key);
 
+    internal LibraryView? CachedLibrary => _views.GetValueOrDefault("bibliotheque") as LibraryView;
+
     /// <summary>Affiche une page de la famille et la rend (pour agir dessus, par exemple choisir un jeu dans Mods).</summary>
     public UserControl Open(string key)
     {
@@ -78,10 +82,61 @@ public sealed class HubView : UserControl
         LastTab[_hub] = key;
         if (!_views.TryGetValue(key, out var view)) _views[key] = view = _defs.First(d => d.Key == key).Create();
         if (_host.Content == view) return view;
+        bool animate = _host.Content != null && IsVisible;
         _host.Content = view;
-        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-        _host.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220)));
-        _shift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(10, 0, TimeSpan.FromMilliseconds(300)) { EasingFunction = ease });
+        // À l'ouverture de la famille, la fenêtre anime déjà tout le contenu.
+        if (animate) PageTransition.Play(_host, _shift);
         return view;
+    }
+}
+
+internal static class PageTransition
+{
+    // Seul le réglage est partagé. Chaque élément possède sa propre surface pendant le mouvement.
+    private static readonly BitmapCache TransitionCache = CreateCache();
+
+    private static BitmapCache CreateCache()
+    {
+        var cache = new BitmapCache { SnapsToDevicePixels = true };
+        cache.Freeze();
+        return cache;
+    }
+
+    internal static void Play(ContentControl host, TranslateTransform shift)
+    {
+        if (!SystemParameters.ClientAreaAnimation)
+        {
+            host.BeginAnimation(UIElement.OpacityProperty, null);
+            shift.BeginAnimation(TranslateTransform.YProperty, null);
+            ReleaseCache(host);
+            return;
+        }
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var fade = new DoubleAnimation(.65, 1, TimeSpan.FromMilliseconds(140))
+            { EasingFunction = ease, FillBehavior = FillBehavior.Stop };
+        var slide = new DoubleAnimation(8, 0, TimeSpan.FromMilliseconds(190))
+            { EasingFunction = ease, FillBehavior = FillBehavior.Stop };
+        if (!App.Settings.SoftwareRendering && RenderCapability.Tier >= 0x20000 &&
+            PresentationSource.FromVisual(host) is HwndSource source && source.Handle != IntPtr.Zero)
+        {
+            var screen = System.Windows.Forms.Screen.FromHandle(source.Handle);
+            int hz = Core.Screens.CurrentHz(screen.DeviceName);
+            if (hz > 60)
+            {
+                int rate = Math.Min(hz, 280);
+                Timeline.SetDesiredFrameRate(fade, rate);
+                Timeline.SetDesiredFrameRate(slide, rate);
+                if (host.CacheMode == null) host.CacheMode = TransitionCache;
+            }
+        }
+        // Une nouvelle navigation remplace l'horloge précédente, y compris si l'écran a changé.
+        slide.Completed += (_, _) => ReleaseCache(host);
+        host.BeginAnimation(UIElement.OpacityProperty, fade);
+        shift.BeginAnimation(TranslateTransform.YProperty, slide);
+    }
+
+    private static void ReleaseCache(ContentControl host)
+    {
+        if (ReferenceEquals(host.CacheMode, TransitionCache)) host.ClearValue(UIElement.CacheModeProperty);
     }
 }

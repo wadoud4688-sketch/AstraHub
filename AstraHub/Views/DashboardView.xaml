@@ -23,17 +23,20 @@
                 </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                        <Button Click="Recent_Click" Cursor="Hand" Margin="0,0,14,10" Width="128" ToolTip="{Binding Name}">
+                        <Button Click="Recent_Click" MouseEnter="Recent_Enter" Cursor="Hand" Margin="0,0,14,10" Width="128" ToolTip="{Binding Name}">
                             <Button.Template>
                                 <ControlTemplate TargetType="Button">
                                     <StackPanel x:Name="Root" Background="Transparent">
                                         <Grid Height="192">
                                             <Border CornerRadius="12" Background="{DynamicResource CardAlt}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1"
                                                     Visibility="{Binding CoverIsIcon, Converter={StaticResource BoolVis}}"/>
-                                            <Image Source="{Binding CoverPath, Converter={StaticResource Cover}}" Width="64" Height="64"
+                                            <Image Source="{Binding CoverPath, Converter={StaticResource Cover}, ConverterParameter=card}" Width="64" Height="64"
                                                    Visibility="{Binding CoverIsIcon, Converter={StaticResource BoolVis}}"/>
-                                            <c:TiltCover Source="{Binding CoverPath, Converter={StaticResource Cover}}" HoverTarget="{Binding ElementName=Root}" CornerRadius="12" MaxAngle="12"
-                                                         Visibility="{Binding CoverIsIcon, Converter={StaticResource NotBoolVis}}"/>
+                                            <Border x:Name="CoverSlot" CornerRadius="12" Visibility="{Binding CoverIsIcon, Converter={StaticResource NotBoolVis}}">
+                                                <Border.Background>
+                                                    <ImageBrush ImageSource="{Binding CoverPath, Converter={StaticResource Cover}, ConverterParameter=card}" Stretch="UniformToFill"/>
+                                                </Border.Background>
+                                            </Border>
                                         </Grid>
                                         <TextBlock Text="{Binding Name}" Margin="2,8,2,0" FontSize="12" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Text}"/>
                                     </StackPanel>
@@ -112,7 +115,7 @@
                                 <TextBlock Text="W" Style="{StaticResource Dim}" HorizontalAlignment="Center" Margin="0,-4,0,0"/>
                             </StackPanel>
                         </Grid>
-                        <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE713;" ToolTip="Alimentation et prix de l'électricité" VerticalAlignment="Top" Margin="14,0,0,0" Click="PowerSettings_Click"/>
+                        <Button x:Name="PowerSettingsButton" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE713;" ToolTip="Alimentation et prix de l'électricité" VerticalAlignment="Top" Margin="14,0,0,0" Click="PowerSettings_Click"/>
                         <Grid Margin="18,4,0,4">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="1.7*"/>

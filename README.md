@@ -5,6 +5,14 @@ libérateur de RAM, Super Boost réversible, anti-pub et anti pop-up. Interface 
 
 ![Tableau de bord](docs/tableau-de-bord.png)
 
+[Feuille de route vers la 3.0](ROADMAP.md) · [Mesures de performance](PERFORMANCE.md)
+
+## Démarrage en arrière-plan (2.26)
+
+Le raccourci **AstraHub en arrière-plan** du menu Démarrer ou la commande `AstraHub.exe --background` démarre les services sans ouvrir le tableau de bord. Clique sur l’icône de notification ou relance AstraHub normalement pour ouvrir la bibliothèque dans la même session.
+
+Réduire la fenêtre conserve les pages en mémoire. Pour revenir au démarrage léger, quitte complètement AstraHub via l’icône de notification puis utilise le raccourci **AstraHub en arrière-plan**. Un overlay ou un bilan peut charger des ressources graphiques même sans tableau de bord.
+
 ## Pile technique
 
 **C# / WPF sur .NET 10, sans aucune dépendance externe.**
@@ -183,6 +191,14 @@ désactivation, qui remet tout comme avant.
   et sans limite d'images, au prix de déchirures possibles.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
+
+### Version 2.26 — Suivi en jeu et protection des données
+
+- **Démarrage en arrière-plan.** Le moteur et la zone de notification fonctionnent sans ouvrir le tableau de bord.
+- **Mesures en jeu.** Ctrl+Maj+F affiche ou masque un bandeau indépendant du tableau de bord. Le suivi utilise les autorisations de journalisation accordées par Windows.
+- **Bibliothèque.** Le retour sur la page conserve les cartes inchangées et réapplique les filtres après modification.
+- **Profils.** Si les réglages ou la bibliothèque sont illisibles, le démarrage s’interrompt avant de les écraser. En cas de démarrage silencieux, consultez le journal dans `%LOCALAPPDATA%\AstraHub`.
+- **Fiabilité.** Les contrôles Windows couvrent la récupération après interruption, les profils verrouillés, la fermeture des mesures et la navigation dans l’application.
 
 ### Version 2.25 — Restauration du Super Boost et protection des sauvegardes
 

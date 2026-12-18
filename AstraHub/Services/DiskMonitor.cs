@@ -22,9 +22,9 @@ public sealed class DiskMonitor : IDisposable
     private Dictionary<string, CounterSample> _previous = new();
     private bool _countersUnavailable;
 
-    public void Start() => _timer ??= new Timer(Tick, null, 0, 1000);
+    public void Start() => _timer ??= new Timer(Tick, null, Timeout.Infinite, Timeout.Infinite);
 
-    private int _interval = 1000;
+    private int _interval;
     private DateTime _lastHealth;
 
     /// <summary>Cadence des mesures (0 : arrêtées). Seul le Tableau de bord affiche les disques.</summary>
