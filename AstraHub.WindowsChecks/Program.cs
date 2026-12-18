@@ -42,6 +42,20 @@ internal static class Program
             if (stats.SamplingTicks != initial) throw new InvalidOperationException("Minuterie active au repos.");
             if (stats.Measuring) throw new InvalidOperationException("Mesures actives sans jeu.");
         }
+        for (int i = 0; i < 50; i++)
+        {
+            using var stats = new AstraHub.Services.GameStats();
+            stats.Start();
+            stats.SettingsChanged();
+            stats.Dispose();
+            int stopped = stats.SamplingTicks;
+            stats.Start();
+            stats.SettingsChanged();
+            Thread.Sleep(10);
+            if (stats.SamplingTicks != stopped || stats.Measuring)
+                throw new InvalidOperationException("Relevé après arrêt du suivi FPS.");
+        }
+        Console.WriteLine("50 arrêts du suivi FPS vérifiés");
         LibraryChecks.Verify();
         _ = AstraHub.Core.AppIcon.WindowIcon(AstraHub.Core.AppIcon.Build(AstraHub.Services.ThemeService.Get(AstraHub.Services.ThemeService.DefaultId)));
         GraphicsChecks.Verify();

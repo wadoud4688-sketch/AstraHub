@@ -46,7 +46,17 @@ public class LibraryService
         @"handler|notification|overlay|bootstrap|quicksfv|dump|vc_|vcredist",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-    public void Load() => LoadGames(Store.Load<List<Game>>(AppPaths.Library));
+    public void Load() => LoadGames(ReadGames(AppPaths.Library));
+
+    internal static List<Game> ReadGames(string path)
+    {
+        var games = Store.LoadProfile<List<Game>>(path);
+        var ids = new HashSet<string>(games.Count, StringComparer.Ordinal);
+        foreach (var game in games)
+            if (game == null || string.IsNullOrWhiteSpace(game.Id) || !ids.Add(game.Id))
+                throw new InvalidDataException("Jeu absent ou identifiant invalide ou dupliqué.");
+        return games;
+    }
 
     // Matérialiser avant de remplacer la liste : un seul événement WPF et une seule copie pour les services.
     internal void LoadGames(IEnumerable<Game> games) =>

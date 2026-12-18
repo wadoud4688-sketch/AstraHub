@@ -18,7 +18,7 @@ public static class Program
         Task<Models.AppSettings>? settings = null;
         if (args.All(arg => arg is "--no-elevate" or "--elevated" or "--background") &&
             !Core.InstanceSignal.MainRunning())
-            settings = Task.Run(() => Core.Store.Load<Models.AppSettings>(Core.AppPaths.Settings));
+            settings = Task.Run(() => Core.Store.LoadProfile<Models.AppSettings>(Core.AppPaths.Settings));
         var app = new App { StartupSettings = settings };
         // Les ressources XAML sont chargées au premier affichage, y compris pour un overlay.
         app.ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown;

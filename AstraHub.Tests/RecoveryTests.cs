@@ -13,6 +13,40 @@ public sealed class RecoveryTests : IDisposable
     readonly SaveTarget target = new("pc:test", "Test");
     string Journal => Path.Combine(root, "boost.json");
     string Save => Path.Combine(root, "save.dat");
+    public sealed class Profile
+    {
+        public string Name { get; set; } = "initial";
+        public string? Optional { get; set; }
+    }
+
+    [Fact]
+    public void MissingProfileAndLegacyUtf8AreAccepted()
+    {
+        Assert.Equal("initial", Store.LoadProfile<Profile>(Journal).Name);
+        File.WriteAllText(Journal, """{"Name":"Jeux préférés","Optional":null}""", System.Text.Encoding.UTF8);
+        Assert.Equal("Jeux préférés", Store.LoadProfile<Profile>(Journal).Name);
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("{")]
+    [InlineData("""{"Name":null}""")]
+    public void InvalidProfileIsPreserved(string json)
+    {
+        File.WriteAllText(Journal, json);
+        var error = Record.Exception(() => Store.LoadProfile<Profile>(Journal));
+        Assert.True(error is InvalidDataException or System.Text.Json.JsonException);
+        Assert.Equal(json, File.ReadAllText(Journal));
+    }
+
+    [Fact]
+    public void LockedProfileDoesNotBecomeAnEmptyProfile()
+    {
+        File.WriteAllText(Journal, "{}");
+        using var locked = File.Open(Journal, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        Assert.ThrowsAny<IOException>(() => Store.LoadProfile<Profile>(Journal));
+    }
+
     public RecoveryTests()
     {
         Log.Redirect = Path.Combine(root, "diagnostic.log");

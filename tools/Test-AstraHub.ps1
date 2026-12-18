@@ -32,7 +32,7 @@ function Wait-ForElement([string]$Id) {
 }
 function Confirm-CleanExit {
     if (-not $app.WaitForExit(20000) -or $app.ExitCode -ne 0) { throw 'Unclean exit' }
-    if (Select-String -Quiet -Path "$dir/astrahub.log" -Pattern 'Exception non g.r.e|Erreur fatale') { throw 'Unhandled exception recorded' }
+    if (Select-String -Quiet -Encoding UTF8 -Path "$dir/astrahub.log" -Pattern 'Exception non g.r.e|Erreur fatale') { throw 'Unhandled exception recorded' }
 }
 function Send-InstanceRequest([string]$Argument) {
     $request = Start-Process -FilePath (Resolve-Path $Executable).Path -ArgumentList $Argument -PassThru
@@ -191,3 +191,34 @@ $settings.CloseToTray = $true
 $settings | ConvertTo-Json | Set-Content "$dir/settings.json" -Encoding UTF8
 Test-DesktopLaunch -Tray
 Test-DesktopLaunch -Tray -ColdQuit
+
+# Un démarrage refusé ne doit réécrire aucun des deux fichiers, même à la sortie WPF.
+function Test-InvalidProfile([string]$File, [string]$Json, [switch]$Locked) {
+    $path = Join-Path $dir $File
+    $original = [IO.File]::ReadAllBytes($path)
+    $handle = $null
+    try {
+        if (!$Locked) { [IO.File]::WriteAllText($path, $Json) }
+        $paths = @("$dir/settings.json", "$dir/library.json")
+        $before = (Get-FileHash -Path $paths).Hash -join ','
+        if ($Locked) { $handle = [IO.File]::Open($path, 'Open', 'ReadWrite', 'None') }
+        $probe = Start-Process -FilePath (Resolve-Path $Executable).Path -ArgumentList '--background --no-elevate' -PassThru -WindowStyle Hidden
+        try {
+            if (!$probe.WaitForExit(15000) -or $probe.ExitCode -ne 2) { throw "Expected profile rejection for $File" }
+        } finally {
+            if (!$probe.HasExited) { $probe.Kill(); $probe.WaitForExit() }
+            $probe.Dispose()
+        }
+        if ($handle) { $handle.Dispose() }
+        if (((Get-FileHash -Path $paths).Hash -join ',') -ne $before) { throw "Profile overwritten for $File" }
+    } finally {
+        if ($handle) { $handle.Dispose() }
+        [IO.File]::WriteAllBytes($path, $original)
+    }
+}
+Test-InvalidProfile settings.json '{"Boost":null}'
+Test-InvalidProfile settings.json '{'
+Test-InvalidProfile library.json '[null]'
+Test-InvalidProfile library.json '[{"Id":"x"},{"Id":"x"}]'
+Test-InvalidProfile library.json -Locked
+Write-Host 'Invalid and locked profiles preserved'

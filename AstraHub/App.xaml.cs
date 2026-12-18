@@ -214,12 +214,25 @@ public partial class App : Application
         }, null, 3000, 3000);
     }
 
+    private bool _profileReady;
+
+    private void AbortStartup(string path, Exception ex, bool background)
+    {
+        Log.Error("Ouverture de " + path, ex);
+        Log.Fallback($"Ouverture impossible de {path} ({ex.GetType().Name})");
+        if (!background)
+            MessageBox.Show($"Impossible d’ouvrir {path}.\n\nVérifie son contenu et les droits d’accès, puis relance AstraHub. Tes réglages et tes jeux sont conservés.",
+                "AstraHub", MessageBoxButton.OK, MessageBoxImage.Error);
+        Shutdown(2);
+    }
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
         // Animations à 60 images par seconde : un écran 240 ou 280 Hz ne fait pas tout redessiner quatre fois plus souvent.
         try { System.Windows.Media.Animation.Timeline.DesiredFrameRateProperty.OverrideMetadata(typeof(System.Windows.Media.Animation.Timeline), new FrameworkPropertyMetadata { DefaultValue = 60 }); } catch { }
-        AppPaths.Ensure();
+        try { AppPaths.Ensure(); }
+        catch (Exception ex) { AbortStartup(AppPaths.Root, ex, e.Args.Contains("--background")); return; }
         // Erreurs hors du fil d'interface : tâches non attendues (consignées, sans fermer l'application) et erreurs
         // fatales (consignées dans le journal de secours avant la fermeture, pour pouvoir les corriger).
         TaskScheduler.UnobservedTaskException += (_, args) => { Log.Error("Tâche en arrière-plan", args.Exception.GetBaseException()); args.SetObserved(); };
@@ -254,7 +267,8 @@ public partial class App : Application
             return;
         }
 
-        Settings = StartupSettings?.GetAwaiter().GetResult() ?? Store.Load<AppSettings>(AppPaths.Settings);
+        try { Settings = StartupSettings?.GetAwaiter().GetResult() ?? Store.LoadProfile<AppSettings>(AppPaths.Settings); }
+        catch (Exception ex) { AbortStartup(AppPaths.Settings, ex, background); return; }
         // Élévation UAC : demandée au démarrage (désactivable). En cas de refus, l'application continue en mode limité.
         bool skipElevation = e.Args.Contains("--no-elevate") || e.Args.Contains("--elevated");
         if (!Admin.IsElevated && Settings.AutoElevate && !skipElevation && Admin.RelaunchElevated(background))
@@ -270,14 +284,21 @@ public partial class App : Application
             return;
         }
 
-        // La lecture JSON peut chevaucher le chargement du thème. La collection reste sur le fil WPF.
-        var games = Task.Run(() => Store.Load<List<Game>>(AppPaths.Library));
-        Settings.EnsureDefaults();
+        // Valider les deux fichiers avant la première écriture ou activation de service.
+        var games = Task.Run(() => LibraryService.ReadGames(AppPaths.Library));
+        try
+        {
+            Settings.EnsureDefaults();
+            AdBlock.EnsureDefaults(Settings.Security);
+        }
+        catch (Exception ex) { AbortStartup(AppPaths.Settings, ex, background); return; }
         if (Settings.SoftwareRendering)
             System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
         Log.Info(Shield.Report);
         CheckAppFolder();
-        AdBlock.EnsureDefaults(Settings.Security);
+        try { Library.LoadGames(games.GetAwaiter().GetResult()); }
+        catch (Exception ex) { AbortStartup(AppPaths.Library, ex, background); return; }
+        _profileReady = true;
         // Régies apprises par AstraBlocker (pont avec le navigateur) : liste de l'anti-pub tenue à jour, réappliquée si elle est cochée.
         try
         {
@@ -293,10 +314,6 @@ public partial class App : Application
         bool saved = saving.GetAwaiter().GetResult();
         Log.Fallback($"Démarrage {VersionLabel} — administrateur : {Admin.IsElevated} — données : {AppPaths.Root} — enregistrement des réglages : {(saved ? "OK" : "ÉCHEC")}");
         Admin.EnablePrivileges();
-
-        // Bibliothèque chargée avant les services qui la lisent dès leur premier relevé (boost en jeu repris, Auto IA) :
-        // sinon un jeu déjà ouvert au démarrage était examiné face à une liste vide, puis jamais reconnu.
-        Library.LoadGames(games.GetAwaiter().GetResult());
 
         // Super Boost resté actif à la dernière fermeture : repris si l'option le demande, sinon annulé.
         if (Settings.Boost.KeepAfterExit) Boost.ResumeIfNeeded();
@@ -431,7 +448,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
-        if (_ownsMutex)
+        if (_ownsMutex && _profileReady)
         {
             // Restauration du système d'abord, puis réglages ; chaque étape est isolée pour qu'un échec
             // (pilote, matériel) n'empêche jamais les suivantes, en particulier l'enregistrement des réglages.
@@ -464,8 +481,8 @@ public partial class App : Application
             Step("pilotes", () => { if (DriverInstance.IsValueCreated) Drivers.Dispose(); });
             Step("émulateurs", EmuWatch.Dispose);
             Step("AMD", Amd.Shutdown);
-            try { _mutex?.ReleaseMutex(); } catch { }
         }
+        if (_ownsMutex) { try { _mutex?.ReleaseMutex(); } catch { } }
         _mutex?.Dispose();
         _keeperTimer?.Dispose();
         try { _keeperMutex?.ReleaseMutex(); } catch { }

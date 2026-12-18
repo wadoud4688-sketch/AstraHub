@@ -134,7 +134,7 @@ public partial class LibraryView : UserControl
     private string? _sort;
     private DateTime _day;
 
-    private void ApplySort()
+    private void ApplySort(bool refresh = false)
     {
         string sort = App.Settings.LibrarySort;
         var games = App.Library.Snapshot();
@@ -149,7 +149,11 @@ public partial class LibraryView : UserControl
             changed |= input != _inputs[i];
             _inputs[i] = input;
         }
-        if (!changed) return;
+        if (!changed)
+        {
+            if (refresh) _view.Refresh();
+            return;
+        }
         _sort = sort;
         _day = today;
         var minutes = sort == "temps" ? PlayedText.Minutes() : null;
@@ -188,20 +192,20 @@ public partial class LibraryView : UserControl
     private void Search_Changed(object sender, TextChangedEventArgs e)
     {
         SearchHint.Visibility = SearchBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        _view.Refresh();
+        ApplySort(refresh: true);
         UpdateCount();
     }
 
     private void Filter_Click(object sender, RoutedEventArgs e)
     {
-        _view.Refresh();
+        ApplySort(refresh: true);
         UpdateCount();
     }
 
     private async void Rescan_Click(object sender, RoutedEventArgs e)
     {
         await App.Library.RescanAsync(App.Settings);
-        _view.Refresh();
+        ApplySort(refresh: true);
         App.Toast($"Analyse terminée : {App.Library.Games.Count} jeu(x) dans la bibliothèque.");
     }
 
@@ -216,7 +220,7 @@ public partial class LibraryView : UserControl
         if (dlg.ShowDialog(Window.GetWindow(this)) != true) return;
         var g = App.Library.AddManual(dlg.FileName);
         if (g == null) { App.Toast("Fichier introuvable.", true); return; }
-        _view.Refresh();
+        ApplySort(refresh: true);
         App.Toast($"{g.Name} ajouté à la bibliothèque.");
     }
 
@@ -292,7 +296,7 @@ public partial class LibraryView : UserControl
         GamePane.Visibility = Visibility.Collapsed;
         GamePane.Content = null;
         ListPane.Visibility = Visibility.Visible;
-        _view.Refresh();
+        ApplySort(refresh: true);
         UpdateCount();
     }
 
@@ -304,7 +308,7 @@ public partial class LibraryView : UserControl
     private void OpenSettings(Game g)
     {
         new GameSettingsWindow(g) { Owner = Window.GetWindow(this) }.ShowDialog();
-        _view.Refresh();
+        ApplySort(refresh: true);
         UpdateCount();
     }
 
@@ -318,7 +322,7 @@ public partial class LibraryView : UserControl
     {
         g.Hidden = !g.Hidden;
         App.Library.Save();
-        _view.Refresh();
+        ApplySort(refresh: true);
         UpdateCount();
         App.Toast(g.Hidden ? $"{g.Name} masqué (visible dans le filtre « Masqués »)." : $"{g.Name} réaffiché.");
     }

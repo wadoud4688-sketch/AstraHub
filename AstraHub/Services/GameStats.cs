@@ -157,7 +157,9 @@ public sealed class GameStats : IDisposable
 
     private FrameTrace? _trace;
     private Timer? _timer;
-    private int _busy, _tick;
+    private readonly object _lifecycle = new();
+    private bool _disposed;
+    private int _tick;
     internal int SamplingTicks => Volatile.Read(ref _tick);
     private long _prevIdle, _prevKernel, _prevUser;
     private double _cpu;
@@ -313,12 +315,15 @@ public sealed class GameStats : IDisposable
 
     public void Start()
     {
-        if (_timer != null) return;
-        _timer = new Timer(_ => Tick(), null, Timeout.Infinite, Timeout.Infinite);
-        App.Play.SessionStarted += Wake;
-        // Une demande peut précéder Start (profil automatique au démarrage).
+        lock (_lifecycle)
+        {
+            if (_disposed || _timer != null) return;
+            _timer = new Timer(_ => Tick(), null, Timeout.Infinite, Timeout.Infinite);
+            App.Play.SessionStarted += Wake;
+            App.Play.PerfAtEnd = Report;
+        }
+        // Le premier rappel immédiat doit pouvoir prendre le verrou.
         _sampling.Attach();
-        App.Play.PerfAtEnd = Report;
     }
 
     /// <summary>Demande la mesure (affichage en jeu, test) ; à libérer avec <see cref="Release"/>.</summary>
@@ -339,9 +344,10 @@ public sealed class GameStats : IDisposable
 
     private void Tick()
     {
-        if (Interlocked.Exchange(ref _busy, 1) == 1) return;
+        if (!Monitor.TryEnter(_lifecycle)) return;
         try
         {
+            if (_disposed) return;
             _tick++;
             int generation = _sampling.Generation;
             var games = App.Play.Running();
@@ -430,7 +436,7 @@ public sealed class GameStats : IDisposable
             Updated?.Invoke(Last);
         }
         catch (Exception e) { Log.Error("Mesures en jeu", e); }
-        finally { _busy = 0; }
+        finally { Monitor.Exit(_lifecycle); }
     }
 
     private static double? Max(double? a, double? b) => a == null ? b : b == null ? a : Math.Max(a.Value, b.Value);
@@ -591,8 +597,15 @@ public sealed class GameStats : IDisposable
 
     public void Dispose()
     {
-        App.Play.SessionStarted -= Wake;
-        Interlocked.Exchange(ref _timer, null)?.Dispose();
-        StopEngine();
+        // Timer.Dispose ne termine pas les rappels déjà en cours ou en attente.
+        lock (_lifecycle)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            App.Play.SessionStarted -= Wake;
+            Interlocked.Exchange(ref _timer, null)?.Dispose();
+            // Play.Dispose lit encore le rapport de la dernière partie après cet arrêt.
+            StopEngine();
+        }
     }
 }
