@@ -47,6 +47,19 @@ internal static class HudChecks
                     image.GetPixel(image.Width / 2, image.Height / 2).A < 200)
                     throw new InvalidOperationException("Rendu du bandeau incorrect.");
             }
+            var offscreen = new Rectangle(-30000, -30000, 2560, 1440);
+            int windows = GetGuiResources(process.Handle, 1);
+            for (int i = 0; i < 12; i++)
+            {
+                using var native = new GameHud(error => throw error);
+                native.DrawOnScreen(live, offscreen, 1);
+                if (!native.Visible || native.IsForeground)
+                    throw new InvalidOperationException("Bandeau natif inaccessible.");
+                native.Dispose();
+                if (native.Visible) throw new InvalidOperationException("Bandeau encore visible après fermeture.");
+            }
+            if (GetGuiResources(process.Handle, 1) - windows > 2)
+                throw new InvalidOperationException("Fenêtres natives retenues après fermeture.");
             int delta = GetGuiResources(process.Handle, 0) - before;
             if (delta > 8) throw new InvalidOperationException($"Objets GDI conservés : {delta}");
             Console.WriteLine($"Bandeau vérifié sur 120 rendus, variation GDI {delta}.");

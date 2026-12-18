@@ -68,7 +68,7 @@ public sealed unsafe class FrameTrace : IDisposable
     }
 
     /// <summary>Une image comptée : temps d'image, puis latence quand elle s'affiche.</summary>
-    private sealed class Sample
+    internal sealed class Sample
     {
         public long T;
         public ulong Swap;
@@ -91,6 +91,10 @@ public sealed unsafe class FrameTrace : IDisposable
     private readonly Dictionary<(ulong, ulong, ulong), Frame> _byToken = new();
     private readonly List<Frame> _waitingDwm = new();
     private readonly Dictionary<int, Proc> _procs = new();
+    // Utilisés uniquement sous _gate. Les résultats renvoyés au journal restent indépendants.
+    private readonly Dictionary<ulong, int> _swapCounts = new();
+    private readonly Dictionary<string, int> _modes = new();
+    private readonly List<double> _times = new();
     private readonly HashSet<int> _dwm = new();
     private readonly long _freq = Stopwatch.Frequency;
     private long _events, _lastPrune, _lastDwmScan;
@@ -186,6 +190,25 @@ public sealed unsafe class FrameTrace : IDisposable
     }
 
     // ───────────── Lecture des statistiques ─────────────
+    internal static (ulong Swap, int Count, long Last) MainChain(Queue<Sample> samples,
+        long from, long until, Dictionary<ulong, int> counts)
+    {
+        counts.Clear();
+        long last = 0;
+        foreach (var s in samples)
+        {
+            if (s.T < from || s.T > until) continue;
+            counts[s.Swap] = counts.GetValueOrDefault(s.Swap) + 1;
+            last = s.T;
+        }
+        // À égalité, conserver la première chaîne rencontrée, comme le GroupBy initial.
+        ulong main = 0;
+        int count = 0;
+        foreach (var pair in counts)
+            if (pair.Value > count) { main = pair.Key; count = pair.Value; }
+        return (main, count, last);
+    }
+
     /// <summary>Statistiques du processus sur les <paramref name="seconds"/> dernières secondes (null si aucune image).
     /// Seule la chaîne d'images la plus active compte (un lanceur ou un menu secondaire ne fausse pas la mesure).</summary>
     public Stats? Read(int pid, double seconds = 1.0)
@@ -196,19 +219,22 @@ public sealed unsafe class FrameTrace : IDisposable
             // Les événements arrivent par paquets (tampons ETW) : la fenêtre se termine à la dernière image reçue.
             if (Stopwatch.GetTimestamp() - pr.LastSample > _freq * 3) return null;
             long from = pr.LastSample - (long)(seconds * _freq);
-            var recent = pr.Samples.Where(s => s.T >= from).ToList();
-            if (recent.Count == 0) return null;
-            ulong main = recent.GroupBy(s => s.Swap).MaxBy(g => g.Count())!.Key;
-            var ft = new List<double>(); double latSum = 0; int latN = 0; var modes = new Dictionary<string, int>();
-            foreach (var s in recent)
+            var (main, count, _) = MainChain(pr.Samples, from, long.MaxValue, _swapCounts);
+            if (count == 0) return null;
+            _times.Clear();
+            _modes.Clear();
+            double latSum = 0;
+            int latN = 0;
+            foreach (var s in pr.Samples)
             {
-                if (s.Swap != main) continue;
-                ft.Add(s.Ft);
-                if (!double.IsNaN(s.Lat)) { latSum += s.Lat; latN++; modes[s.Mode] = modes.GetValueOrDefault(s.Mode) + 1; }
+                if (s.T < from || s.Swap != main) continue;
+                _times.Add(s.Ft);
+                if (!double.IsNaN(s.Lat)) { latSum += s.Lat; latN++; _modes[s.Mode] = _modes.GetValueOrDefault(s.Mode) + 1; }
             }
-            double avg = ft.Average();
-            return new Stats(ft.Count, 1000.0 / avg, avg, Low1(ft), latN > 0 ? latSum / latN : double.NaN, latN,
-                modes.Count > 0 ? modes.MaxBy(m => m.Value).Key : "", Jitter(ft));
+            double avg = _times.Average(), jitter = Jitter(_times);
+            _times.Sort(); // seulement après le calcul de la régularité en ordre chronologique
+            return new Stats(count, 1000.0 / avg, avg, SortedLow1(_times), latN > 0 ? latSum / latN : double.NaN, latN,
+                _modes.Count > 0 ? _modes.MaxBy(m => m.Value).Key : "", jitter);
         }
     }
 
@@ -232,12 +258,14 @@ public sealed unsafe class FrameTrace : IDisposable
         lock (_gate)
         {
             if (!_procs.TryGetValue(pid, out var pr) || pr.Samples.Count == 0) return list;
-            long until = pr.LastSample - _freq * 3 / 10, from = cursor;
-            var fresh = pr.Samples.Where(s => s.T > from && s.T <= until).ToList();
-            if (fresh.Count == 0) return list;
-            ulong main = fresh.GroupBy(s => s.Swap).MaxBy(g => g.Count())!.Key;
-            foreach (var s in fresh) if (s.Swap == main) list.Add((s.Ft, s.Lat));
-            cursor = fresh[^1].T;
+            long until = pr.LastSample - _freq * 3 / 10;
+            if (cursor >= until) return list;
+            var (main, count, last) = MainChain(pr.Samples, cursor + 1, until, _swapCounts);
+            if (count == 0) return list;
+            list.EnsureCapacity(count);
+            foreach (var s in pr.Samples)
+                if (s.T > cursor && s.T <= until && s.Swap == main) list.Add((s.Ft, s.Lat));
+            cursor = last;
         }
         return list;
     }
@@ -246,7 +274,13 @@ public sealed unsafe class FrameTrace : IDisposable
     public static double Low1(List<double> frameMs)
     {
         if (frameMs.Count == 0) return 0;
-        var s = frameMs.OrderBy(x => x).ToList();
+        var s = new List<double>(frameMs);
+        s.Sort();
+        return SortedLow1(s);
+    }
+
+    private static double SortedLow1(List<double> s)
+    {
         double p99 = s[Math.Clamp((int)Math.Ceiling(s.Count * 0.99) - 1, 0, s.Count - 1)];
         return p99 > 0 ? 1000.0 / p99 : 0;
     }

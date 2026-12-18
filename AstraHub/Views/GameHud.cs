@@ -6,17 +6,18 @@ using System.Drawing.Text;
 using System.Runtime.InteropServices;
 using System.Windows.Threading;
 using AstraHub.Services;
-using Forms = System.Windows.Forms;
 
 namespace AstraHub.Views;
 
 // Fenêtre indépendante du rendu WPF. Aucun contexte Direct3D à démarrer pour le bandeau.
-internal sealed class GameHud(Action<Exception> fallback) : Forms.NativeWindow, IDisposable
+internal sealed class GameHud(Action<Exception> fallback) : IDisposable
 {
+    private nint _handle;
     private readonly Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
     private Bitmap? _surface;
     private bool _disposed, _started;
     internal bool Visible { get; private set; }
+    internal bool IsForeground => _handle != 0 && GetForegroundWindow() == _handle;
 
     internal void Start()
     {
@@ -37,7 +38,6 @@ internal sealed class GameHud(Action<Exception> fallback) : Forms.NativeWindow, 
             App.Perf.Release();
         }
         ReleaseSurface();
-        if (Handle != 0) DestroyHandle();
     }
 
     private void ReleaseSurface()
@@ -45,6 +45,11 @@ internal sealed class GameHud(Action<Exception> fallback) : Forms.NativeWindow, 
         Visible = false;
         _surface?.Dispose();
         _surface = null;
+        if (_handle != 0)
+        {
+            DestroyWindow(_handle);
+            _handle = 0;
+        }
     }
 
     private void OnLive(GameStats.Live live) =>
@@ -59,11 +64,11 @@ internal sealed class GameHud(Action<Exception> fallback) : Forms.NativeWindow, 
             GetWindowThreadProcessId(game, out uint pid);
             if (live.Pid <= 0 || live.Frames == null || pid != live.Pid)
             {
-                if (Visible) ShowWindow(Handle, 0);
                 ReleaseSurface();
                 return;
             }
-            var screen = Forms.Screen.FromHandle(game).Bounds;
+            var screen = StatsOverlay.ScreenBounds(game);
+            if (screen.IsEmpty) { ReleaseSurface(); return; }
             float scale = Math.Clamp(GetDpiForWindow(game) / 96f, 1, 5);
             DrawOnScreen(live, screen, scale);
         }
@@ -73,14 +78,16 @@ internal sealed class GameHud(Action<Exception> fallback) : Forms.NativeWindow, 
     internal void DrawOnScreen(GameStats.Live live, Rectangle screen, float scale)
     {
         if (_disposed) return;
-        if (Handle == 0)
-            CreateHandle(new Forms.CreateParams
-            {
-                Caption = "AstraHub.Stats",
-                Style = unchecked((int)0x80000000), // WS_POPUP
-                // LAYERED, TRANSPARENT, NOACTIVATE, TOOLWINDOW, TOPMOST
-                ExStyle = 0x80000 | 0x20 | 0x08000000 | 0x80 | 0x8,
-            });
+        if (_handle == 0)
+        {
+            // Classe système sans gestionnaire managé. Le dispatcher propriétaire
+            // détruit la fenêtre et sa surface de composition dès le masquage.
+            const uint layered = 0x80000, transparent = 0x20, noActivate = 0x08000000,
+                toolWindow = 0x80, topmost = 0x8, popup = 0x80000000;
+            _handle = CreateWindowExW(layered | transparent | noActivate | toolWindow | topmost,
+                "STATIC", "AstraHub.Stats", popup, 0, 0, 0, 0, 0, 0, 0, 0);
+            if (_handle == 0) throw new Win32Exception();
+        }
         scale = Math.Min(scale, (screen.Width - 32) / 640f);
         var image = Draw(live, scale);
         Present(image, Position(screen, image.Size, App.Settings.Stats.Corner));
@@ -175,9 +182,9 @@ internal sealed class GameHud(Action<Exception> fallback) : Forms.NativeWindow, 
             Size size = image.Size;
             // BLENDFUNCTION : AC_SRC_OVER, opacité 255, AC_SRC_ALPHA.
             uint blend = 0x01FF0000;
-            if (!UpdateLayeredWindow(Handle, 0, ref destination, ref size, dc, ref source, 0, ref blend, 2))
+            if (!UpdateLayeredWindow(_handle, 0, ref destination, ref size, dc, ref source, 0, ref blend, 2))
                 throw new Win32Exception();
-            if (!Visible) ShowWindow(Handle, 4); // SW_SHOWNOACTIVATE
+            if (!Visible) ShowWindow(_handle, 4); // SW_SHOWNOACTIVATE
             Visible = true;
         }
         finally
@@ -188,6 +195,10 @@ internal sealed class GameHud(Action<Exception> fallback) : Forms.NativeWindow, 
         }
     }
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern nint CreateWindowExW(uint exStyle, string className, string title, uint style,
+        int x, int y, int width, int height, nint parent, nint menu, nint instance, nint param);
+    [DllImport("user32.dll")] private static extern bool DestroyWindow(nint hwnd);
     [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint hwnd, out uint pid);
     [DllImport("user32.dll")] private static extern uint GetDpiForWindow(nint hwnd);

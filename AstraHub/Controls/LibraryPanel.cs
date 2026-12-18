@@ -10,7 +10,9 @@ public sealed class LibraryPanel : VirtualizingPanel
 {
     // Dimensions des modèles GameCard et GameRow, marges comprises.
     public bool Rows { get; set; }
-    private double RowHeight => Rows ? 78 : 230;
+    // 230 couvre l’image et sa marge. Les deux légendes dépendent de la police et du DPI.
+    private double _measuredHeight;
+    private double RowHeight => Math.Max(_measuredHeight, Rows ? 78 : 230);
     private int _columns = 1;
     private ScrollViewer? _scroll;
 
@@ -87,10 +89,11 @@ public sealed class LibraryPanel : VirtualizingPanel
                     InsertInternalChild(child, element);
                     generator.PrepareItemContainer(element);
                 }
-                element.Measure(new Size(Rows ? width : 156, RowHeight));
+                element.Measure(new Size(Rows ? width : 156, double.PositiveInfinity));
+                _measuredHeight = Math.Max(_measuredHeight, element.DesiredSize.Height);
             }
         }
-        return new Size(width, height);
+        return new Size(width, rows * RowHeight);
     }
 
     protected override Size ArrangeOverride(Size size)

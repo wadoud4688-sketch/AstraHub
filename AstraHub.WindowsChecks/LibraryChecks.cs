@@ -146,6 +146,19 @@ internal static class LibraryChecks
                     if (realized > 80) throw new InvalidOperationException($"Trop de cartes créées : {realized}");
                 }
                 Check(0);
+                if (!rows)
+                {
+                    var item = (System.Windows.Controls.ContentPresenter)view.GameList.ItemContainerGenerator.ContainerFromIndex(0);
+                    var root = (System.Windows.Controls.StackPanel)view.GameList.ItemTemplate.FindName("CardRoot", item);
+                    var slot = (System.Windows.Controls.Border)view.GameList.ItemTemplate.FindName("CoverSlot", item);
+                    if (item.ActualHeight <= 230 || slot.Child != null)
+                        throw new InvalidOperationException("Légendes tronquées ou scène 3D créée au repos");
+                    root.RaiseEvent(new System.Windows.Input.MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0)
+                        { RoutedEvent = UIElement.MouseEnterEvent });
+                    flush();
+                    if (slot.Child is not AstraHub.Controls.TiltCover cover || cover.HoverTarget != root || !cover.ShadeOnHover)
+                        throw new InvalidOperationException("Survol 3D absent de la bibliothèque");
+                }
                 view.Scroller.ScrollToBottom();
                 flush();
                 Check(1999);

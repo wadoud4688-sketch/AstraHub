@@ -124,6 +124,9 @@ internal static class PageTransition
             if (hz > 60)
             {
                 int rate = Math.Min(hz, 280);
+                // Quand le déplacement devient inférieur au pixel, le fondu continue
+                // à alimenter le rendu jusqu'à la fin des 190 ms de transition.
+                fade.Duration = slide.Duration;
                 Timeline.SetDesiredFrameRate(fade, rate);
                 Timeline.SetDesiredFrameRate(slide, rate);
                 if (host.CacheMode == null) host.CacheMode = TransitionCache;

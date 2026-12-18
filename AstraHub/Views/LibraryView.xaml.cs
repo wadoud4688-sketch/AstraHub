@@ -250,6 +250,19 @@ public partial class LibraryView : UserControl
         Item("\uED1A", g.Hidden ? "Réafficher dans la bibliothèque" : "Masquer de la bibliothèque", () => ToggleHidden(g));
     }
 
+    private void CardRoot_Enter(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        if (sender is not StackPanel root || root.FindName("CoverSlot") is not Border
+            { IsVisible: true, Child: null } slot) return;
+        var cover = new Controls.TiltCover { CornerRadius = 12, MaxAngle = 12, ShadeOnHover = true, HoverTarget = root };
+        cover.SetBinding(Controls.TiltCover.SourceProperty, new Binding(nameof(Game.CoverPath))
+        {
+            Converter = (Controls.CoverConverter)FindResource("Cover"), ConverterParameter = "card"
+        });
+        slot.Background = null;
+        slot.Child = cover;
+    }
+
     /// <summary>Survol d'une carte : un halo doux aux couleurs de la jaquette (calculées hors du fil d'interface, gardées en cache).</summary>
     private async void Card_Enter(object sender, System.Windows.Input.MouseEventArgs e)
     {

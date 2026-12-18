@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       installer:
-        description: Tester la migration Windows 2.25 vers 2.26
+        description: Tester la migration Windows 2.26 vers 2.27
         type: boolean
         default: false
 permissions:
@@ -22,12 +22,12 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: c7d3f0beffd4fc1c69564570b0aee4a37b69ae7e
+          ref: 1c7d5e5903a87519e5a24e6b8cee84e83fb6301f
           path: before
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: efbd0cc4b1f3f19f8653b19a27ba841912ec2a3e
+          ref: ${{ github.sha }}
           path: candidate
           persist-credentials: false
       - uses: actions/setup-dotnet@v4
@@ -37,6 +37,18 @@ jobs:
         env:
           RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: ./tools/Test-Migration.ps1
+      - name: Préparer les fichiers de la candidate vérifiée
+        run: |
+          New-Item -ItemType Directory -Path validated | Out-Null
+          Copy-Item candidate/installer/Output/AstraHub-Setup-2.27.exe validated/
+          Compress-Archive -Path candidate/publish-setup/AstraHub.exe, candidate/publish-setup/*.dll, candidate/README.md -DestinationPath validated/AstraHub-2.27-portable.zip
+          Get-FileHash validated/* | ForEach-Object { "$($_.Hash)  $(Split-Path $_.Path -Leaf)" } | Set-Content SHA256.txt
+          Copy-Item SHA256.txt validated/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AstraHub-candidate-2.27
+          path: validated/
+          if-no-files-found: error
   checks:
     strategy:
       fail-fast: false

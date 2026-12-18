@@ -6,6 +6,18 @@ internal static class FrameChecks
 {
     internal static void Verify()
     {
+        var samples = new System.Collections.Generic.Queue<Sample>();
+        var counts = new System.Collections.Generic.Dictionary<ulong, int>();
+        foreach (var (time, swap) in new[] { (1, 5), (2, 0), (3, 5), (4, 0), (5, 5), (6, 9) })
+            samples.Enqueue(new Sample { T = time, Swap = (ulong)swap });
+        if (MainChain(samples, 2, 5, counts) != (0UL, 2, 5L) ||
+            MainChain(samples, 1, 6, counts) != (5UL, 3, 6L) ||
+            MainChain(samples, 7, 10, counts).Count != 0)
+            throw new InvalidOperationException("Chaîne principale ou curseur de lecture incorrect.");
+        long baseline = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 10000; i++) MainChain(samples, 1, 6, counts);
+        if (GC.GetAllocatedBytesForCurrentThread() - baseline > 1024)
+            throw new InvalidOperationException("Allocations répétées de la sélection de chaîne.");
         var schema = new Schema
         {
             Top = 3,

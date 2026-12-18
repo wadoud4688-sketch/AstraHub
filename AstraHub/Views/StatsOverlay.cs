@@ -185,16 +185,22 @@ public sealed class StatsOverlay : Window
         t.Foreground = Res(c >= hot ? "Bad" : c >= warm ? "Warn" : "TextDim");
     }
 
+    internal static System.Drawing.Rectangle ScreenBounds(nint game)
+    {
+        var mi = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+        if (!GetMonitorInfoW(MonitorFromWindow(game, 2), ref mi)) return System.Drawing.Rectangle.Empty;
+        var r = mi.rcMonitor;
+        return System.Drawing.Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom);
+    }
+
     /// <summary>Coin choisi de l'écran du jeu (pixels physiques : l'écran du jeu peut avoir une autre mise à l'échelle).</summary>
     private void Place(IntPtr game)
     {
         if (_hwnd == IntPtr.Zero) return;
-        var mon = MonitorFromWindow(game, 2);
-        var mi = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
-        if (!GetMonitorInfoW(mon, ref mi)) return;
+        var r = ScreenBounds(game);
+        if (r.IsEmpty) return;
         GetWindowRect(_hwnd, out var me);
         int w = me.Right - me.Left, h = me.Bottom - me.Top, m = 16;
-        var r = mi.rcMonitor;
         string corner = App.Settings.Stats.Corner;
         int x = corner.EndsWith("droite") ? r.Right - w - m : r.Left + m;
         int y = corner.StartsWith("bas") ? r.Bottom - h - m : r.Top + m;
