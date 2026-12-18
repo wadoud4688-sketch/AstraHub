@@ -590,6 +590,9 @@ public sealed class GameStats : IDisposable
         CpuTemp.Stop();
         Last = null;
         Log.Info("Mesure des images arrêtée.");
+        if (!_disposed && ReferenceEquals(this, App.Perf) && System.Windows.Application.Current is App app)
+            app.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,
+                () => App.Shell?.ResumeBackgroundRelease());
     }
 
     private void ReadSensors()

@@ -1,4 +1,114 @@
-# AstraHub Windows • audit de performance 2.26
+# AstraHub Windows • performances
+
+## 2.27 • candidate, transitions et Path of Exile 2
+
+Comparaison locale en Release de `949b783` et des modifications intégrées à `934178f`. Les copies instrumentées isolent chaque composant. Les chiffres ci-dessous ne représentent donc pas la consommation totale de la version installée.
+
+### Transitions de la bibliothèque
+
+À 280 Hz, sur 2 000 jeux fictifs sans jaquettes, deux séries de 12 transitions par variante. Fenêtre WPF hors écran sans activation pendant la partie. Mesure des intervalles entre rappels de rendu sur les 190 premières millisecondes. Ce protocole ne mesure pas directement les images affichées à l’écran.
+
+| Variante | Intervalles > 16 ms | 95e centile par série |
+|---|---:|---:|
+| Initiale | 16 / 460 (3,48 %) | 13,38 et 14,40 ms |
+| Création 3D au survol et fondu synchronisé | 3 / 481 (0,62 %) | 15,43 et 12,66 ms |
+
+Raccourcir la transition à 140 ms a produit 34 dépassements. Allonger uniquement le fondu a laissé 16 dépassements. La candidate reporte la création des surfaces 3D jusqu’au premier survol et synchronise le fondu avec le déplacement à haute fréquence. Les contrôles vérifient le premier survol et la place réservée aux deux légendes. Les pics persistent et le 95e centile varie selon la série. À confirmer au premier plan avec de vraies jaquettes.
+
+### Coût du bandeau seul
+
+Quatre processus séparés dans l’ordre avant, après, après, avant. Chaque processus effectue 12 cycles de 8 rendus hors écran, avec les mêmes statistiques et sans collecte ETW. Après fermeture, le bandeau libère la fenêtre native et la surface de dessin.
+
+| Mémoire en Mio | Avant, début → fin | Candidate, début → fin |
+|---|---|---|
+| Résidente | 38,9 → 63,2 et 38,9 → 63,3 | 38,0 → 59,9 deux fois |
+| Privée | 11,9 → 23,1 deux fois | 11,2 → 21,8 et 11,1 → 21,8 |
+
+La hausse résidente après les cycles passe de 24,3–24,4 à 21,9 Mio, soit environ 10 % de moins. Elle inclut aussi l’initialisation du rendu. Cette différence ne suffit pas à caractériser une fuite.
+
+### Path of Exile 2 en partie réelle
+
+Radeon RX 7900 XT, écran 280 Hz, superposition YouTube signalée en parallèle. L’instance installée reste ouverte avec son bandeau désactivé. Les copies Release utilisent un profil isolé, sans tableau de bord, et une session ETW distincte. La collecte reste active même bandeau fermé. Seuls les temps de trame du processus de jeu sont retenus, avec le jeu au premier plan et le bandeau dans l’état attendu. YouTube peut toujours solliciter le GPU.
+
+7 puis 11 périodes de 45 s, alternativement sans puis avec bandeau, soit 13 min 30 s programmées. Exclusion des trois premières secondes environ de chaque période. Les valeurs ne mesurent donc pas la saccade éventuelle à l’activation. Les FPS correspondent au nombre d’intervalles divisé par leur durée cumulée et le 1 % low à 1 000 divisé par le 99e centile en ms.
+
+| Série | Bandeau | Intervalles | Durée retenue | FPS | 1 % low |
+|---|---|---:|---:|---:|---:|
+| Initiale | Fermé | 18 789 | 164,6 s | 114,12 | 87,14 |
+| Initiale | Affiché | 11 035 | 94,7 s | 116,53 | 102,26 |
+| Optimisée | Fermé | 24 252 | 249,6 s | 97,18 | 80,35 |
+| Optimisée | Affiché | 20 672 | 209,7 s | 98,56 | 65,35 |
+| Optimisée, 8 dernières périodes | Fermé | 15 603 | 165,9 s | 94,03 | 80,98 |
+| Optimisée, 8 dernières périodes | Affiché | 16 115 | 168,6 s | 95,60 | 73,87 |
+
+Les huit dernières périodes évitent les compilations et contrôles WPF locaux. Sur cet extrait équilibré, 62 intervalles dépassent 16 ms sans bandeau et 118 avec. Parmi ces 118 intervalles, 89 se concentrent dans une période dont le 1 % low tombe à 26,69 FPS. Les scènes diffèrent et le parcours n’est pas reproductible. Impossible d’attribuer cet écart au bandeau ou de conclure à un gain de FPS.
+
+À 300 s, après trois cycles et bandeau fermé, la mémoire résidente passe de 108,1 à 92,8 Mio, la privée de 53,5 à 41,1 Mio et les allocations managées cumulées de 28,2 à 17,3 Mio. À 495 s, la copie optimisée atteint 103,2 Mio résidents et 51,6 Mio privés, puis 101,5 et 49,7 Mio après 12 s de repos. L’enregistrement des trames contribue aux allocations. Le maintien sous 100 Mio sur la durée reste à vérifier.
+
+## 2.27 • cadence, bibliothèque et fermeture du bandeau
+
+Essais locaux Release depuis `799b0de`, Radeon RX 7900 XT, écran à 280 Hz. Cyberpunk était fermé. Les copies instrumentées utilisent des données fictives et une session ETW séparée de l’instance installée.
+
+### Jaquette 3D et transitions
+
+Sur une période de 3,57 ms, le filtre précédent rejetait les rappels espacés de moins de 3,55 ms. Un léger décalage pouvait donc interrompre les mises à jour WPF. Sur la même jaquette animée de 240 × 360 sans ombre, le 95e centile des intervalles entre rappels était de 17,08 puis 16,44 ms avec le filtre initial. Entre ces deux essais, relâcher le seuil ou animer simultanément une opacité à 280 Hz donnait environ 3,8 ms. Une minuterie plus précise seule n’a pas résolu le problème.
+
+Au-dessus de 60 Hz, la vitrine utilise maintenant le même seuil de demi-période que la manette du mode canapé. La vitesse dépend toujours du temps écoulé. Les deux séries finales de 3,2 secondes à la fréquence du moniteur donnent 4,05 et 4,06 ms au 95e centile, sans intervalle supérieur à 16 ms. Ces mesures portent sur le dispatcher WPF, pas sur les images physiques de la dalle. Le plafond de la fenêtre principale reste à 60 Hz.
+
+Sur deux séries de 16 transitions alternant une surface unie et la bibliothèque, le 95e centile des intervalles WPF dans les 190 premières ms atteint 4,28 et 4,30 ms. Il reste respectivement 11 et 10 intervalles supérieurs à 16 ms. Avant virtualisation, la première mise en page pouvait dépasser la durée entière de l’animation.
+
+### Fenêtre principale et mémoire
+
+Deux copies d’AstraHub.exe avec point d’entrée instrumenté, sans démarrage des intégrations externes. Le parcours ouvre Accueil, effectue trois passages vers Jeux avec 2 000 jeux fictifs, active le suivi et le bandeau, masque la fenêtre pendant cinq secondes, ferme le bandeau et mesure la mémoire 8,8 secondes après fermeture. La durée couvre la navigation et UpdateLayout, sans attendre la fin de l’animation. Les chiffres de mémoire concernent tout le processus.
+
+| Mesure | Référence | Nouvelle version | Répétition |
+|---|---:|---:|---:|
+| Première mise en page de Jeux | 3 958 ms | 147 ms | 137 ms |
+| Deux retours sur Jeux | 3 108 et 2 641 ms | 84 et 96 ms | 108 et 95 ms |
+| RAM résidente après fermeture et attente | 732,1 Mio | 192,2 Mio | 183,1 Mio |
+| Mémoire privée au même instant | 722,2 Mio | 128,8 Mio | 120,7 Mio |
+
+La grille et la liste ne matérialisent que les rangées proches du défilement et conservent le focus clavier. Le nettoyage prévu en arrière-plan, auparavant abandonné pendant les mesures, est repris cinq secondes après leur arrêt si la fenêtre reste masquée et sans partie active. Un retour anticipé a annulé la collecte lors du second essai.
+
+Le bandeau natif réutilise sa surface à dimensions constantes et la libère au masquage. Lors de cinq cycles séparés avec suivi ETW réel et chiffres simulés hors écran, la RAM résidente finale avec la bibliothèque ouverte est passée de 448,6 à 175,5 Mio. Sans bibliothèque, elle est passée de 134,3 à 139,3 Mio. Aucun gain du bandeau seul n’est démontré. Un essai de collecte systématique des jeunes générations a été écarté faute de gain résident. La validation en jeu reste à faire.
+
+## 2.27 • jaquettes et animations
+
+Comparaison locale à partir de `a4a5c8b` sur Radeon RX 7900 XT, écran réglé à 280 Hz. Pour répéter le microtest, définir `ASTRA_BENCH_COVERS=1` dans le processus lançant `dotnet run --project AstraHub.WindowsChecks -c Release`. Le premier passage sert à la chauffe.
+
+| 10 000 lectures de la même jaquette PNG en cache, largeur 360 px | Avant | Après |
+|---|---:|---:|
+| Allocations gérées du fil de test, par série chaude | 3 680 000 octets | 0 octet |
+| Durée des deux séries chaudes | 560 et 544 ms | 278 et 276 ms |
+
+La clé structurée évite de reconstruire une chaîne. La vérification de la date du fichier suffit normalement à détecter son absence. Les tests couvrent suppression, modification, axe de décodage et densité. Après 80 copies, le cache conserve environ 47,5 Mio de pixels, puis 7,4 Mio en arrière-plan et zéro après libération. Les plafonds restent identiques. Les allocations évitées ne mesurent pas la mémoire résidente.
+
+Le reflet différé ou en cours est annulé à la pause, au masquage et au déchargement. Le zoom de la vitrine se détache des événements de la fenêtre quand la vue Émulateurs est déchargée. Le contrôle automatique vérifie les horloges du reflet directement. Compter les rappels globaux de `CompositionTarget.Rendering` ne suffit pas, car l’observateur lui-même entretient ces rappels.
+
+### Contrôle local du rendu
+
+Deux copies Release instrumentées d’AstraHub.exe, avec point d’entrée de mesure, répertoire temporaire et services de démarrage écartés. Le parcours charge 2 000 jeux synthétiques partageant un PNG, vérifie les 10 résultats de la recherche « Test 199 », ouvre Émulateurs, puis affiche une jaquette de 240 × 360 sans ombre, MaxRate 280. Les deux copies terminent normalement après initialisation du contexte de synchronisation WPF dans la sonde. À 300 ms du masquage, le déplacement du reflet était toujours animé sur la référence. Il revient à −1 sans horloge active sur la nouvelle version.
+
+Vérifier l’état d’alimentation de l’écran en plus de la fréquence configurée. En veille, les médianes de rendu animé atteignaient environ 104 ms, même sur un fondu 2D et malgré le focus. Avec l’affichage confirmé allumé au début et à la fin, les deux fenêtres actives en niveau graphique 2 donnent les intervalles suivants entre rappels WPF sur deux périodes de trois secondes.
+
+| Jaquette animée | Médianes | 95es centiles |
+|---|---|---|
+| Référence | 5,23 et 5,23 ms | 19,55 et 20,41 ms |
+| Nouvelle version | 5,25 et 5,33 ms | 19,57 et 19,54 ms |
+
+La nouvelle série inclut deux contrôles intermédiaires, image 2D et jaquette immobile, avant de réafficher la jaquette animée. Le rendu logiciel limité à cette fenêtre atteint 22,88 ms de médiane. Aucun changement de mode de rendu dans le produit. Ces essais courts ne démontrent ni accélération visible ni cadence physique de 280 images par seconde. Les intervalles longs restent à étudier.
+
+## 2.27 • première étape, minuteries et capteurs
+
+Base `efbd0cc`. La minuterie de cinq secondes du journal s’arrête quand le journal est désactivé et qu’aucune partie ne reste à clôturer. Reprendre le journal réinitialise son horloge. La partie déjà suivie continue d’alimenter son rapport après la mise en pause.
+
+Le journal et le tableau de bord utilisent un même lecteur de puissance synchronisé. Le journal réutilise un relevé de moins d’une seconde ou exactement une seconde si la charge est complète ou si la batterie fournit le total. Le tableau de bord peut réutiliser un relevé de moins de 200 ms. Les pics et les notifications du tableau de bord restent réservés aux mises à jour de la vue.
+
+La sonde de saccades alterne deux tables de processus et conserve la chaîne du nom seulement si son contenu correspond toujours au même identifiant. Sur le même PC avec Cyberpunk 2077, après quatre lectures de chauffe, 24 appels de `StutterProbe.Sample` espacés de 260 ms, surveillance des shaders désactivée, ont alloué 1 137 648 octets puis 146 688 octets sur le fil de mesure (−87,1 %). Durée cumulée hors attente de 131,96 puis 116,69 ms. La population de processus et la charge système peuvent varier. Ce test ne mesure ni la RAM résidente ni un gain de FPS.
+
+Contrôle intégré de 100 s sur Cyberpunk, exécutable Release et profil temporaire. Journal désactivé au départ, minuterie arrêtée. À la réactivation, une partie est détectée. Sa mesure continue pendant une pause du journal, sans doublon à la reprise. Fermeture normale avec un rapport de 85 s, 100,87 FPS, 92,64 FPS en 1 % low et 57 °C maximum pour le GPU. Les contrôles Windows couvrent également 50 pauses et reprises, la réutilisation des noms et les limites de fraîcheur de la puissance.
+
+## 2.26 • audit de performance
 
 Base étudiée, 2.25. Les fréquences ci-dessous sont celles du code. Elles ne permettent pas de déduire un gain de FPS ou une consommation sur un PC de jeu.
 

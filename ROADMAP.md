@@ -1,15 +1,15 @@
 # AstraHub • Feuille de route vers la 3.0
 
-| Version | Priorité | État à la reprise de la 2.26 |
+| Version | Priorité | État |
 |---|---|---|
 | 2.25 | Corrections critiques et restauration fiable | Publiée |
-| 2.26 | Tests automatisés et prévention des régressions | Candidate à la publication, PR nº 2 |
-| 2.27 | Optimisation des performances internes | Déjà entamée |
+| 2.26 | Tests automatisés et prévention des régressions | [Publiée](https://github.com/wadoud4688-sketch/AstraHub/releases/tag/v2.26) |
+| 2.27 | Optimisation des performances internes | [Candidate en revue, PR nº 3](https://github.com/wadoud4688-sketch/AstraHub/pull/3) |
 | 2.28 | Diagnostic matériel approfondi | Prévue |
 | 2.29 | Refonte et amélioration du Labo | Prévue |
 | 3.0 | Optimisation adaptative et expérience utilisateur premium | Objectif final |
 
-Les optimisations engagées en 2.26 restent dans la [PR nº 2](https://github.com/wadoud4688-sketch/AstraHub/pull/2). Chaque optimisation doit avoir une justification technique, une méthode de vérification et, lorsque c’est possible, une procédure de restauration.
+La [PR nº 2](https://github.com/wadoud4688-sketch/AstraHub/pull/2) a été fusionnée pour la 2.26. Chaque optimisation doit avoir une justification technique, une méthode de vérification et, lorsque c’est possible, une procédure de restauration.
 
 ## 2.25 et 2.26 • Fiabilité
 
@@ -22,6 +22,9 @@ Les optimisations engagées en 2.26 restent dans la [PR nº 2](https://github.co
 
 Mesurer les coûts des minuteries, capteurs, images et animations. En jeu, différer le travail inutile en conservant les mesures demandées et les optimisations actives.
 
+1. **Minuteries et capteurs.** Arrêt du journal au repos quand il est désactivé, mutualisation des relevés de puissance et réutilisation des instantanés de processus.
+2. **Images et animations.** Cache de jaquettes optimisé, reflets masqués interrompus et abonnements du zoom retirés au déchargement. Comparatif local sur 2 000 jeux et écran 280 Hz consigné dans [PERFORMANCE.md](PERFORMANCE.md). Suivre les intervalles longs au premier plan en vérifiant que l’écran est allumé.
+
 | Indicateur | Cible à vérifier sur le matériel |
 |---|---|
 | CPU au repos | Moins de 0,5 % |
@@ -31,7 +34,9 @@ Mesurer les coûts des minuteries, capteurs, images et animations. En jeu, diff�
 | Démarrage à chaud | Moins de 2 secondes |
 | Navigation | Aucun blocage perceptible |
 
-Consigner les mesures dans [PERFORMANCE.md](PERFORMANCE.md). Comparer les temps de trame et les 1 % low sur une même scène de jeu.
+Le [bilan de la candidate](AUDIT-2.27.md) complète les [mesures locales](PERFORMANCE.md). La bibliothèque est virtualisée, les jaquettes 3D sont créées au survol et la fermeture du bandeau libère sa fenêtre native. Les essais sur Path of Exile 2 alternent les périodes avec et sans bandeau.
+
+Deux points restent à confirmer pour quantifier le gain en conditions reproductibles. Refaire les transitions au premier plan avec de vraies jaquettes et comparer les temps de trame sur un parcours de jeu identique. Les cibles ci-dessus restent des objectifs matériels.
 
 ## 2.28 • Diagnostic matériel
 

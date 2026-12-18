@@ -47,9 +47,11 @@ public sealed class PlayTracker : IDisposable
     private readonly List<Active> _active = new();
     private JournalData _data = new();
     private Timer? _timer;
+    private bool _disposed;
+    internal bool Polling { get; private set; }
+    internal static bool NeedsPolling(bool journal, int active) => journal || active > 0;
     private DateTime _lastTick, _lastSave;
     private int _tick, _busy;
-    private PowerMonitor? _power;
 
     public event Action? Changed;
     internal event Action? SessionStarted;
@@ -63,11 +65,28 @@ public sealed class PlayTracker : IDisposable
 
     public void Start()
     {
-        Load();
-        App.Launcher.GameStarted += OnLaunched;
-        App.Launcher.Finished += OnFinished;
-        _lastTick = DateTime.UtcNow;
-        _timer = new Timer(_ => Tick(), null, TickMs, TickMs);
+        lock (_gate)
+        {
+            if (_disposed || _timer != null) return;
+            Load();
+            App.Launcher.GameStarted += OnLaunched;
+            App.Launcher.Finished += OnFinished;
+            _timer = new Timer(_ => Tick(), null, Timeout.Infinite, Timeout.Infinite);
+            UpdatePolling();
+        }
+    }
+
+    internal void JournalChanged() { lock (_gate) UpdatePolling(); }
+
+    // Une partie déjà commencée doit encore être chronométrée et clôturée après une pause du journal.
+    private void UpdatePolling()
+    {
+        bool run = NeedsPolling(App.Settings.Journal, _active.Count);
+        if (_timer == null || Polling == run) return;
+        if (run) _lastTick = DateTime.UtcNow;
+        Polling = run;
+        int period = run ? TickMs : Timeout.Infinite;
+        _timer.Change(period, period);
     }
 
     public List<PlaySession> Sessions { get { lock (_gate) return _data.Sessions.ToList(); } }
@@ -86,11 +105,11 @@ public sealed class PlayTracker : IDisposable
         return new() { Key = "app:" + g.Id, Name = g.Name, Where = "Émulateur", Start = DateTime.Now };
     }
 
-    private void OnLaunched(Game g)
+    internal void OnLaunched(Game g)
     {
-        if (!App.Settings.Journal) return;
         lock (_gate)
         {
+            if (_timer == null || !App.Settings.Journal) return;
             var session = SessionFor(g);
             // Déjà suivie au premier plan (lancement lent) : le lanceur prend le relais.
             if (_active.FirstOrDefault(a => a.Session.Key == session.Key) is { } known) { known.Launched = g; known.Pid = 0; return; }
@@ -106,6 +125,7 @@ public sealed class PlayTracker : IDisposable
             done = _active.FirstOrDefault(a => ReferenceEquals(a.Launched, g));
             if (done == null) return;
             _active.Remove(done);
+            UpdatePolling();
         }
         Finish(done);
     }
@@ -122,7 +142,6 @@ public sealed class PlayTracker : IDisposable
         a.Listed = _data.Sessions.Contains(a.Session);
         _active.Add(a);
         SessionStarted?.Invoke();
-        _power ??= new PowerMonitor();
     }
 
     private void Tick()
@@ -132,17 +151,28 @@ public sealed class PlayTracker : IDisposable
         bool changed = false;
         try
         {
-            var now = DateTime.UtcNow;
-            double minutes = Math.Min((now - _lastTick).TotalMinutes, 3 * TickMs / 60000.0);   // veille du PC : non comptée
-            _lastTick = now;
-            _tick++;
-            double? watts = null;
+            double minutes;
             bool any;
-            lock (_gate) any = _active.Count > 0;
-            if (any && _tick % 2 == 0 && _power != null)
-                try { var s = _power.Read(); if (s.Complete || s.Battery != null) watts = s.Load; } catch { }
             lock (_gate)
             {
+                if (!Polling) return;
+                var now = DateTime.UtcNow;
+                minutes = Math.Min((now - _lastTick).TotalMinutes, 3 * TickMs / 60000.0);
+                _lastTick = now;
+                _tick++;
+                any = _active.Count > 0;
+            }
+            double? watts = null;
+            if (any && _tick % 2 == 0)
+                try
+                {
+                    var s = App.Power.ReadForJournal();
+                    if (s.Complete || s.Battery != null) watts = s.Load;
+                }
+                catch { }
+            lock (_gate)
+            {
+                if (!Polling) return;
                 foreach (var a in _active.ToList())
                 {
                     a.Session.Minutes += minutes;
@@ -162,7 +192,8 @@ public sealed class PlayTracker : IDisposable
                     CrashDiag.Watch(pid);
                 }
                 // Enregistrement régulier : une coupure ne fait perdre que deux minutes.
-                if (_active.Any(a => a.Listed) && now - _lastSave > TimeSpan.FromMinutes(2)) { Save(); changed = true; }
+                if (_active.Any(a => a.Listed) && _lastTick - _lastSave > TimeSpan.FromMinutes(2)) { Save(); changed = true; }
+                UpdatePolling();
             }
         }
         catch (Exception e) { Log.Error("Journal de jeu", e); }
@@ -196,7 +227,6 @@ public sealed class PlayTracker : IDisposable
             listed = a.Listed || a.Session.Minutes >= 1;
             if (!a.Listed && listed) _data.Sessions.Add(a.Session);
             if (listed) Save();
-            if (_active.Count == 0) _power = null;
         }
         if (listed) Log.Info($"Journal : {a.Session.Name}, {a.Session.Minutes:0} min.");
         Ended?.Invoke(a.Session.Key, a.Session.Name);
@@ -285,13 +315,20 @@ public sealed class PlayTracker : IDisposable
 
     public void Dispose()
     {
-        _timer?.Dispose();
         lock (_gate)
         {
+            if (_disposed) return;
+            _disposed = true;
+            Polling = false;
+            _timer?.Dispose();
+            _timer = null;
+            App.Launcher.GameStarted -= OnLaunched;
+            App.Launcher.Finished -= OnFinished;
             foreach (var a in _active)
                 try { if (PerfAtEnd?.Invoke(a.Session) is { } perf) a.Session.Perf = PerfReport.Merge(a.Session.Perf, perf); } catch { }
             foreach (var a in _active.Where(a => !a.Listed && a.Session.Minutes >= 1)) _data.Sessions.Add(a.Session);
             if (_active.Count > 0) Save();
+            _active.Clear();
         }
     }
 

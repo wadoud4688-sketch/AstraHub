@@ -29,6 +29,29 @@ public sealed class PowerMonitor : IDisposable
 
     public event Action<Snapshot>? Updated;
     public Snapshot Last { get; private set; } = new(null, null, false, false, 0, null);
+    private readonly object _readGate = new();
+    private long _sampledAt;
+    private Snapshot? _sample;
+
+    // Le journal interroge la puissance toutes les dix secondes. Réutiliser le relevé
+    // d'écran uniquement s'il est récent et que sa charge totale est exploitable.
+    internal static bool UsableForJournal(Snapshot sample, long ageMs) =>
+        ageMs is >= 0 and <= 1000 && (sample.Complete || sample.Battery != null);
+
+    internal Snapshot ReadForJournal() => ReadShared(journal: true);
+
+    private Snapshot ReadShared(bool journal)
+    {
+        lock (_readGate)
+        {
+            long age = Environment.TickCount64 - _sampledAt;
+            if (_sample != null && UsableForJournal(_sample, age) && (journal || age < 200))
+                return _sample;
+            _sample = ReadSensors();
+            _sampledAt = Environment.TickCount64;
+            return _sample;
+        }
+    }
     /// <summary>Plus forte charge vue depuis l'ouverture d'AstraHub (pendant l'affichage du Tableau de bord).</summary>
     public double Peak { get; private set; }
 
@@ -67,7 +90,9 @@ public sealed class PowerMonitor : IDisposable
         finally { _busy = 0; }
     }
 
-    public Snapshot Read()
+    public Snapshot Read() => ReadShared(journal: false);
+
+    private Snapshot ReadSensors()
     {
         var (cpu, ram) = ReadCpu();
         var (amdWatts, amdBoard, amdCards) = Amd.ReadPower();

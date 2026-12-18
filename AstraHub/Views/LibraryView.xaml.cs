@@ -192,12 +192,14 @@ public partial class LibraryView : UserControl
     private void Search_Changed(object sender, TextChangedEventArgs e)
     {
         SearchHint.Visibility = SearchBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        Scroller.ScrollToTop();
         ApplySort(refresh: true);
         UpdateCount();
     }
 
     private void Filter_Click(object sender, RoutedEventArgs e)
     {
+        Scroller.ScrollToTop();
         ApplySort(refresh: true);
         UpdateCount();
     }
@@ -246,6 +248,19 @@ public partial class LibraryView : UserControl
         if (g.HasNews) Item("\uE8A5", "Actualités du jeu", () => NewsWindow.Show(g));
         Item("\uE8B7", "Ouvrir le dossier du jeu", () => OpenFolder(g));
         Item("\uED1A", g.Hidden ? "Réafficher dans la bibliothèque" : "Masquer de la bibliothèque", () => ToggleHidden(g));
+    }
+
+    private void CardRoot_Enter(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        if (sender is not StackPanel root || root.FindName("CoverSlot") is not Border
+            { IsVisible: true, Child: null } slot) return;
+        var cover = new Controls.TiltCover { CornerRadius = 12, MaxAngle = 12, ShadeOnHover = true, HoverTarget = root };
+        cover.SetBinding(Controls.TiltCover.SourceProperty, new Binding(nameof(Game.CoverPath))
+        {
+            Converter = (Controls.CoverConverter)FindResource("Cover"), ConverterParameter = "card"
+        });
+        slot.Background = null;
+        slot.Child = cover;
     }
 
     /// <summary>Survol d'une carte : un halo doux aux couleurs de la jaquette (calculées hors du fil d'interface, gardées en cache).</summary>

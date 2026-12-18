@@ -177,7 +177,7 @@ public class TiltCover : FrameworkElement
         _viewport.Effect = _shadow;
         AddVisualChild(_viewport);
         Action onPause = UpdateIdle;
-        Unloaded += (_, _) => { Track(null); StopAnimation(); PausedChanged -= onPause; };
+        Unloaded += (_, _) => { Track(null); StopAnimation(); StopShine(); PausedChanged -= onPause; };
         Loaded += (_, _) => { Track(HoverTarget); PausedChanged -= onPause; PausedChanged += onPause; UpdateIdle(); };
         IsVisibleChanged += (_, _) => UpdateIdle();
     }
@@ -460,7 +460,8 @@ public class TiltCover : FrameworkElement
     /// <summary>Reflet de lumière qui traverse la jaquette en diagonale, une fois.</summary>
     public void Shine(double delay)
     {
-        var opacity = new DoubleAnimationUsingKeyFrames { BeginTime = TimeSpan.FromSeconds(delay) };
+        if (Paused || !IsLoaded || !IsVisible) return;
+        var opacity = new DoubleAnimationUsingKeyFrames { BeginTime = TimeSpan.FromSeconds(delay), FillBehavior = FillBehavior.Stop };
         opacity.KeyFrames.Add(new LinearDoubleKeyFrame(1, KeyTime.FromTimeSpan(TimeSpan.Zero)));
         opacity.KeyFrames.Add(new LinearDoubleKeyFrame(1, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(0.85))));
         opacity.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(0.9))));
@@ -468,8 +469,18 @@ public class TiltCover : FrameworkElement
         _sweepMove.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(-1, 1, TimeSpan.FromSeconds(0.9))
         {
             BeginTime = TimeSpan.FromSeconds(delay),
+            FillBehavior = FillBehavior.Stop,
             EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
         });
+    }
+
+    internal bool HasShineClock => _sweep.HasAnimatedProperties || _sweepMove.HasAnimatedProperties;
+
+    private void StopShine()
+    {
+        if (!HasShineClock) return;
+        _sweep.BeginAnimation(OpacityProperty, null);
+        _sweepMove.BeginAnimation(TranslateTransform.XProperty, null);
     }
 
     // ───────────── Survol ─────────────
@@ -518,6 +529,7 @@ public class TiltCover : FrameworkElement
         if (Paused || !IsVisible || !IsLoaded)
         {
             StopAnimation();
+            StopShine();
             _hovered = false;
             if (_cx != 0 || _cy != 0 || _hover != 0 || _hoverTarget != 0) SetTilt(0, 0, 0);
             return;
@@ -562,7 +574,7 @@ public class TiltCover : FrameworkElement
         // et un mouvement réglé sur le temps écoulé : même vitesse sur un écran 60 Hz ou 280 Hz.
         long now = System.Diagnostics.Stopwatch.GetTimestamp();
         double dt = _lastFrame == 0 ? 1 / 60.0 : (now - _lastFrame) / (double)System.Diagnostics.Stopwatch.Frequency;
-        if (dt < 1 / (MaxRate + 2.0)) return;
+        if (_lastFrame != 0 && !FrameDue(dt, MaxRate)) return;
         _lastFrame = now;
         double frames = Math.Min(dt * 60, 6);
         bool idle = Idle && IsVisible && !_hovered && !Paused;
@@ -603,6 +615,12 @@ public class TiltCover : FrameworkElement
             StopAnimation(); // un nouveau mouvement ou MouseLeave relance le rendu
         }
     }
+
+    // En mode canapé, MaxRate suit déjà le moniteur. Rejeter une trame légèrement
+    // en avance peut laisser WPF sans modification à présenter pendant ~16 ms.
+    // Comme CouchWindow, filtrer seulement les rappels très rapprochés à haute fréquence.
+    internal static bool FrameDue(double seconds, double rate) =>
+        seconds >= (rate > 60 ? 0.5 / rate : 1 / (rate + 2.0));
 
     /// <summary>Inclinaison actuelle (degrés autour de X et de Y) et survol (0 à 1), pour les tests.</summary>
     public (double X, double Y, double Hover) Current => (_cx, _cy, _hover);

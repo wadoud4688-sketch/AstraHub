@@ -29,7 +29,11 @@ internal static class HudChecks
         using var process = Process.GetCurrentProcess();
         try
         {
-            using (GameHud.Draw(live, 1)) { }
+            using var hud = new GameHud(error => throw error);
+            var surface = hud.Draw(live, 1);
+            surface.SetPixel(0, 0, Color.White);
+            if (!ReferenceEquals(surface, hud.Draw(live, 1)) || surface.GetPixel(0, 0).A != 0)
+                throw new InvalidOperationException("Surface non réutilisée ou mal effacée.");
             int before = GetGuiResources(process.Handle, 0);
             for (int i = 0; i < 120; i++)
             {
@@ -38,11 +42,24 @@ internal static class HudChecks
                 float scale = i % 4 == 0 ? 1.5f : 1;
                 var sample = full ? live : live with { Gpu = null, GpuTemp = null, CpuTemp = null,
                     Stutters = -1, Frames = live.Frames! with { LatencyMs = double.NaN } };
-                using var image = GameHud.Draw(sample, scale);
+                var image = hud.Draw(sample, scale);
                 if (image.Width != (full ? 588 : 504) * scale || image.GetPixel(0, 0).A != 0 ||
                     image.GetPixel(image.Width / 2, image.Height / 2).A < 200)
                     throw new InvalidOperationException("Rendu du bandeau incorrect.");
             }
+            var offscreen = new Rectangle(-30000, -30000, 2560, 1440);
+            int windows = GetGuiResources(process.Handle, 1);
+            for (int i = 0; i < 12; i++)
+            {
+                using var native = new GameHud(error => throw error);
+                native.DrawOnScreen(live, offscreen, 1);
+                if (!native.Visible || native.IsForeground)
+                    throw new InvalidOperationException("Bandeau natif inaccessible.");
+                native.Dispose();
+                if (native.Visible) throw new InvalidOperationException("Bandeau encore visible après fermeture.");
+            }
+            if (GetGuiResources(process.Handle, 1) - windows > 2)
+                throw new InvalidOperationException("Fenêtres natives retenues après fermeture.");
             int delta = GetGuiResources(process.Handle, 0) - before;
             if (delta > 8) throw new InvalidOperationException($"Objets GDI conservés : {delta}");
             Console.WriteLine($"Bandeau vérifié sur 120 rendus, variation GDI {delta}.");

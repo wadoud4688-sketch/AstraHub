@@ -192,6 +192,13 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 2.27 — Bibliothèque, fluidité et suivi en jeu
+
+- **Grandes bibliothèques.** Les cartes sont créées près de la zone visible et la jaquette passe en 3D au premier survol. La recherche et les filtres reviennent en haut des résultats.
+- **Écrans haute fréquence.** Les transitions et la rotation des jaquettes tolèrent mieux les variations du rythme de rendu.
+- **Bandeau en jeu.** La fenêtre libère sa surface au masquage. Le calcul des FPS réutilise ses buffers et le nettoyage de la mémoire reprend après la fin des mesures si AstraHub est toujours réduit.
+- **Journal et capteurs.** Le suivi suspend sa minuterie au repos quand le journal est désactivé. Les parties en cours sont conservées et une fermeture répétée ne duplique plus leur rapport.
+
 ### Version 2.26 — Suivi en jeu et protection des données
 
 - **Démarrage en arrière-plan.** Le moteur et la zone de notification fonctionnent sans ouvrir le tableau de bord.

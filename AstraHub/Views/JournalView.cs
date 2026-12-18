@@ -71,6 +71,7 @@ public sealed class JournalView : UserControl
         _enabled.Click += (_, _) =>
         {
             App.Settings.Journal = _enabled.IsChecked == true;
+            App.Play.JournalChanged();
             App.SaveSettings();
             Refresh();
         };

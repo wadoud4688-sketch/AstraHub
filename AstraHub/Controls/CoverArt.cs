@@ -13,17 +13,19 @@ namespace AstraHub.Controls;
 /// </summary>
 public static class CoverArt
 {
+    private readonly record struct ImageKey(string Path, long Modified, int Size, bool ByWidth);
+
     /// <summary>
     /// Images déjà décodées, les plus récentes d'abord, dans une enveloppe de mémoire fixe : les grandes jaquettes du mode
     /// canapé (2 à 6 Mo chacune une fois décodées) ne s'accumulent plus pendant toute la vie d'AstraHub.
     /// </summary>
-    private static readonly Dictionary<string, LinkedListNode<(string Key, BitmapSource Image, long Bytes)>> Loaded = new();
-    private static readonly LinkedList<(string Key, BitmapSource Image, long Bytes)> Recent = new();
+    private static readonly Dictionary<ImageKey, LinkedListNode<(ImageKey Key, BitmapSource Image, long Bytes)>> Loaded = new();
+    private static readonly LinkedList<(ImageKey Key, BitmapSource Image, long Bytes)> Recent = new();
     private static long _loadedBytes;
     internal static long CacheBytes { get { lock (Loaded) return _loadedBytes; } }
     internal const long LoadedBudget = 48L * 1024 * 1024;
 
-    private static BitmapSource? Cached(string key)
+    private static BitmapSource? Cached(ImageKey key)
     {
         lock (Loaded)
         {
@@ -34,7 +36,7 @@ public static class CoverArt
         }
     }
 
-    private static void Keep(string key, BitmapSource image)
+    private static void Keep(ImageKey key, BitmapSource image)
     {
         long bytes = (long)image.PixelWidth * image.PixelHeight * Math.Max(4, (image.Format.BitsPerPixel + 7) / 8);
         if (bytes > LoadedBudget / 4) return;   // très grande image : gardée par celui qui l'affiche, pas ici
@@ -87,10 +89,14 @@ public static class CoverArt
 
     private static BitmapSource? Decode(string? path, int size, bool byWidth)
     {
-        if (string.IsNullOrEmpty(path) || !File.Exists(path)) return null;
+        if (string.IsNullOrEmpty(path)) return null;
         try
         {
-            string key = path + "|" + File.GetLastWriteTimeUtc(path).Ticks + (byWidth ? "|w" : "|h") + size;
+            // Une seule consultation du disque sur le chemin courant. Un fichier absent
+            // renvoie l'origine FILETIME, également possible sur un vrai fichier.
+            var modified = File.GetLastWriteTimeUtc(path);
+            if (modified == DateTime.FromFileTimeUtc(0) && !File.Exists(path)) return null;
+            var key = new ImageKey(path, modified.Ticks, size, byWidth);
             if (Cached(key) is { } cached) return cached;
             var bmp = new BitmapImage();
             bmp.BeginInit();

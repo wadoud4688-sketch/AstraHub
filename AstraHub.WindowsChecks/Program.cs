@@ -26,6 +26,7 @@ internal static class Program
             new System.Windows.Threading.DispatcherSynchronizationContext(app.Dispatcher));
         FrameChecks.Verify();
         HudChecks.Verify();
+        SensorChecks.Verify();
         // Le 1 % low de l'overlay utilise le 99e centile des intervalles entre présentations.
         var frames = new System.Collections.Generic.List<double>();
         for (int i = 0; i < 98; i++) frames.Add(10);
