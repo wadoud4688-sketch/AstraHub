@@ -29,6 +29,18 @@ internal static class GraphicsChecks
                 ?? throw new InvalidDataException("Jaquette non décodée");
             var small = Read(file, "small");
             var large = Read(file, "");
+            if (Environment.GetEnvironmentVariable("ASTRA_BENCH_COVERS") == "1")
+            {
+                for (int pass = 0; pass < 3; pass++)
+                {
+                    var watch = System.Diagnostics.Stopwatch.StartNew();
+                    long start = GC.GetAllocatedBytesForCurrentThread();
+                    for (int i = 0; i < 10000; i++)
+                        if (!ReferenceEquals(large, CoverArt.Thumbnail(file, 360))) throw new InvalidOperationException();
+                    long bytes = GC.GetAllocatedBytesForCurrentThread() - start;
+                    Console.WriteLine($"Cache 10000 lectures : {bytes} octets, {watch.Elapsed.TotalMilliseconds:F2} ms");
+                }
+            }
             if (CoverConverter.CardWidth(1) != 240 || CoverConverter.CardWidth(1.5) != 240 ||
                 CoverConverter.CardWidth(2) != 300 || CoverConverter.CardWidth(2.5) != 360)
                 throw new InvalidOperationException("Taille de carte incorrecte selon la densité");
@@ -57,6 +69,11 @@ internal static class GraphicsChecks
                 throw new InvalidOperationException("Confusion entre hauteur et largeur");
             File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddMinutes(-1));
             if (ReferenceEquals(small, Read(file, "small"))) throw new InvalidOperationException("Image périmée");
+            string removed = Path.Combine(temp.FullName, "removed.png");
+            File.Copy(file, removed);
+            Read(removed, "small");
+            File.Delete(removed);
+            if (CoverArt.Thumbnail(removed, 96) != null) throw new InvalidOperationException("Image supprimée encore servie");
             for (int i = 0; i < 80; i++)
             {
                 string copy = Path.Combine(temp.FullName, i + ".png");
@@ -94,12 +111,31 @@ internal static class GraphicsChecks
             window.Show();
             window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
             if (!cover.IsAnimating) throw new InvalidOperationException("Animation absente");
+            if (Environment.GetEnvironmentVariable("ASTRA_BENCH_COVERS") == "1")
+            {
+                window.Topmost = true;
+                try
+                {
+                    SampleFrames(cover);
+                    SampleFrames(cover);
+                }
+                finally { window.Topmost = false; }
+            }
+            cover.Shine(0.35);
+            if (!cover.HasShineClock) throw new InvalidOperationException("Reflet absent");
             TiltCover.Paused = true;
+            cover.Shine(0);
+            if (cover.HasShineClock) throw new InvalidOperationException("Reflet pendant la pause");
             if (cover.IsAnimating) throw new InvalidOperationException("Animation pendant la pause");
             TiltCover.Paused = false;
             if (!cover.IsAnimating) throw new InvalidOperationException("Reprise impossible");
+            cover.Shine(0);
             cover.Visibility = Visibility.Collapsed;
+            cover.Shine(0);
+            if (cover.HasShineClock) throw new InvalidOperationException("Reflet invisible");
             if (cover.IsAnimating) throw new InvalidOperationException("Animation invisible");
+            if (Environment.GetEnvironmentVariable("ASTRA_BENCH_COVERS") == "1")
+                SampleFrames(cover);
             CheckGamePage(window);
             CheckHoverAfterReload(window);
             CheckReleasedViews(window);
@@ -107,6 +143,30 @@ internal static class GraphicsChecks
             Console.WriteLine("Animation 3D : démarrage, pause, reprise et masquage validés");
         }
         finally { window.Close(); TiltCover.Paused = false; }
+    }
+
+    private static void SampleFrames(TiltCover cover)
+    {
+        var gaps = new System.Collections.Generic.List<double>();
+        var frame = new DispatcherFrame();
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        timer.Tick += (_, _) => frame.Continue = false;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        double last = 0;
+        void Record(object? sender, EventArgs e)
+        {
+            double now = clock.Elapsed.TotalMilliseconds;
+            if (last > 0) gaps.Add(now - last);
+            last = now;
+        }
+        cover.Shine(0);
+        CompositionTarget.Rendering += Record;
+        timer.Start();
+        try { Dispatcher.PushFrame(frame); }
+        finally { timer.Stop(); CompositionTarget.Rendering -= Record; }
+        gaps.Sort();
+        if (gaps.Count > 0)
+            Console.WriteLine($"WPF vitrine {cover.Visibility} : {gaps.Count} intervalles, médiane {gaps[gaps.Count / 2]:F2} ms, p95 {gaps[(int)(gaps.Count * .95)]:F2} ms");
     }
 
     private static void CheckLocalCoverScan(string folder, string file)

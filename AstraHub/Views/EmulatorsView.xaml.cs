@@ -37,8 +37,22 @@ public partial class EmulatorsView : UserControl
             if (e.Key == Key.Escape && Inspector.Visibility == Visibility.Visible) { CloseInspector(); e.Handled = true; }
         };
         HeroBackdrop.IsVisibleChanged += (_, _) => HeroMotion();
+        Unloaded += (_, _) =>
+        {
+            if (_heroWindow is null) return;
+            _heroWindow.Activated -= HeroActivationChanged;
+            _heroWindow.Deactivated -= HeroActivationChanged;
+            _heroWindow = null;
+            HeroMotion();
+        };
         Loaded += async (_, _) =>
         {
+            if (_heroWindow == null && Window.GetWindow(this) is { } window)
+            {
+                _heroWindow = window;
+                window.Activated += HeroActivationChanged;
+                window.Deactivated += HeroActivationChanged;
+            }
             HeroMotion();
             RefreshEmpty();
             if (_emulators.Count > 0 && EmuList.SelectedIndex < 0) EmuList.SelectedIndex = 0;
@@ -267,7 +281,10 @@ public partial class EmulatorsView : UserControl
     }
 
     private AnimationClock? _heroZoom;
-    private bool _heroPaused, _heroHooked;
+    private bool _heroPaused;
+    private Window? _heroWindow;
+
+    private void HeroActivationChanged(object? sender, EventArgs e) => HeroMotion();
 
     /// <summary>
     /// Le fond de la vitrine ne zoome que s'il est vu : onglet affiché et AstraHub au premier plan. Avant, l'animation
@@ -275,14 +292,8 @@ public partial class EmulatorsView : UserControl
     /// </summary>
     private void HeroMotion()
     {
-        if (!_heroHooked && Window.GetWindow(this) is { } w)
-        {
-            _heroHooked = true;
-            w.Activated += (_, _) => HeroMotion();
-            w.Deactivated += (_, _) => HeroMotion();
-        }
         if (_heroZoom?.Controller is not { } c) return;
-        bool pause = !(HeroBackdrop.IsVisible && Window.GetWindow(this)?.IsActive == true);
+        bool pause = !(HeroBackdrop.IsVisible && _heroWindow?.IsActive == true);
         if (pause == _heroPaused) return;
         _heroPaused = pause;
         if (pause) c.Pause(); else c.Resume();

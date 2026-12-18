@@ -177,7 +177,7 @@ public class TiltCover : FrameworkElement
         _viewport.Effect = _shadow;
         AddVisualChild(_viewport);
         Action onPause = UpdateIdle;
-        Unloaded += (_, _) => { Track(null); StopAnimation(); PausedChanged -= onPause; };
+        Unloaded += (_, _) => { Track(null); StopAnimation(); StopShine(); PausedChanged -= onPause; };
         Loaded += (_, _) => { Track(HoverTarget); PausedChanged -= onPause; PausedChanged += onPause; UpdateIdle(); };
         IsVisibleChanged += (_, _) => UpdateIdle();
     }
@@ -460,7 +460,8 @@ public class TiltCover : FrameworkElement
     /// <summary>Reflet de lumière qui traverse la jaquette en diagonale, une fois.</summary>
     public void Shine(double delay)
     {
-        var opacity = new DoubleAnimationUsingKeyFrames { BeginTime = TimeSpan.FromSeconds(delay) };
+        if (Paused || !IsLoaded || !IsVisible) return;
+        var opacity = new DoubleAnimationUsingKeyFrames { BeginTime = TimeSpan.FromSeconds(delay), FillBehavior = FillBehavior.Stop };
         opacity.KeyFrames.Add(new LinearDoubleKeyFrame(1, KeyTime.FromTimeSpan(TimeSpan.Zero)));
         opacity.KeyFrames.Add(new LinearDoubleKeyFrame(1, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(0.85))));
         opacity.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(0.9))));
@@ -468,8 +469,18 @@ public class TiltCover : FrameworkElement
         _sweepMove.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(-1, 1, TimeSpan.FromSeconds(0.9))
         {
             BeginTime = TimeSpan.FromSeconds(delay),
+            FillBehavior = FillBehavior.Stop,
             EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
         });
+    }
+
+    internal bool HasShineClock => _sweep.HasAnimatedProperties || _sweepMove.HasAnimatedProperties;
+
+    private void StopShine()
+    {
+        if (!HasShineClock) return;
+        _sweep.BeginAnimation(OpacityProperty, null);
+        _sweepMove.BeginAnimation(TranslateTransform.XProperty, null);
     }
 
     // ───────────── Survol ─────────────
@@ -518,6 +529,7 @@ public class TiltCover : FrameworkElement
         if (Paused || !IsVisible || !IsLoaded)
         {
             StopAnimation();
+            StopShine();
             _hovered = false;
             if (_cx != 0 || _cy != 0 || _hover != 0 || _hoverTarget != 0) SetTilt(0, 0, 0);
             return;

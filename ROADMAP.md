@@ -23,7 +23,7 @@ Les optimisations engagées en 2.26 restent dans la [PR nº 2](https://github.co
 Mesurer les coûts des minuteries, capteurs, images et animations. En jeu, différer le travail inutile en conservant les mesures demandées et les optimisations actives.
 
 1. **Minuteries et capteurs.** Arrêt du journal au repos quand il est désactivé, mutualisation des relevés de puissance et réutilisation des instantanés de processus.
-2. **Images et animations.** Mesurer la mémoire des jaquettes et le coût des animations masquées. Refaire les parcours avec de grandes bibliothèques et comparer les temps d’image à haute fréquence.
+2. **Images et animations.** Cache de jaquettes optimisé, reflets masqués interrompus et abonnements du zoom retirés au déchargement. Comparatif local sur 2 000 jeux et écran 280 Hz consigné dans [PERFORMANCE.md](PERFORMANCE.md). Suivre les intervalles longs au premier plan en vérifiant que l’écran est allumé.
 
 | Indicateur | Cible à vérifier sur le matériel |
 |---|---|

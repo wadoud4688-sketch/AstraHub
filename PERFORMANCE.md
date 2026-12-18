@@ -1,5 +1,31 @@
 # AstraHub Windows • performances
 
+## 2.27 • jaquettes et animations
+
+Comparaison locale à partir de `a4a5c8b` sur Radeon RX 7900 XT, écran réglé à 280 Hz. Pour répéter le microtest, définir `ASTRA_BENCH_COVERS=1` dans le processus lançant `dotnet run --project AstraHub.WindowsChecks -c Release`. Le premier passage sert à la chauffe.
+
+| 10 000 lectures de la même jaquette PNG en cache, largeur 360 px | Avant | Après |
+|---|---:|---:|
+| Allocations gérées du fil de test, par série chaude | 3 680 000 octets | 0 octet |
+| Durée des deux séries chaudes | 560 et 544 ms | 278 et 276 ms |
+
+La clé structurée évite de reconstruire une chaîne. La vérification de la date du fichier suffit normalement à détecter son absence. Les tests couvrent suppression, modification, axe de décodage et densité. Après 80 copies, le cache conserve environ 47,5 Mio de pixels, puis 7,4 Mio en arrière-plan et zéro après libération. Les plafonds restent identiques. Les allocations évitées ne mesurent pas la mémoire résidente.
+
+Le reflet différé ou en cours est annulé à la pause, au masquage et au déchargement. Le zoom de la vitrine se détache des événements de la fenêtre quand la vue Émulateurs est déchargée. Le contrôle automatique vérifie les horloges du reflet directement. Compter les rappels globaux de `CompositionTarget.Rendering` ne suffit pas, car l’observateur lui-même entretient ces rappels.
+
+### Contrôle local du rendu
+
+Deux copies Release instrumentées d’AstraHub.exe, avec point d’entrée de mesure, répertoire temporaire et services de démarrage écartés. Le parcours charge 2 000 jeux synthétiques partageant un PNG, vérifie les 10 résultats de la recherche « Test 199 », ouvre Émulateurs, puis affiche une jaquette de 240 × 360 sans ombre, MaxRate 280. Les deux copies terminent normalement après initialisation du contexte de synchronisation WPF dans la sonde. À 300 ms du masquage, le déplacement du reflet était toujours animé sur la référence. Il revient à −1 sans horloge active sur la nouvelle version.
+
+Vérifier l’état d’alimentation de l’écran en plus de la fréquence configurée. En veille, les médianes de rendu animé atteignaient environ 104 ms, même sur un fondu 2D et malgré le focus. Avec l’affichage confirmé allumé au début et à la fin, les deux fenêtres actives en niveau graphique 2 donnent les intervalles suivants entre rappels WPF sur deux périodes de trois secondes.
+
+| Jaquette animée | Médianes | 95es centiles |
+|---|---|---|
+| Référence | 5,23 et 5,23 ms | 19,55 et 20,41 ms |
+| Nouvelle version | 5,25 et 5,33 ms | 19,57 et 19,54 ms |
+
+La nouvelle série inclut deux contrôles intermédiaires, image 2D et jaquette immobile, avant de réafficher la jaquette animée. Le rendu logiciel limité à cette fenêtre atteint 22,88 ms de médiane. Aucun changement de mode de rendu dans le produit. Ces essais courts ne démontrent ni accélération visible ni cadence physique de 280 images par seconde. Les intervalles longs restent à étudier.
+
 ## 2.27 • première étape, minuteries et capteurs
 
 Base `efbd0cc`. La minuterie de cinq secondes du journal s’arrête quand le journal est désactivé et qu’aucune partie ne reste à clôturer. Reprendre le journal réinitialise son horloge. La partie déjà suivie continue d’alimenter son rapport après la mise en pause.
