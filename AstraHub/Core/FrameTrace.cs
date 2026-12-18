@@ -20,7 +20,7 @@ namespace AstraHub.Core;
 ///    → bascule de DWM.
 /// Les anciens modes « copie » (blit) ne donnent que les FPS (pas de latence) : c'est dit tel quel.
 ///
-/// Lecture seule, demande l'administrateur (sessions ETW noyau). Les champs sont décodés par
+/// Lecture seule, nécessite les droits de journalisation ETW. Les champs sont décodés par
 /// nom via le schéma que Windows fournit (TDH) : pas d'offsets figés qui casseraient d'une
 /// version de Windows à l'autre.
 /// </summary>
@@ -124,8 +124,14 @@ public sealed unsafe class FrameTrace : IDisposable
             int err = StartTraceW(out _session, SessionName, p);
             if (err != 0) { Error = $"session ETW refusée ({err})" + (err == 5 ? " : administrateur requis" : ""); return false; }
 
-            Enable(DxgiId, 5, 0x8000000000000003, DxgiPresentStart, DxgiPresentStop, DxgiMpoStart, DxgiMpoStop);
-            Enable(D3d9Id, 5, 0x8000000000000002, D3d9PresentStart, D3d9PresentStop);
+            int dxgi = Enable(DxgiId, 5, 0x8000000000000003, DxgiPresentStart, DxgiPresentStop, DxgiMpoStart, DxgiMpoStop);
+            int d3d9 = Enable(D3d9Id, 5, 0x8000000000000002, D3d9PresentStart, D3d9PresentStop);
+            if (dxgi != 0 && d3d9 != 0)
+            {
+                Error = $"Sources ETW indisponibles (DXGI {dxgi}, D3D9 {d3d9})";
+                StopSession();
+                return false;
+            }
             Enable(DxgKrnlId, 5, 0x4000000008000001, KVSyncDpc, KMmioFlip, KQueuePacketStart, KMmioFlipMpo, KVSyncDpcMpo);
             Enable(Win32kId, 4, 0x8000000400001000, WTokenSurface, WTokenState);
 
@@ -154,7 +160,7 @@ public sealed unsafe class FrameTrace : IDisposable
         if (_current == this) _current = null;
     }
 
-    private void Enable(Guid provider, byte level, ulong keywords, params int[] ids)
+    private int Enable(Guid provider, byte level, ulong keywords, params int[] ids)
     {
         // Filtre par numéro d'événement : le noyau graphique n'envoie que ce qu'on lit (charge minimale).
         int fsize = 4 + 2 * ids.Length;
@@ -165,6 +171,7 @@ public sealed unsafe class FrameTrace : IDisposable
         var prm = new EnableTraceParameters { Version = 2, EnableFilterDesc = &desc, FilterDescCount = 1 };
         int err = EnableTraceEx2(_session, &provider, 1, level, keywords, 0, 0, &prm);
         if (err != 0) err = EnableTraceEx2(_session, &provider, 1, level, keywords, 0, 0, null);   // Windows sans filtre
+        return err;
     }
 
     private static void StopSession()

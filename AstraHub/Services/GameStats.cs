@@ -558,11 +558,21 @@ public sealed class GameStats : IDisposable
         };
     }
 
+    private long _nextTraceAttempt;
+
     private bool StartEngine()
     {
-        if (!Admin.IsElevated) { Problem = "AstraHub doit être ouvert en administrateur pour mesurer les images."; return false; }
+        // Windows peut autoriser ETW sans élévation (Utilisateurs du journal de performances).
+        if (Environment.TickCount64 < _nextTraceAttempt) return false;
         var t = new FrameTrace();
-        if (!t.Start()) { Problem = t.Error; t.Dispose(); Log.Info("Mesure des images : " + Problem); return false; }
+        if (!t.Start())
+        {
+            _nextTraceAttempt = Environment.TickCount64 + 30000;
+            if (Problem != t.Error) Log.Info("Mesure des images : " + t.Error);
+            Problem = t.Error;
+            t.Dispose();
+            return false;
+        }
         _trace = t;
         Problem = "";
         CpuTemp.Start();

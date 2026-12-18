@@ -24,6 +24,14 @@ internal static class Program
         // Comme dans Application.Run, les continuations des vues reviennent sur le dispatcher WPF.
         SynchronizationContext.SetSynchronizationContext(
             new System.Windows.Threading.DispatcherSynchronizationContext(app.Dispatcher));
+        // Le 1 % low de l'overlay utilise le 99e centile des intervalles entre présentations.
+        var frames = new System.Collections.Generic.List<double>();
+        for (int i = 0; i < 98; i++) frames.Add(10);
+        frames.Insert(0, 100);
+        frames.Insert(1, 20);
+        if (AstraHub.Core.FrameTrace.Low1(frames) != 50 || frames[0] != 100 ||
+            AstraHub.Core.FrameTrace.Low1([]) != 0)
+            throw new InvalidOperationException("Calcul du 1 % low incorrect ou ordre des images modifié.");
         // Seul le service de statistiques tourne. Aucun jeu, overlay ou profil actif.
         using (var stats = new AstraHub.Services.GameStats())
         {
