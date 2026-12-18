@@ -47,6 +47,7 @@ public sealed class PlayTracker : IDisposable
     private readonly List<Active> _active = new();
     private JournalData _data = new();
     private Timer? _timer;
+    private bool _disposed;
     internal bool Polling { get; private set; }
     internal static bool NeedsPolling(bool journal, int active) => journal || active > 0;
     private DateTime _lastTick, _lastSave;
@@ -66,7 +67,7 @@ public sealed class PlayTracker : IDisposable
     {
         lock (_gate)
         {
-            if (_timer != null) return;
+            if (_disposed || _timer != null) return;
             Load();
             App.Launcher.GameStarted += OnLaunched;
             App.Launcher.Finished += OnFinished;
@@ -104,7 +105,7 @@ public sealed class PlayTracker : IDisposable
         return new() { Key = "app:" + g.Id, Name = g.Name, Where = "Émulateur", Start = DateTime.Now };
     }
 
-    private void OnLaunched(Game g)
+    internal void OnLaunched(Game g)
     {
         lock (_gate)
         {
@@ -316,6 +317,8 @@ public sealed class PlayTracker : IDisposable
     {
         lock (_gate)
         {
+            if (_disposed) return;
+            _disposed = true;
             Polling = false;
             _timer?.Dispose();
             _timer = null;
@@ -325,6 +328,7 @@ public sealed class PlayTracker : IDisposable
                 try { if (PerfAtEnd?.Invoke(a.Session) is { } perf) a.Session.Perf = PerfReport.Merge(a.Session.Perf, perf); } catch { }
             foreach (var a in _active.Where(a => !a.Listed && a.Session.Minutes >= 1)) _data.Sessions.Add(a.Session);
             if (_active.Count > 0) Save();
+            _active.Clear();
         }
     }
 

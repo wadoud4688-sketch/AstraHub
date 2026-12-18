@@ -21,9 +21,10 @@ internal static class SensorChecks
 
         bool journal = App.Settings.Journal;
         var file = PlayTracker.FileOverride;
+        var temp = Directory.CreateTempSubdirectory("astra-journal-");
         try
         {
-            PlayTracker.FileOverride = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+            PlayTracker.FileOverride = Path.Combine(temp.FullName, "journal.json");
             App.Settings.Journal = false;
             using var tracker = new PlayTracker();
             tracker.Start();
@@ -36,11 +37,31 @@ internal static class SensorChecks
                 if (tracker.Polling != App.Settings.Journal)
                     throw new InvalidOperationException("Minuterie du journal désynchronisée.");
             }
+            App.Settings.Journal = true;
+            tracker.JournalChanged();
+            int reports = 0;
+            tracker.PerfAtEnd = session => { reports++; session.Minutes = 2; return null; };
+            tracker.OnLaunched(new AstraHub.Models.Game { Id = "check", Name = "Session de test" });
+            App.Settings.Journal = false;
+            tracker.JournalChanged();
+            if (!tracker.Polling || tracker.Running().Count != 1)
+                throw new InvalidOperationException("Partie abandonnée à la pause.");
+            tracker.Dispose();
+            tracker.Dispose();
+            App.Settings.Journal = true;
+            tracker.Start();
+            tracker.JournalChanged();
+            using var restored = new PlayTracker();
+            restored.Load();
+            if (reports != 1 || tracker.Polling || tracker.Running().Count != 0 ||
+                restored.Sessions is not [{ Key: "pc:check", Minutes: 2 }])
+                throw new InvalidOperationException($"Arrêt du journal non définitif, {reports} rapports, {restored.Sessions.Count} sessions.");
         }
         finally
         {
             PlayTracker.FileOverride = file;
             App.Settings.Journal = journal;
+            temp.Delete(true);
         }
         Console.WriteLine("Sonde de processus, énergie et 50 changements du journal vérifiés.");
     }
