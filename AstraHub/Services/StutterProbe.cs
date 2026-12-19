@@ -185,7 +185,7 @@ public sealed class StutterProbe : IDisposable
     private Counters ReadCounters()
     {
         if (!_pdhTried) OpenCounters();
-        if (_query == IntPtr.Zero || PdhCollectQueryData(_query) != 0) return new(null, 0, -1, false, 0, 100, false);
+        if (_query == IntPtr.Zero || PdhCollectQueryData(_query) != 0) return new(null, 0, -1, false, 0, 0, false);
         _samples++;
 
         double? vram = null;
@@ -213,7 +213,8 @@ public sealed class StutterProbe : IDisposable
 
         // « % Performance Limit » : performance que le processeur peut garantir (100 = aucun bridage ; moins = chauffe, alimentation…).
         var limits = Read(_limitCounter);
-        double limit = limits.Count > 0 ? limits.Max(x => x.Value) : 100;
+        double limit = limits.Count > 0 ? limits.Max(x => x.Value) : 0;
+        if (limit is not (> 0 and <= 100)) limit = 0;
         bool limited = _limitUsual >= 0 && _samples > 20 && limit > 0 && limit <= 85 && limit <= _limitUsual - 15;
         if (!limited && limit > 0) _limitUsual = _limitUsual < 0 ? limit : _limitUsual * 0.95 + limit * 0.05;
 
@@ -286,7 +287,7 @@ public sealed class StutterProbe : IDisposable
         _prev = snap;
         _prevAt = now;
         Counters c;
-        try { c = ReadCounters(); } catch (Exception e) { Log.Error("Compteurs de performance", e); c = new(null, 0, -1, false, 0, 100, false); }
+        try { c = ReadCounters(); } catch (Exception e) { Log.Error("Compteurs de performance", e); c = new(null, 0, -1, false, 0, 0, false); }
         return new SystemSecond(c.Vram, RamAvailable(), cpuTotal, gpuUsage, gameRead, gameFaults, topDiskName, topDisk, topCpuName, topCpu)
         {
             DriverPercent = c.Driver, DriverCore = c.Core, DriverSpike = c.DriverSpike, DiskLatencyMs = c.DiskMs,
@@ -305,8 +306,6 @@ public sealed class StutterProbe : IDisposable
         return pa == b || pb == a;
     }
 
-    /// <summary>Chauffe : températures au seuil de bridage, ou bridage du processeur bien au-dessus de l'habitude.</summary>
-    public static bool Hot(SystemSecond s) => s.CpuTemp >= 95 || s.GpuTemp >= 90 || s.GpuHotspot >= 105 || s.CpuLimited;
 
     // ───────────── Cause probable ─────────────
     /// <summary>
@@ -329,7 +328,8 @@ public sealed class StutterProbe : IDisposable
         if (s.DiskLatencyMs >= 80 && (s.GameReadMBps >= 1 || s.GameHardFaults >= 50)) return "slowdisk";
         if (s.GameWriteMBps >= 5) return "save";
         if (s.GameReadMBps >= 30) return "load";
-        if (Hot(s)) return "heat";
+        if (HardwareSignals.High(s)) return "temperature";
+        if (s.CpuLimited) return "cpulimit";
         if (s.CpuTotal >= 90) return "cpu";
         if (s.GpuUsage >= 97) return "gpu";
         return "unknown";
@@ -357,7 +357,9 @@ public sealed class StutterProbe : IDisposable
             "save" => "le jeu écrivait sur le disque (sauvegarde ?)",
             "load" => "le jeu chargeait des données",
             "purge" => "AstraHub venait de vider la mémoire en attente : le jeu relisait ses fichiers",
-            "heat" => "le PC chauffait (bridage)",
+            "heat" => "température élevée ou limite CPU",
+            "temperature" => "température élevée",
+            "cpulimit" => "limite de performance CPU détectée",
             "gpu" => "charge GPU élevée",
             _ => "cause non identifiée",
         };
@@ -382,7 +384,9 @@ public sealed class StutterProbe : IDisposable
             "start" => "Conseil : un programme s'est lancé en pleine partie ; s'il revient souvent (mise à jour, tâche planifiée), empêchez-le de démarrer pendant que vous jouez.",
             "slowdisk" => "Conseil : le disque répondait lentement pendant que le jeu lisait ses données. Un SSD (NVMe de préférence) supprime ce type de saccade ; vérifiez aussi la santé du disque dans Contrôle.",
             "save" => "Le jeu écrivait sur le disque à ce moment-là (sauvegarde automatique, cache) : souvent normal et ponctuel.",
-            "heat" => "Conseil : le PC chauffait et s'est bridé. Dépoussiérez, améliorez la ventilation ou limitez les FPS.",
+            "heat" => "Cet ancien relevé regroupe température et limite CPU. Rejouez avec les nouvelles mesures pour les distinguer.",
+            "temperature" => "Comparez les températures et les fréquences sur la même scène. Une température élevée seule ne prouve pas une baisse de fréquence.",
+            "cpulimit" => "Windows signale une baisse de la limite CPU. Vérifiez le mode d’alimentation et les températures sur la même scène.",
             "gpu" => "Le GPU était très chargé. Pour tester son influence, comparez les saccades sur la même scène en réduisant uniquement la résolution de rendu.",
             "load" => "Le jeu chargeait des données à ce moment-là (nouvelle zone) : souvent normal, et moins fréquent aux parties suivantes.",
             "purge" => "Conseil : cette saccade suit un vidage de la mémoire en attente fait par le Super Boost ; le jeu a dû relire des fichiers qui étaient encore en mémoire. Si elle revient à chaque partie, désactivez « Mémoire en attente vidée » dans Super Boost.",

@@ -337,8 +337,21 @@ public static class LaboPanel
             "Une mise à jour du pilote change souvent les performances : le Labo le signale à part, sans l'attribuer à vos réglages.");
         Item("Windows", Env(last.Os, prev?.Os, v => v), EnvLevel(last.Os, prev?.Os), "Numéro de version de Windows (mises à jour comprises).");
         Item("Version du jeu", Env(last.Build, prev?.Build, v => v), EnvLevel(last.Build, prev?.Build), "Version installée du jeu (numéro de Steam, ou version du fichier).");
-        Item("Chauffe", !fresh ? later : last.Throttled ? "le PC a bridé" : "pas de bridage", !fresh ? "TextDim" : Level(last.Throttled),
-            "Processeur bridé par la température ou l'alimentation pendant au moins 30 s : les performances baissent sans lien avec les réglages.");
+        void Signal(string title, SensorCount count, string tip) =>
+            Item(title, count.Status, count.Samples == 0 ? "TextDim" : Level(count.Sustained(last.Minutes)), tip);
+        if (last.Signals == default && last.Throttled)
+            Item("Ancien relevé", "alerte combinée", "Warn", "Température élevée ou limite CPU. La cause exacte est inconnue.");
+        else
+        {
+            Signal("CPU ≥ 95 °C", last.Signals.Cpu, "Relevés au-dessus du seuil ou à celui-ci, sur les températures CPU disponibles.");
+            Signal("GPU ≥ 90 °C", last.Signals.Gpu, "Une température élevée seule ne prouve pas une baisse de fréquence.");
+            Signal("Point chaud ≥ 105 °C", last.Signals.Hotspot, "Capteur du point le plus chaud de la carte graphique.");
+            Signal("Limite CPU", last.Signals.Limit, "Baisse inhabituelle de la limite de performance signalée par Windows. Sa cause reste à vérifier.");
+            if (last.Signals.PeakHotspot is double peak)
+                Item("Point chaud maximal", $"{peak:0.#} °C", "Text", "Maximum relevé pendant la partie.");
+            if (last.Signals.ClockSummary() is string clocks)
+                p.Children.Add(Text(clocks, 11.5, "TextDim").With(new Thickness(0, 4, 0, 4)));
+        }
         if (last.Battery) Item("Alimentation", "sur batterie", "Warn", "Sur batterie, Windows limite les performances.");
         if (last.AwayMinutes >= 0.5) Item("Hors du jeu", $"{last.AwayMinutes:0} min non comptées", "Good", "Temps passé sur une autre fenêtre pendant la partie : il n'entre pas dans les mesures.");
         return p;
@@ -379,7 +392,7 @@ public static class LaboPanel
     private static string CauseBrush(string cause) => cause switch
     {
         "unknown" => "TextDim",
-        "gpu" or "cpu" or "load" or "save" or "shader" or "heat" => "Warn",
+        "gpu" or "cpu" or "load" or "save" or "shader" or "heat" or "temperature" or "cpulimit" => "Warn",
         _ => "Bad",
     };
 

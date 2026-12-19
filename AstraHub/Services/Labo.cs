@@ -365,7 +365,20 @@ public static class Labo
         if (a.Battery != b.Battery) why.Add("PC sur batterie dans une seule des parties");
         if (a.OtherCpu is double ca && b.OtherCpu is double cb && Math.Abs(ca - cb) > 8) why.Add($"PC plus chargé dans une des parties (autres programmes : {ca:0} % / {cb:0} % du processeur)");
         if (a.OtherDisk is double da && b.OtherDisk is double db && Math.Abs(da - db) > 25) why.Add("disque occupé par d'autres programmes dans une des parties");
-        if (a.Throttled != b.Throttled) why.Add("le PC chauffait (bridage) dans une seule des parties");
+        if (a.Signals == default || b.Signals == default)
+        {
+            if (a.Throttled != b.Throttled) why.Add("signal de température ou de limite CPU dans une seule partie");
+        }
+        else
+        {
+            if (a.Signals.HeatSustained(a.Minutes) != b.Signals.HeatSustained(b.Minutes))
+                why.Add("température élevée durablement observée dans une seule partie");
+            if (a.Signals.Limit.Sustained(a.Minutes) != b.Signals.Limit.Sustained(b.Minutes))
+                why.Add("limite CPU durablement observée dans une seule partie");
+            if (a.Throttled != b.Throttled && !a.Signals.HeatSustained(a.Minutes) && !b.Signals.HeatSustained(b.Minutes)
+                && !a.Signals.Limit.Sustained(a.Minutes) && !b.Signals.Limit.Sustained(b.Minutes))
+                why.Add("cumul des alertes de température et de limite CPU différent");
+        }
         if (env)
         {
             if (Known(a.Driver, b.Driver) && a.Driver != b.Driver) why.Add("pilote graphique mis à jour entre les deux");

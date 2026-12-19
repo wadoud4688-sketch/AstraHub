@@ -62,7 +62,8 @@ public class PerfReport
     public string? OtherTop { get; set; }
     /// <summary>Minutes hors du jeu (autre fenêtre au premier plan), non comptées dans les mesures.</summary>
     public double AwayMinutes { get; set; }
-    /// <summary>Le PC a chauffé ou s'est bridé pendant au moins 10 % de la partie.</summary>
+    public HardwareSignals Signals { get; set; }
+    /// <summary>Ancien indicateur combiné de température ou limite CPU, conservé pour les anciens journaux.</summary>
     public bool Throttled { get; set; }
     /// <summary>Pilote graphique, version de Windows et version du jeu pendant la partie (null : inconnus).</summary>
     public string? Driver { get; set; }
@@ -103,6 +104,7 @@ public class PerfReport
             OtherTop = b.OtherTop ?? a.OtherTop,
             AwayMinutes = a.AwayMinutes + b.AwayMinutes,
             Throttled = a.Throttled || b.Throttled,
+            Signals = a.Signals + b.Signals,
             Driver = b.Driver ?? a.Driver, Os = b.Os ?? a.Os, Build = b.Build ?? a.Build,
             Hz = b.Hz > 0 ? b.Hz : a.Hz, Battery = a.Battery || b.Battery,
         };
@@ -211,6 +213,7 @@ public sealed class GameStats : IDisposable
         public readonly List<StutterDetective.Mark> Marks = new();
         public double OtherCpuSum, OtherDiskSum;
         public int CtxN, AwaySeconds, HotSeconds, ExternalSeconds;
+        public HardwareSignals Signals;
         public string? External;
         public readonly Dictionary<string, double> OtherTop = new();
         /// <summary>Réglages du jeu au début de la partie (lus en arrière-plan).</summary>
@@ -417,7 +420,8 @@ public sealed class GameStats : IDisposable
                             acc.OtherCpuSum += sec.OtherCpuPercent;
                             acc.OtherDiskSum += sec.OtherDiskMBps;
                             if (sec.TopCpuName != null && sec.TopCpuPercent >= 2) acc.OtherTop[sec.TopCpuName] = acc.OtherTop.GetValueOrDefault(sec.TopCpuName) + sec.TopCpuPercent;
-                            if (StutterProbe.Hot(sec)) acc.HotSeconds++;
+                            acc.Signals = acc.Signals.Observe(sec, SensorClock);
+                            if (HardwareSignals.High(sec) || sec.CpuLimited) acc.HotSeconds++;
                             if (sec.ExternalFrameGen != null) { acc.ExternalSeconds++; acc.External = sec.ExternalFrameGen; }
                         }
                         acc.Seconds++;
@@ -560,6 +564,7 @@ public sealed class GameStats : IDisposable
             OtherTop = acc.OtherTop.Count > 0 ? acc.OtherTop.MaxBy(kv => kv.Value).Key : null,
             AwayMinutes = Math.Round(acc.AwaySeconds / 60.0, 1),
             Throttled = acc.HotSeconds >= 30 && acc.HotSeconds * 10 >= acc.Seconds,
+            Signals = acc.Signals,
         };
     }
 
@@ -610,13 +615,16 @@ public sealed class GameStats : IDisposable
             if (fresh) _cpu = Math.Clamp((dTotal - dIdle) * 100.0 / dTotal, 0, 100);
             _prevIdle = idle; _prevKernel = kernel; _prevUser = user;
         }
-        if (Amd.ReadGpuSensors() is { } amd) { _gpu = amd.Usage; _gpuTemp = amd.Temp; _gpuHot = amd.Hotspot; }
+        SensorClock = null;
+        if (Amd.ReadGpuSensors() is { } amd) { _gpu = amd.Usage; _gpuTemp = amd.Temp; _gpuHot = amd.Hotspot; SensorClock = amd.Clock; }
         else if (Nvml.Read() is { } nv) { _gpu = nv.Usage; _gpuTemp = nv.Temp; _gpuHot = null; }
         else { _gpu = null; _gpuTemp = null; _gpuHot = null; }
         return fresh;
     }
 
     internal (double Cpu, double? Gpu) SensorLoad => (_cpu, _gpu);
+    internal (double? Gpu, double? Hotspot) SensorTemperatures => (_gpuTemp, _gpuHot);
+    internal int? SensorClock { get; private set; }
 
     public void Dispose()
     {

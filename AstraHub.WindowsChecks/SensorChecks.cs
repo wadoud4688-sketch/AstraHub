@@ -44,6 +44,32 @@ internal static class SensorChecks
 
     private static void VerifyLabo()
     {
+        var empty = new SystemSecond(null, 50, 20, null, 0, 0, null, 0, null, 0);
+        var limited = empty with { PerfLimitPercent = 75, CpuLimited = true };
+        var hot = empty with { GpuHotspot = 105, GpuUsage = 99, PerfLimitPercent = 100 };
+        HardwareSignals heat = default, limit = default;
+        if (heat.Observe(empty with { CpuTemp = double.NaN, GpuTemp = 0, GpuHotspot = 999 }) != default ||
+            StutterProbe.Cause(hot) != "temperature" || StutterProbe.Cause(limited) != "cpulimit")
+            throw new InvalidOperationException("Capteur absent ou cause matérielle incorrecte.");
+        HardwareSignals cool = default;
+        for (int i = 0; i < 30; i++)
+        {
+            heat = heat.Observe(hot, 2300);
+            cool = cool.Observe(hot with { GpuHotspot = 104 }, 2450);
+            limit = limit.Observe(limited);
+        }
+        var pairedClocks = (heat + cool).Observe(hot with { GpuUsage = 55 }, 800).Observe(hot);
+        if (heat.ClockSummary() != null || pairedClocks.ClockSummary() == null ||
+            pairedClocks.Warm.Average != 2300 || pairedClocks.Cooler.Average != 2450 || pairedClocks.PeakHotspot != 105)
+            throw new InvalidOperationException("Comparaison de fréquence GPU incorrecte.");
+        if (heat.HeatSustained(6) || !heat.HeatSustained(5) || limit.HeatSustained(5) ||
+            !limit.Limit.Sustained(5) || new SensorCount(29, 29).Sustained(1))
+            throw new InvalidOperationException("Seuil des alertes incorrect.");
+        var a = new PerfReport { Minutes = 5, Throttled = true, Signals = heat };
+        var b = new PerfReport { Minutes = 5, Throttled = true, Signals = limit };
+        if (Labo.Differences(a,b).Count != 2 || Labo.Differences(a,a).Count != 0 ||
+            JsonSerializer.Deserialize<PerfReport>(JsonSerializer.Serialize(PerfReport.Merge(a,b)))!.Signals.Limit != new SensorCount(60,30))
+            throw new InvalidOperationException("Comparaison ou relecture des capteurs incorrecte.");
         static T? Find<T>(DependencyObject root) where T : DependencyObject
         {
             if (root is T hit) return hit;
@@ -62,7 +88,7 @@ internal static class SensorChecks
             throw new InvalidOperationException("Comparaison absente de l’enquêteur.");
         var state = new LaboGame { Target = 120 };
         var knobs = new[] { Option(KnobKind.Cpu, 10), Option(KnobKind.Vram, 9), Option(KnobKind.Gpu, 1) };
-        var perf = new PerfReport { Fps = 90, Low1 = 60, Minutes = 8, Os = "Windows" };
+        var perf = new PerfReport { Fps = 90, Low1 = 60, Minutes = 8, Os = "Windows", Signals = pairedClocks };
         var rows = new[] { new PlaySession { Perf = perf, Start = DateTime.Now, Minutes = 8 } };
         var reference = Labo.Baseline(rows, null).Ref ?? throw new InvalidOperationException("Référence absente.");
         void Expect(HardwareLoad sample, KnobKind? expected)
@@ -102,6 +128,9 @@ internal static class SensorChecks
     internal static void Live()
     {
         using var stats = new GameStats();
+        using var probe = new StutterProbe(watchShaders: false);
+        HardwareSignals signals = default;
+        var pids = new System.Collections.Generic.HashSet<int>();
         HardwareLoad load = default;
         double cpu = 0, gpu = 0;
         stats.ReadSensors();
@@ -110,12 +139,16 @@ internal static class SensorChecks
             System.Threading.Thread.Sleep(1000);
             if (!stats.ReadSensors()) continue;
             var sample = stats.SensorLoad;
+            var temp = stats.SensorTemperatures;
+            Console.WriteLine($"GPU {temp.Gpu:F1} °C, point chaud {temp.Hotspot:F1} °C, fréquence {stats.SensorClock} MHz, charge {sample.Gpu:F1} %");
+            signals = signals.Observe(probe.Sample(pids, sample.Cpu, sample.Gpu, null, temp.Gpu, temp.Hotspot), stats.SensorClock);
             var next = load.Observe(sample.Cpu, sample.Gpu, false);
             if (next == load || sample.Gpu is not double usage) continue;
             load = next;
             cpu += sample.Cpu;
             gpu += usage;
         }
+        Console.WriteLine($"GPU {signals.Gpu.Status}, point chaud {signals.Hotspot.Status}, limite CPU {signals.Limit.Status}");
         if (load.Samples < 30) throw new InvalidOperationException($"Relevés valides insuffisants ({load.Samples}/40).");
         Console.WriteLine($"CPU {cpu/load.Samples:F1} % · GPU {gpu/load.Samples:F1} % · {load.Summary(40d/60)}");
     }

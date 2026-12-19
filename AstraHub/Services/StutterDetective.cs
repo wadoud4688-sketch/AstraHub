@@ -43,7 +43,8 @@ public static class StutterDetective
             "save" => $"{s.GameWriteMBps:0} Mo/s écrits",
             "load" => $"{s.GameReadMBps:0} Mo/s lus",
             "purge" => s.GameReadMBps >= 30 ? $"{s.GameReadMBps:0} Mo/s relus juste après le vidage" : $"{s.GameHardFaults:0} pages relues/s juste après le vidage",
-            "heat" => string.Join(", ", new[]
+            "cpulimit" => $"limite Windows à {s.PerfLimitPercent:0} %",
+            "heat" or "temperature" => string.Join(", ", new[]
             {
                 s.CpuTemp is double c && c >= 90 ? $"processeur {c:0} °C" : null,
                 s.GpuHotspot is double h && h >= 100 ? $"point chaud de la carte {h:0} °C" : s.GpuTemp is double g && g >= 85 ? $"carte graphique {g:0} °C" : null,

@@ -2,6 +2,14 @@
 
 ## 2.28 • Diagnostic du Labo en développement
 
+### Températures et limite CPU
+
+Le Labo distingue la température CPU (95 °C), la température GPU (90 °C), le point chaud GPU (105 °C) et les baisses du compteur de limite de performance CPU de Windows. Ces seuils internes servent à trier les observations. Ils ne constituent pas des limites constructeur et ne permettent pas de conclure à un bridage. Le Labo affiche les relevés dépassant ou atteignant chaque seuil rapportés aux seuls relevés disponibles. Il signale les capteurs absents et conserve la lecture des anciens rapports combinés.
+
+Pour AMD, la fréquence et le point chaud proviennent du même instantané [ADLX](https://github.com/GPUOpen-LibrariesAndSDKs/ADLX/blob/main/SDK/Include/IPerformanceMonitoring.h). À partir de 30 relevés dans chaque groupe avec charge GPU ≥ 97 %, le Labo compare les fréquences moyennes sous 105 °C et à partir de 105 °C au point chaud. La puissance, la scène et les autres applications peuvent varier.
+
+Deux contrôles locaux de 40 relevés avec Cyberpunk 2077 ouvert ont donné 39 puis 9 relevés au seuil du point chaud ou au-dessus. Sur le deuxième contrôle, le point chaud allait de 101 à 105 °C, la charge GPU était de 100 % et aucune baisse inhabituelle de limite CPU n’a été détectée. Aucune des séries ne suffit séparément à comparer les fréquences. Le contrôle matériel autonome ne mesure ni les FPS ni la température CPU. Les comparaisons de fréquence et les données manquantes sont aussi testées sur des données synthétiques.
+
 La référence du Labo requiert toujours au moins huit minutes de parties comparables. Une seconde de collecte fournit au plus un couple de charges CPU et GPU. Les relevés simultanés doivent couvrir au moins la moitié des secondes mesurées, avec un minimum de 30 relevés. Une partie ancienne sans ces données contribue à la durée totale mais ne fournit aucun couple. Ces seuils sont des choix de tri à évaluer en jeu.
 
 | Signal | Essai proposé sous l’objectif |

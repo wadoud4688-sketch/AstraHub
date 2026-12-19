@@ -322,14 +322,14 @@ public static unsafe class Amd
     }
 
     /// <summary>Charge (%) et température (°C) de la carte dédiée AMD la plus chargée ; null si aucune n'est lisible.</summary>
-    public static (double Usage, double? Temp, double? Hotspot)? ReadGpuSensors()
+    public static (double? Usage, double? Temp, double? Hotspot, int? Clock)? ReadGpuSensors()
     {
         lock (Gate)
         {
             Init();
             if (_system == IntPtr.Zero) return null;
             IntPtr services = IntPtr.Zero, list = IntPtr.Zero;
-            (double Usage, double? Temp, double? Hotspot)? best = null;
+            (double? Usage, double? Temp, double? Hotspot, int? Clock)? best = null;
             try
             {
                 if (GetObj(_system, SysGetPerformance, out services) != 0 || services == IntPtr.Zero) return null;
@@ -344,9 +344,13 @@ public static unsafe class Amd
                         if (!GetInt(gpu, GpuType, out int type) || type == 1 /*GPUTYPE_INTEGRATED*/) continue;
                         if (GetObj(services, PmCurrentGpu, gpu, out metrics) != 0 || metrics == IntPtr.Zero) continue;
                         double? temp = GetDouble(metrics, MetricTemp);
-                        double usage = Math.Clamp(GetDouble(metrics, MetricUsage) ?? 0, 0, 100);
-                        if (temp == null && usage == 0) continue;
-                        if (best == null || usage > best.Value.Usage) best = (usage, temp, GetDouble(metrics, MetricHotspot));
+                        double raw = 0;
+                        double? usage = ((delegate* unmanaged[Stdcall]<IntPtr, double*, int>)Slot(metrics, MetricUsage))(metrics, &raw) == 0
+                            && raw is >= 0 and <= 100 ? raw : null;
+                        var hotspot = GetDouble(metrics, MetricHotspot);
+                        if (temp == null && usage == null && hotspot == null) continue;
+                        if (best == null || (usage ?? -1) > (best.Value.Usage ?? -1))
+                            best = (usage, temp, hotspot, GetInt(metrics, MetricClock, out int mhz) && mhz > 0 ? mhz : null);
                     }
                     finally { Release(metrics); Release(gpu); }
                 }
