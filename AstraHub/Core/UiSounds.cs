@@ -4,14 +4,14 @@ using System.Runtime.InteropServices;
 namespace AstraHub.Core;
 
 /// <summary>
-/// Sons d'interface du mode canapé, fabriqués par AstraHub lui-même (aucun fichier, aucun outil extérieur) :
+/// Sons de navigation et du mode canapé, fabriqués par AstraHub lui-même (aucun fichier, aucun outil extérieur) :
 /// de courtes notes synthétisées en mémoire, jouées sur la sortie audio par défaut au volume de Windows.
 /// La sortie (waveOut) est ouverte une fois et ses sons préparés à l'avance : un son part tout de suite, sans le délai
 /// d'ouverture de PlaySound (gardé en secours). Joués depuis un fil à part : l'interface n'attend jamais le son.
 /// </summary>
 public static class UiSounds
 {
-    public enum Kind { Move, Shelf, Select, Back, Launch }
+    public enum Kind { Move, Shelf, Select, Back, Launch, Page, Tab }
 
     [DllImport("winmm.dll")] private static extern bool PlaySound(IntPtr sound, IntPtr module, uint flags);
     private const uint SND_ASYNC = 0x0001, SND_NODEFAULT = 0x0002, SND_MEMORY = 0x0004;
@@ -39,24 +39,55 @@ public static class UiSounds
     private static readonly BlockingCollection<Kind?> Queue = new(8);   // null : ouvrir la sortie à l'avance
     private static long _lastMove;
 
-    static UiSounds()
+    private static void Prepare()
     {
+        Ready[Kind.Page] = Pin(Tone((554, 0, .085, .055), (831, .028, .105, .042)));
+        Ready[Kind.Tab] = Pin(Tone((740, 0, .075, .047), (370, 0, .055, .025)));
         Ready[Kind.Move] = Pin(Creamy());
         Ready[Kind.Shelf] = Pin(Tone((988, 0, 0.060, 0.09), (1319, 0.045, 0.080, 0.09)));
         Ready[Kind.Select] = Pin(Tone((880, 0, 0.200, 0.10), (1319, 0.010, 0.220, 0.07), (1760, 0.020, 0.160, 0.03)));
         Ready[Kind.Back] = Pin(Tone((1319, 0, 0.060, 0.08), (880, 0.045, 0.110, 0.08)));
         Ready[Kind.Launch] = Pin(Launch());
+    }
+
+    static UiSounds()
+    {
         var worker = new Thread(() =>
         {
-            foreach (var k in Queue.GetConsumingEnumerable())
+            try { Prepare(); } catch (Exception ex) { Log.Error("Synthèse audio", ex); return; }
+            bool desktop = false;
+            while (true)
+            {
+                if (!Queue.TryTake(out var k, desktop && _out != IntPtr.Zero ? 15000 : Timeout.Infinite))
+                {
+                    Close();
+                    continue;
+                }
                 try
                 {
+                    desktop = k is Kind.Page or Kind.Tab;
+                    if (desktop && !App.Settings.NavigationSounds) continue;
                     if (k is not { } kind) { if (_out == IntPtr.Zero) Open(); }
-                    else if (!Write(kind)) PlaySound(Ready[kind], IntPtr.Zero, SND_ASYNC | SND_MEMORY | SND_NODEFAULT);
+                    else if (Write(kind) || PlaySound(Ready[kind], IntPtr.Zero, SND_ASYNC | SND_MEMORY | SND_NODEFAULT))
+                    {
+                        if (desktop) Interlocked.Increment(ref _accepted);
+                    }
                 }
                 catch { }
+            }
         }) { IsBackground = true, Name = "Sons de l'interface" };
         worker.Start();
+    }
+
+    private static long _lastNavigation = -100;
+    private static int _accepted;
+    internal static int Accepted => Volatile.Read(ref _accepted);
+    internal static void Navigate(bool tab)
+    {
+        long now = Environment.TickCount64;
+        if (!App.Settings.NavigationSounds || now - _lastNavigation < 100) return;
+        _lastNavigation = now;
+        Queue.TryAdd(tab ? Kind.Tab : Kind.Page);
     }
 
     /// <summary>Joue un son si l'utilisateur les a laissés activés. Les déplacements rapides ne s'empilent pas.</summary>

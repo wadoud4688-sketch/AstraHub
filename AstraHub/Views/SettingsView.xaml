@@ -135,6 +135,13 @@
                 <StackPanel>
                     <TextBlock Text="Fenêtre et affichage" Style="{StaticResource H2}"/>
                     <DockPanel Margin="0,16,0,0">
+                        <CheckBox x:Name="NavigationSoundsToggle" DockPanel.Dock="Right" Style="{StaticResource Switch}" AutomationProperties.Name="Sons de navigation" Click="NavigationSounds_Click"/>
+                        <StackPanel Margin="0,0,16,0">
+                            <TextBlock Text="Sons de navigation" FontWeight="SemiBold"/>
+                            <TextBlock Style="{StaticResource Dim}" TextWrapping="Wrap" Text="Une note discrète au changement de page ou d’onglet. Le mode canapé garde son propre réglage."/>
+                        </StackPanel>
+                    </DockPanel>
+                    <DockPanel Margin="0,16,0,0">
                         <CheckBox x:Name="SoftwareToggle" DockPanel.Dock="Right" Style="{StaticResource Switch}" AutomationProperties.Name="Rendu logiciel de l’interface" Checked="SoftwareToggle_Changed" Unchecked="SoftwareToggle_Changed"/>
                         <StackPanel Margin="0,0,16,0">
                             <TextBlock Text="Rendu logiciel de l’interface" FontWeight="SemiBold"/>

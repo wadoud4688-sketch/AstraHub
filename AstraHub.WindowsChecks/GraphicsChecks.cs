@@ -230,7 +230,9 @@ internal static class GraphicsChecks
         var shift = new TranslateTransform();
         var host = new System.Windows.Controls.ContentControl { RenderTransform = shift };
         var tab = new RadioButton { IsChecked = true, Content = "Jeux" };
-        window.Content = new StackPanel { Children = { tab, host } };
+        var offset = new TranslateTransform();
+        var tabs = new System.Windows.Controls.ContentControl { RenderTransform = offset };
+        window.Content = new StackPanel { Children = { tab, host, tabs } };
         window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
         PageTransition.Press(tab);
         if (tab.HasAnimatedProperties) throw new InvalidOperationException("Animation sur la page active");
@@ -242,6 +244,8 @@ internal static class GraphicsChecks
         {
             host.Content = $"Page {i}";
             PageTransition.Play(host, shift);
+            tabs.Content = $"Onglet {i}";
+            PageTransition.Play(tabs, offset, i % 2 == 0 ? 1 : -1);
         }
         bool cached = host.CacheMode != null;
         var frame = new DispatcherFrame();
@@ -250,11 +254,14 @@ internal static class GraphicsChecks
         poll.Tick += (_, _) =>
         {
             if (timeout.ElapsedMilliseconds > 3000 ||
-                (host.CacheMode == null && host.Opacity == 1 && shift.Y == 0 && tab.Opacity == 1)) frame.Continue = false;
+                (host.CacheMode == null && host.Opacity == 1 && shift.Y == 0 && tab.Opacity == 1 &&
+                 tabs.CacheMode == null && tabs.Opacity == 1 && offset.X == 0)) frame.Continue = false;
         };
         poll.Start();
         try { Dispatcher.PushFrame(frame); }
         finally { poll.Stop(); }
+        if (tabs.CacheMode != null || tabs.Opacity != 1 || offset.X != 0 || !Equals(tabs.Content, "Onglet 4"))
+            throw new InvalidOperationException("Transition horizontale interrompue ou cache conservé");
         if (host.CacheMode != null || host.Opacity != 1 || shift.Y != 0 || !Equals(host.Content, "Page 4"))
             throw new InvalidOperationException("Transition interrompue ou cache conservé");
         if (tab.Opacity != 1 || tab.IsChecked != false || (cached && !SystemParameters.HighContrast && !pressed))

@@ -270,23 +270,36 @@ public sealed class GameBooster
             bool noIdle = WantNoIdle && NoIdleMode.Enable();
             // Aucune économie d'énergie pour le jeu, même en arrière-plan. La priorité reste celle du jeu : la priorité
             // haute ne donnait rien de mesurable (test précis sur Diablo IV) et peut gêner le son et la souris.
-            if (WantFocus) SetEco(p, false);
+            if (WantFocus && SetEco(p, false)) saved = saved with { Eco = true };
             _gamePid = pid;
             _gameName = name;
             _game = saved;
             _purges = 0;
-            _status = $"Jeu boosté : {name}" + (WantFocus ? " (jamais bridé)" : "") + (_timerSet ? " · minuteur 0,5 ms" : "") + (noIdle ? " · ⚠ processeur jamais en veille" : "");
-            Log.Info($"En jeu : {name} (PID {pid})" + (WantFocus ? " — jamais bridé" : "") + (_timerSet ? ", minuteur 0,5 ms" : "") + ".");
+            _status = $"Jeu détecté · {name}" + FocusStatus + (_timerSet ? " · minuteur 0,5 ms" : "") + (noIdle ? " · ⚠ processeur jamais en veille" : "");
+            Log.Info($"En jeu · {name} (PID {pid})" + FocusStatus + (_timerSet ? ", minuteur 0,5 ms" : "") + ".");
         }
         catch (Exception e) { Log.Info($"Super Boost en jeu : {name} non modifiable ({e.Message})."); _gamePid = pid; _gameName = name; _game = null; }
         if (WantCap) Cap.Start(pid, name);
     }
 
     // ───────────── Applications de fond ─────────────
+    private string FocusStatus => !WantFocus ? "" : _game?.Eco == true ? " · économie désactivée" : " · demande d’alimentation refusée";
+
+    internal static bool NeedsScan(HashSet<int> live, HashSet<int> skipped, int game, ICollection<int> background)
+    {
+        if (live.Count == 0) return true; // Échec de la sonde, repli sur le parcours complet.
+        skipped.IntersectWith(live);
+        foreach (int pid in live)
+            if (pid > 4 && pid != game && !skipped.Contains(pid) && !background.Contains(pid)) return true;
+        return false;
+    }
+
     /// <summary>Applications de la session en priorité normale : priorité basse + mode efficacité. Retourne le nombre ajouté.</summary>
     private int QuietBackground()
     {
-        int session = Process.GetCurrentProcess().SessionId, added = 0;
+        if (_skipped.Count != 0 && !NeedsScan(ProcessUtil.Pids(), _skipped, _gamePid, _background.Keys)) return 0;
+        using var current = Process.GetCurrentProcess();
+        int session = current.SessionId, added = 0;
         // Tout le dossier du jeu reste intact (lanceur, anti-triche, outil de plantage, compilateur de shaders).
         string? gameDir = _gameDir;
         foreach (var p in Process.GetProcesses())
@@ -308,9 +321,10 @@ public sealed class GameBooster
                         _skipped.Add(p.Id);
                         continue;
                     }
-                    var saved = new Saved(p.StartTime, ProcessPriorityClass.Normal, SetEco(p, true));
+                    var saved = new Saved(p.StartTime, ProcessPriorityClass.Normal, false);
                     p.PriorityClass = ProcessPriorityClass.BelowNormal;
                     _background[p.Id] = saved;
+                    if (SetEco(p, true)) _background[p.Id] = saved with { Eco = true };
                     added++;
                 }
                 catch { _skipped.Add(p.Id); /* processus protégé ou terminé : ignoré */ }
@@ -318,7 +332,7 @@ public sealed class GameBooster
         }
         if (added > 0)
         {
-            _status = $"Jeu boosté : {_gameName}" + (WantFocus ? " (jamais bridé)" : "") + (_timerSet ? " · minuteur 0,5 ms" : "")
+            _status = $"Jeu détecté · {_gameName}" + FocusStatus + (_timerSet ? " · minuteur 0,5 ms" : "")
                 + (NoIdleMode.Active ? " · ⚠ processeur jamais en veille" : "") + $" · {_background.Count} application(s) de fond en retrait";
             Log.Info($"Super Boost en jeu : {added} application(s) de fond en priorité basse et mode efficacité.");
         }
@@ -364,7 +378,7 @@ public sealed class GameBooster
             if (p.StartTime != _game.Start) return;
             // La priorité haute choisie par l'utilisateur dans les réglages du jeu reste en place jusqu'à la fin de la partie.
             if (p.PriorityClass == ProcessPriorityClass.High && !WantsHigh(_gamePid)) p.PriorityClass = _game.Priority;
-            ClearEco(p);
+            if (_game.Eco) ClearEco(p);
         }
         catch { }
     }

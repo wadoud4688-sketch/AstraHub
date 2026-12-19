@@ -2,6 +2,14 @@
 
 ## 2.28 • Diagnostic du Labo en développement
 
+### Navigation et Super Boost
+
+Les sous-onglets glissent dans le sens de navigation. Les sons de page et d’onglet sont facultatifs, désactivés par défaut et espacés d’au moins 100 ms. Le contrôle Windows vérifie le retour à la position initiale et la libération du cache après des changements rapides. L’option `--navigation-audio` teste séparément la sortie sonore.
+
+Sur le PC de test, dix contrôles rapprochés avec une liste de processus stable ont alloué 212 720 octets sur le thread de mesure contre 4 603 384 pour dix énumérations complètes. Ce résultat concerne uniquement la surveillance des applications de fond. Il ne mesure ni la RAM résidente ni les FPS. Un nouvel identifiant ou une sonde vide déclenche le parcours complet.
+
+Le test Super Boost compare deux fenêtres de 40 secondes sur le même processus, avec au moins 35 secondes mesurées de chaque côté et le même état du mode Latency. Il faut rejouer la même scène et répéter la comparaison pour interpréter les FPS moyens et le 1 % low. Aucun gain en jeu validé sur cette passe.
+
 ### Puissance AMD, fréquences et comparaison des parties
 
 Le journal lit le décalage de limite de puissance AMD au début et à la fin du suivi, sur la carte identifiée par ADLX. Le réglage est relatif à la valeur d’usine. Deux valeurs identiques ne permettent pas d’écarter un changement temporaire, ni de savoir si une limitation électrique est active. Aucun calcul de plafond en watts à partir du maximum observé. La lecture ne modifie aucun réglage.

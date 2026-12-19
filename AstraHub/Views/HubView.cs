@@ -24,6 +24,7 @@ public sealed class HubView : UserControl
     private readonly List<HubTab> _defs;
     private readonly ContentControl _host = new() { Focusable = false };
     private readonly TranslateTransform _shift = new();
+    private int _activeTab;
 
     public HubView(string hub, params HubTab[] tabs)
     {
@@ -84,9 +85,12 @@ public sealed class HubView : UserControl
         if (!_views.TryGetValue(key, out var view)) _views[key] = view = _defs.First(d => d.Key == key).Create();
         if (_host.Content == view) return view;
         bool animate = _host.Content != null && IsVisible;
+        int next = _defs.FindIndex(t => t.Key == key);
+        int direction = next < _activeTab ? -1 : 1;
+        _activeTab = next;
         _host.Content = view;
         // À l'ouverture de la famille, la fenêtre anime déjà tout le contenu.
-        if (animate) PageTransition.Play(_host, _shift);
+        if (animate) PageTransition.Play(_host, _shift, direction);
         return view;
     }
 }
@@ -129,19 +133,23 @@ internal static class PageTransition
         button.BeginAnimation(UIElement.OpacityProperty, pulse);
     }
 
-    internal static void Play(ContentControl host, TranslateTransform shift)
+    internal static void Play(ContentControl host, TranslateTransform shift, int tabDirection = 0)
     {
+        bool tab = tabDirection != 0;
+        if (App.Settings.NavigationSounds && host.IsVisible && Window.GetWindow(host)?.IsActive == true)
+            Core.UiSounds.Navigate(tab);
+        var axis = tab ? TranslateTransform.XProperty : TranslateTransform.YProperty;
         if (!SystemParameters.ClientAreaAnimation)
         {
             host.BeginAnimation(UIElement.OpacityProperty, null);
-            shift.BeginAnimation(TranslateTransform.YProperty, null);
+            shift.BeginAnimation(axis, null);
             ReleaseCache(host);
             return;
         }
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
         var fade = new DoubleAnimation(.65, 1, TimeSpan.FromMilliseconds(140))
             { EasingFunction = ease, FillBehavior = FillBehavior.Stop };
-        var slide = new DoubleAnimation(8, 0, TimeSpan.FromMilliseconds(190))
+        var slide = new DoubleAnimation(tab ? 12 * tabDirection : 8, 0, TimeSpan.FromMilliseconds(190))
             { EasingFunction = ease, FillBehavior = FillBehavior.Stop };
         int rate = AnimationRate(host);
         if (rate > 60)
@@ -155,7 +163,7 @@ internal static class PageTransition
         // Une nouvelle navigation remplace l'horloge précédente, y compris si l'écran a changé.
         slide.Completed += (_, _) => ReleaseCache(host);
         host.BeginAnimation(UIElement.OpacityProperty, fade);
-        shift.BeginAnimation(TranslateTransform.YProperty, slide);
+        shift.BeginAnimation(axis, slide);
     }
 
     private static void ReleaseCache(ContentControl host)

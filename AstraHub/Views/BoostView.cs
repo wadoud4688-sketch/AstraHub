@@ -22,6 +22,7 @@ public sealed class BoostView : UserControl
     private readonly ModeHero _hero = new(false, "Super Boost");
     private readonly Button _toggle, _test;
     private readonly TextBlock _toggleText, _testText;
+    private readonly TextBlock _advice = Dim("", 12.5);
     private readonly UniformGrid _stats = new() { Rows = 1, Columns = 4, Margin = new Thickness(0, 14, -12, 14) };
     private readonly List<Option> _options = new();
     private readonly TextBlock _optCount = new(), _svcCount = new(), _appCount = new();
@@ -48,7 +49,7 @@ public sealed class BoostView : UserControl
         _hero.Buttons.Children.Add(report);
 
         // ── Réglages ──
-        Add("\uE950", "Jeu jamais bridé", "en jeu", "Pendant la partie, Windows ne bride jamais les threads du jeu par économie d'énergie (même en Alt+Tab). Sa priorité n'est pas changée : la priorité haute n'apportait aucune image mesurable. Rendu à la fin de la partie.",
+        Add("\uE950", "Alimentation du jeu", "en jeu", "Demande à Windows de désactiver le mode économie du jeu sans changer sa priorité. La gestion automatique revient à la fin de la partie.",
             () => Opt.GameFocus, v => Opt.GameFocus = v);
         Add("\uE890", "Applications de fond en retrait", "en jeu", "Pendant la partie, navigateur, launchers et utilitaires passent en priorité basse et en mode efficacité : ils ne volent plus de temps processeur au jeu (meilleurs 1 % low). Jamais touchés : système, audio, voix (Discord…), streaming (OBS), anti-triche, Steam.",
             () => Opt.BackgroundEco, v => Opt.BackgroundEco = v);
@@ -91,11 +92,11 @@ public sealed class BoostView : UserControl
         hcAction.Children.Add(_hardcore.Tweak(c => c.HorizontalAlignment = HorizontalAlignment.Right));
         hcAction.Children.Add(_restart);
         var hcText = new StackPanel();
-        hcText.Children.Add(Dim("Quelques % de plus dans les jeux limités par le processeur, mais moins de protection. Redémarrage nécessaire."));
+        hcText.Children.Add(Dim("Réduit la protection de Windows. Gain de FPS incertain. Redémarrage nécessaire."));
         hcText.Children.Add(_hardcoreState);
         _hardcoreState.SetResourceReference(TextBlock.ForegroundProperty, "Warn");
         var hardcore = Hardcore("\uEA18", "Hardcore · Intégrité de la mémoire", hcText, hcAction,
-            "Le réglage qui rend le plus de FPS dans les jeux limités par le processeur (souvent quelques %, parfois jusqu'à environ 10 %). Contrepartie : Windows protège moins le noyau contre les logiciels malveillants et les pilotes vulnérables. Redémarrage nécessaire pour l'activer comme pour l'annuler ; la valeur d'origine est remise à l'identique.");
+            "Windows protège moins le noyau contre les logiciels malveillants et les pilotes vulnérables. Un redémarrage est nécessaire pour activer ou annuler cette modification.");
 
         // Puissance de la carte : même carte hardcore, interrupteur de l'option avec sa confirmation.
         var power = new Option("\uE945", "Puissance maximale de la carte", null, "", () => Opt.GpuPower, v => Opt.GpuPower = v, ConfirmGpuPower);
@@ -104,8 +105,8 @@ public sealed class BoostView : UserControl
         powerSwitch.LayoutTransform = null;
         powerSwitch.Margin = new Thickness(0);
         var gpuPower = Hardcore("\uE945", "Hardcore · Puissance maximale de la carte",
-            Dim("Quelques % d'images en plus quand la carte graphique est à 100 %, mais plus de chaleur, de bruit et de consommation."), powerSwitch,
-            "Carte AMD Radeon dédiée : limite de puissance au maximum autorisé par AMD (souvent +15 %) pendant le boost, puis remise comme avant. C'est le seul réglage qui donne des images en plus quand la carte graphique est déjà à 100 %. Sans effet si la carte est déjà à sa puissance maximale (réglée dans Adrenalin).");
+            Dim("Augmente la limite de puissance. La consommation et la température peuvent monter sans gain de FPS."), powerSwitch,
+            "Utilise la limite maximale autorisée par AMD pendant le boost, puis rétablit la valeur précédente. Une charge de 100 % ne prouve pas que cette limite est atteinte.");
         gpuPower.Margin = new Thickness(0, 12, 0, 0);
 
         var right = new StackPanel();
@@ -124,6 +125,7 @@ public sealed class BoostView : UserControl
         var page = new StackPanel { Margin = new Thickness(0, 0, 10, 16) };
         page.Children.Add(_hero);
         page.Children.Add(_stats);
+        page.Children.Add(Card(Label("Prochaine partie"), _advice.Tweak(t => t.Margin = new Thickness(0, 6, 0, 0)), new Thickness(0, 0, 0, 14)));
         page.Children.Add(lower);
         Content = new ScrollViewer { Content = page, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false };
 
@@ -131,10 +133,6 @@ public sealed class BoostView : UserControl
         this.Bind<Action>(h => App.GameBoost.Changed += h, h => App.GameBoost.Changed -= h, () => Dispatcher.BeginInvoke(RefreshState));
         this.Bind<Action>(h => App.Play.Changed += h, h => App.Play.Changed -= h, () => Dispatcher.BeginInvoke(() => { if (IsVisible) RefreshStats(); }));
         IsVisibleChanged += (_, _) => { if (IsVisible) { RefreshState(); RefreshLists(); RefreshHardcore(); RefreshStats(); } };
-        RefreshState();
-        RefreshLists();
-        RefreshHardcore();
-        RefreshStats();
     }
 
     private static bool ConfirmGpuPower()
@@ -144,7 +142,7 @@ public sealed class BoostView : UserControl
             : string.Join("\n", cards.Select(c => $"• {c.Target} : {(c.Value >= c.Max ? $"déjà au maximum (+{c.Max} %)" : $"actuellement {(c.Value > 0 ? "+" : "")}{c.Value} %, maximum autorisé +{c.Max} %")}")) + "\n\n";
         return Dialogs.Confirm("Mode hardcore · puissance de la carte",
             now
-            + "• Gain : la carte peut consommer plus avant de baisser sa fréquence. Dans les jeux où elle est à 100 %, quelques % d'images en plus (souvent 2 à 5 %).\n"
+            + "• Le gain de FPS dépend de la scène et de la limite réellement atteinte.\n"
             + "• Contrepartie : plus de chaleur, de bruit et de consommation pendant le boost. Réglage prévu par AMD, dans sa plage autorisée (le même que le curseur « Limite de puissance » d'Adrenalin).\n"
             + "• Remis comme avant à la désactivation du Super Boost, et au démarrage suivant si AstraHub s'est arrêté brutalement.\n"
             + "• Un réglage manuel déjà fait dans Adrenalin (fréquence, tension) n'est pas touché.",
@@ -189,9 +187,22 @@ public sealed class BoostView : UserControl
     }
 
     // ───────────── Effet mesuré ─────────────
+    internal static string Advice(PlaySession? session)
+    {
+        if (session?.Perf is not { } p)
+            return "Pour mesurer l’effet du boost, lancez le test précis et rejouez la même scène avec et sans le mode.";
+        string title = $"{session.Name} · ";
+        if (p.Load.Covers(p.Minutes) && p.Load.GpuPressure)
+            return title + $"GPU à 97 % ou plus pendant {100d * p.Load.GpuBusy / p.Load.Samples:0} % des relevés. Libérer du CPU risque de peu changer les FPS. Essayez une résolution de rendu plus basse dans la même scène et comparez le 1 % low.";
+        if (p.Load.Covers(p.Minutes) && p.Load.CpuPressure)
+            return title + "CPU très sollicité avec de la marge côté GPU. Testez le retrait des applications de fond et comparez les FPS et le 1 % low.";
+        return title + "Aucune limite CPU ou GPU clairement identifiée. Comparez la même scène avec et sans boost avant de modifier vos réglages.";
+    }
+
     private void RefreshStats()
     {
         var sum = _effect.Compute();
+        _advice.Text = Advice(sum.Latest);
         _stats.Children.Clear();
         string none = sum.With + sum.Without == 0 ? "aucune partie mesurée pour l'instant"
             : sum.With == 0 ? "jouez une partie avec le Super Boost" : sum.Without == 0 ? "jouez une partie sans le Super Boost" : "jouez un même jeu avec et sans";
@@ -210,7 +221,7 @@ public sealed class BoostView : UserControl
             ? GameView.Stat("1 % low", PerfEffect.Signed(low, "%"), Detail(p => p.Low1, ""), Gain(low), "Les images les plus lentes : plus c'est haut, moins il y a d'à-coups.")
             : GameView.Stat("1 % low", "—", skip ?? none, null, skip != null ? explain : null));
         _stats.Children.Add(sum.LatencyDelta is double d
-            ? GameView.Stat("Latence", PerfEffect.Signed(d, "ms", 1), "temps entre le clic et l'image", d <= -0.5 ? (PerfGrade.Level.Good, "Plus réactif") : d < 0.5 ? (PerfGrade.Level.Mid, "Pareil") : (PerfGrade.Level.Bad, "Moins réactif"), "Différence de latence d'affichage, avec moins sans le Super Boost.")
+            ? GameView.Stat("Latence", PerfEffect.Signed(d, "ms", 1), "latence d’affichage estimée", d <= -0.5 ? (PerfGrade.Level.Good, "Plus réactif") : d < 0.5 ? (PerfGrade.Level.Mid, "Pareil") : (PerfGrade.Level.Bad, "Moins réactif"), "Différence de latence d'affichage, avec moins sans le Super Boost.")
             : GameView.Stat("Latence", "—", sum.Pairs.Count > 0 ? "non mesurable dans ce mode d'affichage" : skip ?? none, null, skip != null ? explain : null));
         _stats.Children.Add(GameView.Stat("Parties mesurées", $"{sum.With + sum.Without}", $"{sum.With} avec · {sum.Without} sans le boost" + (sum.Test != null ? " · 1 test" : "")
             + (sum.Skipped.Count > 0 ? $" · {sum.Skipped.Count} jeu{(sum.Skipped.Count > 1 ? "x" : "")} écarté{(sum.Skipped.Count > 1 ? "s" : "")}" : ""), null,
@@ -285,8 +296,7 @@ public sealed class BoostView : UserControl
             {
                 bool ok = Dialogs.Confirm("Mode hardcore",
                     "Couper l'intégrité de la mémoire (isolation du noyau) de Windows :\n\n"
-                    + "• Gain : souvent quelques % de FPS, parfois jusqu'à environ 10 % dans les jeux limités par le processeur. "
-                    + "Faible ou nul si le jeu est limité par la carte graphique.\n"
+                    + "• Aucun gain de FPS garanti.\n"
                     + "• Contrepartie : Windows ne bloque plus certains logiciels malveillants qui visent le noyau ni les pilotes "
                     + "vulnérables connus. La Sécurité Windows signalera que la protection est désactivée.\n"
                     + "• Certains anti-triches peuvent exiger cette protection : si un jeu refuse de se lancer, désactivez ce mode.\n"

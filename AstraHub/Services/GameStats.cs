@@ -6,6 +6,7 @@ namespace AstraHub.Services;
 /// <summary>Bilan de performances d'une partie (enregistré dans le journal de jeu).</summary>
 public class PerfReport
 {
+    internal int MeasuredPid { get; set; } // Test A/B uniquement, jamais enregistré dans le journal.
     /// <summary>Durée réellement mesurée (minutes).</summary>
     public double Minutes { get; set; }
     public double Fps { get; set; }
@@ -547,7 +548,9 @@ public sealed class GameStats : IDisposable
                 if (Last?.Frames?.Mode is { Length: > 0 } m) acc.Modes[m] = acc.Modes.GetValueOrDefault(m) + 1;
             }
             acc.Boost = App.Boost.IsActive; acc.Latency = App.Latency.IsActive;
-            return Build(acc);
+            var measured = Build(acc);
+            if (measured != null) measured.MeasuredPid = pid;
+            return measured;
         }
         catch (OperationCanceledException) { return null; }
         finally { Release(); }

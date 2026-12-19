@@ -65,6 +65,7 @@ public partial class SettingsView : UserControl
         ElevateToggle.IsChecked = s.AutoElevate;
         TrayToggle.IsChecked = s.CloseToTray;
         SoftwareToggle.IsChecked = s.SoftwareRendering;
+        NavigationSoundsToggle.IsChecked = s.NavigationSounds;
         TrayHintToggle.IsChecked = s.TrayHint;
         DeepToggle.IsChecked = s.DeepClean;
         ExclusionsBox.Text = string.Join(", ", s.RamExclusions);
@@ -187,6 +188,13 @@ public partial class SettingsView : UserControl
     {
         App.Settings.TrayHint = TrayHintToggle.IsChecked == true;
         App.SaveSettings();
+    }
+
+    private void NavigationSounds_Click(object sender, RoutedEventArgs e)
+    {
+        App.Settings.NavigationSounds = NavigationSoundsToggle.IsChecked == true;
+        App.SaveSettings();
+        if (App.Settings.NavigationSounds) UiSounds.Navigate(false);
     }
 
     private void SoftwareToggle_Changed(object sender, RoutedEventArgs e)

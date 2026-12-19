@@ -17,6 +17,11 @@ internal static class Program
             SensorChecks.Live();
             return;
         }
+        if (args is ["--navigation-audio"])
+        {
+            ExperienceChecks.Audio();
+            return;
+        }
         // Charger les ressources sans lancer OnStartup, les réglages ni les services.
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         app.Resources.MergedDictionaries.Add(new ResourceDictionary
@@ -104,7 +109,11 @@ internal static class Program
         GraphicsChecks.Verify();
         LibraryChecks.VerifyStartup();
         LibraryChecks.VerifyResume();
+        ExperienceChecks.Verify();
         var view = new BoostView();
+        var host = new Window { ShowInTaskbar = false, ShowActivated = false, Left = -30000, Top = -30000,
+            Width = 1080, Height = 720, Content = view };
+        host.Show();
         foreach (var size in new[] { new Size(1080, 720), new Size(1440, 900) })
         {
             view.Measure(size);
@@ -117,5 +126,6 @@ internal static class Program
             if (Array.TrueForAll(pixels, p => p == pixels[0])) throw new InvalidOperationException("Rendu vide");
             Console.WriteLine($"Super Boost rendu en {size.Width} × {size.Height}");
         }
+        host.Close();
     }
 }
