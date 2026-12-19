@@ -2,6 +2,22 @@
 
 ## 2.28 • Diagnostic du Labo en développement
 
+### Cyberpunk 2077 • parcours complet du Labo
+
+Copie Release instrumentée de `d52a129`, profil temporaire, session ETW séparée et bandeau de test désactivé. La partie déjà ouverte a fourni 489 secondes mesurées. Le journal a été fermé puis relu. Le contrôle WPF a confirmé une carte, une référence et une couverture suffisante. Avec un objectif fictif de 120 FPS, le Labo a proposé un essai GPU parmi 17 réglages disponibles. Aucun réglage appliqué.
+
+| Mesure | Résultat |
+|---|---:|
+| FPS moyens / 1 % low | 117,55 / 62,22 |
+| Charge système CPU / GPU | 54,7 % / 97,6 % |
+| Relevés avec saccades à charge GPU ≥ 97 % | 11 / 450 (2,4 %) |
+| Relevés avec saccades à charge GPU < 97 % | 4 / 39 (10,3 %) |
+| Point chaud maximal / relevés ≥ 105 °C | 108 °C / 57 sur 489 |
+| Fréquence GPU moyenne à forte charge, point chaud < 105 °C | 2 492 MHz sur 393 relevés |
+| Fréquence GPU moyenne à forte charge, point chaud ≥ 105 °C | 2 476 MHz sur 57 relevés |
+
+Température CPU indisponible. Aucune alerte du compteur de limite CPU ni de température GPU globale. Les scènes et les tailles des groupes diffèrent. La fréquence moyenne et les coïncidences de saccades ne prouvent ni un bridage thermique ni un lien causal avec la charge. Ce parcours ne compare pas le coût de l’overlay.
+
 ### Températures et limite CPU
 
 Le Labo distingue la température CPU (95 °C), la température GPU (90 °C), le point chaud GPU (105 °C) et les baisses du compteur de limite de performance CPU de Windows. Ces seuils internes servent à trier les observations. Ils ne constituent pas des limites constructeur et ne permettent pas de conclure à un bridage. Le Labo affiche les relevés dépassant ou atteignant chaque seuil rapportés aux seuls relevés disponibles. Il signale les capteurs absents et conserve la lecture des anciens rapports combinés.
