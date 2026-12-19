@@ -5,7 +5,7 @@
 | 2.25 | Corrections critiques et restauration fiable | Publiée |
 | 2.26 | Tests automatisés et prévention des régressions | [Publiée](https://github.com/wadoud4688-sketch/AstraHub/releases/tag/v2.26) |
 | 2.27 | Optimisation des performances internes | [Publiée](https://github.com/wadoud4688-sketch/AstraHub/releases/tag/v2.27) |
-| 2.28 | Diagnostic matériel approfondi | En cours sur `codex/diagnostic-2.28` |
+| 2.28 | Diagnostic matériel approfondi | [Publiée](https://github.com/wadoud4688-sketch/AstraHub/releases/tag/v2.28) |
 | 2.29 | Refonte et amélioration du Labo | Prévue |
 | 3.0 | Optimisation adaptative et expérience utilisateur premium | Objectif final |
 
@@ -39,6 +39,8 @@ Le [bilan de la candidate](AUDIT-2.27.md) complète les [mesures locales](PERFOR
 Deux points restent à confirmer pour quantifier le gain en conditions reproductibles. Refaire les transitions au premier plan avec de vraies jaquettes et comparer les temps de trame sur un parcours de jeu identique. Les cibles ci-dessus restent des objectifs matériels.
 
 ## 2.28 • Diagnostic matériel
+
+Le [bilan de la 2.28](AUDIT-2.28.md) couvre le diagnostic VRAM, RAM et volume du jeu, le mode adaptatif de Super Boost et la migration depuis la 2.27. La refonte du Labo reste le prochain chantier.
 
 Identifier les limites CPU et GPU, les baisses de fréquence liées à la température, les limites de puissance et les causes probables des micro-saccades. Justifier les recommandations par les mesures disponibles.
 

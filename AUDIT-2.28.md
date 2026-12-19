@@ -14,4 +14,6 @@ Les contrôles synthétiques couvrent les cartes de capacités différentes, les
 
 ## Contrôles de distribution
 
+Les [vérifications de la candidate d2d6f63](https://github.com/wadoud4688-sketch/AstraHub/actions/runs/50551784133) ont réussi sous Windows et Linux. La migration a contrôlé six fichiers par version, la relance et la fermeture de chaque version ainsi que la conservation du profil après désinstallation.
+
 La vérification Windows hébergée installe la version publiée 2.27, met à niveau le profil fictif vers la 2.28 puis désinstalle le logiciel. Elle contrôle les versions, les fichiers, les permissions et la conservation du profil. Le flux de publication teste également le véritable exécutable autonome avant de distribuer les fichiers.
