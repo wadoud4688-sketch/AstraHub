@@ -30,6 +30,22 @@ internal static class ExperienceChecks
 
     internal static void Verify()
     {
+        const long gib = 1L << 30;
+        if (GameBooster.ShouldPurge(634171392, 11181289472) ||
+            GameBooster.ShouldPurge(gib / 2, gib + gib / 2) ||
+            GameBooster.ShouldPurge(0, gib - 1) || GameBooster.ShouldPurge(-1, gib) ||
+            !GameBooster.ShouldPurge(gib - 1, gib))
+            throw new InvalidOperationException("Seuil de purge incorrect");
+        foreach (var name in new[] { "gameinputrawinputproxy", "GameInputRedistService", "RtkAudUService64",
+                                     "gameoverlayui64", "PresentMon-x64", "AstraHub", "dwm" })
+            if (!GameBooster.ProtectedProcess(name))
+                throw new InvalidOperationException($"Processus non protégé · {name}");
+        if (GameBooster.ProtectedProcess("example-browser")) throw new InvalidOperationException("Exclusion trop large");
+        if (BoostView.Overlap(false, true, true) != "" || BoostView.Overlap(true, false, false) != "" ||
+            !BoostView.Overlap(true, true, false).Contains("alimentation") ||
+            !BoostView.Overlap(true, false, true).Contains("applications") ||
+            !BoostView.Overlap(true, true, true).Contains("et la mise"))
+            throw new InvalidOperationException("Chevauchement Latency incorrect");
         var skipped = new HashSet<int> { 21, 22 };
         int[] background = [23];
         if (GameBooster.NeedsScan([0, 4, 20, 21, 23], skipped, 20, background) ||

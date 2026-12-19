@@ -99,6 +99,14 @@ internal static class PageTransition
 {
     // Seul le réglage est partagé. Chaque élément possède sa propre surface pendant le mouvement.
     private static readonly BitmapCache TransitionCache = CreateCache();
+    private static readonly CubicEase Ease = CreateEase();
+
+    private static CubicEase CreateEase()
+    {
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        ease.Freeze();
+        return ease;
+    }
 
     private static BitmapCache CreateCache()
     {
@@ -139,18 +147,21 @@ internal static class PageTransition
         if (App.Settings.NavigationSounds && host.IsVisible && Window.GetWindow(host)?.IsActive == true)
             Core.UiSounds.Navigate(tab);
         var axis = tab ? TranslateTransform.XProperty : TranslateTransform.YProperty;
-        if (!SystemParameters.ClientAreaAnimation)
+        if (!SystemParameters.ClientAreaAnimation || SystemParameters.HighContrast)
         {
             host.BeginAnimation(UIElement.OpacityProperty, null);
             shift.BeginAnimation(axis, null);
             ReleaseCache(host);
             return;
         }
-        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-        var fade = new DoubleAnimation(.65, 1, TimeSpan.FromMilliseconds(140))
-            { EasingFunction = ease, FillBehavior = FillBehavior.Stop };
-        var slide = new DoubleAnimation(tab ? 12 * tabDirection : 8, 0, TimeSpan.FromMilliseconds(190))
-            { EasingFunction = ease, FillBehavior = FillBehavior.Stop };
+        // En navigation rapide, éviter de réassombrir la page et de relancer un grand déplacement.
+        bool interrupted = (tab ? shift.X : shift.Y) != 0;
+        var fade = new DoubleAnimation(interrupted ? Math.Max(.82, host.Opacity) : .78, 1, TimeSpan.FromMilliseconds(140))
+            { EasingFunction = Ease, FillBehavior = FillBehavior.Stop };
+        double distance = tab ? 12 * tabDirection : 8;
+        var slide = new DoubleAnimation(interrupted ? distance * .5 : distance, 0,
+            TimeSpan.FromMilliseconds(interrupted ? 140 : 190))
+            { EasingFunction = Ease, FillBehavior = FillBehavior.Stop };
         int rate = AnimationRate(host);
         if (rate > 60)
         {

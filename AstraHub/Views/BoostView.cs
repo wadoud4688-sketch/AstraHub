@@ -23,6 +23,7 @@ public sealed class BoostView : UserControl
     private readonly Button _toggle, _test;
     private readonly TextBlock _toggleText, _testText;
     private readonly TextBlock _advice = Dim("", 12.5);
+    private readonly TextBlock _overlap = Dim("", 12.5);
     private readonly UniformGrid _stats = new() { Rows = 1, Columns = 4, Margin = new Thickness(0, 14, -12, 14) };
     private readonly List<Option> _options = new();
     private readonly TextBlock _optCount = new(), _svcCount = new(), _appCount = new();
@@ -51,11 +52,11 @@ public sealed class BoostView : UserControl
         // ── Réglages ──
         Add("\uE950", "Alimentation du jeu", "en jeu", "Demande à Windows de désactiver le mode économie du jeu sans changer sa priorité. La gestion automatique revient à la fin de la partie.",
             () => Opt.GameFocus, v => Opt.GameFocus = v);
-        Add("\uE890", "Applications de fond en retrait", "en jeu", "Pendant la partie, navigateur, launchers et utilitaires passent en priorité basse et en mode efficacité : ils ne volent plus de temps processeur au jeu (meilleurs 1 % low). Jamais touchés : système, audio, voix (Discord…), streaming (OBS), anti-triche, Steam.",
+        Add("\uE890", "Applications de fond en retrait", "en jeu", "Réduit la priorité des applications éligibles et demande le mode efficacité. Comparez le 1 % low sur une même scène si des tâches de fond sollicitent le processeur. Les applications audio, de streaming et les anti-triches reconnus sont exclus.",
             () => Opt.BackgroundEco, v => Opt.BackgroundEco = v);
-        Add("\uE74D", "Mémoire en attente vidée", "en jeu", "Si la mémoire libre passe sous 1 Go en pleine partie, le cache « en attente » est vidé d'un coup. Utile seulement si la mémoire manque vraiment : sinon aucun gain, et le jeu peut devoir relire ses fichiers (saccades). Coupé par défaut. Administrateur requis.",
+        Add("\uE74D", "Mémoire en attente vidée", "en jeu", "Vide le cache uniquement sous 1 Gio libre, avec au moins 1 Gio en attente et moins de 2 Gio au total entre les deux. Les relectures de fichiers peuvent provoquer des saccades. Désactivé par défaut. Administrateur requis.",
             () => Opt.StandbyPurge, v => Opt.StandbyPurge = v);
-        Add("\uE7E8", "Plan « AstraHub Super Boost »", null, "Processeur jamais ralenti (état minimal 100 %), aucun cœur mis en veille, boost agressif, lien PCIe de la carte graphique sans économie. Copie temporaire de « Performances élevées » ; le plan d'origine revient ensuite.",
+        Add("\uE7E8", "Plan « AstraHub Super Boost »", null, "Demande un état minimal du processeur de 100 %, le boost agressif et la désactivation du stationnement des cœurs et des économies PCIe et USB. La consommation peut augmenter. Le plan d’origine revient à la désactivation.",
             () => Opt.PowerPlan, v => Opt.PowerPlan = v);
         Add("\uE7FC", "Mode Jeu de Windows", null, "Priorise le jeu et suspend les mises à jour de pilotes et notifications de redémarrage.",
             () => Opt.GameMode, v => Opt.GameMode = v);
@@ -125,11 +126,15 @@ public sealed class BoostView : UserControl
         var page = new StackPanel { Margin = new Thickness(0, 0, 10, 16) };
         page.Children.Add(_hero);
         page.Children.Add(_stats);
-        page.Children.Add(Card(Label("Prochaine partie"), _advice.Tweak(t => t.Margin = new Thickness(0, 6, 0, 0)), new Thickness(0, 0, 0, 14)));
+        var advice = new StackPanel();
+        advice.Children.Add(_advice);
+        advice.Children.Add(_overlap.Tweak(t => t.Margin = new Thickness(0, 6, 0, 0)));
+        page.Children.Add(Card(Label("Prochaine partie"), advice.Tweak(t => t.Margin = new Thickness(0, 6, 0, 0)), new Thickness(0, 0, 0, 14)));
         page.Children.Add(lower);
         Content = new ScrollViewer { Content = page, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false };
 
         this.Bind<Action>(h => App.Boost.Changed += h, h => App.Boost.Changed -= h, () => Dispatcher.BeginInvoke(RefreshState));
+        this.Bind<Action>(h => App.Latency.Changed += h, h => App.Latency.Changed -= h, () => Dispatcher.BeginInvoke(RefreshState));
         this.Bind<Action>(h => App.GameBoost.Changed += h, h => App.GameBoost.Changed -= h, () => Dispatcher.BeginInvoke(RefreshState));
         this.Bind<Action>(h => App.Play.Changed += h, h => App.Play.Changed -= h, () => Dispatcher.BeginInvoke(() => { if (IsVisible) RefreshStats(); }));
         IsVisibleChanged += (_, _) => { if (IsVisible) { RefreshState(); RefreshLists(); RefreshHardcore(); RefreshStats(); } };
@@ -164,8 +169,18 @@ public sealed class BoostView : UserControl
         RefreshState();
     }
 
+    internal static string Overlap(bool latencyFocus, bool focus, bool eco)
+    {
+        if (!latencyFocus || !(focus || eco)) return "";
+        string shared = focus && eco ? "l’alimentation du jeu et la mise en retrait des applications de fond"
+            : focus ? "l’alimentation du jeu" : "la mise en retrait des applications de fond";
+        return $"Latency gère déjà {shared}. Le test mesure uniquement ce que Super Boost ajoute.";
+    }
+
     private void RefreshState()
     {
+        _overlap.Text = Overlap(App.Latency.IsActive && App.Settings.Latency.GameFocus, Opt.GameFocus, Opt.BackgroundEco);
+        _overlap.Visibility = _overlap.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         bool on = App.Boost.IsActive;
         _hero.Show(on);
         if (_busy) return;

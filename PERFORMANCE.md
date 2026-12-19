@@ -2,6 +2,40 @@
 
 ## 2.28 • Diagnostic du Labo en développement
 
+### Cyberpunk 2077 • comparaison des réglages isolés
+
+Ryzen 7 7800X3D, RX 7900 XT, écran 2560 × 1440 à 280 Hz. Même processus du jeu et même instance de test Latency v8 pendant la série. Aucun lancement du profil Super Boost complet. La version v9 n’a pas été évaluée.
+
+Sur la scène fixe, chaque mesure utilise les temps entre présentations du jeu recueillis par FrameTrace, après environ 5 s de stabilisation puis 20 s de collecte. Le 1 % low vaut 1 000 divisé par le 99e centile des temps en ms. Une perte de premier plan a imposé de refaire le deuxième témoin. Les valeurs sont arrondies.
+
+| Passage | FPS | 1 % low |
+|---|---:|---:|
+| Témoin initial | 129,27 | 123,01 |
+| Plan Super Boost seul | 128,78 | 122,51 |
+| Témoin | 128,53 | 122,32 |
+| Alimentation du jeu seule | 128,25 | 122,43 |
+| Témoin | 128,44 | 122,25 |
+| Priorité basse et mode efficacité sur 17 processus sélectionnés | 127,94 | 121,90 |
+| Témoin final | 127,72 | 121,50 |
+
+Les témoins perdent 1,55 FPS du premier au dernier. Les trois écarts à la moyenne des témoins voisins sont inférieurs à 0,25 FPS en valeur absolue. Un passage par réglage ne permet de conclure ni à un gain ni à une régression. Le test éco ne couvre pas toutes les applications. Plan d’origine, politique du jeu et état des 17 processus vérifiés après les essais.
+
+Le benchmark intégré donne une autre mesure. Relecture via `AstraHub.WindowsChecks --cyberpunk <dossier benchmarkResults>` des fichiers summary.json et frames.csv. Le lecteur signale les configurations différentes du premier rapport et écarte les séries incohérentes. Avec génération FSR, la colonne FSR estime le rythme de sortie, sans mesure du balayage de l’écran.
+
+| Passage de la même session | FPS rendus | 1 % low rendu | FPS avec FSR | 1 % low estimé avec FSR |
+|---|---:|---:|---:|---:|
+| Plan initial | 60,97 | 51,31 | 121,94 | 102,67 |
+| Plan Super Boost | 61,70 | 52,08 | 123,40 | 104,17 |
+| Alimentation du jeu | 61,25 | 51,68 | 122,50 | 103,41 |
+
+Le passage antérieur à 109,39 FPS appartient à une autre session. Aucun second témoin sur le parcours intégré. Ne pas attribuer les écarts à un réglage sur cette seule base.
+
+Game DVR était déjà désactivé et le jeu utilisait la Radeon dédiée. Mode Jeu, préférence GPU au lancement, arrêts de services et fermetures d’applications restent sans comparaison FPS isolée. Aucun vidage mémoire, changement de protection Windows ou réglage électrique AMD. Les essais de seuils simulent la purge. Avec 605 Mio libres et plus de 10 Gio en attente observés, le nouveau garde-fou évite de vider un cache récupérable. Le seuil de 2 Gio cumulés est une précaution, sans gain FPS démontré.
+
+### Transitions interrompues
+
+Une nouvelle navigation pendant le mouvement divise la distance par deux et réduit sa durée de 190 à 140 ms. Le test WPF inverse le mouvement et vérifie le retour au repos. Sur 96 transitions hors écran, 2 000 jeux fictifs, Cyberpunk ouvert, ordre ancien / nouveau / nouveau / ancien, les intervalles WPF au-delà de 16 ms passent de 7 sur 1 082 à 4 sur 1 078. Les premiers rappels au-delà de 16 ms passent de 1 à 2 sur 48. Les résultats varient entre passages et ne prouvent pas une amélioration générale de la présentation à l’écran.
+
 ### Navigation et Super Boost
 
 Les sous-onglets glissent dans le sens de navigation. Les sons de page et d’onglet sont facultatifs, désactivés par défaut et espacés d’au moins 100 ms. Le contrôle Windows vérifie le retour à la position initiale et la libération du cache après des changements rapides. L’option `--navigation-audio` teste séparément la sortie sonore.

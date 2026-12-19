@@ -12,6 +12,11 @@ internal static class Program
     [STAThread]
     static void Main(string[] args)
     {
+        if (args is ["--cyberpunk", var results])
+        {
+            CyberpunkChecks.Run(results);
+            return;
+        }
         if (args is ["--hardware"])
         {
             SensorChecks.Live();
@@ -53,6 +58,7 @@ internal static class Program
             return;
         }
         FrameChecks.Verify();
+        CyberpunkChecks.Verify();
         var notice = App.StartupErrorWindow("settings.json");
         notice.Left = notice.Top = -30000;
         notice.WindowStartupLocation = WindowStartupLocation.Manual;

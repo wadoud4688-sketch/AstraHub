@@ -69,9 +69,14 @@ public sealed class GameBooster
         "EAAntiCheat.GameServiceLauncher", "EAAntiCheat.GameService", "Battleye", "mhyprot2", "ACE-Tray", "GameGuard",
         // pilotes graphiques / manettes
         "RadeonSoftware", "AMDRSServ", "AMDRSSrcExt", "amdow", "atieclxx", "nvcontainer", "NVIDIA Share", "NVIDIA Overlay", "nvsphelper64",
-        "steam", "DS4Windows", "DSX",
+        "steam", "DS4Windows", "DSX", "GameInputRawInputProxy", "GameInputRedistService", "GameInputSvc",
+        "RtkAudUService64", "RtkAudUService32", "gameoverlayui", "gameoverlayui64",
+        // Ne pas modifier le rythme du compteur qui sert à comparer les passages.
+        "PresentMon", "PresentMon-x64", "PresentMonService", "GameBarPresenceWriter",
         "AstraHub",
     };
+
+    internal static bool ProtectedProcess(string name) => Untouchable.Contains(name) || RamCleaner.Critical.Contains(name);
 
     /// <summary>Qui a besoin de la surveillance : « boost » (Super Boost) et/ou « latency » (mode Latency).</summary>
     private readonly HashSet<string> _owners = new();
@@ -311,7 +316,7 @@ public sealed class GameBooster
                 try
                 {
                     bool keep = p.SessionId == session
-                        && !Untouchable.Contains(p.ProcessName) && !RamCleaner.Critical.Contains(p.ProcessName)
+                        && !ProtectedProcess(p.ProcessName)
                         && !App.Launcher.RunningPids.ContainsKey(p.Id)                       // autre jeu lancé par AstraHub
                         && p.PriorityClass == ProcessPriorityClass.Normal;                   // sinon l'application a choisi sa priorité
                     string? path = keep ? ProcessUtil.GetPath(p.Id) : null;
@@ -428,12 +433,13 @@ public sealed class GameBooster
     }
 
     // ───────────── Mémoire en attente ─────────────
-    /// <summary>
-    /// Mémoire réellement libre (pages libres et à zéro) sous 1 Go, comme promis dans Super Boost, alors que la liste
-    /// « en attente » (cache de fichiers) dépasse 1 Go : Windows devrait recycler ce cache en plein jeu, ce qui provoque
-    /// des saccades. On la vide d'un coup (au plus toutes les 30 secondes). Administrateur requis. L'Enquêteur surveille
-    /// les secondes qui suivent : une saccade où le jeu relit ses fichiers est attribuée au vidage (cause « purge »).
-    /// </summary>
+    // Les pages en attente sont récupérables. Peu de pages libres ne suffit pas à justifier une purge.
+    internal static bool ShouldPurge(long free, long standby)
+    {
+        const long gib = 1L << 30;
+        return free >= 0 && free < gib && standby >= gib && standby < 2 * gib - free;
+    }
+
     private void PurgeIfLow()
     {
         if (!Admin.IsElevated || DateTime.Now - _lastPurge < TimeSpan.FromSeconds(30)) return;
@@ -448,8 +454,7 @@ public sealed class GameBooster
         long free = ((long)info[0] + (long)info[1]) * page;
         long standby = 0;
         for (int i = 5; i < 13; i++) standby += (long)info[i] * page;
-        // Avant : 5 % de la mémoire sur les gros PC (1,55 Go avec 32 Go), au-delà du « sous 1 Go » annoncé.
-        if (free >= 1L << 30 || standby < 1L << 30) return;
+        if (!ShouldPurge(free, standby)) return;
         int cmd = Native.MemoryPurgeStandbyList;
         if (Native.NtSetSystemInformation(Native.SystemMemoryListInformation, ref cmd, sizeof(int)) == 0)
         {

@@ -248,11 +248,19 @@ internal static class GraphicsChecks
             PageTransition.Play(tabs, offset, i % 2 == 0 ? 1 : -1);
         }
         bool cached = host.CacheMode != null;
+        bool interrupted = false;
         var frame = new DispatcherFrame();
         var timeout = System.Diagnostics.Stopwatch.StartNew();
         var poll = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(20) };
         poll.Tick += (_, _) =>
         {
+            if (!interrupted && offset.X > 0 && timeout.ElapsedMilliseconds < 140)
+            {
+                interrupted = true;
+                PageTransition.Play(tabs, offset, -1);
+            }
+            if (interrupted && offset.X < 0 && (offset.X < -6.001 || tabs.Opacity < .819))
+                throw new InvalidOperationException("Reprise trop brusque après changement de direction");
             if (timeout.ElapsedMilliseconds > 3000 ||
                 (host.CacheMode == null && host.Opacity == 1 && shift.Y == 0 && tab.Opacity == 1 &&
                  tabs.CacheMode == null && tabs.Opacity == 1 && offset.X == 0)) frame.Continue = false;
@@ -266,7 +274,7 @@ internal static class GraphicsChecks
             throw new InvalidOperationException("Transition interrompue ou cache conservé");
         if (tab.Opacity != 1 || tab.IsChecked != false || (cached && !SystemParameters.HighContrast && !pressed))
             throw new InvalidOperationException("Retour visuel de navigation incorrect");
-        Console.WriteLine($"Navigation rapide vérifiée, cache temporaire utilisé = {cached}, appui animé = {pressed}");
+        Console.WriteLine($"Navigation rapide vérifiée, cache temporaire utilisé = {cached}, appui animé = {pressed}, inversion = {interrupted}");
     }
 
     private static void CheckHoverAfterReload(Window window)
