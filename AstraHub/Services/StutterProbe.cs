@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.IO;
 using AstraHub.Core;
 
 namespace AstraHub.Services;
@@ -12,8 +13,9 @@ public record SystemSecond(double? VramPercent, double RamAvailPercent, double C
     public int DriverCore { get; init; } = -1;
     /// <summary>Temps pilote bien au-dessus de l'habitude de ce cœur pendant la partie.</summary>
     public bool DriverSpike { get; init; }
-    /// <summary>Temps moyen d'une lecture ou écriture sur le disque le plus lent (ms).</summary>
+    /// <summary>Temps moyen d'accès au volume de l'exécutable, en ms.</summary>
     public double DiskLatencyMs { get; init; }
+    public bool DiskMeasured { get; init; }
     /// <summary>Performance permise au processeur (compteur « % Performance Limit » de Windows : 100 = pas de bridage) ; CpuLimited : nettement sous l'habitude.</summary>
     public double PerfLimitPercent { get; init; }
     public bool CpuLimited { get; init; }
@@ -119,8 +121,11 @@ public sealed class StutterProbe : IDisposable
     private const uint FmtDouble = 0x200, FmtLarge = 0x400, FmtNoCap = 0x8000;
     private IntPtr _query, _vramCounter, _dpcCounter, _isrCounter, _diskCounter, _limitCounter;
     private bool _pdhTried;
-    private long _vramTotal;
-    private List<string> _vramInstances = new();
+    private IntPtr _processVram;
+    private bool _multiple;
+    private readonly Dictionary<string,long> _capacities = new(StringComparer.OrdinalIgnoreCase);
+    private int _drivePid;
+    private string? _drive;
     // Habitude de chaque cœur (temps pilote) et du bridage pendant la partie : moyennes glissantes, hors pics.
     private readonly Dictionary<string, double> _driverUsual = new();
     private double _limitUsual = -1;
@@ -135,16 +140,17 @@ public sealed class StutterProbe : IDisposable
             IntPtr Add(string path) => PdhAddEnglishCounterW(_query, path, IntPtr.Zero, out IntPtr c) == 0 ? c : IntPtr.Zero;
             _dpcCounter = Add(@"\Processor(*)\% DPC Time");
             _isrCounter = Add(@"\Processor(*)\% Interrupt Time");
-            _diskCounter = Add(@"\PhysicalDisk(*)\Avg. Disk sec/Transfer");
+            _diskCounter = Add(@"\LogicalDisk(*)\Avg. Disk sec/Transfer");
             _limitCounter = Add(@"\Processor Information(_Total)\% Performance Limit");
             try
             {
-                var gpus = Checkup.Adapters().Where(g => g.Real && !Checkup.IsIntegrated(g)).ToList();
-                if (gpus.Count > 0)
+                var gpus = Checkup.Adapters().Where(g => g.Real).ToList();
+                _multiple = gpus.Count > 1;
+                foreach (var g in gpus.Where(g => !Checkup.IsIntegrated(g) && g.Vram > 0))
+                    _capacities[$"luid_0x{g.LuidHigh:X8}_0x{g.LuidLow:X8}_phys_0"] = g.Vram;
+                if (_capacities.Count > 0)
                 {
-                    _vramTotal = gpus.Max(g => g.Vram);
-                    // Instances « luid_0x00000000_0x0001178F_phys_0 » des cartes dédiées.
-                    _vramInstances = gpus.Select(g => $"luid_0x{g.LuidHigh:X8}_0x{g.LuidLow:X8}").ToList();
+                    if (_multiple) _processVram = Add(@"\GPU Process Memory(*)\Dedicated Usage");
                     _vramCounter = Add(@"\GPU Adapter Memory(*)\Dedicated Usage");
                 }
             }
@@ -170,7 +176,7 @@ public sealed class StutterProbe : IDisposable
             for (int i = 0; i < count; i++)
             {
                 IntPtr item = buf + i * 24;   // PDH_FMT_COUNTERVALUE_ITEM_W : nom, état, valeur
-                if (Marshal.ReadInt32(item, 8) != 0) continue;
+                if (Marshal.ReadInt32(item, 8) is not (0 or 1)) continue;
                 string name = Marshal.PtrToStringUni(Marshal.ReadIntPtr(item, 0)) ?? "";
                 long raw = Marshal.ReadInt64(item, 16);
                 list.Add((name, large ? raw : BitConverter.Int64BitsToDouble(raw)));
@@ -182,18 +188,43 @@ public sealed class StutterProbe : IDisposable
 
     private sealed record Counters(double? Vram, double Driver, int Core, bool DriverSpike, double DiskMs, double Limit, bool Limited);
 
-    private Counters ReadCounters()
+    internal static double? VideoUsage(Dictionary<string,long> capacities, List<(string Name, double Value)> totals,
+        List<(string Name, double Value)>? processes, int pid)
+    {
+        string? adapter = null;
+        if (processes != null)
+        {
+            string prefix = $"pid_{pid}_";
+            foreach (var (name, bytes) in processes)
+            {
+                if (pid <= 0 || !name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || !(bytes > 0)) continue;
+                string id = name[prefix.Length..];
+                if (adapter != null && !adapter.Equals(id, StringComparison.OrdinalIgnoreCase)) return null;
+                adapter = id;
+            }
+        }
+        else if (capacities.Count == 1) adapter = capacities.Keys.First();
+        if (adapter == null || !capacities.TryGetValue(adapter, out long total) || total <= 0) return null;
+        foreach (var (name, bytes) in totals)
+            if (name.Equals(adapter, StringComparison.OrdinalIgnoreCase) && bytes >= 0 && double.IsFinite(bytes))
+                return Math.Min(100, bytes / total * 100);
+        return null;
+    }
+
+    internal static double VolumeMs(IEnumerable<(string Name, double Value)> values, string? volume)
+    {
+        foreach (var (name, seconds) in values)
+            if (name.Equals(volume, StringComparison.OrdinalIgnoreCase) && seconds is >= 0 and < 3600) return seconds * 1000;
+        return -1;
+    }
+
+    private Counters ReadCounters(int pid)
     {
         if (!_pdhTried) OpenCounters();
-        if (_query == IntPtr.Zero || PdhCollectQueryData(_query) != 0) return new(null, 0, -1, false, 0, 0, false);
+        if (_query == IntPtr.Zero || PdhCollectQueryData(_query) != 0) return new(null, 0, -1, false, -1, 0, false);
         _samples++;
 
-        double? vram = null;
-        if (_vramCounter != IntPtr.Zero && _vramTotal > 0)
-        {
-            long used = (long)Read(_vramCounter, large: true).Where(x => _vramInstances.Any(v => x.Name.StartsWith(v, StringComparison.OrdinalIgnoreCase))).Select(x => x.Value).DefaultIfEmpty(0).Max();
-            if (used > 0) vram = Math.Min(100, used * 100.0 / _vramTotal);
-        }
+        double? vram = VideoUsage(_capacities, Read(_vramCounter, true), _multiple ? Read(_processVram, true) : null, pid);
 
         // Temps pilote par cœur : DPC + interruptions ; pic = au moins 5 % de la seconde et 2,5 fois l'habitude du cœur.
         var isr = Read(_isrCounter).Where(x => x.Name != "_Total").ToDictionary(x => x.Name, x => x.Value);
@@ -209,7 +240,12 @@ public sealed class StutterProbe : IDisposable
             spike |= high;
         }
 
-        double diskMs = Read(_diskCounter).Where(x => x.Name != "_Total").Select(x => x.Value * 1000).DefaultIfEmpty(0).Max();
+        if (_drivePid != pid)
+        {
+            _drivePid = pid;
+            _drive = pid > 0 ? Path.GetPathRoot(ProcessUtil.GetPath(pid))?.TrimEnd('\\') : null;
+        }
+        double diskMs = VolumeMs(Read(_diskCounter), _drive);
 
         // « % Performance Limit » : performance que le processeur peut garantir (100 = aucun bridage ; moins = chauffe, alimentation…).
         var limits = Read(_limitCounter);
@@ -229,7 +265,7 @@ public sealed class StutterProbe : IDisposable
     private static double RamAvailable()
     {
         var m = new MemoryStatusEx { Length = Marshal.SizeOf<MemoryStatusEx>() };
-        return GlobalMemoryStatusEx(ref m) && m.TotalPhys > 0 ? m.AvailPhys * 100.0 / m.TotalPhys : 100;
+        return GlobalMemoryStatusEx(ref m) && m.TotalPhys > 0 ? m.AvailPhys * 100.0 / m.TotalPhys : -1;
     }
 
     // ───────────── Relevé d'une seconde ─────────────
@@ -242,7 +278,7 @@ public sealed class StutterProbe : IDisposable
     /// Relevé de la seconde écoulée ; <paramref name="gamePids"/> : processus du jeu (exclus des coupables).
     /// Températures : celles des mesures en jeu (null si inconnues).
     /// </summary>
-    public SystemSecond Sample(ICollection<int> gamePids, double cpuTotal, double? gpuUsage, double? cpuTemp = null, double? gpuTemp = null, double? gpuHotspot = null)
+    public SystemSecond Sample(ICollection<int> gamePids, double cpuTotal, double? gpuUsage, double? cpuTemp = null, double? gpuTemp = null, double? gpuHotspot = null, int pidGame = 0)
     {
         var now = DateTime.UtcNow;
         var snap = Snapshot();
@@ -287,10 +323,10 @@ public sealed class StutterProbe : IDisposable
         _prev = snap;
         _prevAt = now;
         Counters c;
-        try { c = ReadCounters(); } catch (Exception e) { Log.Error("Compteurs de performance", e); c = new(null, 0, -1, false, 0, 0, false); }
+        try { c = ReadCounters(pidGame); } catch (Exception e) { Log.Error("Compteurs de performance", e); c = new(null, 0, -1, false, -1, 0, false); }
         return new SystemSecond(c.Vram, RamAvailable(), cpuTotal, gpuUsage, gameRead, gameFaults, topDiskName, topDisk, topCpuName, topCpu)
         {
-            DriverPercent = c.Driver, DriverCore = c.Core, DriverSpike = c.DriverSpike, DiskLatencyMs = c.DiskMs,
+            DriverPercent = c.Driver, DriverCore = c.Core, DriverSpike = c.DriverSpike, DiskLatencyMs = Math.Max(0, c.DiskMs), DiskMeasured = c.DiskMs >= 0,
             PerfLimitPercent = c.Limit, CpuLimited = c.Limited, ShaderWrites = _shaders?.Take() ?? 0,
             GameCpuPercent = gameCpu, GameWriteMBps = gameWrite, OtherCpuPercent = Math.Min(100, otherCpu), OtherDiskMBps = otherDisk,
             Started = started, ExternalFrameGen = external, CpuTemp = cpuTemp, GpuTemp = gpuTemp, GpuHotspot = gpuHotspot,
@@ -316,16 +352,15 @@ public sealed class StutterProbe : IDisposable
     /// </summary>
     public static string Cause(SystemSecond s)
     {
-        if (s.VramPercent >= 95) return "vram";
-        if (s.RamAvailPercent < 6) return "ram";
         if (s.AfterPurge && (s.GameReadMBps >= 30 || s.GameHardFaults >= 50)) return "purge";
-        if (s.GameHardFaults > 300) return "ram";
-        if (s.ShaderWrites > 0) return "shader";
+        if (ResourcePressure.LowRam(s) && s.GameHardFaults >= 50) return "ram";
         if (s.DriverSpike) return "driver";
-        if (s.TopDiskName != null && s.TopDiskMBps >= 20) return "disk:" + s.TopDiskName;
+        if (ResourcePressure.SlowVolume(s)) return "slowdisk";
+        if (s.VramPercent is >= 95 and <= 100 && (s.GameReadMBps >= 1 || s.GpuUsage is >= 97 and <= 100)) return "vram";
+        if (s.ShaderWrites > 0) return "shader";
+        if (s.TopDiskName != null && s.TopDiskMBps >= 20 && s.DiskMeasured && s.DiskLatencyMs >= 20 && s.GameReadMBps >= 1) return "disk:" + s.TopDiskName;
         if (s.TopCpuName != null && s.TopCpuPercent >= 15) return "cpu:" + s.TopCpuName;
         if (s.Started != null) return "start:" + s.Started;
-        if (s.DiskLatencyMs >= 80 && (s.GameReadMBps >= 1 || s.GameHardFaults >= 50)) return "slowdisk";
         if (s.GameWriteMBps >= 5) return "save";
         if (s.GameReadMBps >= 30) return "load";
         if (HardwareSignals.High(s)) return "temperature";
@@ -345,15 +380,15 @@ public sealed class StutterProbe : IDisposable
         string kind = colon < 0 ? cause : cause[..colon], who = colon < 0 ? "" : Friendly(cause[(colon + 1)..]);
         return kind switch
         {
-            "vram" => "mémoire vidéo pleine",
-            "ram" => "mémoire vive saturée (Windows passait par le disque)",
+            "vram" => "occupation élevée de la mémoire vidéo",
+            "ram" => "peu de RAM disponible et défauts de page matériels",
             "shader" => "le pilote graphique compilait des shaders",
             "driver" => "un pilote a bloqué le processeur (DPC / interruptions)",
             "disk" => $"{who} utilisait le disque",
             "cpu" when who.Length > 0 => $"{who} occupait le processeur",
             "cpu" => "charge CPU élevée",
             "start" => $"{who} venait de démarrer",
-            "slowdisk" => "le disque répondait lentement",
+            "slowdisk" => "accès lents sur le volume du jeu",
             "save" => "le jeu écrivait sur le disque (sauvegarde ?)",
             "load" => "le jeu chargeait des données",
             "purge" => "AstraHub venait de vider la mémoire en attente : le jeu relisait ses fichiers",
@@ -372,17 +407,17 @@ public sealed class StutterProbe : IDisposable
         string kind = colon < 0 ? cause : cause[..colon], exe = colon < 0 ? "" : cause[(colon + 1)..].ToLowerInvariant();
         return kind switch
         {
-            "vram" => "Conseil : baissez la qualité des textures ou la résolution dans le jeu ; une mémoire vidéo pleine oblige la carte à recharger des données en pleine partie.",
-            "ram" => "Conseil : fermez les programmes lourds (navigateur, etc.) avant de jouer ; Windows manquait de mémoire et lisait le disque à la place.",
+            "vram" => "Comparez la même scène avec des textures moins détaillées. La mémoire vidéo utilisée inclut les autres applications.",
+            "ram" => "Comparez la même scène avec moins d’applications ouvertes. Les défauts de page peuvent aussi venir de fichiers chargés par le jeu.",
             "shader" => "Souvent normal la première fois qu'un effet s'affiche, ou après une mise à jour du pilote ou du jeu : le pilote garde ensuite ces shaders et la saccade ne revient pas. Si elles reviennent à chaque partie, évitez de vider le cache de shaders.",
             "driver" => "Conseil : un pilote a occupé le processeur trop longtemps. Causes fréquentes : Wi-Fi ou Bluetooth, carte son, pilote graphique ou de la carte mère. Mettez-les à jour (Entretien › Drivers) ; jouer en Ethernet règle souvent le problème.",
-            "disk" when exe is "msmpeng.exe" or "mpdefendercoreservice.exe" => "Conseil : l'antivirus analysait des fichiers pendant la partie. Une exclusion du dossier du jeu dans Sécurité Windows peut aider (à vos risques).",
+            "disk" when exe is "msmpeng.exe" or "mpdefendercoreservice.exe" => "Vérifiez si une analyse était en cours et comparez la même scène après sa fin.",
             "disk" when exe.StartsWith("steam") || exe.StartsWith("epic") => "Conseil : mettez en pause les téléchargements et mises à jour pendant que vous jouez.",
             "disk" => "Conseil : ce programme lisait ou écrivait beaucoup sur le disque pendant la partie ; fermez-le avant de jouer si possible.",
             "cpu" when exe.Length > 0 => "Conseil : ce programme occupait le processeur pendant la partie ; fermez-le avant de jouer si possible.",
             "cpu" => "Le CPU était très chargé. Vérifiez les tâches en arrière-plan, puis comparez la même scène avec une distance d’affichage réduite.",
             "start" => "Conseil : un programme s'est lancé en pleine partie ; s'il revient souvent (mise à jour, tâche planifiée), empêchez-le de démarrer pendant que vous jouez.",
-            "slowdisk" => "Conseil : le disque répondait lentement pendant que le jeu lisait ses données. Un SSD (NVMe de préférence) supprime ce type de saccade ; vérifiez aussi la santé du disque dans Contrôle.",
+            "slowdisk" => "Le volume de l’exécutable répondait lentement pendant des accès du jeu. Vérifiez où sont stockées ses données et comparez hors téléchargement.",
             "save" => "Le jeu écrivait sur le disque à ce moment-là (sauvegarde automatique, cache) : souvent normal et ponctuel.",
             "heat" => "Cet ancien relevé regroupe température et limite CPU. Rejouez avec les nouvelles mesures pour les distinguer.",
             "temperature" => "Comparez les températures et les fréquences sur la même scène. Une température élevée seule ne prouve pas une baisse de fréquence.",

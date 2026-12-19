@@ -33,7 +33,7 @@ public static class StutterDetective
         return kind switch
         {
             "vram" => $"{s.VramPercent:0} % utilisée",
-            "ram" => s.RamAvailPercent < 6 ? $"{s.RamAvailPercent:0} % de mémoire libre" : $"{s.GameHardFaults:0} lectures/s depuis le fichier d'échange",
+            "ram" => $"{s.RamAvailPercent:0.#} % disponibles · {s.GameHardFaults:0} défauts de page matériels/s",
             "shader" => s.ShaderWrites == 1 ? "1 fichier de cache écrit" : $"{s.ShaderWrites} fichiers de cache écrits",
             "driver" => s.DriverCore >= 0 ? $"cœur {s.DriverCore} : {s.DriverPercent:0.#} % de la seconde dans les pilotes" : $"{s.DriverPercent:0.#} % de la seconde dans les pilotes",
             "disk" => $"{s.TopDiskMBps:0} Mo/s",

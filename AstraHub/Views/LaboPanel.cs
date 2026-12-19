@@ -352,6 +352,15 @@ public static class LaboPanel
             if (!last.Power.Mixed && !last.Power.Changed && last.Signals.ClockSummary() is string clocks)
                 p.Children.Add(Text(clocks, 11.5, "TextDim").With(new Thickness(0, 4, 0, 4)));
         }
+        void Pressure(string title, PressureSeries series, string unit, string help)
+        {
+            string value = series.Peak is double max ? $"pic {max:0.#} {unit} · {series.High}/{series.Samples}" : "indisponible";
+            Item(title, value, series.Samples == 0 ? "TextDim" : Level(series.Associated), help + " " + series.Evidence);
+            if (series.Associated) p.Children.Add(Text(title + " · " + series.Evidence, 11.5, "Warn").With(new Thickness(0, 4, 0, 4)));
+        }
+        Pressure("VRAM occupée", last.Pressure.Video, "%", "Utilisation totale de la carte dédiée identifiée. Seuil de 95 %.");
+        Pressure("RAM occupée", last.Pressure.Memory, "%", "Mémoire physique du PC. Seuil de moins de 6 % disponibles.");
+        Pressure("Volume du jeu", last.Pressure.Disk, "ms", "Temps moyen d’accès au volume de l’exécutable. Seuil de 80 ms avec activité du jeu. Les données peuvent être installées ailleurs.");
         if (last.Power.Mixed || prev != null && last.Power.OtherCard(prev.Power))
             Item("Carte graphique", "comparaison exclue", "Warn", "Carte différente ou plusieurs cartes relevées.");
         else if (last.Power.Changed || prev != null && (prev.Power.Changed || last.Power.Conflicts(prev.Power)))

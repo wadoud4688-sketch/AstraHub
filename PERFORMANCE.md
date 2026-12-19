@@ -1,6 +1,14 @@
 # AstraHub Windows • performances
 
-## 2.28 • Diagnostic du Labo en développement
+## 2.28 • Diagnostic du Labo
+
+### Mémoire et stockage
+
+Chaque sonde possède son propre dénominateur. Les alertes concernent la VRAM dédiée à partir de 95 %, la RAM sous 6 % disponibles et la latence moyenne du volume de l’exécutable à partir de 80 ms pendant des accès du jeu. Les fichiers peuvent résider sur un autre volume. La VRAM concerne toute la carte. Sur plusieurs GPU, une attribution ambiguë est écartée. La mémoire partagée des GPU intégrés ne sert pas de capacité dédiée.
+
+Le rapport compte les secondes avec saccades avant leur classement. Il faut au moins 30 secondes dans chaque groupe et cinq secondes avec saccades. Le signal est mis en évidence à partir de trois secondes avec saccades sous pression et d’un taux au moins égal au double du taux témoin plus un point. Ces seuils servent au tri et ne constituent pas une preuve de causalité.
+
+Hors jeu sur le PC de validation, 40 relevés par sonde. Pics de 17,5 % de VRAM, 57,3 % de RAM et 0,40 ms pour le volume suivi. Ces valeurs valident la collecte uniquement.
 
 ### Super Boost adaptatif
 

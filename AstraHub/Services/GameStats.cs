@@ -65,6 +65,7 @@ public class PerfReport
     /// <summary>Minutes hors du jeu (autre fenêtre au premier plan), non comptées dans les mesures.</summary>
     public double AwayMinutes { get; set; }
     public HardwareSignals Signals { get; set; }
+    public ResourcePressure Pressure { get; set; }
     public GpuPowerReport Power { get; set; }
     /// <summary>Ancien indicateur combiné de température ou limite CPU, conservé pour les anciens journaux.</summary>
     public bool Throttled { get; set; }
@@ -109,6 +110,7 @@ public class PerfReport
             AwayMinutes = a.AwayMinutes + b.AwayMinutes,
             Throttled = a.Throttled || b.Throttled,
             Signals = a.Signals + b.Signals,
+            Pressure = a.Pressure + b.Pressure,
             Power = a.Power.Merge(b.Power),
             Driver = b.Driver ?? a.Driver, Os = b.Os ?? a.Os, Build = b.Build ?? a.Build,
             Hz = b.Hz > 0 ? b.Hz : a.Hz, Battery = a.Battery || b.Battery,
@@ -223,6 +225,7 @@ public sealed class GameStats : IDisposable
         public double OtherCpuSum, OtherDiskSum;
         public int CtxN, AwaySeconds, HotSeconds, ExternalSeconds;
         public HardwareSignals Signals;
+        public ResourcePressure Pressure;
         public GpuPowerReport Power;
         public volatile List<AmdPower>? InitialLimits;
         public string? External;
@@ -389,6 +392,8 @@ public sealed class GameStats : IDisposable
                 // Jeu au premier plan lancé par un lanceur (Steam…) : processus différent de celui suivi.
                 else if (games.Count > 0 && active.FirstOrDefault(a => a.Frames >= 20).Pid is int top and > 0 && top == fg) pid = top;
             }
+            if (games.Count > 1 && ProcessUtil.ForegroundPid() is int front && active.Any(a => a.Pid == front)
+                && games.Any(g => g.Pids.Contains(front))) pid = front;
             var frames = pid > 0 ? _trace.Read(pid, 1.0) : null;
 
             // Accumulation pour le rapport de la partie (une fois par seconde).
@@ -397,9 +402,9 @@ public sealed class GameStats : IDisposable
                 SystemSecond? sec = null;
                 if (games.Count > 0)
                 {
-                    var pids = new HashSet<int>(games.SelectMany(g => g.Pids));
+                    var pids = new HashSet<int>(games.Where(g => games.Count == 1 || g.Pids.Contains(pid)).SelectMany(g => g.Pids));
                     if (pid > 0) pids.Add(pid);
-                    try { sec = (_probe ??= new StutterProbe()).Sample(pids, _cpu, _gpu, CpuTemp.Value, _gpuTemp, _gpuHot); } catch (Exception e) { Log.Error("Sonde des saccades", e); }
+                    try { sec = (_probe ??= new StutterProbe()).Sample(pids, _cpu, _gpu, CpuTemp.Value, _gpuTemp, _gpuHot, pid); } catch (Exception e) { Log.Error("Sonde des saccades", e); }
                 }
                 else if (_probe != null) { _probe.Dispose(); _probe = null; }
                 int fg = ProcessUtil.ForegroundAppPid();
@@ -413,9 +418,12 @@ public sealed class GameStats : IDisposable
                         if (gp != acc.Pid) { acc.Pid = gp; acc.Cursor = 0; }
                         var got = _trace.Take(gp, ref acc.Cursor, acc.Batch);
                         if (got.Count == 0) continue;
+                        if (games.Count > 1 && gp != pid) { acc.AwaySeconds++; continue; }
                         // Hors du jeu (autre fenêtre au premier plan) : ni mesures ni saccades, le jeu tourne souvent au ralenti.
                         if (fg != 0 && fg != gp && !g.Pids.Contains(fg) && _probe?.Related(fg, gp) != true) { acc.AwaySeconds++; continue; }
                         int hitches = Feed(acc, got);
+                        // Mesurer les coïncidences avant tout classement pour éviter un biais circulaire.
+                        if (sec != null) acc.Pressure = acc.Pressure.Observe(sec, hitches > 0);
                         if (hitches > 0 && sec != null && StutterProbe.Normal(StutterProbe.Cause(sec))) { Normalize(acc, hitches); hitches = 0; }
                         if (hitches > 0 && sec != null)
                         {
@@ -596,6 +604,7 @@ public sealed class GameStats : IDisposable
             AwayMinutes = Math.Round(acc.AwaySeconds / 60.0, 1),
             Throttled = acc.HotSeconds >= 30 && acc.HotSeconds * 10 >= acc.Seconds,
             Signals = acc.Signals,
+            Pressure = acc.Pressure,
             Power = acc.Power,
         };
     }

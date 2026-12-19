@@ -113,17 +113,15 @@ désactivation. « Restaurer l'état d'origine » désactive tout et remet tous 
 règle les conflits (le dernier l'emporte). Les `.7z` et `.rar` doivent être extraits au préalable.
 
 ### Super Boost
-Applique, puis **annule intégralement** : plan d'alimentation hautes performances (laissé tel quel si vous
-êtes déjà sur un plan de type performances), Mode Jeu, coupure de l'enregistrement en arrière-plan,
-préférence GPU hautes performances pour les exécutables de vos jeux, arrêt temporaire de services
-(liste modifiable), fermeture d'applications d'arrière-plan (liste modifiable), libération de RAM (facultative).
-Pendant la partie : jeu jamais bridé par l'économie d'énergie, applications de fond en retrait. Mode hardcore :
-puissance maximale de la carte AMD Radeon dans la plage autorisée par AMD, remise comme avant ensuite.
+Le mode adaptatif est sélectionné par défaut à partir de la 2.28. Une fois activé, il observe la partie
+et essaie séparément les options éligibles cochées. Il conserve au plus un réglage après deux gains
+concordants. Les mesures dépendent de la scène, des capteurs et des tâches de fond.
 
-Sécurité : chaque valeur d'origine est écrite dans `boost_state.json` **avant** d'être modifiée. La
-restauration a lieu à la désactivation, à la fermeture du jeu (si le boost a été activé par le lancement),
-à la fermeture d'AstraHub, à la fermeture de session, et au démarrage suivant après un plantage.
-Le type de démarrage des services n'est jamais modifié.
+Pour retrouver les options manuelles, désactivez le boost puis coupez le mode adaptatif. Le mode manuel
+permet notamment de modifier le Mode Jeu, la capture vidéo et la préférence GPU, d’arrêter des services,
+de fermer des applications et de modifier la limite de puissance AMD. Enregistrez votre travail avant
+d’autoriser la fermeture d’une application. Les réglages système persistants disposent d’un journal
+de restauration. Le type de démarrage des services reste inchangé.
 
 ### Anti-pub
 Filtrage DNS local : les domaines des listes actives sont redirigés vers `0.0.0.0` dans un bloc balisé du
@@ -191,6 +189,13 @@ désactivation, qui remet tout comme avant.
   et sans limite d'images, au prix de déchirures possibles.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
+
+### Version 2.28 — Diagnostic matériel et Super Boost adaptatif
+
+- **Labo.** Le rapport compare les périodes avec et sans forte occupation de la VRAM et de la RAM. Il suit aussi le temps d’accès au volume de l’exécutable et signale les mesures indisponibles.
+- **Saccades.** Le diagnostic croise les charges CPU et GPU, les températures, les fréquences et les accès du jeu. Il distingue le réglage de puissance AMD d’une limitation réellement observée.
+- **Super Boost.** Le mode adaptatif, sélectionné par défaut, teste séparément l’alimentation du jeu, le retrait d’applications de fond et le plan secteur. Il peut ne retenir aucun réglage. Le mode manuel reste accessible lorsque le boost est désactivé.
+- **Navigation.** Les transitions suivent le sens des onglets et raccourcissent le mouvement en cas de clics rapides. Les sons de navigation sont facultatifs et désactivés par défaut.
 
 ### Version 2.27 — Bibliothèque, fluidité et suivi en jeu
 

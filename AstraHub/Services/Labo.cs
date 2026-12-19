@@ -472,7 +472,8 @@ public static class Labo
         var p = r.Perf;
         string level = $"{p.Fps:0} images/s, 1 % low {p.Low1:0}";
         bool Recent(Knob k, int to) => st.History.Any(h => h.Id == k.Id && h.To == k.Steps[to] && h.Verdict != "gardé" && (DateTime.Now - h.When).TotalDays < 60);
-        bool vram = p.Incidents?.Any(i => i.Cause == "vram") == true || p.StutterCauses?.ContainsKey("vram") == true;
+        bool vram = p.Pressure.Video.Samples > 0 ? p.Pressure.Video.Associated :
+            p.Incidents?.Any(i => i.Cause == "vram") == true || p.StutterCauses?.ContainsKey("vram") == true;
         if (!Met(p, st.Target))
         {
             bool covered = p.Load.Covers(r.Minutes);
@@ -501,7 +502,7 @@ public static class Labo
                     return (null, $"Objectif non atteint ({level}). La charge système ne permet pas de trancher. Vérifiez la limite de FPS et la synchronisation verticale avant de réduire la qualité.");
             }
             string why = $"Objectif de {st.Target} images/s non atteint ({level}). "
-                + (tryVram ? "La mémoire vidéo saturait pendant vos parties."
+                + (tryVram ? "Des saccades ont coïncidé avec une forte occupation de la mémoire vidéo. Comparez la même scène avant et après."
                     : cpuPressure ? "Charge CPU élevée avec une marge GPU. Vérifiez les tâches en arrière-plan avant cet essai."
                     : "GPU très chargé. Comparez la même scène en gardant les mêmes applications ouvertes.");
             return (new Proposal(pick, pick.Index - 1, false, why), "");

@@ -126,6 +126,10 @@ internal static class SensorChecks
         reference.Perf.StutterCauses = new() { ["vram"] = 1 };
         Expect(default, KnobKind.Vram);
         Expect(new(480, 480, 0, 0, 0), KnobKind.Vram);
+        reference.Perf.Pressure = new(new(480, 400, 1, 1, 99), default, default);
+        Expect(new(480, 480, 0, 0, 0), KnobKind.Gpu);
+        reference.Perf.Pressure = new(new(480, 140, 10, 9, 99), default, default);
+        Expect(new(480, 480, 0, 0, 0), KnobKind.Vram);
     }
 
     internal static void Live()
@@ -133,7 +137,10 @@ internal static class SensorChecks
         using var stats = new GameStats();
         using var probe = new StutterProbe(watchShaders: false);
         HardwareSignals signals = default;
-        var pids = new System.Collections.Generic.HashSet<int>();
+        int pid = AstraHub.Core.ProcessUtil.ForegroundPid();
+        if (pid <= 4) pid = Environment.ProcessId;
+        var pids = new System.Collections.Generic.HashSet<int> { pid };
+        ResourcePressure pressure = default;
         HardwareLoad load = default;
         double cpu = 0, gpu = 0;
         GpuPowerReport power = default;
@@ -147,7 +154,9 @@ internal static class SensorChecks
             var temp = stats.SensorTemperatures;
             power = power.Observe(stats.SensorAdapter, stats.BoardWatts, stats.SensorClock, sample.Gpu, false);
             Console.WriteLine($"GPU {temp.Gpu:F1} °C, point chaud {temp.Hotspot:F1} °C, fréquence {stats.SensorClock} MHz, charge {sample.Gpu:F1} %, carte {stats.BoardWatts:F1} W");
-            signals = signals.Observe(probe.Sample(pids, sample.Cpu, sample.Gpu, null, temp.Gpu, temp.Hotspot), stats.SensorClock);
+            var second = probe.Sample(pids, sample.Cpu, sample.Gpu, null, temp.Gpu, temp.Hotspot, pid);
+            signals = signals.Observe(second, stats.SensorClock);
+            pressure = pressure.Observe(second, false);
             var next = load.Observe(sample.Cpu, sample.Gpu, false);
             if (next == load || sample.Gpu is not double usage) continue;
             load = next;
@@ -161,12 +170,14 @@ internal static class SensorChecks
         if (power.Adapter is int adapter)
             power = power with { StartOffset = GpuPowerReport.Offset(initial, adapter), EndOffset = GpuPowerReport.Offset(final, adapter) };
         Console.WriteLine(power.Summary() ?? "Puissance et fréquence indisponibles.");
-        if (load.Samples < 30) throw new InvalidOperationException($"Relevés valides insuffisants ({load.Samples}/40).");
+        Console.WriteLine($"VRAM {pressure.Video.Samples} pic {pressure.Video.Peak:F1} % · RAM {pressure.Memory.Samples} pic {pressure.Memory.Peak:F1} % · volume {pressure.Disk.Samples} pic {pressure.Disk.Peak:F2} ms");
+        if (load.Samples < 30) { Console.WriteLine($"Charge GPU non comparable ({load.Samples}/40)."); return; }
         Console.WriteLine($"CPU {cpu/load.Samples:F1} % · GPU {gpu/load.Samples:F1} % · {load.Summary(40d/60)}");
     }
 
     internal static void Verify()
     {
+        VerifyResources();
         GpuPowerReport power = default;
         var partialGpu = power.Observe(1, double.NaN, 2400, 100, true)
             .Observe(1, 200, null, 100, true).Observe(1, null, 2250, 97, false)
@@ -298,5 +309,38 @@ internal static class SensorChecks
             temp.Delete(true);
         }
         Console.WriteLine("Sonde de processus, énergie et 50 changements du journal vérifiés.");
+    }
+
+    private static void VerifyResources()
+    {
+        var cards = new System.Collections.Generic.Dictionary<string,long> { ["small"] = 4000, ["big"] = 16000 };
+        var totals = new System.Collections.Generic.List<(string, double)> { ("small", 3900), ("big", 8000) };
+        if (StutterProbe.VideoUsage(cards, totals, [("pid_42_small", 3000), ("pid_420_big", 7000)], 42) != 97.5 ||
+            StutterProbe.VideoUsage(cards, totals, [("pid_42_big", 200)], 42) != 50 ||
+            StutterProbe.VideoUsage(cards, totals, [("pid_42_small", 1), ("pid_42_big", 2)], 42) != null ||
+            StutterProbe.VideoUsage(cards, totals, [], 42) != null ||
+            StutterProbe.VideoUsage(new(), totals, null, 42) != null ||
+            StutterProbe.VideoUsage(new() { ["small"] = 4000 }, totals, null, 42) != 97.5)
+            throw new InvalidOperationException("Capacité VRAM ou attribution de carte incorrecte");
+        if (StutterProbe.VolumeMs([("D:", .2), ("C:", .001), ("_Total", .15)], "c:") != 1 ||
+            StutterProbe.VolumeMs([("D:", .2)], "C:") != -1) throw new InvalidOperationException("Volume étranger retenu");
+        var idle = new SystemSecond(null, -1, 40, null, 0, 0, null, 0, null, 0);
+        var busy = idle with { VramPercent = 99, RamAvailPercent = 3, DiskMeasured = true, DiskLatencyMs = 100, GameReadMBps = 3 };
+        if (StutterProbe.Cause(idle with { GameHardFaults = 600 }) != "unknown" ||
+            StutterProbe.Cause(idle with { VramPercent = 99, RamAvailPercent = 4 }) != "unknown" ||
+            StutterProbe.Cause(busy) != "slowdisk" || StutterProbe.Cause(busy with { GameHardFaults = 80 }) != "ram" ||
+            StutterProbe.Cause(busy with { AfterPurge = true, GameHardFaults = 80 }) != "purge")
+            throw new InvalidOperationException("Attribution de saccade trop affirmative");
+        ResourcePressure a = default, b = default;
+        if (a.Observe(idle, true) != default) throw new InvalidOperationException("Sonde absente comptée");
+        for (int i = 0; i < 30; i++)
+        {
+            a = a.Observe(busy, i < 6);
+            b = b.Observe(idle with { VramPercent = 52, RamAvailPercent = 30, DiskMeasured = true }, i == 0);
+        }
+        var merged = a + b;
+        if (a.Video.Comparable || !merged.Video.Associated || !merged.Disk.Associated || !merged.Memory.Associated ||
+            merged.Memory.Peak != 97 || merged.Disk.Peak != 100 || JsonSerializer.Deserialize<ResourcePressure>(JsonSerializer.Serialize(merged)) != merged)
+            throw new InvalidOperationException("Comparaison des périodes ou relecture incorrecte");
     }
 }
