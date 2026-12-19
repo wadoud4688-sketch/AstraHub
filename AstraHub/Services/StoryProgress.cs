@@ -8,9 +8,10 @@ public sealed record StoryProgress(int Completed, int Total)
 {
     public double Fraction => Total > 0 ? Math.Clamp((double)Completed / Total, 0, 1) : 0;
     public string Label => $"Histoire · {Fraction * 100:0} %";
-    public string Detail => $"Campagne principale · {Completed} jalons sur {Total} dans la dernière sauvegarde. Chaque jalon compte autant, quelle que soit sa durée.";
+    internal string? Source { get; init; }
+    public string Detail => Source ?? $"Campagne principale · {Completed} jalons sur {Total} dans la dernière sauvegarde. Chaque jalon compte autant, quelle que soit sa durée.";
 
-    internal static bool Supports(Game game) => game.SteamAppId == "1091500" ||
+    internal static bool IsCyberpunk(Game game) => game.SteamAppId == "1091500" ||
         string.Equals(Path.GetFileName(game.ExePath), "Cyberpunk2077.exe", StringComparison.OrdinalIgnoreCase);
 
     internal static string CyberpunkFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),

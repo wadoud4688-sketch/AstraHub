@@ -40,7 +40,17 @@ Deux points restent à confirmer pour quantifier le gain en conditions reproduct
 
 ## 2.28 • Diagnostic matériel
 
-La bibliothèque affiche aussi une barre automatique pour les jeux dont les sauvegardes permettent de lire la progression de l’histoire. Première intégration pour Cyberpunk 2077, avec douze jalons de la campagne principale définis par AstraHub d’après les [groupes de quêtes](https://github.com/oliveibb/cyberpunk2077moddingdocumentation/blob/main/for-mod-creators-theory/references-lists-and-overviews/reference-quest-ids.md). Chaque jalon a le même poids. La barre représente les étapes reconnues dans la dernière sauvegarde locale, sans estimation du temps restant. Elle est masquée si les données manquent. Le test facultatif `dotnet run --project AstraHub.WindowsChecks -c Release -- --story` vérifie les deux vues avec les métadonnées locales de Cyberpunk 2077.
+### Progression de l’histoire
+
+La bibliothèque recherche les sauvegardes locales des cartes affichées via SaveFinder, y compris les chemins du catalogue déjà disponible sur le PC. Les lectures sont séquentielles, hors du fil d’interface, à l’ouverture et après la fin d’une partie détectée. Aucun téléchargement de code et aucune écriture dans les sauvegardes.
+
+Le lecteur générique reconnaît des pourcentages explicites de campagne en JSON, XML ou INI. En JSON il accepte aussi les chapitres terminés et leur total dans un même objet de campagne. La recherche se limite à trois niveaux de sous-dossiers, 1 024 entrées et 2 Mio pour le fichier candidat le plus récent. La barre reste masquée si la donnée manque, si les valeurs se contredisent ou si le format est illisible. Les sauvegardes binaires propriétaires et la progression distante seule ne sont pas couvertes.
+
+Cyberpunk 2077 conserve son lecteur dédié, avec douze jalons de la campagne principale définis par AstraHub d’après les [groupes de quêtes](https://github.com/oliveibb/cyberpunk2077moddingdocumentation/blob/main/for-mod-creators-theory/references-lists-and-overviews/reference-quest-ids.md). Chaque jalon a le même poids.
+
+Le test facultatif `dotnet run --project AstraHub.WindowsChecks -c Release -- --story` vérifie les deux vues avec les métadonnées locales de Cyberpunk 2077. L’option `--story-library` compte les jeux reconnus dans la bibliothèque locale.
+
+### Diagnostic en jeu
 
 Identifier les limites CPU et GPU, les baisses de fréquence liées à la température, les limites de puissance et les causes probables des micro-saccades. Justifier les recommandations par les mesures disponibles.
 

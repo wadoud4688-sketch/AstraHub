@@ -27,7 +27,7 @@
              Un clic ouvre la page du jeu ; clic droit : les actions rapides. -->
         <DataTemplate x:Key="GameCard">
             <StackPanel x:Name="CardRoot" Width="140" VerticalAlignment="Bottom" Margin="0,0,16,20" Background="Transparent" MouseLeftButtonUp="Card_Click" Cursor="Hand"
-                        MouseEnter="CardRoot_Enter" ContextMenuOpening="Card_ContextMenuOpening">
+                        MouseEnter="CardRoot_Enter" ContextMenuOpening="Card_ContextMenuOpening" Loaded="StoryLoaded" Unloaded="StoryUnloaded">
                 <StackPanel.ContextMenu><ContextMenu Style="{StaticResource DarkMenu}"/></StackPanel.ContextMenu>
                 <ContentPresenter x:Name="StoryBar" Content="{Binding Story}"/>
                 <Grid x:Name="Jacket" Height="210" MouseEnter="Card_Enter" MouseLeave="Card_Leave">
@@ -95,7 +95,7 @@
 
         <!-- Vue en liste : une ligne par jeu -->
         <DataTemplate x:Key="GameRow">
-            <Border x:Name="Row" CornerRadius="10" Padding="8,7,12,7" Margin="0,0,10,4" Background="Transparent" MouseLeftButtonUp="Card_Click" Cursor="Hand"
+            <Border x:Name="Row" Loaded="StoryLoaded" Unloaded="StoryUnloaded" CornerRadius="10" Padding="8,7,12,7" Margin="0,0,10,4" Background="Transparent" MouseLeftButtonUp="Card_Click" Cursor="Hand"
                     ContextMenuOpening="Card_ContextMenuOpening">
                 <Border.ContextMenu><ContextMenu Style="{StaticResource DarkMenu}"/></Border.ContextMenu>
                 <DockPanel>

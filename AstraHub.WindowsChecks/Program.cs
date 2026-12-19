@@ -34,6 +34,20 @@ internal static class Program
             SensorChecks.Replay(path);
             return;
         }
+        if (args is ["--story-library"])
+        {
+            int games = 0, generic = 0, specific = 0;
+            foreach (var game in AstraHub.Services.LibraryService.ReadGames(AstraHub.Core.AppPaths.Library))
+            {
+                if (game.Hidden || game.Id.StartsWith("emu_", StringComparison.Ordinal)) continue;
+                games++;
+                if (AstraHub.Services.StoryDiscovery.Find(game) == null) continue;
+                if (AstraHub.Services.StoryProgress.IsCyberpunk(game)) specific++;
+                else generic++;
+            }
+            Console.WriteLine($"Jeux parcourus {games}, lecture générique {generic}, lecture spécifique {specific}.");
+            return;
+        }
         if (args is ["--story"])
         {
             StoryChecks.Render(StoryChecks.Local(), automatic: true);
