@@ -204,7 +204,21 @@ function Test-InvalidProfile([string]$File, [string]$Json, [switch]$Locked) {
         if ($Locked) { $handle = [IO.File]::Open($path, 'Open', 'ReadWrite', 'None') }
         $probe = Start-Process -FilePath (Resolve-Path $Executable).Path -ArgumentList '--background --no-elevate' -PassThru -WindowStyle Hidden
         try {
-            if (!$probe.WaitForExit(15000) -or $probe.ExitCode -ne 2) { throw "Expected profile rejection for $File" }
+            # L'avis non modal se ferme seul après 30 s. Vérifier également la fermeture manuelle.
+            $deadline = [DateTime]::UtcNow.AddSeconds(12)
+            do {
+                Start-Sleep -Milliseconds 100
+                $probe.Refresh()
+                if ($probe.HasExited -or [DateTime]::UtcNow -gt $deadline) { throw "Missing startup notice for $File" }
+            } until ($probe.MainWindowHandle -ne [IntPtr]::Zero)
+            $window = [Windows.Automation.AutomationElement]::FromHandle($probe.MainWindowHandle)
+            $texts = $window.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
+            if (!($texts | Where-Object { $_.Current.Name -like "*$File*" })) { throw "Missing file name in notice for $File" }
+            if (!$Locked) {
+                $window.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).Close()
+            }
+            $timeout = if ($Locked) { 40000 } else { 15000 }
+            if (!$probe.WaitForExit($timeout) -or $probe.ExitCode -ne 2) { throw "Expected profile rejection for $File" }
         } finally {
             if (!$probe.HasExited) { $probe.Kill(); $probe.WaitForExit() }
             $probe.Dispose()
