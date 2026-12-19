@@ -2,6 +2,30 @@
 
 ## 2.28 • Diagnostic du Labo en développement
 
+### Puissance AMD, fréquences et comparaison des parties
+
+Le journal lit le décalage de limite de puissance AMD au début et à la fin du suivi, sur la carte identifiée par ADLX. Le réglage est relatif à la valeur d’usine. Deux valeurs identiques ne permettent pas d’écarter un changement temporaire, ni de savoir si une limitation électrique est active. Aucun calcul de plafond en watts à partir du maximum observé. La lecture ne modifie aucun réglage.
+
+Le Labo écarte des comparaisons les changements connus de carte ou de limite. Les anciens journaux sans mesure initiale restent lisibles. Un capteur absent ne vaut jamais zéro. La puissance de la carte entière et la plage de fréquences à partir de 97 % de charge sont suivies indépendamment. Les comparaisons avec et sans saccades restent limitées aux couples puissance et fréquence du même instantané, avec au moins 5 secondes avec saccades et 30 sans. Pour comparer les fréquences de deux parties, le Labo demande au moins 30 relevés à forte charge dans chacune et vérifie les autres conditions de comparaison.
+
+**Essai Path of Exile sur le PC du joueur.** Trois captures Release successives avec un même journal temporaire, session ETW distincte, sans bandeau de test ni Super Boost. Le jeu reste ouvert. 507 secondes retenues, une minute comptée hors jeu et exclue. Les deux premières captures utilisaient les versions intermédiaires de la collecte. La dernière et la relecture utilisent les contrôles finaux. Deux lectures indépendantes de 40 secondes confirment un décalage de 0 % sur une plage de −10 à +15 %. La température CPU est indisponible.
+
+| Mesure | Résultat |
+|---|---:|
+| Charge moyenne CPU / GPU | 18,9 % / 98,5 % |
+| Puissance moyenne / pic de la carte | 337,4 W / 348 W |
+| Fréquence moyenne sur 507 relevés | 2 452 MHz |
+| Fréquences sur les 457 relevés à 97 % ou plus | 2 315 à 2 523 MHz |
+| Point chaud maximal | 104 °C |
+| Décalage de limite AMD aux lectures de début et fin | 0 % |
+| Saccades détectées / secondes avec saccades | 39 / 29 |
+| À forte charge, 26 secondes avec saccades | 338,5 W · 2 448 MHz |
+| À forte charge, 431 secondes sans saccade | 338,5 W · 2 455 MHz |
+
+L’écart moyen de −7 MHz et les puissances identiques après arrondi ne démontrent aucune limitation. Le relevé à la seconde ne résout pas une chute de quelques millisecondes. Les scènes varient et deux saccades coïncident avec l’activité du compilateur pendant les contrôles. Les 111,8 FPS sont pondérés par durée et le 1 % low de 68,1 FPS est le plus faible des trois extraits. Aucun comparatif du coût d’AstraHub sur cette capture.
+
+La relecture via `--labo-journal` refuse la référence à 461 secondes, puis accepte les 507 secondes et propose un essai GPU pour une cible fictive de 120 FPS. Aucun essai appliqué. Le journal utilisateur relu séparément affiche sept cartes et quatre références historiques, sans diagnostic de charge simultanée suffisamment couvert. Les tests Windows vérifient aussi les valeurs manquantes ou aberrantes, les anciens rapports, les changements de carte et de limite, les fusions et le rendu des alertes.
+
 ### Début de transition après une pause de rendu
 
 Sur le même PC à 280 Hz, après fermeture du jeu, le moteur 3D principal est relevé entre 0 et 2 %. Avec `--wpf-profile`, 38 intervalles entre rappels WPF sur 1 306 dépassent 16 ms contre 31 sur 1 362 pendant Path of Exile. Aucune pause GC sur les pics au repos. La saturation graphique n’est pas nécessaire à leur apparition. Une demande temporaire de résolution de minuterie à 1 ms dans le processus de test ne résout pas le problème (35 dépassements contre 30 en fenêtre visible). Aucun réglage de minuterie conservé.

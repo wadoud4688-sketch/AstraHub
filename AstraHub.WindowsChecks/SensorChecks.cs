@@ -19,23 +19,26 @@ internal static class SensorChecks
             PropertyNameCaseInsensitive = true,
             Converters = { new JsonStringEnumConverter() }
         }) ?? throw new InvalidDataException("Journal vide.");
-        int cards = 0, references = 0, paired = 0;
+        int cards = 0, references = 0, paired = 0, gpuOptions = 0;
+        var knobs = new[] { Option(KnobKind.Gpu, 1), Option(KnobKind.Cpu, 1) };
         foreach (var group in journal.Sessions.Where(s => s.Perf != null).GroupBy(s => s.Key))
         {
             var rows = group.ToList();
+            var state = new LaboGame { Target = 120 };
             var reference = Labo.Baseline(rows, null).Ref;
             if (reference != null)
             {
                 references++;
                 if (reference.Perf.Load.Covers(reference.Minutes)) paired++;
+                if (Labo.Propose(state, knobs, reference).Proposal?.Knob.Kind == KnobKind.Gpu) gpuOptions++;
             }
-            var card = AstraHub.Views.LaboPanel.Card(new(new() { Id = "replay" }, new() { Target = 120 },
-                rows, new[] { Option(KnobKind.Gpu, 1), Option(KnobKind.Cpu, 1) }, null, 280));
+            var card = AstraHub.Views.LaboPanel.Card(new(new() { Id = "replay" }, state, rows, knobs, null, 280));
             card.Measure(new System.Windows.Size(640, double.PositiveInfinity));
             if (!(card.DesiredSize.Height > 0)) throw new InvalidOperationException("Carte vide.");
             cards++;
         }
         Console.WriteLine($"Cartes {cards}, références {references}, diagnostics couverts {paired}.");
+        Console.WriteLine($"Cible fictive 120 FPS, propositions GPU {gpuOptions}.");
         if (cards == 0) throw new InvalidDataException("Aucune partie avec mesures.");
     }
 
@@ -133,6 +136,8 @@ internal static class SensorChecks
         var pids = new System.Collections.Generic.HashSet<int>();
         HardwareLoad load = default;
         double cpu = 0, gpu = 0;
+        GpuPowerReport power = default;
+        var initial = AstraHub.Core.Amd.ReadPowerLimits();
         stats.ReadSensors();
         for (int i = 0; i < 40; i++)
         {
@@ -140,6 +145,7 @@ internal static class SensorChecks
             if (!stats.ReadSensors()) continue;
             var sample = stats.SensorLoad;
             var temp = stats.SensorTemperatures;
+            power = power.Observe(stats.SensorAdapter, stats.BoardWatts, stats.SensorClock, sample.Gpu, false);
             Console.WriteLine($"GPU {temp.Gpu:F1} °C, point chaud {temp.Hotspot:F1} °C, fréquence {stats.SensorClock} MHz, charge {sample.Gpu:F1} %, carte {stats.BoardWatts:F1} W");
             signals = signals.Observe(probe.Sample(pids, sample.Cpu, sample.Gpu, null, temp.Gpu, temp.Hotspot), stats.SensorClock);
             var next = load.Observe(sample.Cpu, sample.Gpu, false);
@@ -149,8 +155,12 @@ internal static class SensorChecks
             gpu += usage;
         }
         Console.WriteLine($"GPU {signals.Gpu.Status}, point chaud {signals.Hotspot.Status}, limite CPU {signals.Limit.Status}");
-        foreach (var limit in AstraHub.Core.Amd.ReadPowerLimits())
+        var final = AstraHub.Core.Amd.ReadPowerLimits();
+        foreach (var limit in final)
             Console.WriteLine($"Décalage AMD {limit.Value} % (plage {limit.Min} à {limit.Max} %)");
+        if (power.Adapter is int adapter)
+            power = power with { StartOffset = GpuPowerReport.Offset(initial, adapter), EndOffset = GpuPowerReport.Offset(final, adapter) };
+        Console.WriteLine(power.Summary() ?? "Puissance et fréquence indisponibles.");
         if (load.Samples < 30) throw new InvalidOperationException($"Relevés valides insuffisants ({load.Samples}/40).");
         Console.WriteLine($"CPU {cpu/load.Samples:F1} % · GPU {gpu/load.Samples:F1} % · {load.Summary(40d/60)}");
     }
@@ -158,16 +168,55 @@ internal static class SensorChecks
     internal static void Verify()
     {
         GpuPowerReport power = default;
-        if (power.Observe(1, double.NaN, 2400, 100, true) != power ||
-            power.Observe(1, 200, null, 100, true) != power)
-            throw new InvalidOperationException("Couple puissance/fréquence incomplet accepté.");
+        var partialGpu = power.Observe(1, double.NaN, 2400, 100, true)
+            .Observe(1, 200, null, 100, true).Observe(1, null, 2250, 97, false)
+            .Observe(1, double.PositiveInfinity, 800, 96, false);
+        if (partialGpu.All.Count != 0 || partialGpu.Hitch.Count != 0 ||
+            partialGpu.Board != new GpuRange(1, 200, 200, 200) ||
+            partialGpu.BusyClock != new GpuRange(2, 4650, 2250, 2400) ||
+            partialGpu.Summary()?.Contains("simultanées") != false ||
+            power.Observe(null, 300, 2400, 100, true) != power ||
+            power.Observe(1, -1, 10000, 101, true) != power)
+            throw new InvalidOperationException("Capteurs indépendants ou couples GPU incorrects.");
+        AstraHub.Core.AmdPower[] limits = [new("gpu:2", "", 4, -10, 15), new("gpu:1", "", 0, -10, 15)];
+        if (GpuPowerReport.Offset(limits, 1) != 0 || GpuPowerReport.Offset(limits, 3) != null ||
+            GpuPowerReport.Offset([limits[0] with { Value = 16 }], 2) != null)
+            throw new InvalidOperationException("Identification de la limite AMD incorrecte.");
         for (int i = 0; i < 35; i++) power = power.Observe(1, i < 5 ? 280 : 260, 2400, 97, i < 5);
         power = power.Observe(1, 120, 1300, 75, true) with { EndOffset = 5 };
         var mergedPower = JsonSerializer.Deserialize<GpuPowerReport>(JsonSerializer.Serialize(power.Merge(power)));
         if (mergedPower.All.Count != 72 || mergedPower.All.Peak != 280 || mergedPower.Hitch.Count != 10 ||
+            mergedPower.BusyClock.Count != 70 || mergedPower.Board.Count != 72 ||
             mergedPower.Smooth.Count != 60 || mergedPower.EndOffset != 5 || power.Summary()?.Contains("Avec saccades") != true ||
             power.Merge(power with { EndOffset = 0 }).EndOffset != null || !power.Observe(2, 200, 2000, 99, false).Mixed)
             throw new InvalidOperationException("Agrégation de puissance incorrecte.");
+        var stable = power with { StartOffset = 5 };
+        var changed = stable with { EndOffset = 0 };
+        var old = JsonSerializer.Deserialize<GpuPowerReport>("""{"Adapter":1,"EndOffset":5,"All":{"Count":1,"Watts":265,"MHz":2400,"Peak":265}}""");
+        if (!changed.Changed || old.Changed || old.StartOffset != null || old.Summary()?.Contains("2400") != true ||
+            !stable.Merge(changed).Changed || !stable.Merge(old with { EndOffset = 0 }).Changed ||
+            !stable.Merge(partialGpu).Merge(old with { EndOffset = 0 }).Changed ||
+            changed.Summary()?.Contains("Avec saccades") != false || stable.Summary()?.Contains("+20 W") != true)
+            throw new InvalidOperationException("Perte de la variation de limite AMD ou ancien relevé illisible.");
+        PlaySession Session(GpuPowerReport p) => new() { Perf = new() { Power = p, Fps = 90, Minutes = 10, Os = "Windows" } };
+        if (Labo.Baseline([Session(changed)], null).Ref != null ||
+            Labo.Baseline([Session(stable), Session(old)], null).Ref?.Sessions != 2 ||
+            Labo.Baseline([Session(stable), Session(old with { EndOffset = 0 })], null).Ref?.Sessions != 1 ||
+            Labo.Baseline([Session(stable), Session(old with { Adapter = 2 })], null).Ref?.Sessions != 1 ||
+            Labo.Baseline([Session(stable), Session(old with { EndOffset = 0 }), Session(default)], null).Ref?.Sessions != 2)
+            throw new InvalidOperationException("Parties incompatibles utilisées comme référence.");
+        string[] Watch(GpuPowerReport first, GpuPowerReport last)
+        {
+            var panel = AstraHub.Views.LaboPanel.Watch([Session(first), Session(last)]);
+            panel.Measure(new Size(380, double.PositiveInfinity));
+            return panel.Children.OfType<DockPanel>().SelectMany(row => row.Children.OfType<TextBlock>())
+                .Select(block => block.Text).ToArray();
+        }
+        var faster = stable with { BusyClock = new(35, 87500, 2500, 2500) };
+        if (!Watch(stable, faster).Contains("+100 MHz") ||
+            !Watch(stable, changed).Contains("comparaison exclue") ||
+            Watch(stable, partialGpu).Contains("Écart GPU ≥ 97 %"))
+            throw new InvalidOperationException("Affichage de la comparaison GPU incorrect.");
         HardwareLoad load = default;
         if (load.Observe(90, null, true).Observe(double.NaN, 100, true).Observe(1, 101, false) != load)
             throw new InvalidOperationException("Capteur indisponible comptabilisé.");

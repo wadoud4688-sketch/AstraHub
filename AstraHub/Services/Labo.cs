@@ -356,6 +356,10 @@ public static class Labo
     public static List<string> Differences(PerfReport a, PerfReport b, bool env = true)
     {
         var why = new List<string>();
+        if (a.Power.OtherCard(b.Power))
+            why.Add("cartes graphiques différentes ou multiples");
+        else if (a.Power.Changed || b.Power.Changed || a.Power.Conflicts(b.Power))
+            why.Add("réglage de limite de puissance AMD différent");
         if (GameConfig.Differs(a.FrameGen, b.FrameGen) || a.FrameGenOn != null && b.FrameGenOn != null && a.FrameGenOn != b.FrameGenOn)
             why.Add($"génération d'images différente ({FrameGenShort(a.FrameGenOn)} / {FrameGenShort(b.FrameGenOn)})");
         if (a.Display.Length > 0 && b.Display.Length > 0 && a.Display != b.Display) why.Add($"mode d'affichage différent ({a.Display.ToLowerInvariant()} / {b.Display.ToLowerInvariant()})");
@@ -414,12 +418,15 @@ public static class Labo
         if (anchor < 0)
             return (null, $"Vos réglages ont changé depuis la dernière partie : jouez-en une d'au moins {MinMinutes:0} minutes avec les nouveaux pour servir de référence.");
         var last = measured[anchor].Perf!;
+        if (last.Power.Mixed || last.Power.Changed)
+            return (null, "Carte graphique ou limite de puissance différente pendant le suivi. Rejouez avec la même carte et le même réglage de puissance.");
         var group = new List<PerfReport> { last };
         // Parties d'avant, sur 60 jours : celles jouées dans d'autres conditions (génération d'images, pilote…) sont sautées.
         for (int i = anchor - 1; i >= 0 && group.Count < 6 && (measured[anchor].Start - measured[i].Start).TotalDays <= 60; i--)
         {
             var p = measured[i].Perf!;
-            if (p.Settings != last.Settings || Differences(last, p).Count > 0) continue;
+            if (p.Settings != last.Settings || Differences(last, p).Count > 0 ||
+                group.Any(member => member.Power.Conflicts(p.Power) || member.Power.OtherCard(p.Power))) continue;
             group.Add(p);
         }
         double minutes = group.Sum(p => p.Minutes);
@@ -691,6 +698,9 @@ public static class Labo
             return $"Essai « {t.Label} » abandonné : d'autres réglages du jeu ont changé. " + (back ? $"« {Label(t.Original)} » est remis." : "");
         }
         var diffs = Differences(t.Baseline, p);
+        if (t.Test is { } previous && (previous.Power.OtherCard(p.Power) || previous.Power.Changed ||
+            previous.Power.Conflicts(p.Power)))
+            diffs.Add("carte graphique ou limite AMD différente des premières mesures de l’essai");
         if (diffs.Count > 0) { t.Ignored.Add($"{day} : " + string.Join(", ", diffs)); if (t.Ignored.Count > 12) t.Ignored.RemoveAt(0); return null; }
 
         t.Test = PerfReport.Merge(t.Test, p);
@@ -760,6 +770,7 @@ public static class Labo
         PerfReport? b = null, a = null;
         foreach (var p in before) b = PerfReport.Merge(b, p);
         foreach (var p in after) a = PerfReport.Merge(a, p);
+        if (a!.Power.Merge(b!.Power) is { Mixed: true } or { Changed: true }) return null;
         double noise = Math.Max(5, before.Where(p => p.Minutes >= 4).Select(p => Math.Abs(Pct(p.Fps, b!.Fps))).DefaultIfEmpty(5).Max());
         double delta = Pct(a!.Fps, b!.Fps);
         if (Math.Abs(delta) < Math.Max(10, noise + 5)) return null;

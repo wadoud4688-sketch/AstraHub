@@ -125,7 +125,7 @@ public static class LaboPanel
             var text = new StackPanel();
             text.Children.Add(Caps(alert.Bad ? "Baisse après une mise à jour" : "Mieux depuis une mise à jour", alert.Bad ? "Bad" : "Good"));
             text.Children.Add(Text(alert.Text, 12).With(new Thickness(0, 2, 0, 0)));
-            if (alert.Bad) text.Children.Add(Text("Vos réglages n'y sont pour rien : la comparaison est faite à réglages et conditions égaux. Si la baisse se confirme, revenir à la version précédente du pilote règle souvent le problème.", 11, "TextDim").With(new Thickness(0, 4, 0, 0)));
+            if (alert.Bad) text.Children.Add(Text("Les conditions mesurées sont comparables. Rejouez la même scène avant d’attribuer cette baisse à la mise à jour.", 11, "TextDim").With(new Thickness(0, 4, 0, 0)));
             body.Children.Add(text);
             root.Children.Add(Box(body, alert.Bad ? "BadWash" : "AccentWash", alert.Bad ? "BadLine" : "Stroke").With(new Thickness(0, 0, 0, 14)));
         }
@@ -349,8 +349,22 @@ public static class LaboPanel
             Signal("Limite CPU", last.Signals.Limit, "Baisse inhabituelle de la limite de performance signalée par Windows. Sa cause reste à vérifier.");
             if (last.Signals.PeakHotspot is double peak)
                 Item("Point chaud maximal", $"{peak:0.#} °C", "Text", "Maximum relevé pendant la partie.");
-            if (last.Signals.ClockSummary() is string clocks)
+            if (!last.Power.Mixed && !last.Power.Changed && last.Signals.ClockSummary() is string clocks)
                 p.Children.Add(Text(clocks, 11.5, "TextDim").With(new Thickness(0, 4, 0, 4)));
+        }
+        if (last.Power.Mixed || prev != null && last.Power.OtherCard(prev.Power))
+            Item("Carte graphique", "comparaison exclue", "Warn", "Carte différente ou plusieurs cartes relevées.");
+        else if (last.Power.Changed || prev != null && (prev.Power.Changed || last.Power.Conflicts(prev.Power)))
+            Item("Limite AMD", "comparaison exclue", "Warn", "Le réglage de puissance diffère pendant le suivi ou entre les parties.");
+        else if (prev != null && last.Power.Adapter != null && prev.Power.Adapter != null &&
+                 last.Power.BusyClock.Count >= 30 && prev.Power.BusyClock.Count >= 30 &&
+                 !last.SettingsChanged && !prev.SettingsChanged && last.Settings == prev.Settings &&
+                 Labo.Differences(last, prev).Count == 0)
+        {
+            var now = last.Power.BusyClock;
+            var before = prev.Power.BusyClock;
+            Item("Écart GPU ≥ 97 %", $"{now.Sum / now.Count - before.Sum / before.Count:+0;-0;0} MHz", "Text",
+                "Écart moyen avec la partie précédente à partir de 97 % de charge GPU. La scène peut varier.");
         }
         if (last.Power.Summary() is string power)
             p.Children.Add(Text(power, 11.5, "TextDim").With(new Thickness(0, 6, 0, 4)));

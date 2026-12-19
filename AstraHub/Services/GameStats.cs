@@ -218,6 +218,7 @@ public sealed class GameStats : IDisposable
         public int CtxN, AwaySeconds, HotSeconds, ExternalSeconds;
         public HardwareSignals Signals;
         public GpuPowerReport Power;
+        public volatile List<AmdPower>? InitialLimits;
         public string? External;
         public readonly Dictionary<string, double> OtherTop = new();
         /// <summary>Réglages du jeu au début de la partie (lus en arrière-plan).</summary>
@@ -399,7 +400,7 @@ public sealed class GameStats : IDisposable
                 lock (_gate)
                     foreach (var g in games)
                     {
-                        if (!_acc.TryGetValue(g.Key, out var acc)) { _acc[g.Key] = acc = new Acc(); ReadStart(acc, g.Key); }
+                        if (!_acc.TryGetValue(g.Key, out var acc)) { _acc[g.Key] = acc = new Acc(); ReadStart(acc, g.Key, _adapter.HasValue); }
                         int gp = active.FirstOrDefault(a => g.Pids.Contains(a.Pid)).Pid;
                         if (gp == 0 && games.Count == 1 && pid > 0 && pid == ProcessUtil.ForegroundPid()) gp = pid;
                         if (gp == 0) continue;
@@ -459,8 +460,14 @@ public sealed class GameStats : IDisposable
     private static double BinMs(int i) => 0.1 * Math.Pow(1.01, i + 0.5);
 
     /// <summary>Réglages du jeu au début de la partie, comparés à ceux de la fin (<see cref="Report"/>).</summary>
-    private static void ReadStart(Acc acc, string key) => Task.Run(async () =>
+    private static void ReadStart(Acc acc, string key, bool amd) => Task.Run(async () =>
     {
+        // Lecture hors du verrou de collecte. Aucune interrogation du réglage à chaque image.
+        if (amd)
+        {
+            try { acc.InitialLimits = Amd.ReadPowerLimits(); }
+            catch (Exception e) { Log.Error("Limite AMD au début du suivi", e); }
+        }
         try
         {
             // Index de la liste publique sans téléchargement : relu une seule fois s'il date d'avant les emplacements de réglages.
@@ -488,11 +495,16 @@ public sealed class GameStats : IDisposable
             if (report.SettingsChanged) Log.Info($"Réglages de {s.Name} changés pendant la partie : elle ne sera comparée à aucune autre.");
         }
         catch (Exception e) { Log.Error("Réglages du jeu en fin de partie", e); }
+        if (report.Power.Adapter is int adapter)
+        {
+            if (acc.InitialLimits is { } limits)
+                report.Power = report.Power with { StartOffset = GpuPowerReport.Offset(limits, adapter) };
+            try { report.Power = report.Power with { EndOffset = GpuPowerReport.Offset(Amd.ReadPowerLimits(), adapter) }; }
+            catch (Exception e) { Log.Error("Limite AMD en fin de suivi", e); }
+        }
         try
         {
             report.Driver = PcEnv.GpuDriver();
-            if (report.Power.Adapter is int adapter)
-                report.Power = report.Power with { EndOffset = Amd.ReadPowerLimits().FirstOrDefault(p => p.Key == $"gpu:{adapter}")?.Value };
             report.Os = PcEnv.OsBuild();
             report.Hz = PcEnv.RefreshHz();
             report.Battery = PcEnv.OnBattery();
@@ -639,6 +651,7 @@ public sealed class GameStats : IDisposable
     internal (double Cpu, double? Gpu) SensorLoad => (_cpu, _gpu);
     internal (double? Gpu, double? Hotspot) SensorTemperatures => (_gpuTemp, _gpuHot);
     internal int? SensorClock { get; private set; }
+    internal int? SensorAdapter => _adapter;
     internal double? BoardWatts => _boardWatts;
     private int? _adapter;
     private double? _boardWatts;

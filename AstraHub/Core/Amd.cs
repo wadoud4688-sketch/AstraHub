@@ -511,7 +511,8 @@ public static unsafe class Amd
                             if (((delegate* unmanaged[Stdcall]<IntPtr, char*, IntPtr*, int>)Slot(raw, 2))(raw, iid, &p) != 0 || p == IntPtr.Zero) continue;
                             power = p;
                         }
-                        GetInt(gpu, GpuUniqueId, out int id);
+                        // Un échec de lecture ne doit pas faire passer une autre carte pour GPU 0.
+                        if (!GetInt(gpu, GpuUniqueId, out int id)) continue;
                         visit("gpu:" + id, GetString(gpu, GpuName), power);
                     }
                     finally { Release(power); Release(raw); Release(gpu); }
