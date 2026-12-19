@@ -352,6 +352,8 @@ public static class LaboPanel
             if (last.Signals.ClockSummary() is string clocks)
                 p.Children.Add(Text(clocks, 11.5, "TextDim").With(new Thickness(0, 4, 0, 4)));
         }
+        if (last.Power.Summary() is string power)
+            p.Children.Add(Text(power, 11.5, "TextDim").With(new Thickness(0, 6, 0, 4)));
         if (last.Battery) Item("Alimentation", "sur batterie", "Warn", "Sur batterie, Windows limite les performances.");
         if (last.AwayMinutes >= 0.5) Item("Hors du jeu", $"{last.AwayMinutes:0} min non comptées", "Good", "Temps passé sur une autre fenêtre pendant la partie : il n'entre pas dans les mesures.");
         return p;

@@ -54,12 +54,12 @@ public partial class MainWindow : Window
     private void ReleaseIfIdle(int generation)
     {
         if (generation != _visibilityGeneration || !_background || App.Quitting || Dispatcher.HasShutdownStarted) return;
-        if (App.Perf.Measuring)
+        if (App.Perf.Measuring || App.Play.Current.Length != 0)
         {
             _releasePending = true;
             return;
         }
-        if (App.Play.Current.Length != 0 || Views.CouchWindow.Instance?.IsActive == true ||
+        if (Views.CouchWindow.Instance?.IsActive == true ||
             GC.GetGCMemoryInfo().TotalCommittedBytes < 16 * 1024 * 1024) return;
         GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
     }

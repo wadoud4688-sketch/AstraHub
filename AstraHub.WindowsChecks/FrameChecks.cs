@@ -6,6 +6,21 @@ internal static class FrameChecks
 {
     internal static void Verify()
     {
+        using var trace = new AstraHub.Core.FrameTrace();
+        var chains = new System.Collections.Generic.Dictionary<ulong, (long, long)>();
+        for (int i = 0; i < 10000; i++) chains[(ulong)i] = (i - 1, i);
+        PruneSwaps(chains, 9998);
+        if (chains.Count != 2 || !chains.ContainsKey(9998) || !chains.ContainsKey(9999))
+            throw new InvalidOperationException("Purge incorrecte des anciennes chaînes de rendu.");
+        long cursor = 0;
+        var batch = new System.Collections.Generic.List<(double Ft, double Lat)> { (12, 10) };
+        if (!ReferenceEquals(batch, trace.Take(42, ref cursor, batch)) || batch.Count != 0)
+            throw new InvalidOperationException("Anciennes trames conservées.");
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 10000; i++) trace.Take(42, ref cursor, batch);
+        long cost = GC.GetAllocatedBytesForCurrentThread() - before;
+        Console.WriteLine($"Lecture de 10 000 lots vides : {cost} octets.");
+        if (cost > 1024) throw new InvalidOperationException("Allocation répétée des lots.");
         var samples = new System.Collections.Generic.Queue<Sample>();
         var counts = new System.Collections.Generic.Dictionary<ulong, int>();
         foreach (var (time, swap) in new[] { (1, 5), (2, 0), (3, 5), (4, 0), (5, 5), (6, 9) })

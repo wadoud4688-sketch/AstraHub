@@ -46,7 +46,7 @@ Le rapport de partie rapproche les charges CPU et GPU et compte les relevés où
 
 Le Labo vérifie la couverture des relevés avant de proposer un essai ciblé. L’enquêteur compare la fréquence des saccades selon la charge du GPU. Les anciens journaux restent consultables et les essais exploratoires restent accessibles quand la charge est indéterminée. Les seuils et les contrôles sont décrits dans [PERFORMANCE.md](PERFORMANCE.md).
 
-Le Labo sépare désormais les alertes de température et les limites CPU. La comparaison de fréquence AMD à forte charge est conditionnée au nombre de relevés. Sur Cyberpunk 2077, 489 secondes mesurées ont permis de vérifier le journal, la référence, le rendu et la proposition GPU sans appliquer le réglage. Restent à étudier les limites de puissance, le coût de l’overlay sur une scène reproductible et le signalement des erreurs de profil au démarrage en arrière-plan.
+Le Labo sépare les alertes de température et les limites CPU. Le comparatif Cyberpunk couvre la puissance de la carte entière, la fréquence et les saccades avec et sans bandeau. La limite AMD affichée est un réglage lu en fin de suivi. Une preuve de limitation effective demande un indicateur supplémentaire du pilote. Le démarrage en arrière-plan signale les erreurs de profil. Restent à mesurer la RAM de longue durée, la fluidité au premier plan et le coût du bandeau sur un parcours strictement reproductible.
 
 La progression automatique de l’histoire est conservée sur [une branche dédiée](https://github.com/wadoud4688-sketch/AstraHub/tree/codex/story-progress) pour une version ultérieure.
 

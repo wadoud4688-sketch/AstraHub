@@ -140,7 +140,7 @@ internal static class SensorChecks
             if (!stats.ReadSensors()) continue;
             var sample = stats.SensorLoad;
             var temp = stats.SensorTemperatures;
-            Console.WriteLine($"GPU {temp.Gpu:F1} °C, point chaud {temp.Hotspot:F1} °C, fréquence {stats.SensorClock} MHz, charge {sample.Gpu:F1} %");
+            Console.WriteLine($"GPU {temp.Gpu:F1} °C, point chaud {temp.Hotspot:F1} °C, fréquence {stats.SensorClock} MHz, charge {sample.Gpu:F1} %, carte {stats.BoardWatts:F1} W");
             signals = signals.Observe(probe.Sample(pids, sample.Cpu, sample.Gpu, null, temp.Gpu, temp.Hotspot), stats.SensorClock);
             var next = load.Observe(sample.Cpu, sample.Gpu, false);
             if (next == load || sample.Gpu is not double usage) continue;
@@ -149,12 +149,25 @@ internal static class SensorChecks
             gpu += usage;
         }
         Console.WriteLine($"GPU {signals.Gpu.Status}, point chaud {signals.Hotspot.Status}, limite CPU {signals.Limit.Status}");
+        foreach (var limit in AstraHub.Core.Amd.ReadPowerLimits())
+            Console.WriteLine($"Décalage AMD {limit.Value} % (plage {limit.Min} à {limit.Max} %)");
         if (load.Samples < 30) throw new InvalidOperationException($"Relevés valides insuffisants ({load.Samples}/40).");
         Console.WriteLine($"CPU {cpu/load.Samples:F1} % · GPU {gpu/load.Samples:F1} % · {load.Summary(40d/60)}");
     }
 
     internal static void Verify()
     {
+        GpuPowerReport power = default;
+        if (power.Observe(1, double.NaN, 2400, 100, true) != power ||
+            power.Observe(1, 200, null, 100, true) != power)
+            throw new InvalidOperationException("Couple puissance/fréquence incomplet accepté.");
+        for (int i = 0; i < 35; i++) power = power.Observe(1, i < 5 ? 280 : 260, 2400, 97, i < 5);
+        power = power.Observe(1, 120, 1300, 75, true) with { EndOffset = 5 };
+        var mergedPower = JsonSerializer.Deserialize<GpuPowerReport>(JsonSerializer.Serialize(power.Merge(power)));
+        if (mergedPower.All.Count != 72 || mergedPower.All.Peak != 280 || mergedPower.Hitch.Count != 10 ||
+            mergedPower.Smooth.Count != 60 || mergedPower.EndOffset != 5 || power.Summary()?.Contains("Avec saccades") != true ||
+            power.Merge(power with { EndOffset = 0 }).EndOffset != null || !power.Observe(2, 200, 2000, 99, false).Mixed)
+            throw new InvalidOperationException("Agrégation de puissance incorrecte.");
         HardwareLoad load = default;
         if (load.Observe(90, null, true).Observe(double.NaN, 100, true).Observe(1, 101, false) != load)
             throw new InvalidOperationException("Capteur indisponible comptabilisé.");

@@ -34,7 +34,21 @@ internal static class Program
             SensorChecks.Replay(path);
             return;
         }
+        if (args is ["--transitions"])
+        {
+            TransitionChecks.Run();
+            return;
+        }
         FrameChecks.Verify();
+        var notice = App.StartupErrorWindow("settings.json");
+        notice.Left = notice.Top = -30000;
+        notice.WindowStartupLocation = WindowStartupLocation.Manual;
+        notice.ShowInTaskbar = false;
+        notice.Show();
+        if (notice.ShowActivated || notice.IsActive || notice.Content is not System.Windows.Controls.TextBlock message ||
+            !message.Text.Contains("settings.json") || notice.ActualHeight <= 0)
+            throw new InvalidOperationException("Avis d’échec en arrière-plan incorrect.");
+        notice.Close();
         HudChecks.Verify();
         SensorChecks.Verify();
         // Le 1 % low de l'overlay utilise le 99e centile des intervalles entre présentations.

@@ -2,6 +2,31 @@
 
 ## 2.28 • Diagnostic du Labo en développement
 
+### Comparatif Cyberpunk avec et sans bandeau
+
+Profil temporaire et copie instrumentée Release avec session ETW distincte, sur la configuration overclockée signalée par le joueur. Le suivi reste actif dans les deux cas. Huit périodes de 65 secondes au premier plan dans l’ordre fermé, ouvert, ouvert, fermé, ouvert, fermé, fermé, ouvert. Les quatre premières secondes de chaque période sont exclues du comparatif et l’état du bandeau est vérifié. Le test ne mesure donc pas le coût instantané de l’ouverture. Aucun réglage du pilote ni du jeu modifié.
+
+| Bandeau de test | Durée retenue | Intervalles | FPS | 1 % low | > 16 ms |
+|---|---:|---:|---:|---:|---:|
+| Fermé | 244,8 s | 24 681 | 100,81 | 90,51 | 36 |
+| Ouvert | 245,2 s | 25 332 | 103,31 | 90,95 | 9 |
+
+Le 1 % low est l’inverse du 99e centile du temps de trame en secondes. Les six premières périodes se situent entre 97,69 et 98,25 FPS, les deux dernières à 109,27 et 118,66 FPS. Cette variation empêche d’attribuer un gain au bandeau. La baisse observée sur PoE 2 ne se reproduit pas sur cette capture de Cyberpunk.
+
+Sur les 504 secondes retenues par le journal, le point chaud atteint 105 °C ou plus sur 391 relevés, avec un maximum de 108 °C. Température CPU indisponible. Aucun signal du compteur de limite CPU. La carte entière consomme en moyenne 327,4 W avec un pic relevé à 345 W. Le décalage de limite AMD de 0 % à la fin du suivi ne renseigne ni sur les fréquences configurées ni sur une éventuelle limitation active.
+
+À charge GPU ≥ 97 %, les 10 relevés avec saccades donnent 338,5 W et 2 450 MHz en moyenne, les 471 autres 338,5 W et 2 447 MHz. Une seconde peut contenir plusieurs saccades et la sonde ne distingue pas un pic de quelques millisecondes. La fréquence moyenne est de 2 446 MHz à partir de 105 °C au point chaud et de 2 455 MHz en dessous. Aucun lien causal établi. La relecture WPF confirme une référence couverte et le Labo propose un essai GPU pour une cible fictive de 120 FPS.
+
+### Mémoire et fiabilité
+
+Le parcours facultatif `dotnet run --project AstraHub.WindowsChecks -c Release -- --transitions` mesure les intervalles WPF hors écran sur 2 000 jeux fictifs, après deux transitions de chauffe. Deux comparatifs de quatre séries de 24 transitions ont été réalisés pendant que Cyberpunk tournait. La mémorisation de la fréquence d’écran pendant une seconde donne 108 intervalles supérieurs à 16 ms sur 915 contre 92 sur 831 à l’origine. Dans un second comparatif, retirer le cache de composition donne 118 sur 698 contre 102 sur 701 avec le cache. Aucune variante retenue. Ces intervalles ne mesurent pas la présentation physique des images.
+
+La copie instrumentée qui conserve aussi les temps de trame passe de 79,9 à 120,1 Mio résidents entre 30 et 540 s. La mémoire privée passe de 37,2 à 65,5 Mio. L’instance installée séparée, sans fenêtre principale visible et avec collecte active, atteignait environ 328 Mio résidents. Ces deux processus ont des historiques et périmètres différents. Le maintien sous 100 Mio et l’absence de fuite à long terme restent à vérifier.
+
+La lecture des trames réutilise un lot par session. Le contrôle de 10 000 lectures vides ne relève aucune allocation sur le fil de test. Le nettoyage retire aussi les anciennes chaînes de présentation après 30 s. La fin de partie peut relancer un nettoyage différé même si le moteur ETW était arrêté.
+
+Les mêmes copies des réglages, de la bibliothèque et du journal ont été relues avec le code de la 2.26, de la 2.27 et de la branche 2.28. Deux cycles d’enregistrement des réglages et de la bibliothèque sont stables à chaque étape. Les trois empreintes originales sont inchangées. Ce contrôle des données ne réinstalle pas le logiciel. Deux démarrages en arrière-plan avec une copie tronquée des réglages puis de la bibliothèque affichent un avis sans activation et quittent avec le code 2 sans écraser les fichiers. Le test déplace la fenêtre hors écran et abrège le délai de fermeture de 30 secondes.
+
 ### Cyberpunk 2077 • parcours complet du Labo
 
 Copie Release instrumentée de `d52a129`, profil temporaire, session ETW séparée et bandeau de test désactivé. La partie déjà ouverte a fourni 489 secondes mesurées. Le journal a été fermé puis relu. Le contrôle WPF a confirmé une carte, une référence et une couverture suffisante. Avec un objectif fictif de 120 FPS, le Labo a proposé un essai GPU parmi 17 réglages disponibles. Aucun réglage appliqué.

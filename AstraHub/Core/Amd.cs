@@ -322,14 +322,14 @@ public static unsafe class Amd
     }
 
     /// <summary>Charge (%) et température (°C) de la carte dédiée AMD la plus chargée ; null si aucune n'est lisible.</summary>
-    public static (double? Usage, double? Temp, double? Hotspot, int? Clock)? ReadGpuSensors()
+    public static (double? Usage, double? Temp, double? Hotspot, int? Clock, double? BoardWatts, int? Id)? ReadGpuSensors()
     {
         lock (Gate)
         {
             Init();
             if (_system == IntPtr.Zero) return null;
             IntPtr services = IntPtr.Zero, list = IntPtr.Zero;
-            (double? Usage, double? Temp, double? Hotspot, int? Clock)? best = null;
+            (double? Usage, double? Temp, double? Hotspot, int? Clock, double? BoardWatts, int? Id)? best = null;
             try
             {
                 if (GetObj(_system, SysGetPerformance, out services) != 0 || services == IntPtr.Zero) return null;
@@ -350,7 +350,8 @@ public static unsafe class Amd
                         var hotspot = GetDouble(metrics, MetricHotspot);
                         if (temp == null && usage == null && hotspot == null) continue;
                         if (best == null || (usage ?? -1) > (best.Value.Usage ?? -1))
-                            best = (usage, temp, hotspot, GetInt(metrics, MetricClock, out int mhz) && mhz > 0 ? mhz : null);
+                            best = (usage, temp, hotspot, GetInt(metrics, MetricClock, out int mhz) && mhz > 0 ? mhz : null,
+                                GetDouble(metrics, MetricBoardPower), GetInt(gpu, GpuUniqueId, out int id) ? id : null);
                     }
                     finally { Release(metrics); Release(gpu); }
                 }

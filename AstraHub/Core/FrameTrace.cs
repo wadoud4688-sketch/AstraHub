@@ -159,7 +159,7 @@ public sealed unsafe class FrameTrace : IDisposable
     public void Dispose()
     {
         if (_trace != ulong.MaxValue) { CloseTrace(_trace); _trace = ulong.MaxValue; }
-        StopSession();
+        if (_current == this) StopSession();
         _thread?.Join(2000);
         if (_current == this) _current = null;
     }
@@ -252,9 +252,11 @@ public sealed unsafe class FrameTrace : IDisposable
     /// Images de la chaîne principale reçues depuis <paramref name="cursor"/> (temps d'image ms, latence ms ou NaN).
     /// Les 300 dernières ms sont laissées de côté : leur latence n'est pas encore connue.
     /// </summary>
-    public List<(double Ft, double Lat)> Take(int pid, ref long cursor)
+    public List<(double Ft, double Lat)> Take(int pid, ref long cursor) => Take(pid, ref cursor, new());
+
+    internal List<(double Ft, double Lat)> Take(int pid, ref long cursor, List<(double Ft, double Lat)> list)
     {
-        var list = new List<(double, double)>();
+        list.Clear();
         lock (_gate)
         {
             if (!_procs.TryGetValue(pid, out var pr) || pr.Samples.Count == 0) return list;
@@ -488,20 +490,28 @@ public sealed unsafe class FrameTrace : IDisposable
         f.Sample.Mode = f.Mode;
     }
 
+    internal static void PruneSwaps(Dictionary<ulong, (long LastStart, long LastStop)> swaps, long keep)
+    {
+        foreach (var pair in swaps)
+            if (pair.Value.LastStop < keep) swaps.Remove(pair.Key);
+    }
+
     private void Prune(long now)
     {
         long keep = now - _freq * 30;
-        foreach (var (pid, p) in _procs.ToList())
+        // Dictionary.Remove conserve la validité de l'énumérateur depuis .NET Core 3.
+        foreach (var (pid, p) in _procs)
         {
             while (p.Samples.Count > 0 && p.Samples.Peek().T < keep) p.Samples.Dequeue();
             while (p.Open.Count > 0 && now - p.Open.Peek().Start > _freq) p.Open.Dequeue();
+            PruneSwaps(p.Swaps, keep);
             if (now - p.LastSeen > _freq * 30) _procs.Remove(pid);
         }
-        foreach (var k in _lastStart.Where(k => now - k.Value > _freq * 30).Select(k => k.Key).ToList()) _lastStart.Remove(k);
+        foreach (var k in _lastStart) if (k.Value < keep) _lastStart.Remove(k.Key);
         long old = now - _freq * 2;
-        foreach (var k in _bySeq.Where(k => k.Value.Start < old).Select(k => k.Key).ToList()) _bySeq.Remove(k);
-        foreach (var k in _byToken.Where(k => k.Value.Start < old).Select(k => k.Key).ToList()) _byToken.Remove(k);
-        foreach (var k in _inPresent.Where(k => k.Value.Start < old).Select(k => k.Key).ToList()) _inPresent.Remove(k);
+        foreach (var k in _bySeq) if (k.Value.Start < old) _bySeq.Remove(k.Key);
+        foreach (var k in _byToken) if (k.Value.Start < old) _byToken.Remove(k.Key);
+        foreach (var k in _inPresent) if (k.Value.Start < old) _inPresent.Remove(k.Key);
         _waitingDwm.RemoveAll(f => f.Start < old);
     }
 
