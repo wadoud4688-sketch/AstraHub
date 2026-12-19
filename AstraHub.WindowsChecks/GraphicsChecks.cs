@@ -229,8 +229,15 @@ internal static class GraphicsChecks
     {
         var shift = new TranslateTransform();
         var host = new System.Windows.Controls.ContentControl { RenderTransform = shift };
-        window.Content = host;
+        var tab = new RadioButton { IsChecked = true, Content = "Jeux" };
+        window.Content = new StackPanel { Children = { tab, host } };
         window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+        PageTransition.Press(tab);
+        if (tab.HasAnimatedProperties) throw new InvalidOperationException("Animation sur la page active");
+        tab.IsChecked = false;
+        PageTransition.Press(tab);
+        PageTransition.Press(tab);
+        bool pressed = tab.HasAnimatedProperties;
         for (int i = 0; i < 5; i++)
         {
             host.Content = $"Page {i}";
@@ -243,14 +250,16 @@ internal static class GraphicsChecks
         poll.Tick += (_, _) =>
         {
             if (timeout.ElapsedMilliseconds > 3000 ||
-                (host.CacheMode == null && host.Opacity == 1 && shift.Y == 0)) frame.Continue = false;
+                (host.CacheMode == null && host.Opacity == 1 && shift.Y == 0 && tab.Opacity == 1)) frame.Continue = false;
         };
         poll.Start();
         try { Dispatcher.PushFrame(frame); }
         finally { poll.Stop(); }
         if (host.CacheMode != null || host.Opacity != 1 || shift.Y != 0 || !Equals(host.Content, "Page 4"))
             throw new InvalidOperationException("Transition interrompue ou cache conservé");
-        Console.WriteLine($"Navigation rapide vérifiée, cache temporaire utilisé = {cached}");
+        if (tab.Opacity != 1 || tab.IsChecked != false || (cached && !SystemParameters.HighContrast && !pressed))
+            throw new InvalidOperationException("Retour visuel de navigation incorrect");
+        Console.WriteLine($"Navigation rapide vérifiée, cache temporaire utilisé = {cached}, appui animé = {pressed}");
     }
 
     private static void CheckHoverAfterReload(Window window)

@@ -2,6 +2,28 @@
 
 ## 2.28 • Diagnostic du Labo en développement
 
+### Début de transition après une pause de rendu
+
+Sur le même PC à 280 Hz, après fermeture du jeu, le moteur 3D principal est relevé entre 0 et 2 %. Avec `--wpf-profile`, 38 intervalles entre rappels WPF sur 1 306 dépassent 16 ms contre 31 sur 1 362 pendant Path of Exile. Aucune pause GC sur les pics au repos. La saturation graphique n’est pas nécessaire à leur apparition. Une demande temporaire de résolution de minuterie à 1 ms dans le processus de test ne résout pas le problème (35 dépassements contre 30 en fenêtre visible). Aucun réglage de minuterie conservé.
+
+Une copie instrumentée temporaire de WindowsChecks avec session ETW distincte relève les débuts et fins des appels Direct3D Present du seul processus de test. Chaque intervalle retenu relie deux débuts de présentation dans les 190 ms suivant le changement de page. La pause entre deux navigations et le délai avant la première présentation ne sont donc pas comptés. Ces appels renseignent sur la soumission des images, sans mesurer leur affichage physique.
+
+Sur deux séries visibles de référence, 30 des 35 dépassements commencent dans les 50 premières ms. Retirer le plafond explicite des deux animations laisse 35 dépassements. Sur une bibliothèque fixe hors écran, le redémarrage de l’animation après une pause suffit à reproduire les pics. Dans une paire de contrôles, 5 sur 370 deviennent 0 sur 445 si un petit élément maintient le rendu actif entre les transitions. Sur les pages alternées, ce témoin continu donne encore 20 dépassements contre 33. La reprise du rendu contribue donc au problème sans expliquer chaque retard. Aucun rendu continu ajouté.
+
+**Modification retenue.** Les cinq boutons du dock et les onglets des familles donnent un retour d’opacité de 160 ms dès l’appui gauche sur une destination inactive. La navigation reste déclenchée par le contrôle à son moment habituel. Aucun délai ajouté, aucun changement de durée de la transition, aucun travail périodique. Désactivé en contraste élevé, animations système coupées, rendu logiciel, niveau graphique insuffisant ou écran à 60 Hz ou moins.
+
+Comparaison sur bouton WPF de style Chip dans une fenêtre visible sans activation, hors jeu. Même accueil et bibliothèque de 2 000 jeux fictifs, quatre séries de 24 transitions dans l’ordre témoin, appui, appui, témoin. Appui simulé par appel direct à la routine environ 80 ms avant la navigation. Les clics physiques et les autres durées d’appui peuvent donner des résultats différents.
+
+| Mesure | Témoin | Avec retour d’appui |
+|---|---:|---:|
+| Intervalles Direct3D > 16 ms | 36 / 766 | 10 / 911 |
+| Dont début dans les 50 premières ms | 29 | 10 |
+| Intervalles WPF > 16 ms | 47 / 859 | 7 / 937 |
+| Premier rappel WPF > 16 ms | 5 / 48 | 3 / 48 |
+| Maximum Direct3D | 37,27 ms | 45,21 ms |
+
+Moins de pics sur ce parcours, avec un maximum plus haut. La première série témoin compte à elle seule 25 dépassements, la dernière 11. Le résultat ne prédit pas un gain identique en jeu. Les contrôles Windows vérifient l’onglet actif, les appuis répétés, l’état de sélection et la restitution de l’opacité.
+
 ### Pages résidentes et pauses entre deux rendus
 
 Les modes facultatifs de `AstraHub.WindowsChecks` s’exécutent dans un processus isolé, sans activation de fenêtre, avec 2 000 jeux fictifs, sans import Steam. Utiliser `dotnet run --project AstraHub.WindowsChecks -c Release -- --wpf-profile` pour l’accueil et la bibliothèque, `--wpf-static` pour animer la bibliothèque sans remplacer son contenu ou `--wpf-software` pour le rendu logiciel limité au test. Les sondes, les collectes forcées hors chronométrage et les rappels de diagnostic ne font pas partie de l’exécutable distribué.

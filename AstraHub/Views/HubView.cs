@@ -38,6 +38,7 @@ public sealed class HubView : UserControl
             var chip = new RadioButton { Style = (Style)FindResource("Chip"), GroupName = "Hub_" + hub, Content = content, Margin = new Thickness(_tabs.Count == 0 ? 0 : 3, 0, 0, 0), Padding = new Thickness(15, 7, 16, 7) };
             System.Windows.Automation.AutomationProperties.SetName(chip, tab.Text);
             System.Windows.Automation.AutomationProperties.SetAutomationId(chip, "Tab-" + tab.Key);
+            chip.PreviewMouseLeftButtonDown += PageTransition.OnPress;
             chip.Checked += (_, _) => Show(tab.Key);
             _tabs[tab.Key] = chip;
             bar.Children.Add(chip);
@@ -102,6 +103,32 @@ internal static class PageTransition
         return cache;
     }
 
+    private static int AnimationRate(Visual visual)
+    {
+        if (App.Settings.SoftwareRendering || RenderCapability.Tier < 0x20000 ||
+            PresentationSource.FromVisual(visual) is not HwndSource source || source.Handle == IntPtr.Zero)
+            return 0;
+        var screen = System.Windows.Forms.Screen.FromHandle(source.Handle);
+        return Math.Min(Core.Screens.CurrentHz(screen.DeviceName), 280);
+    }
+
+    // Réveiller le rendu dès l'appui, sans attendre ni intercepter le clic.
+    internal static void OnPress(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (sender is RadioButton button) Press(button);
+    }
+
+    internal static void Press(RadioButton button)
+    {
+        if (button.IsChecked == true || !button.IsEnabled || !SystemParameters.ClientAreaAnimation ||
+            SystemParameters.HighContrast) return;
+        int rate = AnimationRate(button);
+        if (rate <= 60) return;
+        var pulse = new DoubleAnimation(.76, 1, TimeSpan.FromMilliseconds(160)) { FillBehavior = FillBehavior.Stop };
+        Timeline.SetDesiredFrameRate(pulse, rate);
+        button.BeginAnimation(UIElement.OpacityProperty, pulse);
+    }
+
     internal static void Play(ContentControl host, TranslateTransform shift)
     {
         if (!SystemParameters.ClientAreaAnimation)
@@ -116,21 +143,14 @@ internal static class PageTransition
             { EasingFunction = ease, FillBehavior = FillBehavior.Stop };
         var slide = new DoubleAnimation(8, 0, TimeSpan.FromMilliseconds(190))
             { EasingFunction = ease, FillBehavior = FillBehavior.Stop };
-        if (!App.Settings.SoftwareRendering && RenderCapability.Tier >= 0x20000 &&
-            PresentationSource.FromVisual(host) is HwndSource source && source.Handle != IntPtr.Zero)
+        int rate = AnimationRate(host);
+        if (rate > 60)
         {
-            var screen = System.Windows.Forms.Screen.FromHandle(source.Handle);
-            int hz = Core.Screens.CurrentHz(screen.DeviceName);
-            if (hz > 60)
-            {
-                int rate = Math.Min(hz, 280);
-                // Quand le déplacement devient inférieur au pixel, le fondu continue
-                // à alimenter le rendu jusqu'à la fin des 190 ms de transition.
-                fade.Duration = slide.Duration;
-                Timeline.SetDesiredFrameRate(fade, rate);
-                Timeline.SetDesiredFrameRate(slide, rate);
-                if (host.CacheMode == null) host.CacheMode = TransitionCache;
-            }
+            // Le fondu entretient le rendu lorsque le déplacement devient inférieur au pixel.
+            fade.Duration = slide.Duration;
+            Timeline.SetDesiredFrameRate(fade, rate);
+            Timeline.SetDesiredFrameRate(slide, rate);
+            if (host.CacheMode == null) host.CacheMode = TransitionCache;
         }
         // Une nouvelle navigation remplace l'horloge précédente, y compris si l'écran a changé.
         slide.Completed += (_, _) => ReleaseCache(host);

@@ -67,6 +67,8 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        foreach (var button in new[] { NavHome, NavGames, NavPerf, NavMedia, NavCare })
+            button.PreviewMouseLeftButtonDown += PageTransition.OnPress;
 
         SourceInitialized += (_, _) =>
         {
