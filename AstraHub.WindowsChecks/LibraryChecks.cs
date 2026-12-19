@@ -22,7 +22,25 @@ internal static class LibraryChecks
             throw new InvalidOperationException("Réglages d’alimentation incomplets ou dupliqués");
 
         var date = new DateTime(2026, 1, 1);
+        Unfinished Title(string key, int minutes, DateTime? last = null) =>
+            new(key, key, "", false, minutes, last, "", "", "");
+        var (pending, marked) = UnfinishedGames.Split(
+            [Title("a", 1), Title("b", 9), Title("c", 2, date), Title("d", 3, date), Title("e", 4)],
+            new UnfinishedData { Finished = ["b"], Hidden = ["b", "d"] });
+        if (!pending.Select(g => g.Key).SequenceEqual(["c", "e", "a"]) ||
+            !marked.Select(g => (g.Key, g.Mark)).SequenceEqual([("d", "retiré"), ("b", "fini")]))
+            throw new InvalidOperationException("Tri ou marquage des jeux à finir incorrect");
         var local = new Game { Id = "a", LastPlayed = date };
+        var renamed = new Game { Id = "old" };
+        if (renamed.JournalKey != "pc:old") throw new InvalidOperationException("Clé PC initiale incorrecte");
+        renamed.Id = "new";
+        if (renamed.JournalKey != "pc:new" || !ReferenceEquals(renamed.JournalKey, renamed.JournalKey))
+            throw new InvalidOperationException("Clé PC périmée ou recréée");
+        _ = PlayedText.Stats(local);
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 10000; i++) _ = PlayedText.Stats(local);
+        if (GC.GetAllocatedBytesForCurrentThread() - start > 1024)
+            throw new InvalidOperationException("Allocations répétées du tri de la bibliothèque");
         var steam = new Game { Id = "b", SteamAppId = "42" };
         var hidden = new Game { Id = "c", Hidden = true, LastPlayed = date.AddDays(9) };
         var games = new[] { local, steam, hidden };

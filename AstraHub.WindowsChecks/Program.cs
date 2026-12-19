@@ -34,9 +34,9 @@ internal static class Program
             SensorChecks.Replay(path);
             return;
         }
-        if (args is ["--transitions"])
+        if (args is ["--transitions"] or ["--transitions-home"] or ["--transitions-visible"])
         {
-            TransitionChecks.Run();
+            TransitionChecks.Run(args[0] != "--transitions", args[0] == "--transitions-visible");
             return;
         }
         FrameChecks.Verify();

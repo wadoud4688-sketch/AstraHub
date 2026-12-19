@@ -90,6 +90,8 @@ public sealed unsafe class FrameTrace : IDisposable
     private readonly Dictionary<uint, Frame> _bySeq = new();               // SubmitSequence → image
     private readonly Dictionary<(ulong, ulong, ulong), Frame> _byToken = new();
     private readonly List<Frame> _waitingDwm = new();
+    // Utilisé uniquement sous _gate, le temps de traiter un événement VSync MPO.
+    private readonly List<ulong> _flipSequences = new();
     private readonly Dictionary<int, Proc> _procs = new();
     // Utilisés uniquement sous _gate. Les résultats renvoyés au journal restent indépendants.
     private readonly Dictionary<ulong, int> _swapCounts = new();
@@ -367,7 +369,14 @@ public sealed unsafe class FrameTrace : IDisposable
                             if (pr.HasRuntime && !_dwm.Contains(pid)) return;        // paquet interne d'un jeu DXGI déjà relié
                             // Présentation sans runtime DXGI/D3D9 (Vulkan, OpenGL, DWM) : l'image naît ici.
                             f = new Frame { Pid = pid, Tid = tid, Start = ts, Stop = ts };
-                            if (_dwm.Contains(pid)) { f.Dependents = new List<Frame>(_waitingDwm); _waitingDwm.Clear(); }
+                            if (_dwm.Contains(pid))
+                            {
+                                if (_waitingDwm.Count != 0)
+                                {
+                                    f.Dependents = new List<Frame>(_waitingDwm);
+                                    _waitingDwm.Clear();
+                                }
+                            }
                             else
                             {
                                 if (pr.Swaps.TryGetValue(0, out var sw)) f.CpuStart = sw.LastStop;
@@ -400,7 +409,8 @@ public sealed unsafe class FrameTrace : IDisposable
                     case KVSyncDpcMpo:
                     {
                         var ev = Decode(r, stackalloc FieldSlot[InlineFields]);
-                        foreach (ulong v in ev.Array("FlipSubmitSequence"))
+                        ev.ReadArray("FlipSubmitSequence", _flipSequences);
+                        foreach (ulong v in _flipSequences)
                         {
                             uint seq = (uint)(v >> 32);
                             if (seq != 0 && _bySeq.TryGetValue(seq, out var f) && f.WaitVsync) Display(f, ts, "VSync");
@@ -680,14 +690,13 @@ public sealed unsafe class FrameTrace : IDisposable
         }
 
         /// <summary>Éléments d'un tableau d'entiers nommé.</summary>
-        public List<ulong> Array(string name)
+        public void ReadArray(string name, List<ulong> list)
         {
-            var list = new List<ulong>();
-            if (_s == null || !_s.Index.TryGetValue(name, out int i)) return list;
+            list.Clear();
+            if (_s == null || !_s.Index.TryGetValue(name, out int i)) return;
             ref readonly var slot = ref _slots[i];
-            if (slot.Size is not (4 or 8)) return list;
+            if (slot.Size is not (4 or 8)) return;
             for (int k = 0; k < slot.Count; k++) list.Add(Read(slot.Offset + k * slot.Size, slot.Size));
-            return list;
         }
     }
 

@@ -167,7 +167,7 @@ public partial class LibraryView : UserControl
             if (x is not Game a || y is not Game b) return 0;
             int c = sort switch
             {
-                "temps" => minutes!.GetValueOrDefault("pc:" + b.Id).CompareTo(minutes!.GetValueOrDefault("pc:" + a.Id)),
+                "temps" => minutes!.GetValueOrDefault(b.JournalKey).CompareTo(minutes!.GetValueOrDefault(a.JournalKey)),
                 "nom" => 0,
                 _ => PlayedText.Last(b).CompareTo(PlayedText.Last(a)),
             };
@@ -371,7 +371,7 @@ public sealed class PlayedText : IValueConverter
 
     internal static (DateTime Last, double Minutes) Stats(Game g)
     {
-        var v = Data().GetValueOrDefault("pc:" + g.Id);
+        var v = Data().GetValueOrDefault(g.JournalKey);
         return (v.Last > g.LastPlayed ? v.Last : g.LastPlayed, v.Minutes);
     }
 

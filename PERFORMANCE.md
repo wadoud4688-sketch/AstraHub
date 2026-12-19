@@ -2,6 +2,38 @@
 
 ## 2.28 • Diagnostic du Labo en développement
 
+### Mémoire du processus et navigation sur le PC de jeu
+
+Le compteur Windows de mémoire résidente inclut des pages partageables. Avec Cyberpunk, une instance installée atteint 339,5 Mio résidents dont 173,6 Mio privés résidents. Une autre instance, fenêtre présente et Cyberpunk fermé, atteint 327,8 Mio dont 149,6 Mio privés résidents. Le jeu n’est donc pas nécessaire pour atteindre cet ordre de grandeur. L’accès aux compteurs .NET de ces deux instances est refusé. Leur historique diffère de celui de la première observation à 328 Mio. La répartition exacte de cette première observation reste inconnue.
+
+Deux parcours Release isolés de 90 secondes sur Cyberpunk, sans bandeau, avec une seule entrée de bibliothèque, une trace distincte et 86 relevés au premier plan sur 90 par parcours. Ouverture de la fenêtre hors écran à 31 s, bibliothèque à 41 s, masquage à 51 s. Collecte compacte imposée uniquement dans la sonde à 71 s pour estimer ce qui subsiste. Aucun changement de politique de collecte dans l’application.
+
+| Étape | Témoin 77d0893, résident en Mio | Clés PC réutilisées et tampon ETW, résident en Mio |
+|---|---:|---:|
+| Suivi seul à 30 s | 87,0 | 87,0 |
+| Tableau de bord à 40 s | 166,4 | 166,8 |
+| Bibliothèque à 50 s | 179,8 | 178,6 |
+| Fenêtre cachée à 70 s | 186,3 | 186,4 |
+| Fin à 90 s | 167,8 | 168,0 |
+
+En fin de parcours, le tas .NET estimé représente 8,3 et 8,2 Mio. La mémoire privée engagée atteint 109,9 et 111,0 Mio. Le chargement de l’interface explique une marche importante. La collecte seule ne l’annule pas. Les allocations cumulées passent de 26,0 à 25,6 Mio, sans baisse démontrée du résident en jeu. La révision suivante du tableau de bord a été testée après fermeture de Cyberpunk.
+
+La section « À finir » construit désormais les deux listes en une seule lecture et normalise les noms installés uniquement si une comparaison est nécessaire. Le tri de la bibliothèque et l’accueil réutilisent les clés du journal. Les contrôles vérifient le marquage, les dates, les égalités, le changement d’identifiant et les allocations de 10 000 lectures de statistiques et de séquences ETW.
+
+Comparatif Release témoin, candidat, candidat, témoin avec le même banc sur les deux versions. Commande `dotnet run --project AstraHub.WindowsChecks -c Release -- --transitions-visible`, fenêtre sans activation sur écran configuré à 280 Hz, niveau WPF 2. Chaque série alterne 24 fois l’accueil et la bibliothèque après deux passages de chauffe, sur 2 000 jeux fictifs, sans catalogue Steam ni archives. Les allocations UI concernent le fil de la fenêtre. La mémoire résidente est relevée en fin de parcours avant collecte forcée éventuelle.
+
+| Mesure | Témoin | Candidat |
+|---|---:|---:|
+| Résident en Mio | 181,7 / 178,2 | 161,8 / 162,4 |
+| Tas estimé en Mio | 45,1 / 44,8 | 26,0 / 26,0 |
+| Allocations UI en Kio | 12 200 / 12 196 | 9 968 / 9 966 |
+| Premier rappel p95 en ms | 17,02 / 14,18 | 15,78 / 10,81 |
+| Intervalles > 16 ms entre rappels | 66 sur 76 | 67 sur 75 |
+
+Ces relevés montrent moins d’allocations et de mémoire en fin de navigation. Ils ne mesurent ni une fuite à long terme ni les images réellement affichées. Après fermeture du jeu, de nombreux intervalles avoisinent 100 ms, même hors écran avec une page vide (p95 de 103,97 ms) ou l’accueil (`--transitions-home`, p95 de 104,16 ms). Cause non établie. Ne pas conclure à une amélioration de la cadence.
+
+Pendant Cyberpunk, sur le parcours historique `--transitions` hors écran, 93 des 101 dépassements du témoin et 95 des 103 du candidat avec clés réutilisées surviennent en allant vers la page vide. Deux essais distincts ont été écartés. Le fondu linéaire donne 132 dépassements sur 676 contre 101 sur 731. Une horloge commune donne 103 sur 761 contre 101 sur 749. Durée, rendu et cadence des animations conservés.
+
 ### Comparatif Cyberpunk avec et sans bandeau
 
 Profil temporaire et copie instrumentée Release avec session ETW distincte, sur la configuration overclockée signalée par le joueur. Le suivi reste actif dans les deux cas. Huit périodes de 65 secondes au premier plan dans l’ordre fermé, ouvert, ouvert, fermé, ouvert, fermé, fermé, ouvert. Les quatre premières secondes de chaque période sont exclues du comparatif et l’état du bandeau est vérifié. Le test ne mesure donc pas le coût instantané de l’ouverture. Aucun réglage du pilote ni du jeu modifié.

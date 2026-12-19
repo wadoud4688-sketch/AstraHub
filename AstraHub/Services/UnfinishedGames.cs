@@ -127,7 +127,10 @@ public static class UnfinishedGames
     /// Jeux à finir, du plus récemment joué au plus ancien ; avec <paramref name="marked"/>, ceux marqués finis ou retirés.
     /// Lecture de fichiers : à appeler hors du fil d'interface.
     /// </summary>
-    public static List<Unfinished> List(bool marked = false)
+    public static List<Unfinished> List(bool marked = false) => marked ? Lists().Marked : Lists().Pending;
+
+    // Les deux rayons utilisent exactement le même instantané de Steam et des sauvegardes.
+    internal static (List<Unfinished> Pending, List<Unfinished> Marked) Lists()
     {
         UnfinishedData data;
         lock (Gate) data = new UnfinishedData { Past = Data.Past.ToList(), Finished = Data.Finished.ToList(), Hidden = Data.Hidden.ToList() };
@@ -135,7 +138,12 @@ public static class UnfinishedGames
         var installedIds = new HashSet<string>(library.Select(g => g.Id));
         var installedSteam = new HashSet<string>(library.Where(g => g.SteamAppId.Length > 0).Select(g => g.SteamAppId));
         // Jeu réinstallé dans un autre dossier : nouvel identifiant, même nom.
-        var installedNames = new HashSet<string>(library.Select(g => SaveFinder.Norm(g.Name)).Where(n => n.Length > 0));
+        HashSet<string>? installedNames = null;
+        bool Installed(string name)
+        {
+            installedNames ??= new HashSet<string>(library.Select(g => SaveFinder.Norm(g.Name)).Where(n => n.Length > 0));
+            return installedNames.Contains(SaveFinder.Norm(name));
+        }
         var all = new Dictionary<string, Unfinished>();
 
         // Historique de Steam : jeux joués puis désinstallés.
@@ -156,7 +164,7 @@ public static class UnfinishedGames
         // Jeux retirés de la bibliothèque par AstraHub (dossiers, autres lanceurs, et Steam si son historique ne l'a pas).
         foreach (var p in data.Past)
         {
-            if (installedIds.Contains(p.Id) || (p.SteamAppId.Length > 0 && installedSteam.Contains(p.SteamAppId)) || installedNames.Contains(SaveFinder.Norm(p.Name))) continue;
+            if (installedIds.Contains(p.Id) || (p.SteamAppId.Length > 0 && installedSteam.Contains(p.SteamAppId)) || Installed(p.Name)) continue;
             string key = p.SteamAppId.Length > 0 ? "steam:" + p.SteamAppId : "pc:" + p.Id;
             DateTime? last = p.LastPlayed == default ? null : p.LastPlayed;
             if (all.TryGetValue(key, out var known))
@@ -184,19 +192,29 @@ public static class UnfinishedGames
         foreach (var (archive, name, saved) in SaveBackup.Archived())
         {
             if (!archive.StartsWith("pc:") || archive.StartsWith("pc:steam_") || all.ContainsKey(archive) || installedIds.Contains(archive[3..])
-                || installedNames.Contains(SaveFinder.Norm(name))) continue;
+                || Installed(name)) continue;
             string id = archive[3..];
             string cover = Existing(Path.Combine(AppPaths.Covers, id + ".jpg"));
             bool icon = cover.Length == 0 && (cover = Existing(Path.Combine(AppPaths.Covers, id + "_icon.png"))).Length > 0;
             all[archive] = new Unfinished(archive, name, cover, icon, App.Play.TotalMinutes(archive), saved, "", "", "");
         }
 
+        return Split(all.Values, data);
+    }
+
+    internal static (List<Unfinished> Pending, List<Unfinished> Marked) Split(IEnumerable<Unfinished> games, UnfinishedData data)
+    {
         var finished = new HashSet<string>(data.Finished);
         var hidden = new HashSet<string>(data.Hidden);
-        return all.Values
-            .Select(u => u with { Mark = finished.Contains(u.Key) ? "fini" : hidden.Contains(u.Key) ? "retiré" : "" })
-            .Where(u => (u.Mark.Length > 0) == marked)
-            .OrderByDescending(u => u.Last ?? DateTime.MinValue).ThenByDescending(u => u.Minutes).ToList();
+        var pending = new List<Unfinished>();
+        var marked = new List<Unfinished>();
+        foreach (var u in games.OrderByDescending(u => u.Last ?? DateTime.MinValue).ThenByDescending(u => u.Minutes))
+        {
+            if (finished.Contains(u.Key)) marked.Add(u with { Mark = "fini" });
+            else if (hidden.Contains(u.Key)) marked.Add(u with { Mark = "retiré" });
+            else pending.Add(u);
+        }
+        return (pending, marked);
     }
 
     private static string Existing(string path) => path.Length > 0 && File.Exists(path) ? path : "";

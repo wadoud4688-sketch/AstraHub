@@ -47,7 +47,9 @@ public class Game : Observable
     private bool _hidden;
     private DateTime _lastPlayed;
 
-    public string Id { get; set; } = "";
+    private string? _journalKey;
+    public string Id { get; set { field = value; _journalKey = null; } } = "";
+    internal string JournalKey => _journalKey ??= "pc:" + Id;
     public string Name { get => _name; set => Set(ref _name, value); }
     public GameSource Source { get; set; }
     public string InstallDir { get; set; } = "";

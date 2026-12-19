@@ -43,10 +43,18 @@ internal static class FrameChecks
         byte[] data = [2, 1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 4, 0, 0, 0];
         Span<FieldSlot> scratch = stackalloc FieldSlot[InlineFields];
         var fields = new Fields(schema, data, 8, scratch);
-        if (fields.Get("pointer") != 0x400000003UL || !fields.Array("sequence").SequenceEqual(new ulong[] { 1, 2 }))
+        var buffer = new System.Collections.Generic.List<ulong>();
+        fields.ReadArray("sequence", buffer);
+        if (fields.Get("pointer") != 0x400000003UL || !buffer.SequenceEqual(new ulong[] { 1, 2 }))
             throw new InvalidOperationException("Décodage des séquences ETW incorrect.");
+        long beforeSequences = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 10000; i++) fields.ReadArray("sequence", buffer);
+        if (buffer.Count != 2 || GC.GetAllocatedBytesForCurrentThread() - beforeSequences > 1024)
+            throw new InvalidOperationException("Allocations répétées des séquences ETW.");
 
         var shortEvent = new Fields(schema, data.AsSpan(0, 6), 8, scratch);
+        shortEvent.ReadArray("sequence", buffer);
+        if (buffer.Count != 0) throw new InvalidOperationException("Séquence ETW résiduelle.");
         if (shortEvent.At(0) != 2 || shortEvent.At(1) != 0 || shortEvent.Get("pointer") != 0)
             throw new InvalidOperationException("Champ résiduel après événement tronqué.");
         var emptyArray = new Fields(schema, new byte[] { 0, 5, 0, 0, 0 }, 4, scratch);
