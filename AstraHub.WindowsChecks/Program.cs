@@ -34,7 +34,13 @@ internal static class Program
             SensorChecks.Replay(path);
             return;
         }
+        if (args is ["--story"])
+        {
+            StoryChecks.Render(StoryChecks.Local(), automatic: true);
+            return;
+        }
         FrameChecks.Verify();
+        StoryChecks.Verify();
         HudChecks.Verify();
         SensorChecks.Verify();
         // Le 1 % low de l'overlay utilise le 99e centile des intervalles entre présentations.

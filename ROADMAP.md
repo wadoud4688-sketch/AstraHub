@@ -40,6 +40,8 @@ Deux points restent à confirmer pour quantifier le gain en conditions reproduct
 
 ## 2.28 • Diagnostic matériel
 
+La bibliothèque affiche aussi une barre automatique pour les jeux dont les sauvegardes permettent de lire la progression de l’histoire. Première intégration pour Cyberpunk 2077, avec douze jalons de la campagne principale définis par AstraHub d’après les [groupes de quêtes](https://github.com/oliveibb/cyberpunk2077moddingdocumentation/blob/main/for-mod-creators-theory/references-lists-and-overviews/reference-quest-ids.md). Chaque jalon a le même poids. La barre représente les étapes reconnues dans la dernière sauvegarde locale, sans estimation du temps restant. Elle est masquée si les données manquent. Le test facultatif `dotnet run --project AstraHub.WindowsChecks -c Release -- --story` vérifie les deux vues avec les métadonnées locales de Cyberpunk 2077.
+
 Identifier les limites CPU et GPU, les baisses de fréquence liées à la température, les limites de puissance et les causes probables des micro-saccades. Justifier les recommandations par les mesures disponibles.
 
 Le rapport de partie rapproche les charges CPU et GPU et compte les relevés où les saccades coïncident avec un GPU très chargé. Les seuils sont des indices de charge système. La sonde inclut les autres applications et ne permet pas de déduire une limite par cœur. Le Labo ne déduit plus une limite CPU de la seule moyenne GPU.

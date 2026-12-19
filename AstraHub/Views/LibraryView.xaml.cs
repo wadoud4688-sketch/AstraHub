@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
 using AstraHub.Models;
+using AstraHub.Services;
 using Microsoft.Win32;
 
 namespace AstraHub.Views;
@@ -40,19 +41,40 @@ public partial class LibraryView : UserControl
         ApplySort();
         ApplyLayout();
         GameList.ItemsSource = _view;
-        this.Bind<Action>(h => App.Library.Changed += h, h => App.Library.Changed -= h, () => Dispatcher.BeginInvoke(RefreshState));
+        this.Bind<Action>(h => App.Library.Changed += h, h => App.Library.Changed -= h, () => Dispatcher.BeginInvoke(() => { RefreshState(); RefreshStory(); }));
+        this.Bind<Action<Game, bool, TimeSpan>>(h => App.Launcher.Finished += h, h => App.Launcher.Finished -= h,
+            (game, started, _) => { if (started && StoryProgress.Supports(game)) Dispatcher.BeginInvoke(RefreshStory); });
+        this.Bind<Action<string, string>>(h => App.Play.Ended += h, h => App.Play.Ended -= h,
+            (key, _) => Dispatcher.BeginInvoke(() =>
+            {
+                if (IsVisible && App.Library.Snapshot().Any(g => StoryProgress.Supports(g) && "pc:" + g.Id == key)) RefreshStory();
+            }));
         this.Bind<Action>(h => App.Play.Changed += h, h => App.Play.Changed -= h, () => Dispatcher.BeginInvoke(() => { PlayedText.Reset(); if (IsVisible) { ApplySort(); } }));
         this.Bind<System.Collections.Specialized.NotifyCollectionChangedEventHandler>(
             h => App.Library.Games.CollectionChanged += h, h => App.Library.Games.CollectionChanged -= h,
             (_, _) => Dispatcher.BeginInvoke(() => { if (IsVisible) UpdateCount(); }));
         IsVisibleChanged += (_, _) =>
         {
-            if (!IsVisible) return;
+            if (!IsVisible) { _storyVersion++; return; }
             PlayedText.Reset();
             ApplySort();
             RestoreCards();
             RefreshState();
+            RefreshStory();
         };
+    }
+
+    private int _storyVersion;
+
+    private async void RefreshStory()
+    {
+        int version = ++_storyVersion;
+        if (!IsVisible) return;
+        var supported = App.Library.Snapshot().Where(StoryProgress.Supports).ToArray();
+        if (supported.Length == 0) return;
+        var story = await Task.Run(() => StoryProgress.ReadLatest(StoryProgress.CyberpunkFolder));
+        if (version != _storyVersion || !IsVisible) return;
+        foreach (var game in supported) game.Story = story;
     }
 
     private bool Matches(object item)

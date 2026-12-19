@@ -46,6 +46,8 @@ public class Game : Observable
     private bool _isRunning;
     private bool _hidden;
     private DateTime _lastPlayed;
+    private Services.StoryProgress? _story;
+    [JsonIgnore] public Services.StoryProgress? Story { get => _story; internal set => Set(ref _story, value); }
 
     public string Id { get; set; } = "";
     public string Name { get => _name; set => Set(ref _name, value); }
