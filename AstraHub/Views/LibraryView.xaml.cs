@@ -4,7 +4,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
 using AstraHub.Models;
-using AstraHub.Services;
 using Microsoft.Win32;
 
 namespace AstraHub.Views;
@@ -41,76 +40,19 @@ public partial class LibraryView : UserControl
         ApplySort();
         ApplyLayout();
         GameList.ItemsSource = _view;
-        this.Bind<Action>(h => App.Library.Changed += h, h => App.Library.Changed -= h, () => Dispatcher.BeginInvoke(() => { RefreshState(); RefreshStories(); }));
-        this.Bind<Action<Game, bool, TimeSpan>>(h => App.Launcher.Finished += h, h => App.Launcher.Finished -= h,
-            (game, started, _) => { if (started) Dispatcher.BeginInvoke(() => AfterPlay("pc:" + game.Id)); });
-        this.Bind<Action<string, string>>(h => App.Play.Ended += h, h => App.Play.Ended -= h,
-            (key, _) => Dispatcher.BeginInvoke(() => AfterPlay(key)));
+        this.Bind<Action>(h => App.Library.Changed += h, h => App.Library.Changed -= h, () => Dispatcher.BeginInvoke(RefreshState));
         this.Bind<Action>(h => App.Play.Changed += h, h => App.Play.Changed -= h, () => Dispatcher.BeginInvoke(() => { PlayedText.Reset(); if (IsVisible) { ApplySort(); } }));
         this.Bind<System.Collections.Specialized.NotifyCollectionChangedEventHandler>(
             h => App.Library.Games.CollectionChanged += h, h => App.Library.Games.CollectionChanged -= h,
             (_, _) => Dispatcher.BeginInvoke(() => { if (IsVisible) UpdateCount(); }));
         IsVisibleChanged += (_, _) =>
         {
-            if (!IsVisible) { _storyVersion++; _checked.Clear(); return; }
+            if (!IsVisible) return;
             PlayedText.Reset();
             ApplySort();
             RestoreCards();
             RefreshState();
-            RefreshStories();
         };
-    }
-
-    private int _storyVersion;
-    private readonly Dictionary<Game, long> _checked = new();
-    private readonly SemaphoreSlim _storyReader = new(1, 1);
-
-    private void RefreshStories()
-    {
-        if (!IsVisible) return;
-        _storyVersion++;
-        _checked.Clear();
-        foreach (var card in _visibleCards.ToArray()) ReadStory(card);
-    }
-
-    private readonly HashSet<FrameworkElement> _visibleCards = new();
-    private void StoryLoaded(object sender, RoutedEventArgs e)
-    {
-        var card = (FrameworkElement)sender;
-        _visibleCards.Add(card);
-        ReadStory(card);
-    }
-
-    private void StoryUnloaded(object sender, RoutedEventArgs e) => _visibleCards.Remove((FrameworkElement)sender);
-
-    private async void AfterPlay(string key)
-    {
-        if (!IsVisible || !key.StartsWith("pc:", StringComparison.Ordinal)) return;
-        await Task.Delay(2000); // Laisser le jeu terminer l’écriture.
-        foreach (var g in _checked.Keys.Where(g => g.Id == key[3..]).ToArray()) _checked.Remove(g);
-        foreach (var card in _visibleCards.ToArray())
-            if (card.DataContext is Game game && game.Id == key[3..]) ReadStory(card);
-    }
-
-    private async void ReadStory(FrameworkElement card)
-    {
-        if (!IsVisible || card.DataContext is not Game game || game.IsRunning ||
-            game.Id.StartsWith("emu_", StringComparison.Ordinal) ||
-            (game.InstallDir.Length == 0 && game.ExePath.Length == 0 && game.SteamAppId.Length == 0)) return;
-        long stamp = Environment.TickCount64;
-        if (_checked.TryGetValue(game, out long last) && stamp - last < 60000) return;
-        int version = _storyVersion;
-        _checked[game] = stamp;
-        await _storyReader.WaitAsync();
-        try
-        {
-            if (version != _storyVersion) return;
-            if (!card.IsLoaded || card.DataContext != game) { _checked.Remove(game); return; }
-            var story = await Task.Run(() => StoryDiscovery.Find(game));
-            if (version == _storyVersion && _checked.GetValueOrDefault(game) == stamp) game.Story = story;
-        }
-        catch (Exception ex) { Core.Log.Error("Lecture de la progression", ex); }
-        finally { _storyReader.Release(); }
     }
 
     private bool Matches(object item)
