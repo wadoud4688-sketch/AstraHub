@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -195,6 +195,7 @@ public static class PowerPlan
 /// <summary>Tout ce que le boost a modifié, écrit sur disque avant chaque changement.</summary>
 public class BoostState
 {
+    public bool Adaptive { get; set; }
     public bool RestorePending { get; set; }
     public DateTime AppliedAt { get; set; }
     public string? PreviousPowerScheme { get; set; }
@@ -229,6 +230,8 @@ public class BoostService
     private volatile BoostStatus _status;
     public BoostStatus Status => _status;
     public bool IsActive => Status == BoostStatus.Active;
+    public bool Adaptive => _state?.Adaptive == true;
+    internal bool IsTrialPlan(Guid? plan) => plan.HasValue && Guid.TryParse(_state?.CreatedPowerScheme, out var trial) && trial == plan;
     public bool NeedsRestore => Status != BoostStatus.Off;
     public string Label => Status switch
     {
@@ -272,10 +275,10 @@ public class BoostService
         {
             try { _state = ReadState(); }
             catch (Exception ex) { Log.Error("Reprise impossible", ex); return RecoverIfNeeded(); }
-            if (_state.RestorePending) return RecoverIfNeeded();
+            if (_state.RestorePending || (_state.Adaptive && _state.CreatedPowerScheme != null)) return RecoverIfNeeded();
             _status = BoostStatus.Active;
             var o = App.Settings.Boost;
-            if (o.GameFocus || o.BackgroundEco || o.StandbyPurge) App.GameBoost.Start();
+            if (Adaptive || o.GameFocus || o.BackgroundEco || o.StandbyPurge) App.GameBoost.Start("boost", this);
         }
         Changed?.Invoke();
         // Services arrêtés de nouveau hors du fil d'interface : jusqu'à 12 s chacun, pendant lesquelles AstraHub
@@ -344,10 +347,29 @@ public class BoostService
             if (_state != null) return LastReport;
             var o = App.Settings.Boost;
             var report = new List<string>();
-            var st = new BoostState { AppliedAt = DateTime.Now, RestorePending = true };
+            var st = new BoostState { AppliedAt = DateTime.Now, RestorePending = true, Adaptive = o.Adaptive };
             Store.SaveJournal(_journal, st);
             _state = st;
 
+            if (st.Adaptive)
+            {
+                App.GameBoost.Start("boost", this);
+                report.Add("Adaptatif · essais locaux et réversibles pendant le jeu. Aucun réglage manuel appliqué au démarrage.");
+            }
+            else ApplyManual(st, report);
+            st.RestorePending = false;
+            Persist();
+            _status = BoostStatus.Active;
+            LastReport = report;
+            Log.Info("Super Boost activé · " + string.Join(" | ", report));
+        }
+        Changed?.Invoke();
+        return LastReport;
+    }
+
+    private void ApplyManual(BoostState st, List<string> report)
+    {
+            var o = App.Settings.Boost;
             // 1) Plan « AstraHub Super Boost » : processeur à pleine vitesse en permanence (1 % low, tâches lourdes)
             if (o.PowerPlan) Step(report, "Plan d'alimentation", () =>
             {
@@ -472,7 +494,7 @@ public class BoostService
             // 8) En jeu : surveillance du jeu en cours (rendu automatiquement à la fin de chaque partie)
             if (o.GameFocus || o.BackgroundEco || o.StandbyPurge) Step(report, "En jeu", () =>
             {
-                App.GameBoost.Start();
+                App.GameBoost.Start("boost", this);
                 var parts = new List<string>();
                 if (o.GameFocus) parts.Add("jeu jamais bridé");
                 if (o.BackgroundEco) parts.Add("applications de fond en retrait");
@@ -480,14 +502,34 @@ public class BoostService
                 return "✓ dès qu'un jeu est au premier plan : " + string.Join(", ", parts);
             });
 
-            st.RestorePending = false;
+    }
+
+    // Tick tient le verrou du jeu. Ne jamais attendre ici si Restore tient déjà celui du service.
+    internal bool TrialPlan(bool enable)
+    {
+        if (!Monitor.TryEnter(_gate)) return false;
+        try
+        {
+            if (!IsActive || _state is not { Adaptive: true } st) return false;
+            if (!enable)
+            {
+                if (st.CreatedPowerScheme == null) return true;
+                if (!Guid.TryParse(st.PreviousPowerScheme, out var previous) ||
+                    !Guid.TryParse(st.CreatedPowerScheme, out var temporary) || PowerPlan.GetActive() is not Guid current) return false;
+                if (current == temporary && (!PowerPlan.SetActive(previous) || PowerPlan.GetActive() != previous)) return false;
+                if (!PowerPlan.Delete(temporary)) return false;
+                st.PreviousPowerScheme = st.CreatedPowerScheme = null;
+                Persist();
+                return true;
+            }
+            if (st.CreatedPowerScheme != null || PowerPlan.IsDualCcdX3d(PcProfile.Current.Cpu) ||
+                PowerPlan.GetActive() is not Guid original || PowerPlan.CreateTuned(false) is not Guid trial) return false;
+            st.PreviousPowerScheme = original.ToString();
+            st.CreatedPowerScheme = trial.ToString();
             Persist();
-            _status = BoostStatus.Active;
-            LastReport = report;
-            Log.Info("Super Boost activé : " + string.Join(" | ", report));
+            return PowerPlan.GetActive() == original && PowerPlan.SetActive(trial) && PowerPlan.GetActive() == trial;
         }
-        Changed?.Invoke();
-        return LastReport;
+        finally { Monitor.Exit(_gate); }
     }
 
     public List<string> Restore(bool relaunchApps = true)
@@ -523,8 +565,10 @@ public class BoostService
                 if (st.PreviousPowerScheme != null || st.CreatedPowerScheme != null)
                     Attempt("Plan d’alimentation", () =>
                     {
-                        if (!Guid.TryParse(st.PreviousPowerScheme, out Guid prev) ||
-                            !PowerPlan.SetActive(prev) || PowerPlan.GetActive() != prev) return false;
+                        if (!Guid.TryParse(st.PreviousPowerScheme, out Guid prev)) return false;
+                        if (st.Adaptive && (!Guid.TryParse(st.CreatedPowerScheme, out _) || PowerPlan.GetActive() == null)) return false;
+                        if ((!st.Adaptive || IsTrialPlan(PowerPlan.GetActive())) &&
+                            (!PowerPlan.SetActive(prev) || PowerPlan.GetActive() != prev)) return false;
                         if (st.CreatedPowerScheme != null && (!Guid.TryParse(st.CreatedPowerScheme, out Guid created) || !PowerPlan.Delete(created)))
                         {
                             return false;

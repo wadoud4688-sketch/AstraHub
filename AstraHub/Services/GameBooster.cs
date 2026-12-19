@@ -18,7 +18,7 @@ namespace AstraHub.Services;
 /// que le temps des processus concernés (un redémarrage de l'application ou de Windows les efface de toute façon).
 /// Les processus système, l'audio, la saisie, l'anti-triche, la voix et le streaming ne sont jamais touchés.
 /// </summary>
-public sealed class GameBooster
+public sealed partial class GameBooster
 {
     private sealed record Saved(DateTime Start, ProcessPriorityClass Priority, bool Eco);
 
@@ -38,7 +38,8 @@ public sealed class GameBooster
     private int _purges;
 
     /// <summary>État lisible (« Jeu boosté : … »), vide sans jeu.</summary>
-    public string Status => _status.Length == 0 ? "" : Cap.Status.Length > 0 ? _status + " · " + Cap.Status : _status;
+    public string Status => AdaptiveStatus.Length != 0 ? AdaptiveStatus :
+        _status.Length == 0 ? "" : Cap.Status.Length > 0 ? _status + " · " + Cap.Status : _status;
     private string _status = "";
     public event Action? Changed;
 
@@ -84,9 +85,10 @@ public sealed class GameBooster
     private bool BoostOn => _owners.Contains("boost");
     private bool LatencyOn => _owners.Contains("latency");
     /// <summary>Jeu prioritaire et jamais bridé : demandé par le Super Boost ou par Latency.</summary>
-    private bool WantFocus => BoostOn && Opt.GameFocus || LatencyOn && App.Settings.Latency.GameFocus;
-    private bool WantEco => BoostOn && Opt.BackgroundEco || LatencyOn && App.Settings.Latency.GameFocus;
-    private bool WantPurge => BoostOn && Opt.StandbyPurge;
+    private bool Manual => BoostOn && !Owner.Adaptive;
+    private bool WantFocus => Manual && Opt.GameFocus || LatencyOn && App.Settings.Latency.GameFocus;
+    private bool WantEco => Manual && Opt.BackgroundEco || LatencyOn && App.Settings.Latency.GameFocus;
+    private bool WantPurge => Manual && Opt.StandbyPurge;
     private bool WantTimer => LatencyOn && App.Settings.Latency.TimerResolution;
     private bool WantNoIdle => LatencyOn && App.Settings.Latency.HardcoreNoIdle;
     private bool WantCap => LatencyOn && App.Settings.Latency.SmartCap;
@@ -102,11 +104,14 @@ public sealed class GameBooster
         }
     }
 
-    public void Start(string owner = "boost")
+    private BoostService? _owner;
+    private BoostService Owner => _owner ?? App.Boost;
+    public void Start(string owner = "boost", BoostService? service = null)
     {
         lock (_gate)
         {
-            _owners.Add(owner);
+            if (owner == "boost") _owner = service;
+            if (_owners.Add(owner) && owner == "latency") EndAdaptive();
             if (_timer != null) return;
             _timer = new Timer(_ => Tick(), null, 1000, 3000);
         }
@@ -159,7 +164,14 @@ public sealed class GameBooster
                 ReleaseAll();
                 changed = true;
             }
-            if (_gamePid == 0 && FindGame() is (int pid, string name))
+            if (_gamePid != 0 && BoostOn && Owner.Adaptive && !LatencyOn &&
+                ProcessUtil.ForegroundPid() != _gamePid && FindGame() is { } next && next.Item1 != _gamePid)
+            {
+                ReleaseAll();
+                BoostGame(next.Item1, next.Item2);
+                changed = true;
+            }
+            else if (_gamePid == 0 && FindGame() is (int pid, string name))
             {
                 BoostGame(pid, name);
                 changed = true;
@@ -181,6 +193,7 @@ public sealed class GameBooster
                         if (q.StartTime == quiet.Start) { if (q.PriorityClass == ProcessPriorityClass.BelowNormal) q.PriorityClass = quiet.Priority; if (quiet.Eco) ClearEco(q); }
                     }
                     catch { }
+                EndAdaptive();
                 RestoreGame();
                 Log.Info($"Super Boost en jeu : {from} a passé la main à {to}, qui reçoit le boost.");
                 BoostGame(fg, to);
@@ -189,11 +202,17 @@ public sealed class GameBooster
             }
             if (_gamePid != 0)
             {
+                if (BoostOn && Owner.Adaptive)
+                {
+                    string previous = AdaptiveStatus;
+                    AdaptiveTick();
+                    changed |= previous != AdaptiveStatus;
+                }
                 if (WantEco && QuietBackground() > 0) changed = true;
                 if (WantPurge) PurgeIfLow();
             }
         }
-        catch (Exception e) { Log.Error("Super Boost en jeu", e); }
+        catch (Exception e) { EndAdaptive(); Log.Error("Super Boost en jeu", e); }
         finally { Monitor.Exit(_gate); }
         if (changed) Changed?.Invoke();
     }
@@ -326,6 +345,8 @@ public sealed class GameBooster
                         _skipped.Add(p.Id);
                         continue;
                     }
+                    if (_applied == BoostAction.Background && (!HasPolicy(p, 0, 0) ||
+                        (_participants.Count != 0 && !_participants.ContainsKey(p.Id)))) continue;
                     var saved = new Saved(p.StartTime, ProcessPriorityClass.Normal, false);
                     p.PriorityClass = ProcessPriorityClass.BelowNormal;
                     _background[p.Id] = saved;
@@ -344,25 +365,35 @@ public sealed class GameBooster
         return added;
     }
 
-    private void ReleaseAll()
+    private bool RestoreBackground()
     {
         int restored = 0;
-        foreach (var (pid, saved) in _background)
+        foreach (var (pid, saved) in _background.ToArray())
         {
             try
             {
                 using var p = Process.GetProcessById(pid);
-                if (p.StartTime != saved.Start) continue;   // PID réutilisé par un autre processus
+                if (p.StartTime != saved.Start) { _background.Remove(pid); continue; }
                 if (p.PriorityClass == ProcessPriorityClass.BelowNormal) p.PriorityClass = saved.Priority;
-                if (saved.Eco) ClearEco(p);
+                if (_applied == BoostAction.Background && p.PriorityClass != saved.Priority) continue;
+                if (saved.Eco && (_applied != BoostAction.Background || HasPolicy(p, 1, 1))) ClearEco(p);
+                if (_applied == BoostAction.Background && saved.Eco && !HasPolicy(p, 0, 0)) continue;
+                _background.Remove(pid);
                 restored++;
             }
+            catch (ArgumentException) { _background.Remove(pid); }
             catch { }
         }
-        _background.Clear();
         _skipped.Clear();
-        RestoreGame();
         if (restored > 0) Log.Info($"En jeu : {restored} application(s) de fond rendue(s) à leur état d'origine.");
+        return _background.Count == 0;
+    }
+
+    private void ReleaseAll()
+    {
+        EndAdaptive();
+        RestoreBackground();
+        RestoreGame();
         if (_timerSet) { NtSetTimerResolution(5000, false, out _); _timerSet = false; }
         NoIdleMode.Restore();   // jamais de processeur bloqué éveillé hors partie
         Cap.Stop();             // Radeon Chill et Anti-Lag remis comme avant la limite

@@ -2,6 +2,26 @@
 
 ## 2.28 • Diagnostic du Labo en développement
 
+### Super Boost adaptatif
+
+Le mode adaptatif est sélectionné par défaut pour une nouvelle activation. Il ne lance pas Super Boost de lui-même. Les options de lancement par jeu et le déclenchement manuel restent disponibles. Un ancien journal sans champ Adaptive conserve le comportement manuel pour la restauration. Le sélecteur de mode se modifie boost désactivé.
+
+Chaque processus repart sans score acquis. Le moteur exploite le flux d’images et les capteurs de cette machine. Le rapport de la partie peut conserver la dernière décision, mais ne sert jamais de preuve pour un autre lancement. Les parties comportant une observation adaptative sont écartées des comparaisons classiques avec et sans boost.
+
+| Observation | Décision |
+|---|---|
+| GPU à 97 % ou plus sur au moins cinq des six relevés stables | Différer les essais CPU et poursuivre l’observation |
+| CPU moyen à 90 % ou plus et GPU sous 85 % | Essayer d’abord la mise en retrait des processus éligibles |
+| Charge ambiguë | Conserver le diagnostic incertain et mesurer les candidats autorisés |
+| Capteur ou images indisponibles, perte du premier plan, modification du contexte | Ne pas conserver un essai en cours |
+| Limiteur intelligent de Latency actif | Suspendre les essais pour ne pas superposer deux régulations |
+
+Les trois candidats sont la politique d’alimentation du processus, la priorité et le mode efficacité des applications éligibles, et le plan temporaire sur secteur. Le dernier conserve l’exclusion des X3D à double CCD identifiés par AstraHub. Les actions de démarrage, fermetures, services, vidages de mémoire et réglages AMD restent manuels.
+
+Un bloc contient six relevés d’environ une seconde, espacés de trois secondes. La moyenne des 1 % low de ces fenêtres diffère du 1 % low de la partie complète. Le moteur alterne témoin, essai, témoin, confirmation et dernier témoin. Il interrompt les essais sans premier gain. Chaque essai doit gagner au moins 3 % en FPS moyens ou 5 % en 1 % low sur le même indicateur contre le meilleur des témoins voisins. L’autre indicateur ne doit pas reculer de plus de 1 %. Les seuils sont des choix de prudence. Une variation de scène peut encore influencer les mesures. Le premier réglage confirmé est surveillé seul, sans cumul de gains supposés.
+
+**Validation locale.** La commande optionnelle `--adaptive-cyberpunk` de WindowsChecks utilise le jeu au premier plan, une session ETW distincte, un journal temporaire et la seule option d’alimentation du processus. Sur RX 7900 XT, les relevés affichés pendant 105 secondes indiquaient 126,9 à 128,9 FPS, GPU à 100 % et CPU de 22 à 61 %. Le moteur a suspendu les essais et la politique initiale du processus a été vérifiée après restauration. Les gains reproductibles, changements de charge, capteurs absents, pertes de fluidité et rejets des trois comparaisons précédentes sont testés par simulation. Aucune validation physique sur les autres configurations à ce stade.
+
 ### Cyberpunk 2077 • comparaison des réglages isolés
 
 Ryzen 7 7800X3D, RX 7900 XT, écran 2560 × 1440 à 280 Hz. Même processus du jeu et même instance de test Latency v8 pendant la série. Aucun lancement du profil Super Boost complet. La version v9 n’a pas été évaluée.

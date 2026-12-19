@@ -57,6 +57,8 @@ public sealed class PerfEffect
 
         // Parties du journal : par jeu et par réglages, moyenne pondérée par la durée mesurée, avec et sans le mode.
         var measured = App.Play.Sessions.Where(s => s.Perf is { Minutes: >= 3 }).ToList();
+        var latest = measured.Where(s => s.Perf!.Fps > 0).MaxBy(s => s.Start);
+        measured.RemoveAll(s => s.Perf!.AdaptiveNote != null);
         var found = new List<(Pair Pair, DateTime Last)>();
         var skipped = new List<Skip>();
         foreach (var game in measured.GroupBy(s => s.Key))
@@ -69,7 +71,7 @@ public sealed class PerfEffect
         pairs.AddRange(found.OrderByDescending(f => f.Last).Take(4).Select(f => f.Pair));
         int with = measured.Count(s => _flag(s.Perf!));
         return new Summary(pairs, test, with, measured.Count - with, Avg(measured.Where(s => _flag(s.Perf!)).Select(s => s.Perf!)), skipped)
-            { Latest = measured.Where(s => s.Perf!.Fps > 0).MaxBy(s => s.Start) };
+            { Latest = latest };
     }
 
     /// <summary>
@@ -86,7 +88,7 @@ public sealed class PerfEffect
     /// <param name="mode">« Super Boost », « mode Latency » (pour la raison).</param>
     public static (Pair? Pair, string? Why, DateTime Last) Compare(string name, IReadOnlyCollection<PlaySession> sessions, Func<PerfReport, bool> flag, string mode)
     {
-        var all = sessions.Where(s => s.Perf != null).ToList();
+        var all = sessions.Where(s => s.Perf is { AdaptiveNote: null }).ToList();
         if (!all.Any(s => flag(s.Perf!)) || all.All(s => flag(s.Perf!))) return (null, null, default);
         var usable = all.Where(s => !s.Perf!.SettingsChanged).ToList();
         Pair? best = null;

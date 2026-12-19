@@ -12,6 +12,11 @@ internal static class Program
     [STAThread]
     static void Main(string[] args)
     {
+        if (args is ["--adaptive-cyberpunk"])
+        {
+            CyberpunkChecks.Live();
+            return;
+        }
         if (args is ["--cyberpunk", var results])
         {
             CyberpunkChecks.Run(results);
@@ -116,21 +121,26 @@ internal static class Program
         LibraryChecks.VerifyStartup();
         LibraryChecks.VerifyResume();
         ExperienceChecks.Verify();
-        var view = new BoostView();
         var host = new Window { ShowInTaskbar = false, ShowActivated = false, Left = -30000, Top = -30000,
-            Width = 1080, Height = 720, Content = view };
+            Width = 1080, Height = 720 };
         host.Show();
-        foreach (var size in new[] { new Size(1080, 720), new Size(1440, 900) })
+        foreach (bool adaptive in new[] { true, false })
         {
-            view.Measure(size);
-            view.Arrange(new Rect(size));
-            view.UpdateLayout();
-            var frame = new RenderTargetBitmap((int)size.Width, (int)size.Height, 96, 96, PixelFormats.Pbgra32);
-            frame.Render(view);
-            var pixels = new int[frame.PixelWidth * frame.PixelHeight];
-            frame.CopyPixels(pixels, frame.PixelWidth * 4, 0);
-            if (Array.TrueForAll(pixels, p => p == pixels[0])) throw new InvalidOperationException("Rendu vide");
-            Console.WriteLine($"Super Boost rendu en {size.Width} × {size.Height}");
+            App.Settings.Boost.Adaptive = adaptive;
+            var view = new BoostView();
+            host.Content = view;
+            foreach (var size in new[] { new Size(1080, 720), new Size(1440, 900) })
+            {
+                view.Measure(size);
+                view.Arrange(new Rect(size));
+                view.UpdateLayout();
+                var frame = new RenderTargetBitmap((int)size.Width, (int)size.Height, 96, 96, PixelFormats.Pbgra32);
+                frame.Render(view);
+                var pixels = new int[frame.PixelWidth * frame.PixelHeight];
+                frame.CopyPixels(pixels, frame.PixelWidth * 4, 0);
+                if (Array.TrueForAll(pixels, p => p == pixels[0])) throw new InvalidOperationException("Rendu vide");
+                Console.WriteLine($"Super Boost {(adaptive ? "adaptatif" : "manuel")} rendu en {size.Width} × {size.Height}");
+            }
         }
         host.Close();
     }

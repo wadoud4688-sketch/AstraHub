@@ -110,6 +110,7 @@ public class NamedToggle : Observable
 
 public class BoostOptions
 {
+    public bool Adaptive { get; set; } = true;
     /// <summary>Pendant une partie : jeu jamais bridé par l'économie d'énergie (sa priorité n'est pas changée).</summary>
     public bool GameFocus { get; set; } = true;
     /// <summary>Pendant une partie : applications de fond en priorité basse et mode efficacité.</summary>

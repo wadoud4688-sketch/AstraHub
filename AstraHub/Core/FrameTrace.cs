@@ -27,6 +27,9 @@ namespace AstraHub.Core;
 public sealed unsafe class FrameTrace : IDisposable
 {
     public const string SessionName = "AstraHub-Images";
+    private readonly string _name;
+    public FrameTrace() : this(false) { }
+    internal FrameTrace(bool isolated) => _name = isolated ? $"{SessionName}-Check-{Environment.ProcessId}" : SessionName;
 
     // ───────────── Fournisseurs et événements utiles ─────────────
     private static readonly Guid DxgiId = new("CA11C036-0102-4A2D-A6AD-F03CFED5D3C9");
@@ -113,7 +116,7 @@ public sealed unsafe class FrameTrace : IDisposable
         try
         {
             StopSession();                       // une session restée ouverte après un plantage
-            int nameBytes = (SessionName.Length + 1) * 2;
+            int nameBytes = (_name.Length + 1) * 2;
             int size = sizeof(EventTraceProperties) + nameBytes;
             var buf = stackalloc byte[size];
             new Span<byte>(buf, size).Clear();
@@ -127,7 +130,7 @@ public sealed unsafe class FrameTrace : IDisposable
             p->LogFileMode = 0x100;               // temps réel
             p->FlushTimer = 1;
             p->LoggerNameOffset = (uint)sizeof(EventTraceProperties);
-            int err = StartTraceW(out _session, SessionName, p);
+            int err = StartTraceW(out _session, _name, p);
             if (err != 0) { Error = $"session ETW refusée ({err})" + (err == 5 ? " : administrateur requis" : ""); return false; }
 
             int dxgi = Enable(DxgiId, 5, 0x8000000000000003, DxgiPresentStart, DxgiPresentStop, DxgiMpoStart, DxgiMpoStop);
@@ -143,7 +146,7 @@ public sealed unsafe class FrameTrace : IDisposable
 
             var log = stackalloc byte[LogFileSize];
             new Span<byte>(log, LogFileSize).Clear();
-            fixed (char* name = SessionName)
+            fixed (char* name = _name)
             {
                 *(char**)(log + 8) = name;                                       // LoggerName
                 *(uint*)(log + 28) = 0x100 | 0x10000000 | 0x1000;                // temps réel | EVENT_RECORD | horodatage brut
@@ -180,7 +183,7 @@ public sealed unsafe class FrameTrace : IDisposable
         return err;
     }
 
-    private static void StopSession()
+    private void StopSession()
     {
         int size = sizeof(EventTraceProperties) + 1024;
         var buf = stackalloc byte[size];
@@ -188,7 +191,7 @@ public sealed unsafe class FrameTrace : IDisposable
         var p = (EventTraceProperties*)buf;
         p->Wnode.BufferSize = (uint)size;
         p->LoggerNameOffset = (uint)sizeof(EventTraceProperties);
-        ControlTraceW(0, SessionName, p, 1);   // EVENT_TRACE_CONTROL_STOP
+        ControlTraceW(0, _name, p, 1);   // EVENT_TRACE_CONTROL_STOP
     }
 
     // ───────────── Lecture des statistiques ─────────────

@@ -21,6 +21,7 @@ public class PerfReport
     public double? GpuTempMax { get; set; }
     /// <summary>Super Boost actif pendant la mesure.</summary>
     public bool Boost { get; set; }
+    public string? AdaptiveNote { get; set; }
     /// <summary>Mode Latency actif pendant la mesure.</summary>
     public bool Latency { get; set; }
     /// <summary>Mode d'affichage le plus vu (« Bascule immédiate », « VSync », « Composée par Windows »).</summary>
@@ -93,7 +94,8 @@ public class PerfReport
             LatencyMs = a.LatencyMs > 0 && b.LatencyMs > 0 ? W(a.LatencyMs, b.LatencyMs) : Math.Max(a.LatencyMs, b.LatencyMs),
             CpuAvg = W(a.CpuAvg, b.CpuAvg), GpuAvg = a.GpuAvg != null && b.GpuAvg != null ? W(a.GpuAvg.Value, b.GpuAvg.Value) : b.GpuAvg ?? a.GpuAvg,
             CpuTempMax = Max(a.CpuTempMax, b.CpuTempMax), GpuTempMax = Max(a.GpuTempMax, b.GpuTempMax),
-            Boost = b.Boost, Latency = b.Latency, Display = b.Display.Length > 0 ? b.Display : a.Display,
+            Boost = b.Boost, AdaptiveNote = b.AdaptiveNote ?? a.AdaptiveNote,
+            Latency = b.Latency, Display = b.Display.Length > 0 ? b.Display : a.Display,
             Stutters = a.Stutters + b.Stutters, Normal = a.Normal + b.Normal, StutterCauses = causes,
             Settings = b.Settings ?? a.Settings, FrameGen = b.FrameGen ?? a.FrameGen,
             SettingsChanged = a.SettingsChanged || b.SettingsChanged || GameConfig.Differs(a.Settings, b.Settings) || GameConfig.Differs(a.FrameGen, b.FrameGen),
@@ -157,6 +159,8 @@ public sealed class GameStats : IDisposable
 
     public event Action<Live>? Updated;
     public Live? Last { get; private set; }
+    internal sealed record Reading(Live Value, long Time, int? Adapter);
+    internal volatile Reading? AdaptiveReading;
     /// <summary>Le moteur d'images tourne.</summary>
     public bool Measuring => _trace != null;
     /// <summary>Raison si les images ne peuvent pas être mesurées (vide sinon).</summary>
@@ -198,6 +202,7 @@ public sealed class GameStats : IDisposable
         public HardwareLoad Load;
         public double? CpuTempMax, GpuTempMax;
         public bool Boost, Latency;
+        public string? AdaptiveNote;
         public readonly Dictionary<string, int> Modes = new();
         // Saccades : temps d'image récents (médiane glissante), courbe par seconde, causes.
         public readonly double[] Recent = new double[240];
@@ -437,7 +442,10 @@ public sealed class GameStats : IDisposable
                         if (_gpu is double gu) { acc.GpuSum += gu; acc.GpuN++; }
                         acc.CpuTempMax = Max(acc.CpuTempMax, CpuTemp.Value);
                         acc.GpuTempMax = Max(acc.GpuTempMax, _gpuTemp);
-                        acc.Boost = App.Boost.IsActive; acc.Latency = App.Latency.IsActive;
+                        var note = App.GameBoost.AdaptiveNote(gp);
+                        if (note != null) acc.AdaptiveNote = note;
+                        acc.Boost = App.Boost.IsActive && (!App.Boost.Adaptive || note != null && App.GameBoost.MeasuredBoost);
+                        acc.Latency = App.Latency.IsActive;
                         if (frames?.Mode is { Length: > 0 } m && gp == pid) acc.Modes[m] = acc.Modes.GetValueOrDefault(m) + 1;
                     }
             }
@@ -448,6 +456,7 @@ public sealed class GameStats : IDisposable
                 foreach (var acc in _acc.Values)
                     if (acc.Pid == pid && pid > 0) { stutters = acc.Stutters; lastCause = acc.LastCause; lastAt = acc.LastStutter; break; }
             Last = new Live(pid, frames, _cpu, CpuTemp.Value, _gpu, _gpuTemp, stutters, lastCause, lastAt);
+            if (freshCpu) AdaptiveReading = new(Last, Environment.TickCount64, _adapter);
             Updated?.Invoke(Last);
         }
         catch (Exception e) { Log.Error("Mesures en jeu", e); }
@@ -577,7 +586,7 @@ public sealed class GameStats : IDisposable
             Load = acc.Load,
             GpuAvg = acc.GpuN > 0 ? acc.GpuSum / acc.GpuN : null,
             CpuTempMax = acc.CpuTempMax, GpuTempMax = acc.GpuTempMax,
-            Boost = acc.Boost, Latency = acc.Latency,
+            Boost = acc.Boost, AdaptiveNote = acc.AdaptiveNote, Latency = acc.Latency,
             Display = acc.Modes.Count > 0 ? acc.Modes.MaxBy(m => m.Value).Key : "",
             Incidents = acc.Marks.Count > 0 ? StutterDetective.Group(acc.Marks) : null,
             Periodic = StutterDetective.Period(acc.Marks),
@@ -592,12 +601,13 @@ public sealed class GameStats : IDisposable
     }
 
     private long _nextTraceAttempt;
+    internal bool IsolatedTrace { get; set; }
 
     private bool StartEngine()
     {
         // Windows peut autoriser ETW sans élévation (Utilisateurs du journal de performances).
         if (Environment.TickCount64 < _nextTraceAttempt) return false;
-        var t = new FrameTrace();
+        var t = new FrameTrace(IsolatedTrace);
         if (!t.Start())
         {
             _nextTraceAttempt = Environment.TickCount64 + 30000;
@@ -622,6 +632,7 @@ public sealed class GameStats : IDisposable
         _probe = null;
         CpuTemp.Stop();
         Last = null;
+        AdaptiveReading = null;
         Log.Info("Mesure des images arrêtée.");
         if (!_disposed && ReferenceEquals(this, App.Perf) && System.Windows.Application.Current is App app)
             app.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,

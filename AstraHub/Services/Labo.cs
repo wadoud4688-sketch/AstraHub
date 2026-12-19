@@ -363,6 +363,7 @@ public static class Labo
         if (GameConfig.Differs(a.FrameGen, b.FrameGen) || a.FrameGenOn != null && b.FrameGenOn != null && a.FrameGenOn != b.FrameGenOn)
             why.Add($"génération d'images différente ({FrameGenShort(a.FrameGenOn)} / {FrameGenShort(b.FrameGenOn)})");
         if (a.Display.Length > 0 && b.Display.Length > 0 && a.Display != b.Display) why.Add($"mode d'affichage différent ({a.Display.ToLowerInvariant()} / {b.Display.ToLowerInvariant()})");
+        if (a.AdaptiveNote != null || b.AdaptiveNote != null) why.Add("Essais adaptatifs pendant la partie");
         if (a.Boost != b.Boost) why.Add("Super Boost actif dans une seule des parties");
         if (a.Latency != b.Latency) why.Add("mode Latency actif dans une seule des parties");
         if (a.Hz > 0 && b.Hz > 0 && a.Hz != b.Hz) why.Add($"fréquence de l'écran différente ({a.Hz} / {b.Hz} Hz)");

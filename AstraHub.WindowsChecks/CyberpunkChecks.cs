@@ -5,10 +5,51 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using AstraHub.Core;
+using AstraHub;
+using AstraHub.Services;
+using System.Diagnostics;
+using System.Threading;
 
 // Lecture seule des sorties du benchmark intégré. Aucun raccourci ni session ETW supplémentaire.
 internal static class CyberpunkChecks
 {
+    // Test explicite, un seul réglage de processus autorisé, sans charger le profil personnel.
+    internal static void Live()
+    {
+        using var game = Process.GetProcessesByName("Cyberpunk2077").Single();
+        if (ProcessUtil.ForegroundPid() != game.Id || !GameBooster.HasPolicy(game, 0, 0))
+        { Console.WriteLine("Jeu hors premier plan ou politique déjà forcée"); return; }
+        var path = Path.Combine(Path.GetTempPath(), $"astra-trial-{Guid.NewGuid():N}.json");
+        var service = new BoostService(path);
+        App.Settings.Boost.Adaptive = true;
+        App.Settings.Boost.PowerPlan = App.Settings.Boost.BackgroundEco = false;
+        App.Library.LoadGames([new() { Id = "check", Name = "Cyberpunk", ExePath = game.MainModule!.FileName }]);
+        App.Perf.IsolatedTrace = true;
+        App.Perf.Start();
+        try
+        {
+            service.Apply();
+            if (!service.IsActive || !service.Adaptive) throw new InvalidOperationException(service.ResultText);
+            for (int i = 0; i < 105; i++)
+            {
+                Thread.Sleep(1000);
+                if (game.HasExited || ProcessUtil.ForegroundPid() != game.Id) break;
+                var live = App.Perf.AdaptiveReading?.Value;
+                if (i % 6 == 3)
+                    Console.WriteLine($"{App.GameBoost.Status} · {live?.Frames?.Fps:F1} FPS · CPU {live?.Cpu:F0} GPU {live?.Gpu:F0} % · {App.Perf.Problem}");
+                if (App.GameBoost.MeasuredBoost || App.GameBoost.Status.Contains("aucun réglage retenu")) break;
+            }
+        }
+        finally
+        {
+            service.Restore();
+            App.Perf.Dispose();
+            if (service.NeedsRestore || File.Exists(path) || (!game.HasExited && !GameBooster.HasPolicy(game, 0, 0)))
+                throw new InvalidOperationException("Vérifier la restauration du test");
+            Console.WriteLine("Politique initiale et fermeture du journal vérifiées.");
+        }
+    }
+
     internal static void Verify()
     {
         using var sample = JsonDocument.Parse("""{"FSR3FrameGenEnabled":true,"averageFps":100,"frameNumber":200,"time":2}""");
