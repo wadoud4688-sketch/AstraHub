@@ -2,6 +2,32 @@
 
 ## 2.28 • Diagnostic du Labo en développement
 
+### Pages résidentes et pauses entre deux rendus
+
+Les modes facultatifs de `AstraHub.WindowsChecks` s’exécutent dans un processus isolé, sans activation de fenêtre, avec 2 000 jeux fictifs, sans import Steam. Utiliser `dotnet run --project AstraHub.WindowsChecks -c Release -- --wpf-profile` pour l’accueil et la bibliothèque, `--wpf-static` pour animer la bibliothèque sans remplacer son contenu ou `--wpf-software` pour le rendu logiciel limité au test. Les sondes, les collectes forcées hors chronométrage et les rappels de diagnostic ne font pas partie de l’exécutable distribué.
+
+Sur le PC du joueur, pendant Path of Exile, le processus installé affiche 301,8 Mio résidents dont 138,0 Mio privés résidents. Windows lui attribue aussi 45,5 Mio de mémoire graphique dédiée et 1,6 Mio de mémoire graphique partagée. Ces chiffres ne s’additionnent pas. Les mesures détaillées ci-dessous concernent uniquement le banc WPF, avec un profil et un historique différents.
+
+Deux séries accélérées encadrent deux séries logicielles. Par série, 24 transitions après chauffe. Relevés en Mio après masquage, libération des cartes et compactage de diagnostic.
+
+| Mémoire | Accélération matérielle | Rendu logiciel |
+|---|---:|---:|
+| Résidente | 137,3 / 140,3 | 107,8 / 111,3 |
+| Pages non partageables | 59,7 / 59,8 | 32,5 / 33,0 |
+| Régions privées résidentes | 56,1 / 56,3 | 29,0 / 29,4 |
+| Fichiers et sections mappés résidents | 21,0 / 23,1 | 20,7 / 22,8 |
+| Images exécutables résidentes | 63,0 / 63,8 | 58,1 / 58,8 |
+| Privée engagée | 100,0 / 99,6 | 38,9 / 39,4 |
+| Dont segments GC engagés | 4,3 / 4,3 | 4,3 / 4,3 |
+
+VirtualQuery classe les régions, QueryWorkingSetEx relève les pages présentes et leur caractère partageable. Ces relevés successifs ne sont pas atomiques. Les modules nommés Presentation*, WindowsBase*, wpfgfx* ou amd*/ati* ne renseignent que sur leurs propres pages, sans les allocations effectuées pour leur compte. La différence de mémoire privée engagée hors segments GC entre les modes atteint environ 61 Mio. La différence résidente est voisine de 29 Mio. Ce comparatif inclut le cache et la cadence spécifiques au mode accéléré. Il ne permet pas de ventiler chaque allocation entre WPF, Direct3D, pilote et environnement .NET. Avant compactage, les segments GC engagent encore 29,3 Mio en mode accéléré. Aucun compactage supplémentaire ajouté en jeu.
+
+**Intervalles WPF sur écran configuré à 280 Hz.** Sur ce comparatif, 41 intervalles sur 773 dépassent 16 ms en matériel et 118 sur 835 en logiciel. Le rendu logiciel n’est donc pas retenu comme solution mémoire. Sur trois autres séries accélérées pendant Path of Exile, 31 dépassements sur 1 362 intervalles. Dans 30 cas sur 31, une tâche de priorité inférieure au rendu passe en moins de 5 ms après le rappel précédent. Aucun temps de pause GC relevé sur ces pics.
+
+**Contrôle sans changement de contenu.** Deux séries normales encadrent deux séries sur bibliothèque fixe, avec la même animation. 21 dépassements sur 890 en navigation et 14 sur 893 à contenu fixe. Sur les 14 pics à contenu fixe, la tâche de contrôle passe en moins de 5 ms, sans pause GC. Le remplacement de page peut peser sur le premier rappel (jusqu’à 12,60 ms de changement de contenu, contre 0,48 ms au maximum pour lancer l’animation), mais les retards entre rappels existent aussi sans ce travail.
+
+Les lignes WPF associent à chaque seconde Unix le nombre d’intervalles terminés et les dépassements dans les 190 premières ms. Sur les 39 secondes distinctes des quatre séries, 30 ont un relevé simultané exploitable du moteur 3D du jeu, 5 valeurs Windows dépassent 100 % et 4 sont absentes. Seulement 3 secondes valides sous 95 %. La forte charge graphique est une piste. Aucun lien causal établi avec le pilote, le jeu ou l’overclocking. Les sondes ajoutent du travail et ne mesurent pas la présentation physique. Les pauses proches de 100 ms du précédent essai ne se sont pas reproduites dans ce comparatif.
+
 ### Mémoire du processus et navigation sur le PC de jeu
 
 Le compteur Windows de mémoire résidente inclut des pages partageables. Avec Cyberpunk, une instance installée atteint 339,5 Mio résidents dont 173,6 Mio privés résidents. Une autre instance, fenêtre présente et Cyberpunk fermé, atteint 327,8 Mio dont 149,6 Mio privés résidents. Le jeu n’est donc pas nécessaire pour atteindre cet ordre de grandeur. L’accès aux compteurs .NET de ces deux instances est refusé. Leur historique diffère de celui de la première observation à 328 Mio. La répartition exacte de cette première observation reste inconnue.

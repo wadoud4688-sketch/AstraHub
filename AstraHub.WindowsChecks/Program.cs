@@ -34,6 +34,14 @@ internal static class Program
             SensorChecks.Replay(path);
             return;
         }
+        if (args is ["--wpf-profile"] or ["--wpf-software"] or ["--wpf-static"])
+        {
+            bool software = args[0] == "--wpf-software";
+            if (software) RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
+            App.Settings.SoftwareRendering = software;
+            TransitionChecks.Run(true, false, profile: true, stationary: args[0] == "--wpf-static");
+            return;
+        }
         if (args is ["--transitions"] or ["--transitions-home"] or ["--transitions-visible"])
         {
             TransitionChecks.Run(args[0] != "--transitions", args[0] == "--transitions-visible");
