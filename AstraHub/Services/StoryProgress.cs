@@ -6,8 +6,8 @@ namespace AstraHub.Services;
 
 public sealed record StoryProgress(int Completed, int Total)
 {
-    public double Fraction => (double)Completed / Total;
-    public string Label => $"Histoire · {Completed}/{Total}";
+    public double Fraction => Total > 0 ? Math.Clamp((double)Completed / Total, 0, 1) : 0;
+    public string Label => $"Histoire · {Fraction * 100:0} %";
     public string Detail => $"Campagne principale · {Completed} jalons sur {Total} dans la dernière sauvegarde. Chaque jalon compte autant, quelle que soit sa durée.";
 
     internal static bool Supports(Game game) => game.SteamAppId == "1091500" ||

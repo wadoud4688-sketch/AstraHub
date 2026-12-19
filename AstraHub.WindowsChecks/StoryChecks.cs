@@ -74,7 +74,22 @@ internal static class StoryChecks
                     throw new InvalidOperationException("Barre de campagne absente ou incorrecte.");
                 game.IsRunning = true;
                 Flush();
-                if (!rows && bar.Margin.Top < 32) throw new InvalidOperationException("Badge de lancement superposé.");
+                foreach (int percent in new[] { 0, 8, 50, 100 })
+                {
+                    game.Story = new StoryProgress(percent, 100);
+                    Flush();
+                    if (Find<TextBlock>(bar)?.Text != $"Histoire · {percent} %" ||
+                        Find<Grid>(bar)?.Children[1].RenderTransform is not ScaleTransform scale ||
+                        Math.Abs(scale.ScaleX - percent / 100d) > 0.0001)
+                        throw new InvalidOperationException("Pourcentage incorrect.");
+                    if (!rows)
+                    {
+                        var jacket = (Grid)view.GameList.ItemTemplate.FindName("Jacket", item);
+                        if (bar.TranslatePoint(new Point(0, bar.ActualHeight), jacket).Y > 0 ||
+                            Math.Abs(bar.ActualWidth - jacket.ActualWidth) > 0.1)
+                            throw new InvalidOperationException("Barre mal positionnée.");
+                    }
+                }
                 game.Story = null;
                 Flush();
                 if (Find<TextBlock>(bar) != null || bar.ActualHeight > 0)
