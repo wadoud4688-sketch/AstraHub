@@ -10,8 +10,28 @@ using AstraHub.Views;
 internal static class Program
 {
     [STAThread]
-    static void Main()
+    static void Main(string[] args)
     {
+        if (args is ["--adaptive-cyberpunk"])
+        {
+            CyberpunkChecks.Live();
+            return;
+        }
+        if (args is ["--cyberpunk", var results])
+        {
+            CyberpunkChecks.Run(results);
+            return;
+        }
+        if (args is ["--hardware"])
+        {
+            SensorChecks.Live();
+            return;
+        }
+        if (args is ["--navigation-audio"])
+        {
+            ExperienceChecks.Audio();
+            return;
+        }
         // Charger les ressources sans lancer OnStartup, les réglages ni les services.
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         app.Resources.MergedDictionaries.Add(new ResourceDictionary
@@ -24,7 +44,35 @@ internal static class Program
         // Comme dans Application.Run, les continuations des vues reviennent sur le dispatcher WPF.
         SynchronizationContext.SetSynchronizationContext(
             new System.Windows.Threading.DispatcherSynchronizationContext(app.Dispatcher));
+        if (args is ["--labo-journal", var path])
+        {
+            SensorChecks.Replay(path);
+            return;
+        }
+        if (args is ["--wpf-profile"] or ["--wpf-software"] or ["--wpf-static"])
+        {
+            bool software = args[0] == "--wpf-software";
+            if (software) RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
+            App.Settings.SoftwareRendering = software;
+            TransitionChecks.Run(true, false, profile: true, stationary: args[0] == "--wpf-static");
+            return;
+        }
+        if (args is ["--transitions"] or ["--transitions-home"] or ["--transitions-visible"])
+        {
+            TransitionChecks.Run(args[0] != "--transitions", args[0] == "--transitions-visible");
+            return;
+        }
         FrameChecks.Verify();
+        CyberpunkChecks.Verify();
+        var notice = App.StartupErrorWindow("settings.json");
+        notice.Left = notice.Top = -30000;
+        notice.WindowStartupLocation = WindowStartupLocation.Manual;
+        notice.ShowInTaskbar = false;
+        notice.Show();
+        if (notice.ShowActivated || notice.IsActive || notice.Content is not System.Windows.Controls.TextBlock message ||
+            !message.Text.Contains("settings.json") || notice.ActualHeight <= 0)
+            throw new InvalidOperationException("Avis d’échec en arrière-plan incorrect.");
+        notice.Close();
         HudChecks.Verify();
         SensorChecks.Verify();
         // Le 1 % low de l'overlay utilise le 99e centile des intervalles entre présentations.
@@ -72,18 +120,28 @@ internal static class Program
         GraphicsChecks.Verify();
         LibraryChecks.VerifyStartup();
         LibraryChecks.VerifyResume();
-        var view = new BoostView();
-        foreach (var size in new[] { new Size(1080, 720), new Size(1440, 900) })
+        ExperienceChecks.Verify();
+        var host = new Window { ShowInTaskbar = false, ShowActivated = false, Left = -30000, Top = -30000,
+            Width = 1080, Height = 720 };
+        host.Show();
+        foreach (bool adaptive in new[] { true, false })
         {
-            view.Measure(size);
-            view.Arrange(new Rect(size));
-            view.UpdateLayout();
-            var frame = new RenderTargetBitmap((int)size.Width, (int)size.Height, 96, 96, PixelFormats.Pbgra32);
-            frame.Render(view);
-            var pixels = new int[frame.PixelWidth * frame.PixelHeight];
-            frame.CopyPixels(pixels, frame.PixelWidth * 4, 0);
-            if (Array.TrueForAll(pixels, p => p == pixels[0])) throw new InvalidOperationException("Rendu vide");
-            Console.WriteLine($"Super Boost rendu en {size.Width} × {size.Height}");
+            App.Settings.Boost.Adaptive = adaptive;
+            var view = new BoostView();
+            host.Content = view;
+            foreach (var size in new[] { new Size(1080, 720), new Size(1440, 900) })
+            {
+                view.Measure(size);
+                view.Arrange(new Rect(size));
+                view.UpdateLayout();
+                var frame = new RenderTargetBitmap((int)size.Width, (int)size.Height, 96, 96, PixelFormats.Pbgra32);
+                frame.Render(view);
+                var pixels = new int[frame.PixelWidth * frame.PixelHeight];
+                frame.CopyPixels(pixels, frame.PixelWidth * 4, 0);
+                if (Array.TrueForAll(pixels, p => p == pixels[0])) throw new InvalidOperationException("Rendu vide");
+                Console.WriteLine($"Super Boost {(adaptive ? "adaptatif" : "manuel")} rendu en {size.Width} × {size.Height}");
+            }
         }
+        host.Close();
     }
 }

@@ -1,5 +1,249 @@
 # AstraHub Windows • performances
 
+## 2.28 • Diagnostic du Labo
+
+### Mémoire et stockage
+
+Chaque sonde possède son propre dénominateur. Les alertes concernent la VRAM dédiée à partir de 95 %, la RAM sous 6 % disponibles et la latence moyenne du volume de l’exécutable à partir de 80 ms pendant des accès du jeu. Les fichiers peuvent résider sur un autre volume. La VRAM concerne toute la carte. Sur plusieurs GPU, une attribution ambiguë est écartée. La mémoire partagée des GPU intégrés ne sert pas de capacité dédiée.
+
+Le rapport compte les secondes avec saccades avant leur classement. Il faut au moins 30 secondes dans chaque groupe et cinq secondes avec saccades. Le signal est mis en évidence à partir de trois secondes avec saccades sous pression et d’un taux au moins égal au double du taux témoin plus un point. Ces seuils servent au tri et ne constituent pas une preuve de causalité.
+
+Hors jeu sur le PC de validation, 40 relevés par sonde. Pics de 17,5 % de VRAM, 57,3 % de RAM et 0,40 ms pour le volume suivi. Ces valeurs valident la collecte uniquement.
+
+### Super Boost adaptatif
+
+Le mode adaptatif est sélectionné par défaut pour une nouvelle activation. Il ne lance pas Super Boost de lui-même. Les options de lancement par jeu et le déclenchement manuel restent disponibles. Un ancien journal sans champ Adaptive conserve le comportement manuel pour la restauration. Le sélecteur de mode se modifie boost désactivé.
+
+Chaque processus repart sans score acquis. Le moteur exploite le flux d’images et les capteurs de cette machine. Le rapport de la partie peut conserver la dernière décision, mais ne sert jamais de preuve pour un autre lancement. Les parties comportant une observation adaptative sont écartées des comparaisons classiques avec et sans boost.
+
+| Observation | Décision |
+|---|---|
+| GPU à 97 % ou plus sur au moins cinq des six relevés stables | Différer les essais CPU et poursuivre l’observation |
+| CPU moyen à 90 % ou plus et GPU sous 85 % | Essayer d’abord la mise en retrait des processus éligibles |
+| Charge ambiguë | Conserver le diagnostic incertain et mesurer les candidats autorisés |
+| Capteur ou images indisponibles, perte du premier plan, modification du contexte | Ne pas conserver un essai en cours |
+| Limiteur intelligent de Latency actif | Suspendre les essais pour ne pas superposer deux régulations |
+
+Les trois candidats sont la politique d’alimentation du processus, la priorité et le mode efficacité des applications éligibles, et le plan temporaire sur secteur. Le dernier conserve l’exclusion des X3D à double CCD identifiés par AstraHub. Les actions de démarrage, fermetures, services, vidages de mémoire et réglages AMD restent manuels.
+
+Un bloc contient six relevés d’environ une seconde, espacés de trois secondes. La moyenne des 1 % low de ces fenêtres diffère du 1 % low de la partie complète. Le moteur alterne témoin, essai, témoin, confirmation et dernier témoin. Il interrompt les essais sans premier gain. Chaque essai doit gagner au moins 3 % en FPS moyens ou 5 % en 1 % low sur le même indicateur contre le meilleur des témoins voisins. L’autre indicateur ne doit pas reculer de plus de 1 %. Les seuils sont des choix de prudence. Une variation de scène peut encore influencer les mesures. Le premier réglage confirmé est surveillé seul, sans cumul de gains supposés.
+
+**Validation locale.** La commande optionnelle `--adaptive-cyberpunk` de WindowsChecks utilise le jeu au premier plan, une session ETW distincte, un journal temporaire et la seule option d’alimentation du processus. Sur RX 7900 XT, les relevés affichés pendant 105 secondes indiquaient 126,9 à 128,9 FPS, GPU à 100 % et CPU de 22 à 61 %. Le moteur a suspendu les essais et la politique initiale du processus a été vérifiée après restauration. Les gains reproductibles, changements de charge, capteurs absents, pertes de fluidité et rejets des trois comparaisons précédentes sont testés par simulation. Aucune validation physique sur les autres configurations à ce stade.
+
+### Cyberpunk 2077 • comparaison des réglages isolés
+
+Ryzen 7 7800X3D, RX 7900 XT, écran 2560 × 1440 à 280 Hz. Même processus du jeu et même instance de test Latency v8 pendant la série. Aucun lancement du profil Super Boost complet. La version v9 n’a pas été évaluée.
+
+Sur la scène fixe, chaque mesure utilise les temps entre présentations du jeu recueillis par FrameTrace, après environ 5 s de stabilisation puis 20 s de collecte. Le 1 % low vaut 1 000 divisé par le 99e centile des temps en ms. Une perte de premier plan a imposé de refaire le deuxième témoin. Les valeurs sont arrondies.
+
+| Passage | FPS | 1 % low |
+|---|---:|---:|
+| Témoin initial | 129,27 | 123,01 |
+| Plan Super Boost seul | 128,78 | 122,51 |
+| Témoin | 128,53 | 122,32 |
+| Alimentation du jeu seule | 128,25 | 122,43 |
+| Témoin | 128,44 | 122,25 |
+| Priorité basse et mode efficacité sur 17 processus sélectionnés | 127,94 | 121,90 |
+| Témoin final | 127,72 | 121,50 |
+
+Les témoins perdent 1,55 FPS du premier au dernier. Les trois écarts à la moyenne des témoins voisins sont inférieurs à 0,25 FPS en valeur absolue. Un passage par réglage ne permet de conclure ni à un gain ni à une régression. Le test éco ne couvre pas toutes les applications. Plan d’origine, politique du jeu et état des 17 processus vérifiés après les essais.
+
+Le benchmark intégré donne une autre mesure. Relecture via `AstraHub.WindowsChecks --cyberpunk <dossier benchmarkResults>` des fichiers summary.json et frames.csv. Le lecteur signale les configurations différentes du premier rapport et écarte les séries incohérentes. Avec génération FSR, la colonne FSR estime le rythme de sortie, sans mesure du balayage de l’écran.
+
+| Passage de la même session | FPS rendus | 1 % low rendu | FPS avec FSR | 1 % low estimé avec FSR |
+|---|---:|---:|---:|---:|
+| Plan initial | 60,97 | 51,31 | 121,94 | 102,67 |
+| Plan Super Boost | 61,70 | 52,08 | 123,40 | 104,17 |
+| Alimentation du jeu | 61,25 | 51,68 | 122,50 | 103,41 |
+
+Le passage antérieur à 109,39 FPS appartient à une autre session. Aucun second témoin sur le parcours intégré. Ne pas attribuer les écarts à un réglage sur cette seule base.
+
+Game DVR était déjà désactivé et le jeu utilisait la Radeon dédiée. Mode Jeu, préférence GPU au lancement, arrêts de services et fermetures d’applications restent sans comparaison FPS isolée. Aucun vidage mémoire, changement de protection Windows ou réglage électrique AMD. Les essais de seuils simulent la purge. Avec 605 Mio libres et plus de 10 Gio en attente observés, le nouveau garde-fou évite de vider un cache récupérable. Le seuil de 2 Gio cumulés est une précaution, sans gain FPS démontré.
+
+### Transitions interrompues
+
+Une nouvelle navigation pendant le mouvement divise la distance par deux et réduit sa durée de 190 à 140 ms. Le test WPF inverse le mouvement et vérifie le retour au repos. Sur 96 transitions hors écran, 2 000 jeux fictifs, Cyberpunk ouvert, ordre ancien / nouveau / nouveau / ancien, les intervalles WPF au-delà de 16 ms passent de 7 sur 1 082 à 4 sur 1 078. Les premiers rappels au-delà de 16 ms passent de 1 à 2 sur 48. Les résultats varient entre passages et ne prouvent pas une amélioration générale de la présentation à l’écran.
+
+### Navigation et Super Boost
+
+Les sous-onglets glissent dans le sens de navigation. Les sons de page et d’onglet sont facultatifs, désactivés par défaut et espacés d’au moins 100 ms. Le contrôle Windows vérifie le retour à la position initiale et la libération du cache après des changements rapides. L’option `--navigation-audio` teste séparément la sortie sonore.
+
+Sur le PC de test, dix contrôles rapprochés avec une liste de processus stable ont alloué 212 720 octets sur le thread de mesure contre 4 603 384 pour dix énumérations complètes. Ce résultat concerne uniquement la surveillance des applications de fond. Il ne mesure ni la RAM résidente ni les FPS. Un nouvel identifiant ou une sonde vide déclenche le parcours complet.
+
+Le test Super Boost compare deux fenêtres de 40 secondes sur le même processus, avec au moins 35 secondes mesurées de chaque côté et le même état du mode Latency. Il faut rejouer la même scène et répéter la comparaison pour interpréter les FPS moyens et le 1 % low. Aucun gain en jeu validé sur cette passe.
+
+### Puissance AMD, fréquences et comparaison des parties
+
+Le journal lit le décalage de limite de puissance AMD au début et à la fin du suivi, sur la carte identifiée par ADLX. Le réglage est relatif à la valeur d’usine. Deux valeurs identiques ne permettent pas d’écarter un changement temporaire, ni de savoir si une limitation électrique est active. Aucun calcul de plafond en watts à partir du maximum observé. La lecture ne modifie aucun réglage.
+
+Le Labo écarte des comparaisons les changements connus de carte ou de limite. Les anciens journaux sans mesure initiale restent lisibles. Un capteur absent ne vaut jamais zéro. La puissance de la carte entière et la plage de fréquences à partir de 97 % de charge sont suivies indépendamment. Les comparaisons avec et sans saccades restent limitées aux couples puissance et fréquence du même instantané, avec au moins 5 secondes avec saccades et 30 sans. Pour comparer les fréquences de deux parties, le Labo demande au moins 30 relevés à forte charge dans chacune et vérifie les autres conditions de comparaison.
+
+**Essai Path of Exile sur le PC du joueur.** Trois captures Release successives avec un même journal temporaire, session ETW distincte, sans bandeau de test ni Super Boost. Le jeu reste ouvert. 507 secondes retenues, une minute comptée hors jeu et exclue. Les deux premières captures utilisaient les versions intermédiaires de la collecte. La dernière et la relecture utilisent les contrôles finaux. Deux lectures indépendantes de 40 secondes confirment un décalage de 0 % sur une plage de −10 à +15 %. La température CPU est indisponible.
+
+| Mesure | Résultat |
+|---|---:|
+| Charge moyenne CPU / GPU | 18,9 % / 98,5 % |
+| Puissance moyenne / pic de la carte | 337,4 W / 348 W |
+| Fréquence moyenne sur 507 relevés | 2 452 MHz |
+| Fréquences sur les 457 relevés à 97 % ou plus | 2 315 à 2 523 MHz |
+| Point chaud maximal | 104 °C |
+| Décalage de limite AMD aux lectures de début et fin | 0 % |
+| Saccades détectées / secondes avec saccades | 39 / 29 |
+| À forte charge, 26 secondes avec saccades | 338,5 W · 2 448 MHz |
+| À forte charge, 431 secondes sans saccade | 338,5 W · 2 455 MHz |
+
+L’écart moyen de −7 MHz et les puissances identiques après arrondi ne démontrent aucune limitation. Le relevé à la seconde ne résout pas une chute de quelques millisecondes. Les scènes varient et deux saccades coïncident avec l’activité du compilateur pendant les contrôles. Les 111,8 FPS sont pondérés par durée et le 1 % low de 68,1 FPS est le plus faible des trois extraits. Aucun comparatif du coût d’AstraHub sur cette capture.
+
+La relecture via `--labo-journal` refuse la référence à 461 secondes, puis accepte les 507 secondes et propose un essai GPU pour une cible fictive de 120 FPS. Aucun essai appliqué. Le journal utilisateur relu séparément affiche sept cartes et quatre références historiques, sans diagnostic de charge simultanée suffisamment couvert. Les tests Windows vérifient aussi les valeurs manquantes ou aberrantes, les anciens rapports, les changements de carte et de limite, les fusions et le rendu des alertes.
+
+### Début de transition après une pause de rendu
+
+Sur le même PC à 280 Hz, après fermeture du jeu, le moteur 3D principal est relevé entre 0 et 2 %. Avec `--wpf-profile`, 38 intervalles entre rappels WPF sur 1 306 dépassent 16 ms contre 31 sur 1 362 pendant Path of Exile. Aucune pause GC sur les pics au repos. La saturation graphique n’est pas nécessaire à leur apparition. Une demande temporaire de résolution de minuterie à 1 ms dans le processus de test ne résout pas le problème (35 dépassements contre 30 en fenêtre visible). Aucun réglage de minuterie conservé.
+
+Une copie instrumentée temporaire de WindowsChecks avec session ETW distincte relève les débuts et fins des appels Direct3D Present du seul processus de test. Chaque intervalle retenu relie deux débuts de présentation dans les 190 ms suivant le changement de page. La pause entre deux navigations et le délai avant la première présentation ne sont donc pas comptés. Ces appels renseignent sur la soumission des images, sans mesurer leur affichage physique.
+
+Sur deux séries visibles de référence, 30 des 35 dépassements commencent dans les 50 premières ms. Retirer le plafond explicite des deux animations laisse 35 dépassements. Sur une bibliothèque fixe hors écran, le redémarrage de l’animation après une pause suffit à reproduire les pics. Dans une paire de contrôles, 5 sur 370 deviennent 0 sur 445 si un petit élément maintient le rendu actif entre les transitions. Sur les pages alternées, ce témoin continu donne encore 20 dépassements contre 33. La reprise du rendu contribue donc au problème sans expliquer chaque retard. Aucun rendu continu ajouté.
+
+**Modification retenue.** Les cinq boutons du dock et les onglets des familles donnent un retour d’opacité de 160 ms dès l’appui gauche sur une destination inactive. La navigation reste déclenchée par le contrôle à son moment habituel. Aucun délai ajouté, aucun changement de durée de la transition, aucun travail périodique. Désactivé en contraste élevé, animations système coupées, rendu logiciel, niveau graphique insuffisant ou écran à 60 Hz ou moins.
+
+Comparaison sur bouton WPF de style Chip dans une fenêtre visible sans activation, hors jeu. Même accueil et bibliothèque de 2 000 jeux fictifs, quatre séries de 24 transitions dans l’ordre témoin, appui, appui, témoin. Appui simulé par appel direct à la routine environ 80 ms avant la navigation. Les clics physiques et les autres durées d’appui peuvent donner des résultats différents.
+
+| Mesure | Témoin | Avec retour d’appui |
+|---|---:|---:|
+| Intervalles Direct3D > 16 ms | 36 / 766 | 10 / 911 |
+| Dont début dans les 50 premières ms | 29 | 10 |
+| Intervalles WPF > 16 ms | 47 / 859 | 7 / 937 |
+| Premier rappel WPF > 16 ms | 5 / 48 | 3 / 48 |
+| Maximum Direct3D | 37,27 ms | 45,21 ms |
+
+Moins de pics sur ce parcours, avec un maximum plus haut. La première série témoin compte à elle seule 25 dépassements, la dernière 11. Le résultat ne prédit pas un gain identique en jeu. Les contrôles Windows vérifient l’onglet actif, les appuis répétés, l’état de sélection et la restitution de l’opacité.
+
+### Pages résidentes et pauses entre deux rendus
+
+Les modes facultatifs de `AstraHub.WindowsChecks` s’exécutent dans un processus isolé, sans activation de fenêtre, avec 2 000 jeux fictifs, sans import Steam. Utiliser `dotnet run --project AstraHub.WindowsChecks -c Release -- --wpf-profile` pour l’accueil et la bibliothèque, `--wpf-static` pour animer la bibliothèque sans remplacer son contenu ou `--wpf-software` pour le rendu logiciel limité au test. Les sondes, les collectes forcées hors chronométrage et les rappels de diagnostic ne font pas partie de l’exécutable distribué.
+
+Sur le PC du joueur, pendant Path of Exile, le processus installé affiche 301,8 Mio résidents dont 138,0 Mio privés résidents. Windows lui attribue aussi 45,5 Mio de mémoire graphique dédiée et 1,6 Mio de mémoire graphique partagée. Ces chiffres ne s’additionnent pas. Les mesures détaillées ci-dessous concernent uniquement le banc WPF, avec un profil et un historique différents.
+
+Deux séries accélérées encadrent deux séries logicielles. Par série, 24 transitions après chauffe. Relevés en Mio après masquage, libération des cartes et compactage de diagnostic.
+
+| Mémoire | Accélération matérielle | Rendu logiciel |
+|---|---:|---:|
+| Résidente | 137,3 / 140,3 | 107,8 / 111,3 |
+| Pages non partageables | 59,7 / 59,8 | 32,5 / 33,0 |
+| Régions privées résidentes | 56,1 / 56,3 | 29,0 / 29,4 |
+| Fichiers et sections mappés résidents | 21,0 / 23,1 | 20,7 / 22,8 |
+| Images exécutables résidentes | 63,0 / 63,8 | 58,1 / 58,8 |
+| Privée engagée | 100,0 / 99,6 | 38,9 / 39,4 |
+| Dont segments GC engagés | 4,3 / 4,3 | 4,3 / 4,3 |
+
+VirtualQuery classe les régions, QueryWorkingSetEx relève les pages présentes et leur caractère partageable. Ces relevés successifs ne sont pas atomiques. Les modules nommés Presentation*, WindowsBase*, wpfgfx* ou amd*/ati* ne renseignent que sur leurs propres pages, sans les allocations effectuées pour leur compte. La différence de mémoire privée engagée hors segments GC entre les modes atteint environ 61 Mio. La différence résidente est voisine de 29 Mio. Ce comparatif inclut le cache et la cadence spécifiques au mode accéléré. Il ne permet pas de ventiler chaque allocation entre WPF, Direct3D, pilote et environnement .NET. Avant compactage, les segments GC engagent encore 29,3 Mio en mode accéléré. Aucun compactage supplémentaire ajouté en jeu.
+
+**Intervalles WPF sur écran configuré à 280 Hz.** Sur ce comparatif, 41 intervalles sur 773 dépassent 16 ms en matériel et 118 sur 835 en logiciel. Le rendu logiciel n’est donc pas retenu comme solution mémoire. Sur trois autres séries accélérées pendant Path of Exile, 31 dépassements sur 1 362 intervalles. Dans 30 cas sur 31, une tâche de priorité inférieure au rendu passe en moins de 5 ms après le rappel précédent. Aucun temps de pause GC relevé sur ces pics.
+
+**Contrôle sans changement de contenu.** Deux séries normales encadrent deux séries sur bibliothèque fixe, avec la même animation. 21 dépassements sur 890 en navigation et 14 sur 893 à contenu fixe. Sur les 14 pics à contenu fixe, la tâche de contrôle passe en moins de 5 ms, sans pause GC. Le remplacement de page peut peser sur le premier rappel (jusqu’à 12,60 ms de changement de contenu, contre 0,48 ms au maximum pour lancer l’animation), mais les retards entre rappels existent aussi sans ce travail.
+
+Les lignes WPF associent à chaque seconde Unix le nombre d’intervalles terminés et les dépassements dans les 190 premières ms. Sur les 39 secondes distinctes des quatre séries, 30 ont un relevé simultané exploitable du moteur 3D du jeu, 5 valeurs Windows dépassent 100 % et 4 sont absentes. Seulement 3 secondes valides sous 95 %. La forte charge graphique est une piste. Aucun lien causal établi avec le pilote, le jeu ou l’overclocking. Les sondes ajoutent du travail et ne mesurent pas la présentation physique. Les pauses proches de 100 ms du précédent essai ne se sont pas reproduites dans ce comparatif.
+
+### Mémoire du processus et navigation sur le PC de jeu
+
+Le compteur Windows de mémoire résidente inclut des pages partageables. Avec Cyberpunk, une instance installée atteint 339,5 Mio résidents dont 173,6 Mio privés résidents. Une autre instance, fenêtre présente et Cyberpunk fermé, atteint 327,8 Mio dont 149,6 Mio privés résidents. Le jeu n’est donc pas nécessaire pour atteindre cet ordre de grandeur. L’accès aux compteurs .NET de ces deux instances est refusé. Leur historique diffère de celui de la première observation à 328 Mio. La répartition exacte de cette première observation reste inconnue.
+
+Deux parcours Release isolés de 90 secondes sur Cyberpunk, sans bandeau, avec une seule entrée de bibliothèque, une trace distincte et 86 relevés au premier plan sur 90 par parcours. Ouverture de la fenêtre hors écran à 31 s, bibliothèque à 41 s, masquage à 51 s. Collecte compacte imposée uniquement dans la sonde à 71 s pour estimer ce qui subsiste. Aucun changement de politique de collecte dans l’application.
+
+| Étape | Témoin 77d0893, résident en Mio | Clés PC réutilisées et tampon ETW, résident en Mio |
+|---|---:|---:|
+| Suivi seul à 30 s | 87,0 | 87,0 |
+| Tableau de bord à 40 s | 166,4 | 166,8 |
+| Bibliothèque à 50 s | 179,8 | 178,6 |
+| Fenêtre cachée à 70 s | 186,3 | 186,4 |
+| Fin à 90 s | 167,8 | 168,0 |
+
+En fin de parcours, le tas .NET estimé représente 8,3 et 8,2 Mio. La mémoire privée engagée atteint 109,9 et 111,0 Mio. Le chargement de l’interface explique une marche importante. La collecte seule ne l’annule pas. Les allocations cumulées passent de 26,0 à 25,6 Mio, sans baisse démontrée du résident en jeu. La révision suivante du tableau de bord a été testée après fermeture de Cyberpunk.
+
+La section « À finir » construit désormais les deux listes en une seule lecture et normalise les noms installés uniquement si une comparaison est nécessaire. Le tri de la bibliothèque et l’accueil réutilisent les clés du journal. Les contrôles vérifient le marquage, les dates, les égalités, le changement d’identifiant et les allocations de 10 000 lectures de statistiques et de séquences ETW.
+
+Comparatif Release témoin, candidat, candidat, témoin avec le même banc sur les deux versions. Commande `dotnet run --project AstraHub.WindowsChecks -c Release -- --transitions-visible`, fenêtre sans activation sur écran configuré à 280 Hz, niveau WPF 2. Chaque série alterne 24 fois l’accueil et la bibliothèque après deux passages de chauffe, sur 2 000 jeux fictifs, sans catalogue Steam ni archives. Les allocations UI concernent le fil de la fenêtre. La mémoire résidente est relevée en fin de parcours avant collecte forcée éventuelle.
+
+| Mesure | Témoin | Candidat |
+|---|---:|---:|
+| Résident en Mio | 181,7 / 178,2 | 161,8 / 162,4 |
+| Tas estimé en Mio | 45,1 / 44,8 | 26,0 / 26,0 |
+| Allocations UI en Kio | 12 200 / 12 196 | 9 968 / 9 966 |
+| Premier rappel p95 en ms | 17,02 / 14,18 | 15,78 / 10,81 |
+| Intervalles > 16 ms entre rappels | 66 sur 76 | 67 sur 75 |
+
+Ces relevés montrent moins d’allocations et de mémoire en fin de navigation. Ils ne mesurent ni une fuite à long terme ni les images réellement affichées. Après fermeture du jeu, de nombreux intervalles avoisinent 100 ms, même hors écran avec une page vide (p95 de 103,97 ms) ou l’accueil (`--transitions-home`, p95 de 104,16 ms). Cause non établie. Ne pas conclure à une amélioration de la cadence.
+
+Pendant Cyberpunk, sur le parcours historique `--transitions` hors écran, 93 des 101 dépassements du témoin et 95 des 103 du candidat avec clés réutilisées surviennent en allant vers la page vide. Deux essais distincts ont été écartés. Le fondu linéaire donne 132 dépassements sur 676 contre 101 sur 731. Une horloge commune donne 103 sur 761 contre 101 sur 749. Durée, rendu et cadence des animations conservés.
+
+### Comparatif Cyberpunk avec et sans bandeau
+
+Profil temporaire et copie instrumentée Release avec session ETW distincte, sur la configuration overclockée signalée par le joueur. Le suivi reste actif dans les deux cas. Huit périodes de 65 secondes au premier plan dans l’ordre fermé, ouvert, ouvert, fermé, ouvert, fermé, fermé, ouvert. Les quatre premières secondes de chaque période sont exclues du comparatif et l’état du bandeau est vérifié. Le test ne mesure donc pas le coût instantané de l’ouverture. Aucun réglage du pilote ni du jeu modifié.
+
+| Bandeau de test | Durée retenue | Intervalles | FPS | 1 % low | > 16 ms |
+|---|---:|---:|---:|---:|---:|
+| Fermé | 244,8 s | 24 681 | 100,81 | 90,51 | 36 |
+| Ouvert | 245,2 s | 25 332 | 103,31 | 90,95 | 9 |
+
+Le 1 % low est l’inverse du 99e centile du temps de trame en secondes. Les six premières périodes se situent entre 97,69 et 98,25 FPS, les deux dernières à 109,27 et 118,66 FPS. Cette variation empêche d’attribuer un gain au bandeau. La baisse observée sur PoE 2 ne se reproduit pas sur cette capture de Cyberpunk.
+
+Sur les 504 secondes retenues par le journal, le point chaud atteint 105 °C ou plus sur 391 relevés, avec un maximum de 108 °C. Température CPU indisponible. Aucun signal du compteur de limite CPU. La carte entière consomme en moyenne 327,4 W avec un pic relevé à 345 W. Le décalage de limite AMD de 0 % à la fin du suivi ne renseigne ni sur les fréquences configurées ni sur une éventuelle limitation active.
+
+À charge GPU ≥ 97 %, les 10 relevés avec saccades donnent 338,5 W et 2 450 MHz en moyenne, les 471 autres 338,5 W et 2 447 MHz. Une seconde peut contenir plusieurs saccades et la sonde ne distingue pas un pic de quelques millisecondes. La fréquence moyenne est de 2 446 MHz à partir de 105 °C au point chaud et de 2 455 MHz en dessous. Aucun lien causal établi. La relecture WPF confirme une référence couverte et le Labo propose un essai GPU pour une cible fictive de 120 FPS.
+
+### Mémoire et fiabilité
+
+Le parcours facultatif `dotnet run --project AstraHub.WindowsChecks -c Release -- --transitions` mesure les intervalles WPF hors écran sur 2 000 jeux fictifs, après deux transitions de chauffe. Deux comparatifs de quatre séries de 24 transitions ont été réalisés pendant que Cyberpunk tournait. La mémorisation de la fréquence d’écran pendant une seconde donne 108 intervalles supérieurs à 16 ms sur 915 contre 92 sur 831 à l’origine. Dans un second comparatif, retirer le cache de composition donne 118 sur 698 contre 102 sur 701 avec le cache. Aucune variante retenue. Ces intervalles ne mesurent pas la présentation physique des images.
+
+La copie instrumentée qui conserve aussi les temps de trame passe de 79,9 à 120,1 Mio résidents entre 30 et 540 s. La mémoire privée passe de 37,2 à 65,5 Mio. L’instance installée séparée, sans fenêtre principale visible et avec collecte active, atteignait environ 328 Mio résidents. Ces deux processus ont des historiques et périmètres différents. Le maintien sous 100 Mio et l’absence de fuite à long terme restent à vérifier.
+
+La lecture des trames réutilise un lot par session. Le contrôle de 10 000 lectures vides ne relève aucune allocation sur le fil de test. Le nettoyage retire aussi les anciennes chaînes de présentation après 30 s. La fin de partie peut relancer un nettoyage différé même si le moteur ETW était arrêté.
+
+Les mêmes copies des réglages, de la bibliothèque et du journal ont été relues avec le code de la 2.26, de la 2.27 et de la branche 2.28. Deux cycles d’enregistrement des réglages et de la bibliothèque sont stables à chaque étape. Les trois empreintes originales sont inchangées. Ce contrôle des données ne réinstalle pas le logiciel. Deux démarrages en arrière-plan avec une copie tronquée des réglages puis de la bibliothèque affichent un avis sans activation et quittent avec le code 2 sans écraser les fichiers. Le test déplace la fenêtre hors écran et abrège le délai de fermeture de 30 secondes.
+
+### Cyberpunk 2077 • parcours complet du Labo
+
+Copie Release instrumentée de `d52a129`, profil temporaire, session ETW séparée et bandeau de test désactivé. La partie déjà ouverte a fourni 489 secondes mesurées. Le journal a été fermé puis relu. Le contrôle WPF a confirmé une carte, une référence et une couverture suffisante. Avec un objectif fictif de 120 FPS, le Labo a proposé un essai GPU parmi 17 réglages disponibles. Aucun réglage appliqué.
+
+| Mesure | Résultat |
+|---|---:|
+| FPS moyens / 1 % low | 117,55 / 62,22 |
+| Charge système CPU / GPU | 54,7 % / 97,6 % |
+| Relevés avec saccades à charge GPU ≥ 97 % | 11 / 450 (2,4 %) |
+| Relevés avec saccades à charge GPU < 97 % | 4 / 39 (10,3 %) |
+| Point chaud maximal / relevés ≥ 105 °C | 108 °C / 57 sur 489 |
+| Fréquence GPU moyenne à forte charge, point chaud < 105 °C | 2 492 MHz sur 393 relevés |
+| Fréquence GPU moyenne à forte charge, point chaud ≥ 105 °C | 2 476 MHz sur 57 relevés |
+
+Température CPU indisponible. Aucune alerte du compteur de limite CPU ni de température GPU globale. Les scènes et les tailles des groupes diffèrent. La fréquence moyenne et les coïncidences de saccades ne prouvent ni un bridage thermique ni un lien causal avec la charge. Ce parcours ne compare pas le coût de l’overlay.
+
+### Températures et limite CPU
+
+Le Labo distingue la température CPU (95 °C), la température GPU (90 °C), le point chaud GPU (105 °C) et les baisses du compteur de limite de performance CPU de Windows. Ces seuils internes servent à trier les observations. Ils ne constituent pas des limites constructeur et ne permettent pas de conclure à un bridage. Le Labo affiche les relevés dépassant ou atteignant chaque seuil rapportés aux seuls relevés disponibles. Il signale les capteurs absents et conserve la lecture des anciens rapports combinés.
+
+Pour AMD, la fréquence et le point chaud proviennent du même instantané [ADLX](https://github.com/GPUOpen-LibrariesAndSDKs/ADLX/blob/main/SDK/Include/IPerformanceMonitoring.h). À partir de 30 relevés dans chaque groupe avec charge GPU ≥ 97 %, le Labo compare les fréquences moyennes sous 105 °C et à partir de 105 °C au point chaud. La puissance, la scène et les autres applications peuvent varier.
+
+Deux contrôles locaux de 40 relevés avec Cyberpunk 2077 ouvert ont donné 39 puis 9 relevés au seuil du point chaud ou au-dessus. Sur le deuxième contrôle, le point chaud allait de 101 à 105 °C, la charge GPU était de 100 % et aucune baisse inhabituelle de limite CPU n’a été détectée. Aucune des séries ne suffit séparément à comparer les fréquences. Le contrôle matériel autonome ne mesure ni les FPS ni la température CPU. Les comparaisons de fréquence et les données manquantes sont aussi testées sur des données synthétiques.
+
+La référence du Labo requiert toujours au moins huit minutes de parties comparables. Une seconde de collecte fournit au plus un couple de charges CPU et GPU. Les relevés simultanés doivent couvrir au moins la moitié des secondes mesurées, avec un minimum de 30 relevés. Une partie ancienne sans ces données contribue à la durée totale mais ne fournit aucun couple. Ces seuils sont des choix de tri à évaluer en jeu.
+
+| Signal | Essai proposé sous l’objectif |
+|---|---|
+| Incident de mémoire vidéo | Priorité à un réglage de mémoire vidéo disponible |
+| CPU ≥ 90 % et GPU < 85 % sur au moins la moitié des relevés valides | Réglage CPU, après vérification des autres applications |
+| GPU ≥ 97 % sur au moins 80 % des relevés valides | Réglage GPU |
+| Couverture insuffisante ou charge ambiguë | Aucun composant désigné. Possibilité d’afficher un essai exploratoire |
+
+Ouvrir un essai exploratoire affiche le changement envisagé. Seul le bouton de lancement peut appliquer le réglage. Le contrôle de variabilité entre parties, l’historique des essais et le verrouillage en jeu restent en vigueur.
+
+L’enquêteur compte les **relevés avec au moins une saccade** dans chaque plage de charge GPU. Plusieurs saccades pendant le même relevé comptent une seule fois. Avec 30 relevés ou plus dans chaque plage, les taux sont comparables à titre descriptif. Exemple du test synthétique, 8 relevés sur 400 à forte charge (2 %) et 4 sur 80 à charge moindre (5 %). Un simple décompte de 8 contre 4 aurait masqué la différence de durée. Ces mesures système incluent les autres applications et ne permettent pas d’établir une cause.
+
+### Contrôles locaux Windows
+
+- `dotnet run --project AstraHub.WindowsChecks -c Release` vérifie les seuils, les données manquantes, la fusion et la relecture, le choix CPU/GPU/VRAM, l’affichage et le blocage de l’essai en jeu avec des données synthétiques.
+- `dotnet run --project AstraHub.WindowsChecks -c Release -- --hardware` lit les capteurs pendant 40 secondes sans mesurer les trames. Avec Path of Exile 2 ouvert, 40 relevés valides, CPU moyen de 23,8 % et GPU moyen de 99,1 %. Le GPU a atteint au moins 97 % sur les 40 relevés.
+- `dotnet run --project AstraHub.WindowsChecks -c Release -- --labo-journal "chemin/vers/journal.json"` relit un journal en mémoire et mesure les cartes WPF avec un objectif et des réglages fictifs. L’essai local a produit sept cartes et quatre références historiques, sans relevés simultanés. L’empreinte SHA-256 du journal est restée identique.
+
 ## 2.27 • candidate, transitions et Path of Exile 2
 
 Comparaison locale en Release de `949b783` et des modifications intégrées à `934178f`. Les copies instrumentées isolent chaque composant. Les chiffres ci-dessous ne représentent donc pas la consommation totale de la version installée.

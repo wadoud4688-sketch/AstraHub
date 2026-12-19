@@ -31,7 +31,7 @@ public partial class App : Application
     /// <summary>Mesures en jeu : images, processeur, carte graphique.</summary>
     public static GameStats Perf { get; } = new();
     public static bool RecoveredBoost { get; private set; }
-    public const string VersionLabel = "2.27";
+    public const string VersionLabel = "2.28";
     /// <summary>Sous le logo de la barre latérale : suit toujours le numéro de version.</summary>
     public const string SidebarVersion = "CENTRE DE JEU · V" + VersionLabel;
 
@@ -220,11 +220,39 @@ public partial class App : Application
     {
         Log.Error("Ouverture de " + path, ex);
         Log.Fallback($"Ouverture impossible de {path} ({ex.GetType().Name})");
-        if (!background)
+        if (background && Environment.UserInteractive)
+        {
+            try
+            {
+                ShutdownMode = ShutdownMode.OnExplicitShutdown;
+                var notice = StartupErrorWindow(path);
+                var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+                timer.Tick += (_, _) => notice.Close();
+                notice.Closed += (_, _) => { timer.Stop(); Shutdown(2); };
+                notice.Show();
+                timer.Start();
+                return;
+            }
+            catch (Exception error) { Log.Fallback($"Alerte de démarrage indisponible ({error.GetType().Name})"); }
+        }
+        else if (!background)
             MessageBox.Show($"Impossible d’ouvrir {path}.\n\nVérifie son contenu et les droits d’accès, puis relance AstraHub. Tes réglages et tes jeux sont conservés.",
                 "AstraHub", MessageBoxButton.OK, MessageBoxImage.Error);
         Shutdown(2);
     }
+
+    internal static Window StartupErrorWindow(string path) => new()
+    {
+        Title = "AstraHub · Démarrage interrompu", ShowActivated = false,
+        ResizeMode = ResizeMode.NoResize, SizeToContent = SizeToContent.Height, Width = 430,
+        WindowStartupLocation = WindowStartupLocation.CenterScreen,
+        Background = SystemColors.WindowBrush,
+        Content = new System.Windows.Controls.TextBlock
+        {
+            Text = $"AstraHub ne peut pas ouvrir {path}.\n\nTes données sont conservées. Vérifie le fichier et ses droits d’accès, puis relance AstraHub.\n\nCet avis se fermera dans 30 secondes.",
+            Foreground = SystemColors.WindowTextBrush, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(20)
+        }
+    };
 
     protected override void OnStartup(StartupEventArgs e)
     {

@@ -33,7 +33,7 @@ public static class StutterDetective
         return kind switch
         {
             "vram" => $"{s.VramPercent:0} % utilisée",
-            "ram" => s.RamAvailPercent < 6 ? $"{s.RamAvailPercent:0} % de mémoire libre" : $"{s.GameHardFaults:0} lectures/s depuis le fichier d'échange",
+            "ram" => $"{s.RamAvailPercent:0.#} % disponibles · {s.GameHardFaults:0} défauts de page matériels/s",
             "shader" => s.ShaderWrites == 1 ? "1 fichier de cache écrit" : $"{s.ShaderWrites} fichiers de cache écrits",
             "driver" => s.DriverCore >= 0 ? $"cœur {s.DriverCore} : {s.DriverPercent:0.#} % de la seconde dans les pilotes" : $"{s.DriverPercent:0.#} % de la seconde dans les pilotes",
             "disk" => $"{s.TopDiskMBps:0} Mo/s",
@@ -43,7 +43,8 @@ public static class StutterDetective
             "save" => $"{s.GameWriteMBps:0} Mo/s écrits",
             "load" => $"{s.GameReadMBps:0} Mo/s lus",
             "purge" => s.GameReadMBps >= 30 ? $"{s.GameReadMBps:0} Mo/s relus juste après le vidage" : $"{s.GameHardFaults:0} pages relues/s juste après le vidage",
-            "heat" => string.Join(", ", new[]
+            "cpulimit" => $"limite Windows à {s.PerfLimitPercent:0} %",
+            "heat" or "temperature" => string.Join(", ", new[]
             {
                 s.CpuTemp is double c && c >= 90 ? $"processeur {c:0} °C" : null,
                 s.GpuHotspot is double h && h >= 100 ? $"point chaud de la carte {h:0} °C" : s.GpuTemp is double g && g >= 85 ? $"carte graphique {g:0} °C" : null,

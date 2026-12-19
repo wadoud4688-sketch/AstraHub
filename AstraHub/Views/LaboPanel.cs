@@ -125,7 +125,7 @@ public static class LaboPanel
             var text = new StackPanel();
             text.Children.Add(Caps(alert.Bad ? "Baisse après une mise à jour" : "Mieux depuis une mise à jour", alert.Bad ? "Bad" : "Good"));
             text.Children.Add(Text(alert.Text, 12).With(new Thickness(0, 2, 0, 0)));
-            if (alert.Bad) text.Children.Add(Text("Vos réglages n'y sont pour rien : la comparaison est faite à réglages et conditions égaux. Si la baisse se confirme, revenir à la version précédente du pilote règle souvent le problème.", 11, "TextDim").With(new Thickness(0, 4, 0, 0)));
+            if (alert.Bad) text.Children.Add(Text("Les conditions mesurées sont comparables. Rejouez la même scène avant d’attribuer cette baisse à la mise à jour.", 11, "TextDim").With(new Thickness(0, 4, 0, 0)));
             body.Children.Add(text);
             root.Children.Add(Box(body, alert.Bad ? "BadWash" : "AccentWash", alert.Bad ? "BadLine" : "Stroke").With(new Thickness(0, 0, 0, 14)));
         }
@@ -184,29 +184,40 @@ public static class LaboPanel
         {
             p.Children.Add(Text($"Vos parties : {r.Perf.Fps:0} images/s, 1 % low {r.Perf.Low1:0} · {r.Sessions} partie{(r.Sessions > 1 ? "s" : "")} ({r.Minutes:0} min), "
                 + (r.NoiseKnown ? $"écart habituel ±{r.Noise:0} %" : "écart entre parties encore inconnu"), 11.5, "TextDim").With(new Thickness(0, 0, 0, 8)));
+            p.Children.Add(Text(r.Perf.Load.Summary(r.Minutes) ?? "Aucun relevé simultané du CPU et du GPU pour ces parties.",
+                11.5, "TextDim").With(new Thickness(0, 0, 0, 8)));
             var (prop, whyNot) = Labo.Propose(st, d.Knobs, r);
+            var options = new StackPanel();
             if (prop == null)
             {
                 bool met = st.Target > 0 && Labo.Met(r.Perf, st.Target);
                 p.Children.Add(Row(met ? "Good" : st.Target > 0 ? "Warn" : "TextDim", Text(whyNot, 12.5)));
                 if (d.Knobs.Count == 0)
                     p.Children.Add(Text("Le Labo surveille quand même ce jeu : il vous prévient si ses performances baissent après une mise à jour du pilote, de Windows ou du jeu.", 11.5, "TextDim").With(new Thickness(15, 6, 0, 0)));
+                prop = Labo.Propose(st, d.Knobs, r, explore: true).Proposal;
+                if (prop != null)
+                    p.Children.Add(new Expander { Header = "Voir un essai exploratoire", Content = options,
+                        Foreground = Res("Text"), Margin = new Thickness(0, 8, 0, 0) });
             }
             else
             {
                 p.Children.Add(Caps(prop.Raise ? "Prochain essai · plus beau" : "Prochain essai · plus fluide", "Accent2"));
-                p.Children.Add(Text($"{prop.Knob.Label} : {Labo.Show(prop.Knob, prop.From)} → {Labo.Show(prop.Knob, prop.ToValue)}", 15, "Text", FontWeights.SemiBold).With(new Thickness(0, 3, 0, 4)));
-                p.Children.Add(Text(prop.Why, 11.5, "TextDim"));
+                p.Children.Add(options);
+            }
+            if (prop != null)
+            {
+                options.Children.Add(Text($"{prop.Knob.Label} : {Labo.Show(prop.Knob, prop.From)} → {Labo.Show(prop.Knob, prop.ToValue)}", 15, "Text", FontWeights.SemiBold).With(new Thickness(0, 3, 0, 4)));
+                options.Children.Add(Text(prop.Why, 11.5, "TextDim"));
                 if (d.Game.Settings.Profile != LaunchProfile.None)
-                    p.Children.Add(Text("Le Labo travaille sur vos propres réglages : choisissez « Mes réglages » comme profil de lancement pour l'utiliser.", 11.5, "WarnText").With(new Thickness(0, 8, 0, 0)));
+                    options.Children.Add(Text("Le Labo travaille sur vos propres réglages : choisissez « Mes réglages » comme profil de lancement pour l'utiliser.", 11.5, "WarnText").With(new Thickness(0, 8, 0, 0)));
                 else
                 {
                     var go = new Button { Content = "Essayer ce réglage", Padding = new Thickness(16, 7, 16, 8), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 10, 0, 0), Tag = 10,
                         IsEnabled = !d.Game.IsRunning, ToolTip = d.Game.IsRunning ? "Fermez le jeu pour lancer l'essai" : null };
                     go.SetResourceReference(FrameworkElement.StyleProperty, "PrimaryButton");
                     go.Click += (_, _) => Run(go, () => Labo.Apply(d.Game, prop, r), $"Essai lancé : {prop.Knob.Label} à « {Labo.Show(prop.Knob, prop.ToValue)} ». Jouez normalement.");
-                    p.Children.Add(go);
-                    p.Children.Add(Text("Écrit dans le fichier de réglages du jeu (copie d'origine gardée). Jugé sur vos prochaines parties dans les mêmes conditions.", 10.5, "TextDim").With(new Thickness(0, 6, 0, 0)));
+                    options.Children.Add(go);
+                    options.Children.Add(Text("Écrit dans le fichier de réglages du jeu (copie d'origine gardée). Jugé sur vos prochaines parties dans les mêmes conditions.", 10.5, "TextDim").With(new Thickness(0, 6, 0, 0)));
                 }
             }
         }
@@ -326,8 +337,46 @@ public static class LaboPanel
             "Une mise à jour du pilote change souvent les performances : le Labo le signale à part, sans l'attribuer à vos réglages.");
         Item("Windows", Env(last.Os, prev?.Os, v => v), EnvLevel(last.Os, prev?.Os), "Numéro de version de Windows (mises à jour comprises).");
         Item("Version du jeu", Env(last.Build, prev?.Build, v => v), EnvLevel(last.Build, prev?.Build), "Version installée du jeu (numéro de Steam, ou version du fichier).");
-        Item("Chauffe", !fresh ? later : last.Throttled ? "le PC a bridé" : "pas de bridage", !fresh ? "TextDim" : Level(last.Throttled),
-            "Processeur bridé par la température ou l'alimentation pendant au moins 30 s : les performances baissent sans lien avec les réglages.");
+        void Signal(string title, SensorCount count, string tip) =>
+            Item(title, count.Status, count.Samples == 0 ? "TextDim" : Level(count.Sustained(last.Minutes)), tip);
+        if (last.Signals == default && last.Throttled)
+            Item("Ancien relevé", "alerte combinée", "Warn", "Température élevée ou limite CPU. La cause exacte est inconnue.");
+        else
+        {
+            Signal("CPU ≥ 95 °C", last.Signals.Cpu, "Relevés au-dessus du seuil ou à celui-ci, sur les températures CPU disponibles.");
+            Signal("GPU ≥ 90 °C", last.Signals.Gpu, "Une température élevée seule ne prouve pas une baisse de fréquence.");
+            Signal("Point chaud ≥ 105 °C", last.Signals.Hotspot, "Capteur du point le plus chaud de la carte graphique.");
+            Signal("Limite CPU", last.Signals.Limit, "Baisse inhabituelle de la limite de performance signalée par Windows. Sa cause reste à vérifier.");
+            if (last.Signals.PeakHotspot is double peak)
+                Item("Point chaud maximal", $"{peak:0.#} °C", "Text", "Maximum relevé pendant la partie.");
+            if (!last.Power.Mixed && !last.Power.Changed && last.Signals.ClockSummary() is string clocks)
+                p.Children.Add(Text(clocks, 11.5, "TextDim").With(new Thickness(0, 4, 0, 4)));
+        }
+        void Pressure(string title, PressureSeries series, string unit, string help)
+        {
+            string value = series.Peak is double max ? $"pic {max:0.#} {unit} · {series.High}/{series.Samples}" : "indisponible";
+            Item(title, value, series.Samples == 0 ? "TextDim" : Level(series.Associated), help + " " + series.Evidence);
+            if (series.Associated) p.Children.Add(Text(title + " · " + series.Evidence, 11.5, "Warn").With(new Thickness(0, 4, 0, 4)));
+        }
+        Pressure("VRAM occupée", last.Pressure.Video, "%", "Utilisation totale de la carte dédiée identifiée. Seuil de 95 %.");
+        Pressure("RAM occupée", last.Pressure.Memory, "%", "Mémoire physique du PC. Seuil de moins de 6 % disponibles.");
+        Pressure("Volume du jeu", last.Pressure.Disk, "ms", "Temps moyen d’accès au volume de l’exécutable. Seuil de 80 ms avec activité du jeu. Les données peuvent être installées ailleurs.");
+        if (last.Power.Mixed || prev != null && last.Power.OtherCard(prev.Power))
+            Item("Carte graphique", "comparaison exclue", "Warn", "Carte différente ou plusieurs cartes relevées.");
+        else if (last.Power.Changed || prev != null && (prev.Power.Changed || last.Power.Conflicts(prev.Power)))
+            Item("Limite AMD", "comparaison exclue", "Warn", "Le réglage de puissance diffère pendant le suivi ou entre les parties.");
+        else if (prev != null && last.Power.Adapter != null && prev.Power.Adapter != null &&
+                 last.Power.BusyClock.Count >= 30 && prev.Power.BusyClock.Count >= 30 &&
+                 !last.SettingsChanged && !prev.SettingsChanged && last.Settings == prev.Settings &&
+                 Labo.Differences(last, prev).Count == 0)
+        {
+            var now = last.Power.BusyClock;
+            var before = prev.Power.BusyClock;
+            Item("Écart GPU ≥ 97 %", $"{now.Sum / now.Count - before.Sum / before.Count:+0;-0;0} MHz", "Text",
+                "Écart moyen avec la partie précédente à partir de 97 % de charge GPU. La scène peut varier.");
+        }
+        if (last.Power.Summary() is string power)
+            p.Children.Add(Text(power, 11.5, "TextDim").With(new Thickness(0, 6, 0, 4)));
         if (last.Battery) Item("Alimentation", "sur batterie", "Warn", "Sur batterie, Windows limite les performances.");
         if (last.AwayMinutes >= 0.5) Item("Hors du jeu", $"{last.AwayMinutes:0} min non comptées", "Good", "Temps passé sur une autre fenêtre pendant la partie : il n'entre pas dans les mesures.");
         return p;
@@ -358,7 +407,7 @@ public static class LaboPanel
             15, level, FontWeights.SemiBold).With(new Thickness(0, 2, 0, 8)));
         if (Findings(perf, 5, 4) is { } f) p.Children.Add(f);
         else if (perf.Stutters > 0) p.Children.Add(Text("Le détail de chaque saccade est relevé depuis AstraHub 2.17 : il s'affichera après votre prochaine partie.", 11.5, "TextDim"));
-        else p.Children.Add(Text("Rien n'a freiné le jeu pendant cette partie.", 11.5, "TextDim"));
+        else p.Children.Add(Text("Aucune saccade détectée pendant les périodes mesurées.", 11.5, "TextDim"));
         return CardFrame(p);
     }
 
@@ -368,7 +417,7 @@ public static class LaboPanel
     private static string CauseBrush(string cause) => cause switch
     {
         "unknown" => "TextDim",
-        "gpu" or "cpu" or "load" or "save" or "shader" or "heat" => "Warn",
+        "gpu" or "cpu" or "load" or "save" or "shader" or "heat" or "temperature" or "cpulimit" => "Warn",
         _ => "Bad",
     };
 
@@ -380,11 +429,13 @@ public static class LaboPanel
     {
         if (p.Stutters <= 0) return null;
         var st = new StackPanel();
+        if (p.Load.HitchComparison(p.Minutes) is string comparison)
+            st.Children.Add(Text(comparison, 11.5, "TextDim").With(new Thickness(0, 0, 0, 8)));
         if (p.Incidents is { Count: > 0 } incidents)
         {
             var (explained, total) = StutterDetective.Explained(p);
             if (total > 0)
-                st.Children.Add(Text(explained == 0 ? "Aucune cause extérieure au jeu trouvée :" : $"{explained} sur {total} ont une cause précise :", 11, "Text").With(new Thickness(0, 0, 0, 3)));
+                st.Children.Add(Text(explained == 0 ? "Aucune cause extérieure au jeu identifiée." : $"Une cause possible a été repérée pour {explained} saccades sur {total}.", 11, "Text").With(new Thickness(0, 0, 0, 3)));
             foreach (var i in incidents.OrderByDescending(i => i.Count * Math.Max(1, i.WorstMs)).Take(maxIncidents).OrderBy(i => i.At))
                 st.Children.Add(Row(CauseBrush(i.Cause), Text(StutterDetective.Line(i), 11, i.Cause == "unknown" ? "TextDim" : "Text")));
         }

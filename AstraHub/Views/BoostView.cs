@@ -22,8 +22,13 @@ public sealed class BoostView : UserControl
     private readonly ModeHero _hero = new(false, "Super Boost");
     private readonly Button _toggle, _test;
     private readonly TextBlock _toggleText, _testText;
+    private readonly TextBlock _advice = Dim("", 12.5);
+    private readonly TextBlock _overlap = Dim("", 12.5);
+    private readonly Option _adaptive;
+    private readonly StackPanel _manual = new();
     private readonly UniformGrid _stats = new() { Rows = 1, Columns = 4, Margin = new Thickness(0, 14, -12, 14) };
     private readonly List<Option> _options = new();
+    private readonly HashSet<Option> _eligible = new();
     private readonly TextBlock _optCount = new(), _svcCount = new(), _appCount = new();
     private readonly WrapPanel _services = new(), _apps = new();
     private readonly CheckBox _hardcore;
@@ -48,14 +53,14 @@ public sealed class BoostView : UserControl
         _hero.Buttons.Children.Add(report);
 
         // ── Réglages ──
-        Add("\uE950", "Jeu jamais bridé", "en jeu", "Pendant la partie, Windows ne bride jamais les threads du jeu par économie d'énergie (même en Alt+Tab). Sa priorité n'est pas changée : la priorité haute n'apportait aucune image mesurable. Rendu à la fin de la partie.",
-            () => Opt.GameFocus, v => Opt.GameFocus = v);
-        Add("\uE890", "Applications de fond en retrait", "en jeu", "Pendant la partie, navigateur, launchers et utilitaires passent en priorité basse et en mode efficacité : ils ne volent plus de temps processeur au jeu (meilleurs 1 % low). Jamais touchés : système, audio, voix (Discord…), streaming (OBS), anti-triche, Steam.",
-            () => Opt.BackgroundEco, v => Opt.BackgroundEco = v);
-        Add("\uE74D", "Mémoire en attente vidée", "en jeu", "Si la mémoire libre passe sous 1 Go en pleine partie, le cache « en attente » est vidé d'un coup. Utile seulement si la mémoire manque vraiment : sinon aucun gain, et le jeu peut devoir relire ses fichiers (saccades). Coupé par défaut. Administrateur requis.",
+        Add("\uE950", "Alimentation du jeu", "en jeu", "Demande à Windows de désactiver le mode économie du jeu sans changer sa priorité. La gestion automatique revient à la fin de la partie.",
+            () => Opt.GameFocus, v => Opt.GameFocus = v, adaptive: true);
+        Add("\uE890", "Applications de fond en retrait", "en jeu", "Réduit la priorité des applications éligibles et demande le mode efficacité. Comparez le 1 % low sur une même scène si des tâches de fond sollicitent le processeur. Les applications audio, de streaming et les anti-triches reconnus sont exclus.",
+            () => Opt.BackgroundEco, v => Opt.BackgroundEco = v, adaptive: true);
+        Add("\uE74D", "Mémoire en attente vidée", "en jeu", "Vide le cache uniquement sous 1 Gio libre, avec au moins 1 Gio en attente et moins de 2 Gio au total entre les deux. Les relectures de fichiers peuvent provoquer des saccades. Désactivé par défaut. Administrateur requis.",
             () => Opt.StandbyPurge, v => Opt.StandbyPurge = v);
-        Add("\uE7E8", "Plan « AstraHub Super Boost »", null, "Processeur jamais ralenti (état minimal 100 %), aucun cœur mis en veille, boost agressif, lien PCIe de la carte graphique sans économie. Copie temporaire de « Performances élevées » ; le plan d'origine revient ensuite.",
-            () => Opt.PowerPlan, v => Opt.PowerPlan = v);
+        Add("\uE7E8", "Plan « AstraHub Super Boost »", null, "Demande un état minimal du processeur de 100 %, le boost agressif et la désactivation du stationnement des cœurs et des économies PCIe et USB. La consommation peut augmenter. Le plan d’origine revient à la désactivation.",
+            () => Opt.PowerPlan, v => Opt.PowerPlan = v, adaptive: true);
         Add("\uE7FC", "Mode Jeu de Windows", null, "Priorise le jeu et suspend les mises à jour de pilotes et notifications de redémarrage.",
             () => Opt.GameMode, v => Opt.GameMode = v);
         Add("\uE714", "Enregistrement en arrière-plan coupé", null, "Désactive la capture Game DVR de la Xbox Game Bar pendant le boost.",
@@ -71,7 +76,7 @@ public sealed class BoostView : UserControl
         Add("\uE72C", "Relancer les applications à la fin", null, "Redémarre les applications fermées quand le boost est désactivé.",
             () => Opt.RelaunchApps, v => Opt.RelaunchApps = v);
         Add("\uE718", "Rester actif si AstraHub se ferme", null, "Le boost reste en place, même après un redémarrage de Windows, jusqu'à ce que vous le désactiviez ici. Désactivé : tout est restauré quand vous quittez AstraHub.",
-            () => Opt.KeepAfterExit, v => Opt.KeepAfterExit = v);
+            () => Opt.KeepAfterExit, v => Opt.KeepAfterExit = v, adaptive: true);
         var options = Card(Header("Réglages appliqués", _optCount), Options(_options.Select(o => (UIElement)o.Root).ToList(), 2), new Thickness(0, 0, 12, 0));
         options.ToolTip = null;
 
@@ -91,11 +96,11 @@ public sealed class BoostView : UserControl
         hcAction.Children.Add(_hardcore.Tweak(c => c.HorizontalAlignment = HorizontalAlignment.Right));
         hcAction.Children.Add(_restart);
         var hcText = new StackPanel();
-        hcText.Children.Add(Dim("Quelques % de plus dans les jeux limités par le processeur, mais moins de protection. Redémarrage nécessaire."));
+        hcText.Children.Add(Dim("Réduit la protection de Windows. Gain de FPS incertain. Redémarrage nécessaire."));
         hcText.Children.Add(_hardcoreState);
         _hardcoreState.SetResourceReference(TextBlock.ForegroundProperty, "Warn");
         var hardcore = Hardcore("\uEA18", "Hardcore · Intégrité de la mémoire", hcText, hcAction,
-            "Le réglage qui rend le plus de FPS dans les jeux limités par le processeur (souvent quelques %, parfois jusqu'à environ 10 %). Contrepartie : Windows protège moins le noyau contre les logiciels malveillants et les pilotes vulnérables. Redémarrage nécessaire pour l'activer comme pour l'annuler ; la valeur d'origine est remise à l'identique.");
+            "Windows protège moins le noyau contre les logiciels malveillants et les pilotes vulnérables. Un redémarrage est nécessaire pour activer ou annuler cette modification.");
 
         // Puissance de la carte : même carte hardcore, interrupteur de l'option avec sa confirmation.
         var power = new Option("\uE945", "Puissance maximale de la carte", null, "", () => Opt.GpuPower, v => Opt.GpuPower = v, ConfirmGpuPower);
@@ -104,11 +109,11 @@ public sealed class BoostView : UserControl
         powerSwitch.LayoutTransform = null;
         powerSwitch.Margin = new Thickness(0);
         var gpuPower = Hardcore("\uE945", "Hardcore · Puissance maximale de la carte",
-            Dim("Quelques % d'images en plus quand la carte graphique est à 100 %, mais plus de chaleur, de bruit et de consommation."), powerSwitch,
-            "Carte AMD Radeon dédiée : limite de puissance au maximum autorisé par AMD (souvent +15 %) pendant le boost, puis remise comme avant. C'est le seul réglage qui donne des images en plus quand la carte graphique est déjà à 100 %. Sans effet si la carte est déjà à sa puissance maximale (réglée dans Adrenalin).");
+            Dim("Augmente la limite de puissance. La consommation et la température peuvent monter sans gain de FPS."), powerSwitch,
+            "Utilise la limite maximale autorisée par AMD pendant le boost, puis rétablit la valeur précédente. Une charge de 100 % ne prouve pas que cette limite est atteinte.");
         gpuPower.Margin = new Thickness(0, 12, 0, 0);
 
-        var right = new StackPanel();
+        var right = _manual;
         right.Children.Add(services);
         right.Children.Add(apps);
         right.Children.Add(hardcore);
@@ -123,18 +128,24 @@ public sealed class BoostView : UserControl
 
         var page = new StackPanel { Margin = new Thickness(0, 0, 10, 16) };
         page.Children.Add(_hero);
+        _adaptive = new Option("\uE9D9", "Super Boost adaptatif", "par jeu",
+            "Compare temporairement les options cochées, une à la fois, sur cette machine. Deux essais doivent confirmer le gain. Désactivez ce mode pour retrouver les réglages manuels.",
+            () => Opt.Adaptive, value => Opt.Adaptive = value);
+        _adaptive.Changed += RefreshCounts;
+        page.Children.Add(Card(Label("Mode de fonctionnement"), _adaptive.Root, new Thickness(0, 14, 0, 0)));
         page.Children.Add(_stats);
+        var advice = new StackPanel();
+        advice.Children.Add(_advice);
+        advice.Children.Add(_overlap.Tweak(t => t.Margin = new Thickness(0, 6, 0, 0)));
+        page.Children.Add(Card(Label("Prochaine partie"), advice.Tweak(t => t.Margin = new Thickness(0, 6, 0, 0)), new Thickness(0, 0, 0, 14)));
         page.Children.Add(lower);
         Content = new ScrollViewer { Content = page, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false };
 
         this.Bind<Action>(h => App.Boost.Changed += h, h => App.Boost.Changed -= h, () => Dispatcher.BeginInvoke(RefreshState));
+        this.Bind<Action>(h => App.Latency.Changed += h, h => App.Latency.Changed -= h, () => Dispatcher.BeginInvoke(RefreshState));
         this.Bind<Action>(h => App.GameBoost.Changed += h, h => App.GameBoost.Changed -= h, () => Dispatcher.BeginInvoke(RefreshState));
         this.Bind<Action>(h => App.Play.Changed += h, h => App.Play.Changed -= h, () => Dispatcher.BeginInvoke(() => { if (IsVisible) RefreshStats(); }));
         IsVisibleChanged += (_, _) => { if (IsVisible) { RefreshState(); RefreshLists(); RefreshHardcore(); RefreshStats(); } };
-        RefreshState();
-        RefreshLists();
-        RefreshHardcore();
-        RefreshStats();
     }
 
     private static bool ConfirmGpuPower()
@@ -144,18 +155,19 @@ public sealed class BoostView : UserControl
             : string.Join("\n", cards.Select(c => $"• {c.Target} : {(c.Value >= c.Max ? $"déjà au maximum (+{c.Max} %)" : $"actuellement {(c.Value > 0 ? "+" : "")}{c.Value} %, maximum autorisé +{c.Max} %")}")) + "\n\n";
         return Dialogs.Confirm("Mode hardcore · puissance de la carte",
             now
-            + "• Gain : la carte peut consommer plus avant de baisser sa fréquence. Dans les jeux où elle est à 100 %, quelques % d'images en plus (souvent 2 à 5 %).\n"
+            + "• Le gain de FPS dépend de la scène et de la limite réellement atteinte.\n"
             + "• Contrepartie : plus de chaleur, de bruit et de consommation pendant le boost. Réglage prévu par AMD, dans sa plage autorisée (le même que le curseur « Limite de puissance » d'Adrenalin).\n"
             + "• Remis comme avant à la désactivation du Super Boost, et au démarrage suivant si AstraHub s'est arrêté brutalement.\n"
             + "• Un réglage manuel déjà fait dans Adrenalin (fréquence, tension) n'est pas touché.",
             "Activer le mode hardcore", danger: true);
     }
 
-    private void Add(string glyph, string title, string? when, string description, Func<bool> get, Action<bool> set)
+    private void Add(string glyph, string title, string? when, string description, Func<bool> get, Action<bool> set, bool adaptive = false)
     {
         var o = new Option(glyph, title, when, description, get, set);
         o.Changed += RefreshCounts;
         _options.Add(o);
+        if (adaptive) _eligible.Add(o);
     }
 
     private void RefreshCounts()
@@ -166,14 +178,38 @@ public sealed class BoostView : UserControl
         RefreshState();
     }
 
+    internal static string Overlap(bool latencyFocus, bool focus, bool eco)
+    {
+        if (!latencyFocus || !(focus || eco)) return "";
+        string shared = focus && eco ? "l’alimentation du jeu et la mise en retrait des applications de fond"
+            : focus ? "l’alimentation du jeu" : "la mise en retrait des applications de fond";
+        return $"Latency gère déjà {shared}. Le test mesure uniquement ce que Super Boost ajoute.";
+    }
+
     private void RefreshState()
     {
+        bool adaptive = App.Boost.NeedsRestore ? App.Boost.Adaptive : Opt.Adaptive;
+        _adaptive.Root.IsEnabled = !App.Boost.NeedsRestore && !_effect.Running && !_busy;
+        _test.Visibility = adaptive ? Visibility.Collapsed : Visibility.Visible;
+        _manual.IsEnabled = !adaptive;
+        foreach (var option in _options)
+            option.Root.IsEnabled = !adaptive || (!App.Boost.NeedsRestore && _eligible.Contains(option));
+        _optCount.Text = adaptive ? $"{_eligible.Count(o => o.On)} / {_eligible.Count}" : $"{_options.Count(o => o.On)} / {_options.Count}";
+        _overlap.Text = adaptive ? "Seuls l’alimentation du jeu, le retrait des applications et le plan secteur sont testés. Aucun service arrêté, aucune application fermée."
+            : Overlap(App.Latency.IsActive && App.Settings.Latency.GameFocus, Opt.GameFocus, Opt.BackgroundEco);
+        _overlap.Visibility = _overlap.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         bool on = App.Boost.IsActive;
         _hero.Show(on);
         if (_busy) return;
         _toggle.IsEnabled = App.Boost.Status != BoostStatus.Restoring;
         _toggleText.Text = App.Boost.Status == BoostStatus.Incomplete ? "Réessayer" : App.Boost.NeedsRestore ? "Désactiver" : "Activer";
         _hero.Title.Text = App.Boost.Label;
+        if (adaptive && (on || !App.Boost.NeedsRestore))
+        {
+            _hero.SetMeta((on ? App.GameBoost.AdaptiveStatus is { Length: > 0 } status ? status : "Adaptatif · en attente d’un jeu"
+                : "Adaptatif · mesures locales à chaque lancement du jeu", false));
+            return;
+        }
         if (!on && App.Boost.NeedsRestore)
         {
             _hero.SetMeta((App.Boost.Status == BoostStatus.Restoring ? "Vérification des réglages…" :
@@ -189,9 +225,22 @@ public sealed class BoostView : UserControl
     }
 
     // ───────────── Effet mesuré ─────────────
+    internal static string Advice(PlaySession? session)
+    {
+        if (session?.Perf is not { } p)
+            return "Pour mesurer l’effet du boost, lancez le test précis et rejouez la même scène avec et sans le mode.";
+        string title = $"{session.Name} · ";
+        if (p.Load.Covers(p.Minutes) && p.Load.GpuPressure)
+            return title + $"GPU à 97 % ou plus pendant {100d * p.Load.GpuBusy / p.Load.Samples:0} % des relevés. Libérer du CPU risque de peu changer les FPS. Essayez une résolution de rendu plus basse dans la même scène et comparez le 1 % low.";
+        if (p.Load.Covers(p.Minutes) && p.Load.CpuPressure)
+            return title + "CPU très sollicité avec de la marge côté GPU. Testez le retrait des applications de fond et comparez les FPS et le 1 % low.";
+        return title + "Aucune limite CPU ou GPU clairement identifiée. Comparez la même scène avec et sans boost avant de modifier vos réglages.";
+    }
+
     private void RefreshStats()
     {
         var sum = _effect.Compute();
+        _advice.Text = sum.Latest?.Perf?.AdaptiveNote is { } note ? $"Dernière partie · {note}" : Advice(sum.Latest);
         _stats.Children.Clear();
         string none = sum.With + sum.Without == 0 ? "aucune partie mesurée pour l'instant"
             : sum.With == 0 ? "jouez une partie avec le Super Boost" : sum.Without == 0 ? "jouez une partie sans le Super Boost" : "jouez un même jeu avec et sans";
@@ -210,7 +259,7 @@ public sealed class BoostView : UserControl
             ? GameView.Stat("1 % low", PerfEffect.Signed(low, "%"), Detail(p => p.Low1, ""), Gain(low), "Les images les plus lentes : plus c'est haut, moins il y a d'à-coups.")
             : GameView.Stat("1 % low", "—", skip ?? none, null, skip != null ? explain : null));
         _stats.Children.Add(sum.LatencyDelta is double d
-            ? GameView.Stat("Latence", PerfEffect.Signed(d, "ms", 1), "temps entre le clic et l'image", d <= -0.5 ? (PerfGrade.Level.Good, "Plus réactif") : d < 0.5 ? (PerfGrade.Level.Mid, "Pareil") : (PerfGrade.Level.Bad, "Moins réactif"), "Différence de latence d'affichage, avec moins sans le Super Boost.")
+            ? GameView.Stat("Latence", PerfEffect.Signed(d, "ms", 1), "latence d’affichage estimée", d <= -0.5 ? (PerfGrade.Level.Good, "Plus réactif") : d < 0.5 ? (PerfGrade.Level.Mid, "Pareil") : (PerfGrade.Level.Bad, "Moins réactif"), "Différence de latence d'affichage, avec moins sans le Super Boost.")
             : GameView.Stat("Latence", "—", sum.Pairs.Count > 0 ? "non mesurable dans ce mode d'affichage" : skip ?? none, null, skip != null ? explain : null));
         _stats.Children.Add(GameView.Stat("Parties mesurées", $"{sum.With + sum.Without}", $"{sum.With} avec · {sum.Without} sans le boost" + (sum.Test != null ? " · 1 test" : "")
             + (sum.Skipped.Count > 0 ? $" · {sum.Skipped.Count} jeu{(sum.Skipped.Count > 1 ? "x" : "")} écarté{(sum.Skipped.Count > 1 ? "s" : "")}" : ""), null,
@@ -285,8 +334,7 @@ public sealed class BoostView : UserControl
             {
                 bool ok = Dialogs.Confirm("Mode hardcore",
                     "Couper l'intégrité de la mémoire (isolation du noyau) de Windows :\n\n"
-                    + "• Gain : souvent quelques % de FPS, parfois jusqu'à environ 10 % dans les jeux limités par le processeur. "
-                    + "Faible ou nul si le jeu est limité par la carte graphique.\n"
+                    + "• Aucun gain de FPS garanti.\n"
                     + "• Contrepartie : Windows ne bloque plus certains logiciels malveillants qui visent le noyau ni les pilotes "
                     + "vulnérables connus. La Sécurité Windows signalera que la protection est désactivée.\n"
                     + "• Certains anti-triches peuvent exiger cette protection : si un jeu refuse de se lancer, désactivez ce mode.\n"

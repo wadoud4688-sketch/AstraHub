@@ -4,8 +4,8 @@
 |---|---|---|
 | 2.25 | Corrections critiques et restauration fiable | Publiée |
 | 2.26 | Tests automatisés et prévention des régressions | [Publiée](https://github.com/wadoud4688-sketch/AstraHub/releases/tag/v2.26) |
-| 2.27 | Optimisation des performances internes | [Candidate en revue, PR nº 3](https://github.com/wadoud4688-sketch/AstraHub/pull/3) |
-| 2.28 | Diagnostic matériel approfondi | Prévue |
+| 2.27 | Optimisation des performances internes | [Publiée](https://github.com/wadoud4688-sketch/AstraHub/releases/tag/v2.27) |
+| 2.28 | Diagnostic matériel approfondi | [Publiée](https://github.com/wadoud4688-sketch/AstraHub/releases/tag/v2.28) |
 | 2.29 | Refonte et amélioration du Labo | Prévue |
 | 3.0 | Optimisation adaptative et expérience utilisateur premium | Objectif final |
 
@@ -40,7 +40,17 @@ Deux points restent à confirmer pour quantifier le gain en conditions reproduct
 
 ## 2.28 • Diagnostic matériel
 
+Le [bilan de la 2.28](AUDIT-2.28.md) couvre le diagnostic VRAM, RAM et volume du jeu, le mode adaptatif de Super Boost et la migration depuis la 2.27. La refonte du Labo reste le prochain chantier.
+
 Identifier les limites CPU et GPU, les baisses de fréquence liées à la température, les limites de puissance et les causes probables des micro-saccades. Justifier les recommandations par les mesures disponibles.
+
+Le rapport de partie rapproche les charges CPU et GPU et compte les relevés où les saccades coïncident avec un GPU très chargé. Les seuils sont des indices de charge système. La sonde inclut les autres applications et ne permet pas de déduire une limite par cœur. Le Labo ne déduit plus une limite CPU de la seule moyenne GPU.
+
+Le Labo vérifie la couverture des relevés avant de proposer un essai ciblé. L’enquêteur compare la fréquence des saccades selon la charge du GPU. Les anciens journaux restent consultables et les essais exploratoires restent accessibles quand la charge est indéterminée. Les seuils et les contrôles sont décrits dans [PERFORMANCE.md](PERFORMANCE.md).
+
+Le Labo sépare les alertes de température et les limites CPU. Le comparatif Cyberpunk couvre la puissance de la carte entière, la fréquence et les saccades avec et sans bandeau. La limite AMD affichée est un réglage lu en fin de suivi. Une preuve de limitation effective demande un indicateur supplémentaire du pilote. Le démarrage en arrière-plan signale les erreurs de profil. Restent à mesurer la RAM de longue durée, la fluidité au premier plan et le coût du bandeau sur un parcours strictement reproductible.
+
+La progression automatique de l’histoire est conservée sur [une branche dédiée](https://github.com/wadoud4688-sketch/AstraHub/tree/codex/story-progress) pour une version ultérieure.
 
 ## 2.29 • Labo
 

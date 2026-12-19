@@ -6,6 +6,7 @@ namespace AstraHub.Services;
 /// <summary>Bilan de performances d'une partie (enregistré dans le journal de jeu).</summary>
 public class PerfReport
 {
+    internal int MeasuredPid { get; set; } // Test A/B uniquement, jamais enregistré dans le journal.
     /// <summary>Durée réellement mesurée (minutes).</summary>
     public double Minutes { get; set; }
     public double Fps { get; set; }
@@ -14,11 +15,13 @@ public class PerfReport
     /// <summary>Latence d'affichage moyenne (ms) ; 0 : non mesurable dans ce mode d'affichage.</summary>
     public double LatencyMs { get; set; }
     public double CpuAvg { get; set; }
+    public HardwareLoad Load { get; set; }
     public double? CpuTempMax { get; set; }
     public double? GpuAvg { get; set; }
     public double? GpuTempMax { get; set; }
     /// <summary>Super Boost actif pendant la mesure.</summary>
     public bool Boost { get; set; }
+    public string? AdaptiveNote { get; set; }
     /// <summary>Mode Latency actif pendant la mesure.</summary>
     public bool Latency { get; set; }
     /// <summary>Mode d'affichage le plus vu (« Bascule immédiate », « VSync », « Composée par Windows »).</summary>
@@ -61,7 +64,10 @@ public class PerfReport
     public string? OtherTop { get; set; }
     /// <summary>Minutes hors du jeu (autre fenêtre au premier plan), non comptées dans les mesures.</summary>
     public double AwayMinutes { get; set; }
-    /// <summary>Le PC a chauffé ou s'est bridé pendant au moins 10 % de la partie.</summary>
+    public HardwareSignals Signals { get; set; }
+    public ResourcePressure Pressure { get; set; }
+    public GpuPowerReport Power { get; set; }
+    /// <summary>Ancien indicateur combiné de température ou limite CPU, conservé pour les anciens journaux.</summary>
     public bool Throttled { get; set; }
     /// <summary>Pilote graphique, version de Windows et version du jeu pendant la partie (null : inconnus).</summary>
     public string? Driver { get; set; }
@@ -85,10 +91,12 @@ public class PerfReport
         var r = new PerfReport
         {
             Minutes = t, Fps = W(a.Fps, b.Fps), Low1 = Math.Min(a.Low1, b.Low1),
+            Load = a.Load + b.Load,
             LatencyMs = a.LatencyMs > 0 && b.LatencyMs > 0 ? W(a.LatencyMs, b.LatencyMs) : Math.Max(a.LatencyMs, b.LatencyMs),
             CpuAvg = W(a.CpuAvg, b.CpuAvg), GpuAvg = a.GpuAvg != null && b.GpuAvg != null ? W(a.GpuAvg.Value, b.GpuAvg.Value) : b.GpuAvg ?? a.GpuAvg,
             CpuTempMax = Max(a.CpuTempMax, b.CpuTempMax), GpuTempMax = Max(a.GpuTempMax, b.GpuTempMax),
-            Boost = b.Boost, Latency = b.Latency, Display = b.Display.Length > 0 ? b.Display : a.Display,
+            Boost = b.Boost, AdaptiveNote = b.AdaptiveNote ?? a.AdaptiveNote,
+            Latency = b.Latency, Display = b.Display.Length > 0 ? b.Display : a.Display,
             Stutters = a.Stutters + b.Stutters, Normal = a.Normal + b.Normal, StutterCauses = causes,
             Settings = b.Settings ?? a.Settings, FrameGen = b.FrameGen ?? a.FrameGen,
             SettingsChanged = a.SettingsChanged || b.SettingsChanged || GameConfig.Differs(a.Settings, b.Settings) || GameConfig.Differs(a.FrameGen, b.FrameGen),
@@ -101,6 +109,9 @@ public class PerfReport
             OtherTop = b.OtherTop ?? a.OtherTop,
             AwayMinutes = a.AwayMinutes + b.AwayMinutes,
             Throttled = a.Throttled || b.Throttled,
+            Signals = a.Signals + b.Signals,
+            Pressure = a.Pressure + b.Pressure,
+            Power = a.Power.Merge(b.Power),
             Driver = b.Driver ?? a.Driver, Os = b.Os ?? a.Os, Build = b.Build ?? a.Build,
             Hz = b.Hz > 0 ? b.Hz : a.Hz, Battery = a.Battery || b.Battery,
         };
@@ -150,6 +161,8 @@ public sealed class GameStats : IDisposable
 
     public event Action<Live>? Updated;
     public Live? Last { get; private set; }
+    internal sealed record Reading(Live Value, long Time, int? Adapter);
+    internal volatile Reading? AdaptiveReading;
     /// <summary>Le moteur d'images tourne.</summary>
     public bool Measuring => _trace != null;
     /// <summary>Raison si les images ne peuvent pas être mesurées (vide sinon).</summary>
@@ -182,13 +195,16 @@ public sealed class GameStats : IDisposable
     {
         public int Pid;
         public long Cursor;
+        public readonly List<(double Ft, double Lat)> Batch = new();
         public readonly int[] Hist = new int[1000];
         public long Frames;
         public double FtSum, LatSum, CpuSum, GpuSum;
         public long LatN;
         public int Seconds, GpuN;
+        public HardwareLoad Load;
         public double? CpuTempMax, GpuTempMax;
         public bool Boost, Latency;
+        public string? AdaptiveNote;
         public readonly Dictionary<string, int> Modes = new();
         // Saccades : temps d'image récents (médiane glissante), courbe par seconde, causes.
         public readonly double[] Recent = new double[240];
@@ -208,6 +224,10 @@ public sealed class GameStats : IDisposable
         public readonly List<StutterDetective.Mark> Marks = new();
         public double OtherCpuSum, OtherDiskSum;
         public int CtxN, AwaySeconds, HotSeconds, ExternalSeconds;
+        public HardwareSignals Signals;
+        public ResourcePressure Pressure;
+        public GpuPowerReport Power;
+        public volatile List<AmdPower>? InitialLimits;
         public string? External;
         public readonly Dictionary<string, double> OtherTop = new();
         /// <summary>Réglages du jeu au début de la partie (lus en arrière-plan).</summary>
@@ -354,7 +374,7 @@ public sealed class GameStats : IDisposable
             bool needed = _sampling.ShouldSample(generation, App.Settings.Stats.Enabled, games.Count > 0);
             if (!needed) { StopEngine(); return; }
             if (_trace == null && !StartEngine()) return;
-            if (_tick % 2 == 0) ReadSensors();
+            bool freshCpu = _tick % 2 == 0 && ReadSensors();
             if (_tick % 20 == 0) CpuTemp.Watch();
 
             // Processus mesuré : le jeu de la partie en cours, sinon l'application au premier plan qui affiche des images.
@@ -372,6 +392,8 @@ public sealed class GameStats : IDisposable
                 // Jeu au premier plan lancé par un lanceur (Steam…) : processus différent de celui suivi.
                 else if (games.Count > 0 && active.FirstOrDefault(a => a.Frames >= 20).Pid is int top and > 0 && top == fg) pid = top;
             }
+            if (games.Count > 1 && ProcessUtil.ForegroundPid() is int front && active.Any(a => a.Pid == front)
+                && games.Any(g => g.Pids.Contains(front))) pid = front;
             var frames = pid > 0 ? _trace.Read(pid, 1.0) : null;
 
             // Accumulation pour le rapport de la partie (une fois par seconde).
@@ -380,25 +402,28 @@ public sealed class GameStats : IDisposable
                 SystemSecond? sec = null;
                 if (games.Count > 0)
                 {
-                    var pids = new HashSet<int>(games.SelectMany(g => g.Pids));
+                    var pids = new HashSet<int>(games.Where(g => games.Count == 1 || g.Pids.Contains(pid)).SelectMany(g => g.Pids));
                     if (pid > 0) pids.Add(pid);
-                    try { sec = (_probe ??= new StutterProbe()).Sample(pids, _cpu, _gpu, CpuTemp.Value, _gpuTemp, _gpuHot); } catch (Exception e) { Log.Error("Sonde des saccades", e); }
+                    try { sec = (_probe ??= new StutterProbe()).Sample(pids, _cpu, _gpu, CpuTemp.Value, _gpuTemp, _gpuHot, pid); } catch (Exception e) { Log.Error("Sonde des saccades", e); }
                 }
                 else if (_probe != null) { _probe.Dispose(); _probe = null; }
                 int fg = ProcessUtil.ForegroundAppPid();
                 lock (_gate)
                     foreach (var g in games)
                     {
-                        if (!_acc.TryGetValue(g.Key, out var acc)) { _acc[g.Key] = acc = new Acc(); ReadStart(acc, g.Key); }
+                        if (!_acc.TryGetValue(g.Key, out var acc)) { _acc[g.Key] = acc = new Acc(); ReadStart(acc, g.Key, _adapter.HasValue); }
                         int gp = active.FirstOrDefault(a => g.Pids.Contains(a.Pid)).Pid;
                         if (gp == 0 && games.Count == 1 && pid > 0 && pid == ProcessUtil.ForegroundPid()) gp = pid;
                         if (gp == 0) continue;
                         if (gp != acc.Pid) { acc.Pid = gp; acc.Cursor = 0; }
-                        var got = _trace.Take(gp, ref acc.Cursor);
+                        var got = _trace.Take(gp, ref acc.Cursor, acc.Batch);
                         if (got.Count == 0) continue;
+                        if (games.Count > 1 && gp != pid) { acc.AwaySeconds++; continue; }
                         // Hors du jeu (autre fenêtre au premier plan) : ni mesures ni saccades, le jeu tourne souvent au ralenti.
                         if (fg != 0 && fg != gp && !g.Pids.Contains(fg) && _probe?.Related(fg, gp) != true) { acc.AwaySeconds++; continue; }
                         int hitches = Feed(acc, got);
+                        // Mesurer les coïncidences avant tout classement pour éviter un biais circulaire.
+                        if (sec != null) acc.Pressure = acc.Pressure.Observe(sec, hitches > 0);
                         if (hitches > 0 && sec != null && StutterProbe.Normal(StutterProbe.Cause(sec))) { Normalize(acc, hitches); hitches = 0; }
                         if (hitches > 0 && sec != null)
                         {
@@ -414,15 +439,21 @@ public sealed class GameStats : IDisposable
                             acc.OtherCpuSum += sec.OtherCpuPercent;
                             acc.OtherDiskSum += sec.OtherDiskMBps;
                             if (sec.TopCpuName != null && sec.TopCpuPercent >= 2) acc.OtherTop[sec.TopCpuName] = acc.OtherTop.GetValueOrDefault(sec.TopCpuName) + sec.TopCpuPercent;
-                            if (StutterProbe.Hot(sec)) acc.HotSeconds++;
+                            acc.Signals = acc.Signals.Observe(sec, SensorClock);
+                            if (HardwareSignals.High(sec) || sec.CpuLimited) acc.HotSeconds++;
                             if (sec.ExternalFrameGen != null) { acc.ExternalSeconds++; acc.External = sec.ExternalFrameGen; }
                         }
+                        acc.Power = acc.Power.Observe(_adapter, _boardWatts, SensorClock, _gpu, hitches > 0);
                         acc.Seconds++;
+                        if (freshCpu) acc.Load = acc.Load.Observe(_cpu, _gpu, hitches > 0);
                         acc.CpuSum += _cpu;
                         if (_gpu is double gu) { acc.GpuSum += gu; acc.GpuN++; }
                         acc.CpuTempMax = Max(acc.CpuTempMax, CpuTemp.Value);
                         acc.GpuTempMax = Max(acc.GpuTempMax, _gpuTemp);
-                        acc.Boost = App.Boost.IsActive; acc.Latency = App.Latency.IsActive;
+                        var note = App.GameBoost.AdaptiveNote(gp);
+                        if (note != null) acc.AdaptiveNote = note;
+                        acc.Boost = App.Boost.IsActive && (!App.Boost.Adaptive || note != null && App.GameBoost.MeasuredBoost);
+                        acc.Latency = App.Latency.IsActive;
                         if (frames?.Mode is { Length: > 0 } m && gp == pid) acc.Modes[m] = acc.Modes.GetValueOrDefault(m) + 1;
                     }
             }
@@ -433,6 +464,7 @@ public sealed class GameStats : IDisposable
                 foreach (var acc in _acc.Values)
                     if (acc.Pid == pid && pid > 0) { stutters = acc.Stutters; lastCause = acc.LastCause; lastAt = acc.LastStutter; break; }
             Last = new Live(pid, frames, _cpu, CpuTemp.Value, _gpu, _gpuTemp, stutters, lastCause, lastAt);
+            if (freshCpu) AdaptiveReading = new(Last, Environment.TickCount64, _adapter);
             Updated?.Invoke(Last);
         }
         catch (Exception e) { Log.Error("Mesures en jeu", e); }
@@ -446,8 +478,14 @@ public sealed class GameStats : IDisposable
     private static double BinMs(int i) => 0.1 * Math.Pow(1.01, i + 0.5);
 
     /// <summary>Réglages du jeu au début de la partie, comparés à ceux de la fin (<see cref="Report"/>).</summary>
-    private static void ReadStart(Acc acc, string key) => Task.Run(async () =>
+    private static void ReadStart(Acc acc, string key, bool amd) => Task.Run(async () =>
     {
+        // Lecture hors du verrou de collecte. Aucune interrogation du réglage à chaque image.
+        if (amd)
+        {
+            try { acc.InitialLimits = Amd.ReadPowerLimits(); }
+            catch (Exception e) { Log.Error("Limite AMD au début du suivi", e); }
+        }
         try
         {
             // Index de la liste publique sans téléchargement : relu une seule fois s'il date d'avant les emplacements de réglages.
@@ -475,6 +513,13 @@ public sealed class GameStats : IDisposable
             if (report.SettingsChanged) Log.Info($"Réglages de {s.Name} changés pendant la partie : elle ne sera comparée à aucune autre.");
         }
         catch (Exception e) { Log.Error("Réglages du jeu en fin de partie", e); }
+        if (report.Power.Adapter is int adapter)
+        {
+            if (acc.InitialLimits is { } limits)
+                report.Power = report.Power with { StartOffset = GpuPowerReport.Offset(limits, adapter) };
+            try { report.Power = report.Power with { EndOffset = GpuPowerReport.Offset(Amd.ReadPowerLimits(), adapter) }; }
+            catch (Exception e) { Log.Error("Limite AMD en fin de suivi", e); }
+        }
         try
         {
             report.Driver = PcEnv.GpuDriver();
@@ -502,14 +547,14 @@ public sealed class GameStats : IDisposable
             for (int i = 0; i < 40 && pid == 0; i++) { await Task.Delay(500, ct); if (Last is { Pid: > 0, Frames: not null } l) pid = l.Pid; }
             if (pid == 0 || _trace == null) return null;
             var acc = new Acc { Pid = pid };
-            _trace.Take(pid, ref acc.Cursor);   // on part de maintenant
+            _trace.Take(pid, ref acc.Cursor, acc.Batch);   // on part de maintenant
             for (int s = 0; s < seconds; s++)
             {
                 await Task.Delay(1000, ct);
                 progress?.Invoke(s + 1);
                 var trace = _trace;
                 if (trace == null) return null;
-                var got = trace.Take(pid, ref acc.Cursor);
+                var got = trace.Take(pid, ref acc.Cursor, acc.Batch);
                 if (got.Count == 0) continue;
                 Feed(acc, got);
                 acc.Seconds++;
@@ -520,7 +565,9 @@ public sealed class GameStats : IDisposable
                 if (Last?.Frames?.Mode is { Length: > 0 } m) acc.Modes[m] = acc.Modes.GetValueOrDefault(m) + 1;
             }
             acc.Boost = App.Boost.IsActive; acc.Latency = App.Latency.IsActive;
-            return Build(acc);
+            var measured = Build(acc);
+            if (measured != null) measured.MeasuredPid = pid;
+            return measured;
         }
         catch (OperationCanceledException) { return null; }
         finally { Release(); }
@@ -544,9 +591,10 @@ public sealed class GameStats : IDisposable
             Low1 = p99 > 0 ? 1000.0 / p99 : 0,
             LatencyMs = acc.LatN > acc.Frames / 4 ? acc.LatSum / acc.LatN : 0,
             CpuAvg = acc.CpuSum / acc.Seconds,
+            Load = acc.Load,
             GpuAvg = acc.GpuN > 0 ? acc.GpuSum / acc.GpuN : null,
             CpuTempMax = acc.CpuTempMax, GpuTempMax = acc.GpuTempMax,
-            Boost = acc.Boost, Latency = acc.Latency,
+            Boost = acc.Boost, AdaptiveNote = acc.AdaptiveNote, Latency = acc.Latency,
             Display = acc.Modes.Count > 0 ? acc.Modes.MaxBy(m => m.Value).Key : "",
             Incidents = acc.Marks.Count > 0 ? StutterDetective.Group(acc.Marks) : null,
             Periodic = StutterDetective.Period(acc.Marks),
@@ -555,16 +603,20 @@ public sealed class GameStats : IDisposable
             OtherTop = acc.OtherTop.Count > 0 ? acc.OtherTop.MaxBy(kv => kv.Value).Key : null,
             AwayMinutes = Math.Round(acc.AwaySeconds / 60.0, 1),
             Throttled = acc.HotSeconds >= 30 && acc.HotSeconds * 10 >= acc.Seconds,
+            Signals = acc.Signals,
+            Pressure = acc.Pressure,
+            Power = acc.Power,
         };
     }
 
     private long _nextTraceAttempt;
+    internal bool IsolatedTrace { get; set; }
 
     private bool StartEngine()
     {
         // Windows peut autoriser ETW sans élévation (Utilisateurs du journal de performances).
         if (Environment.TickCount64 < _nextTraceAttempt) return false;
-        var t = new FrameTrace();
+        var t = new FrameTrace(IsolatedTrace);
         if (!t.Start())
         {
             _nextTraceAttempt = Environment.TickCount64 + 30000;
@@ -589,24 +641,43 @@ public sealed class GameStats : IDisposable
         _probe = null;
         CpuTemp.Stop();
         Last = null;
+        AdaptiveReading = null;
         Log.Info("Mesure des images arrêtée.");
         if (!_disposed && ReferenceEquals(this, App.Perf) && System.Windows.Application.Current is App app)
             app.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,
                 () => App.Shell?.ResumeBackgroundRelease());
     }
 
-    private void ReadSensors()
+    internal bool ReadSensors()
     {
+        bool fresh = false;
         if (Native.GetSystemTimes(out long idle, out long kernel, out long user))
         {
             long dIdle = idle - _prevIdle, dTotal = kernel - _prevKernel + (user - _prevUser);
-            if (_prevKernel != 0 && dTotal > 0) _cpu = Math.Clamp((dTotal - dIdle) * 100.0 / dTotal, 0, 100);
+            fresh = _prevKernel != 0 && dTotal > 0;
+            if (fresh) _cpu = Math.Clamp((dTotal - dIdle) * 100.0 / dTotal, 0, 100);
             _prevIdle = idle; _prevKernel = kernel; _prevUser = user;
         }
-        if (Amd.ReadGpuSensors() is { } amd) { _gpu = amd.Usage; _gpuTemp = amd.Temp; _gpuHot = amd.Hotspot; return; }
-        if (Nvml.Read() is { } nv) { _gpu = nv.Usage; _gpuTemp = nv.Temp; _gpuHot = null; return; }
-        _gpu = null; _gpuTemp = null; _gpuHot = null;
+        SensorClock = null;
+        _adapter = null;
+        _boardWatts = null;
+        if (Amd.ReadGpuSensors() is { } amd)
+        {
+            _gpu = amd.Usage; _gpuTemp = amd.Temp; _gpuHot = amd.Hotspot; SensorClock = amd.Clock;
+            _adapter = amd.Id; _boardWatts = amd.BoardWatts;
+        }
+        else if (Nvml.Read() is { } nv) { _gpu = nv.Usage; _gpuTemp = nv.Temp; _gpuHot = null; }
+        else { _gpu = null; _gpuTemp = null; _gpuHot = null; }
+        return fresh;
     }
+
+    internal (double Cpu, double? Gpu) SensorLoad => (_cpu, _gpu);
+    internal (double? Gpu, double? Hotspot) SensorTemperatures => (_gpuTemp, _gpuHot);
+    internal int? SensorClock { get; private set; }
+    internal int? SensorAdapter => _adapter;
+    internal double? BoardWatts => _boardWatts;
+    private int? _adapter;
+    private double? _boardWatts;
 
     public void Dispose()
     {

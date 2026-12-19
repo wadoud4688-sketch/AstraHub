@@ -356,16 +356,34 @@ public static class Labo
     public static List<string> Differences(PerfReport a, PerfReport b, bool env = true)
     {
         var why = new List<string>();
+        if (a.Power.OtherCard(b.Power))
+            why.Add("cartes graphiques différentes ou multiples");
+        else if (a.Power.Changed || b.Power.Changed || a.Power.Conflicts(b.Power))
+            why.Add("réglage de limite de puissance AMD différent");
         if (GameConfig.Differs(a.FrameGen, b.FrameGen) || a.FrameGenOn != null && b.FrameGenOn != null && a.FrameGenOn != b.FrameGenOn)
             why.Add($"génération d'images différente ({FrameGenShort(a.FrameGenOn)} / {FrameGenShort(b.FrameGenOn)})");
         if (a.Display.Length > 0 && b.Display.Length > 0 && a.Display != b.Display) why.Add($"mode d'affichage différent ({a.Display.ToLowerInvariant()} / {b.Display.ToLowerInvariant()})");
+        if (a.AdaptiveNote != null || b.AdaptiveNote != null) why.Add("Essais adaptatifs pendant la partie");
         if (a.Boost != b.Boost) why.Add("Super Boost actif dans une seule des parties");
         if (a.Latency != b.Latency) why.Add("mode Latency actif dans une seule des parties");
         if (a.Hz > 0 && b.Hz > 0 && a.Hz != b.Hz) why.Add($"fréquence de l'écran différente ({a.Hz} / {b.Hz} Hz)");
         if (a.Battery != b.Battery) why.Add("PC sur batterie dans une seule des parties");
         if (a.OtherCpu is double ca && b.OtherCpu is double cb && Math.Abs(ca - cb) > 8) why.Add($"PC plus chargé dans une des parties (autres programmes : {ca:0} % / {cb:0} % du processeur)");
         if (a.OtherDisk is double da && b.OtherDisk is double db && Math.Abs(da - db) > 25) why.Add("disque occupé par d'autres programmes dans une des parties");
-        if (a.Throttled != b.Throttled) why.Add("le PC chauffait (bridage) dans une seule des parties");
+        if (a.Signals == default || b.Signals == default)
+        {
+            if (a.Throttled != b.Throttled) why.Add("signal de température ou de limite CPU dans une seule partie");
+        }
+        else
+        {
+            if (a.Signals.HeatSustained(a.Minutes) != b.Signals.HeatSustained(b.Minutes))
+                why.Add("température élevée durablement observée dans une seule partie");
+            if (a.Signals.Limit.Sustained(a.Minutes) != b.Signals.Limit.Sustained(b.Minutes))
+                why.Add("limite CPU durablement observée dans une seule partie");
+            if (a.Throttled != b.Throttled && !a.Signals.HeatSustained(a.Minutes) && !b.Signals.HeatSustained(b.Minutes)
+                && !a.Signals.Limit.Sustained(a.Minutes) && !b.Signals.Limit.Sustained(b.Minutes))
+                why.Add("cumul des alertes de température et de limite CPU différent");
+        }
         if (env)
         {
             if (Known(a.Driver, b.Driver) && a.Driver != b.Driver) why.Add("pilote graphique mis à jour entre les deux");
@@ -401,12 +419,15 @@ public static class Labo
         if (anchor < 0)
             return (null, $"Vos réglages ont changé depuis la dernière partie : jouez-en une d'au moins {MinMinutes:0} minutes avec les nouveaux pour servir de référence.");
         var last = measured[anchor].Perf!;
+        if (last.Power.Mixed || last.Power.Changed)
+            return (null, "Carte graphique ou limite de puissance différente pendant le suivi. Rejouez avec la même carte et le même réglage de puissance.");
         var group = new List<PerfReport> { last };
         // Parties d'avant, sur 60 jours : celles jouées dans d'autres conditions (génération d'images, pilote…) sont sautées.
         for (int i = anchor - 1; i >= 0 && group.Count < 6 && (measured[anchor].Start - measured[i].Start).TotalDays <= 60; i--)
         {
             var p = measured[i].Perf!;
-            if (p.Settings != last.Settings || Differences(last, p).Count > 0) continue;
+            if (p.Settings != last.Settings || Differences(last, p).Count > 0 ||
+                group.Any(member => member.Power.Conflicts(p.Power) || member.Power.OtherCard(p.Power))) continue;
             group.Add(p);
         }
         double minutes = group.Sum(p => p.Minutes);
@@ -437,12 +458,12 @@ public static class Labo
     }
 
     /// <summary>
-    /// Prochain essai : sous l'objectif, un réglage d'un cran plus léger (textures d'abord si la mémoire vidéo saturait,
-    /// réglages du processeur d'abord si la carte graphique attendait) ; avec une large marge, un cran plus beau (en
+    /// Sous l'objectif, privilégier la mémoire vidéo en cas d'incident, puis le composant chargé.
+    /// Sans diagnostic fiable, laisser l'utilisateur explorer un essai. Avec une large marge, un cran plus beau (en
     /// commençant par défaire ce que le Labo avait baissé). Un réglage déjà essayé sans succès n'est pas reproposé avant
     /// 60 jours. Null et la raison sinon.
     /// </summary>
-    public static (Proposal? Proposal, string Why) Propose(LaboGame st, IReadOnlyList<Knob> knobs, Reference r)
+    public static (Proposal? Proposal, string Why) Propose(LaboGame st, IReadOnlyList<Knob> knobs, Reference r, bool explore = false)
     {
         if (st.Target <= 0) return (null, "Choisissez votre objectif d'images par seconde.");
         if (knobs.Count == 0) return (null, "Aucun réglage connu à essayer sur ce jeu.");
@@ -451,21 +472,39 @@ public static class Labo
         var p = r.Perf;
         string level = $"{p.Fps:0} images/s, 1 % low {p.Low1:0}";
         bool Recent(Knob k, int to) => st.History.Any(h => h.Id == k.Id && h.To == k.Steps[to] && h.Verdict != "gardé" && (DateTime.Now - h.When).TotalDays < 60);
-        bool vram = p.Incidents?.Any(i => i.Cause == "vram") == true || p.StutterCauses?.ContainsKey("vram") == true;
+        bool vram = p.Pressure.Video.Samples > 0 ? p.Pressure.Video.Associated :
+            p.Incidents?.Any(i => i.Cause == "vram") == true || p.StutterCauses?.ContainsKey("vram") == true;
         if (!Met(p, st.Target))
         {
-            bool cpuBound = p.GpuAvg is double gpu && gpu < 85;
-            var order = knobs.Where(k => k.Index > 0 && !Recent(k, k.Index - 1))
+            bool covered = p.Load.Covers(r.Minutes);
+            bool cpuPressure = covered && p.Load.CpuPressure;
+            bool gpuPressure = covered && p.Load.GpuPressure;
+            bool Preferred(Knob k) => cpuPressure ? k.Kind == KnobKind.Cpu :
+                gpuPressure ? k.Kind == KnobKind.Gpu : k.Kind != KnobKind.Cpu;
+            var pick = knobs.Where(k => k.Index > 0 && !Recent(k, k.Index - 1))
                 .OrderByDescending(k => vram && k.Kind == KnobKind.Vram)
-                .ThenByDescending(k => cpuBound ? k.Kind == KnobKind.Cpu : k.Kind != KnobKind.Cpu)
-                .ThenByDescending(k => k.Weight).ToList();
-            var pick = order.FirstOrDefault();
-            if (cpuBound && (pick == null || pick.Kind != KnobKind.Cpu))
-                return (null, $"Objectif non atteint ({level}), mais c'est le processeur qui limite : la carte graphique n'est occupée qu'à {p.GpuAvg:0} %. "
-                    + "Baisser les graphismes aiderait peu ; fermer les programmes en arrière-plan ou le Super Boost aidera plus.");
+                .ThenByDescending(Preferred)
+                .ThenByDescending(k => k.Weight).FirstOrDefault();
             if (pick == null) return (null, $"Objectif non atteint ({level}), et tous les réglages connus sont déjà au plus léger ou ont déjà été essayés.");
-            string why = $"Objectif non atteint : {level} pour {st.Target} visées."
-                + (vram && pick.Kind == KnobKind.Vram ? " La mémoire vidéo saturait pendant vos parties." : "");
+            bool tryVram = vram && pick.Kind == KnobKind.Vram;
+            if (!tryVram)
+            {
+                if (explore && !cpuPressure && !gpuPressure)
+                    return (new Proposal(pick, pick.Index - 1, false,
+                        "Essai exploratoire sans diagnostic matériel concluant. Comparez les mêmes scènes avant et après."), "");
+                if (!covered)
+                    return (null, $"Objectif non atteint ({level}). Les mesures CPU et GPU sont insuffisantes pour choisir un réglage. Vérifiez les capteurs puis rejouez avec les mesures activées.");
+                if (cpuPressure && pick.Kind != KnobKind.Cpu)
+                    return (null, $"Objectif non atteint ({level}). Charge CPU élevée avec une marge GPU. Vérifiez les tâches en arrière-plan et la limite de FPS.");
+                if (gpuPressure && pick.Kind != KnobKind.Gpu)
+                    return (null, $"Objectif non atteint ({level}). GPU très chargé. Aucun réglage GPU disponible à tester. Comparez la même scène avec une résolution de rendu réduite.");
+                if (!cpuPressure && !gpuPressure)
+                    return (null, $"Objectif non atteint ({level}). La charge système ne permet pas de trancher. Vérifiez la limite de FPS et la synchronisation verticale avant de réduire la qualité.");
+            }
+            string why = $"Objectif de {st.Target} images/s non atteint ({level}). "
+                + (tryVram ? "Des saccades ont coïncidé avec une forte occupation de la mémoire vidéo. Comparez la même scène avant et après."
+                    : cpuPressure ? "Charge CPU élevée avec une marge GPU. Vérifiez les tâches en arrière-plan avant cet essai."
+                    : "GPU très chargé. Comparez la même scène en gardant les mêmes applications ouvertes.");
             return (new Proposal(pick, pick.Index - 1, false, why), "");
         }
         if (!Margin(p, st.Target)) return (null, $"Objectif atteint ({level}) : rien à changer.");
@@ -661,6 +700,9 @@ public static class Labo
             return $"Essai « {t.Label} » abandonné : d'autres réglages du jeu ont changé. " + (back ? $"« {Label(t.Original)} » est remis." : "");
         }
         var diffs = Differences(t.Baseline, p);
+        if (t.Test is { } previous && (previous.Power.OtherCard(p.Power) || previous.Power.Changed ||
+            previous.Power.Conflicts(p.Power)))
+            diffs.Add("carte graphique ou limite AMD différente des premières mesures de l’essai");
         if (diffs.Count > 0) { t.Ignored.Add($"{day} : " + string.Join(", ", diffs)); if (t.Ignored.Count > 12) t.Ignored.RemoveAt(0); return null; }
 
         t.Test = PerfReport.Merge(t.Test, p);
@@ -730,6 +772,7 @@ public static class Labo
         PerfReport? b = null, a = null;
         foreach (var p in before) b = PerfReport.Merge(b, p);
         foreach (var p in after) a = PerfReport.Merge(a, p);
+        if (a!.Power.Merge(b!.Power) is { Mixed: true } or { Changed: true }) return null;
         double noise = Math.Max(5, before.Where(p => p.Minutes >= 4).Select(p => Math.Abs(Pct(p.Fps, b!.Fps))).DefaultIfEmpty(5).Max());
         double delta = Pct(a!.Fps, b!.Fps);
         if (Math.Abs(delta) < Math.Max(10, noise + 5)) return null;

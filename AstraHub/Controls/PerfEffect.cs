@@ -21,6 +21,7 @@ public sealed class PerfEffect
     /// <summary>Comparaisons (le test précis en premier), jeux écartés et nombre de parties mesurées avec et sans le mode.</summary>
     public sealed record Summary(List<Pair> Pairs, PerfTest? Test, int With, int Without, PerfReport? AllWith, List<Skip> Skipped)
     {
+        internal PlaySession? Latest { get; init; }
         public double? FpsGain => Pairs.Count == 0 ? null : Pairs.Average(p => Pct(p.On.Fps, p.Off.Fps));
         public double? LowGain => Pairs.Count == 0 ? null : Pairs.Average(p => Pct(p.On.Low1, p.Off.Low1));
         public double? LatencyDelta => Pairs.Where(p => p.Off.LatencyMs > 0 && p.On.LatencyMs > 0).Select(p => p.On.LatencyMs - p.Off.LatencyMs) is var l && l.Any() ? l.Average() : null;
@@ -56,6 +57,8 @@ public sealed class PerfEffect
 
         // Parties du journal : par jeu et par réglages, moyenne pondérée par la durée mesurée, avec et sans le mode.
         var measured = App.Play.Sessions.Where(s => s.Perf is { Minutes: >= 3 }).ToList();
+        var latest = measured.Where(s => s.Perf!.Fps > 0).MaxBy(s => s.Start);
+        measured.RemoveAll(s => s.Perf!.AdaptiveNote != null);
         var found = new List<(Pair Pair, DateTime Last)>();
         var skipped = new List<Skip>();
         foreach (var game in measured.GroupBy(s => s.Key))
@@ -67,7 +70,8 @@ public sealed class PerfEffect
         }
         pairs.AddRange(found.OrderByDescending(f => f.Last).Take(4).Select(f => f.Pair));
         int with = measured.Count(s => _flag(s.Perf!));
-        return new Summary(pairs, test, with, measured.Count - with, Avg(measured.Where(s => _flag(s.Perf!)).Select(s => s.Perf!)), skipped);
+        return new Summary(pairs, test, with, measured.Count - with, Avg(measured.Where(s => _flag(s.Perf!)).Select(s => s.Perf!)), skipped)
+            { Latest = latest };
     }
 
     /// <summary>
@@ -84,7 +88,7 @@ public sealed class PerfEffect
     /// <param name="mode">« Super Boost », « mode Latency » (pour la raison).</param>
     public static (Pair? Pair, string? Why, DateTime Last) Compare(string name, IReadOnlyCollection<PlaySession> sessions, Func<PerfReport, bool> flag, string mode)
     {
-        var all = sessions.Where(s => s.Perf != null).ToList();
+        var all = sessions.Where(s => s.Perf is { AdaptiveNote: null }).ToList();
         if (!all.Any(s => flag(s.Perf!)) || all.All(s => flag(s.Perf!))) return (null, null, default);
         var usable = all.Where(s => !s.Perf!.SettingsChanged).ToList();
         Pair? best = null;
@@ -141,7 +145,7 @@ public sealed class PerfEffect
     /// </summary>
     /// <param name="key">« boost » ou « latency ».</param>
     /// <param name="cap">Latency : limite d'images posée à la fin du test (null : aucune).</param>
-    /// <param name="note">Latency : état de la limite d'images ; Super Boost : état de la puissance de la carte (<see cref="PowerHint"/>).</param>
+    /// <param name="note">État de la limite d'images du mode Latency.</param>
     public static string Verdict(string key, PerfReport off, PerfReport on, int? cap, string? note)
     {
         double dFps = Pct(on.Fps, off.Fps);
@@ -151,48 +155,38 @@ public sealed class PerfEffect
         string measured = (sameFps ? "Images identiques" : $"Images {Signed(dFps, "%", 1)}")
             + (latKnown ? (sameLat ? ", latence identique" : $", latence {Signed(dLat, "ms", 1)}") : "")
             + (sameFps && sameLat ? " (écarts dans la variation normale d'une même scène)." : ".");
+        if (key == "boost")
+        {
+            string low = off.Low1 > 0 && on.Low1 > 0 ? $" 1 % low {Signed(Pct(on.Low1, off.Low1), "%", 1)}." : "";
+            string context = off.GpuAvg is >= 95
+                ? " GPU très chargé sans boost. Libérer du CPU peut avoir peu d’effet sur la moyenne."
+                : " Rejouez la même scène pour vérifier si cet écart se répète.";
+            return measured + low + context;
+        }
         if (off.GpuAvg is not double gpu) return measured + " Charge de la carte graphique inconnue : impossible de dire ce qui limitait le jeu.";
         bool gpuBound = gpu >= 95, cpuBound = gpu < 85;
         string limit = gpuBound ? $"Le jeu est limité par la carte graphique ({gpu:0} %)"
             : cpuBound ? $"Le jeu est limité par le processeur, le moteur du jeu ou une limite d'images (carte graphique à {gpu:0} %)"
             : $"La carte graphique est presque saturée ({gpu:0} %)";
-        string why;
-        if (key == "latency")
-        {
-            why = cap is int fps ? $" : limite de {fps} FPS posée par AstraHub, la file d'images d'une carte saturée est retirée."
-                + (latKnown && dLat < -SameLatency ? "" : " La latence mesurée ici (affichage) ne compte pas tout le délai retiré, qui se ressent surtout à la souris.")
-                : gpuBound ? (string.IsNullOrEmpty(note) ? " : Latency intelligent est coupé, rien ne retire la file d'images." : $" : {note}.")
-                : cpuBound ? " : la carte n'est pas saturée, il n'y a pas de file d'images à retirer. La latence est déjà au plus bas que le jeu permet ; le mode ne peut gagner que des dixièmes de milliseconde."
-                : " : la carte n'a pas saturé assez longtemps pour qu'une limite soit utile.";
-        }
-        else
-        {
-            why = gpuBound ? " : le Super Boost agit sur le processeur et Windows, il ne peut pas ajouter d'images quand la carte est déjà à 100 %." + (note is { Length: > 0 } ? " " + note : "")
-                : cpuBound ? (dFps >= SameFps ? " : le Super Boost a libéré du temps processeur pour le jeu." : " : Windows ne freinait pas le processeur pendant ce test, il n'y avait rien à libérer.")
-                : " : le gain possible est faible quand la carte est presque saturée.";
-        }
+        string why = cap is int fps ? $" : limite de {fps} FPS posée par AstraHub, la file d'images d'une carte saturée est retirée."
+            + (latKnown && dLat < -SameLatency ? "" : " La latence mesurée ici (affichage) ne compte pas tout le délai retiré, qui se ressent surtout à la souris.")
+            : gpuBound ? (string.IsNullOrEmpty(note) ? " : Latency intelligent est coupé, rien ne retire la file d'images." : $" : {note}.")
+            : cpuBound ? " : la carte n'est pas saturée, il n'y a pas de file d'images à retirer. La latence est déjà au plus bas que le jeu permet ; le mode ne peut gagner que des dixièmes de milliseconde."
+            : " : la carte n'a pas saturé assez longtemps pour qu'une limite soit utile.";
         return measured + " " + limit + why;
     }
 
-    /// <summary>Super Boost : ce que l'option « Puissance maximale de la carte » peut encore apporter sur ce PC.</summary>
-    private static string PowerHint()
-    {
-        try
-        {
-            var cards = Amd.ReadPowerLimits();
-            if (cards.Count == 0) return "";
-            if (cards.All(c => c.Value >= c.Max))
-                return App.Settings.Boost.GpuPower && App.Boost.IsActive ? "La carte est à sa puissance maximale pendant le boost." : "La carte est déjà à sa puissance maximale : rien de plus à donner.";
-            return App.Settings.Boost.GpuPower ? "" : $"Seule l'option hardcore « Puissance maximale de la carte » (+{cards.Max(c => c.Max)} %) peut en ajouter ici.";
-        }
-        catch { return ""; }
-    }
+    internal static bool Comparable(PerfReport off, PerfReport on) =>
+        off.MeasuredPid > 0 && off.MeasuredPid == on.MeasuredPid && !off.Boost && on.Boost &&
+        off.Minutes * 60 >= 35 && on.Minutes * 60 >= 35 && off.Latency == on.Latency;
 
     /// <summary>Test précis : 40 s dans l'état « sans », bascule, 40 s « avec », puis le mode est remis comme avant.</summary>
     /// <returns>false si le test n'a pas démarré.</returns>
     public async Task<bool> RunTest(Action<string> status)
     {
         if (_run != null) return false;
+        if (_key == "boost" && App.Boost.NeedsRestore && !_isOn())
+        { status("Terminez la restauration du Super Boost avant le test."); return false; }
         if (App.Perf.Problem.Length > 0) { status(App.Perf.Problem); return false; }
         if (!Dialogs.Confirm($"Test précis du {_name}",
             $"Lancez le test, puis revenez dans votre jeu et jouez normalement au même endroit pendant environ 2 minutes : " +
@@ -211,9 +205,12 @@ public sealed class PerfEffect
             for (int i = 10; i > 0; i--) { status($"Retournez dans le jeu : début de la mesure dans {i} s…"); await Task.Delay(1000, ct); }
             var off = await App.Perf.MeasureAsync(40, s => Say($"Mesure sans le {_name} : {s}/40 s"), ct);
             if (off == null) { status(ct.IsCancellationRequested ? "Test arrêté." : "Aucun jeu n'affichait d'images : lancez une partie, puis recommencez."); return true; }
-            try { game = App.Perf.Last?.Pid is int pid and > 0 ? System.Diagnostics.Process.GetProcessById(pid).ProcessName : ""; } catch { }
+            if (_key == "boost" && (off.Boost || App.Boost.NeedsRestore || off.Minutes * 60 < 35))
+            { status("Mesure sans boost incomplète ou restauration en attente. Test écarté."); return true; }
+            try { using var process = System.Diagnostics.Process.GetProcessById(off.MeasuredPid); game = process.ProcessName; } catch { }
             status($"Activation du {_name}…");
             await _set(true);
+            if (_key == "boost" && !_isOn()) { status("Super Boost non activé. Test écarté."); return true; }
             // Le temps que les réglages prennent effet ; en Latency, que la limite d'images se pose et que la carte se stabilise.
             await Task.Delay(_key == "latency" ? 10000 : 4000, ct);
             // Avec la génération d'images, la limite est d'abord vérifiée dans le jeu (jusqu'à une dizaine de secondes) :
@@ -225,7 +222,9 @@ public sealed class PerfEffect
             }
             var on =await App.Perf.MeasureAsync(40, s => Say($"Mesure avec le {_name} : {s}/40 s"), ct);
             if (on == null) { status(ct.IsCancellationRequested ? "Test arrêté." : "Le jeu n'affichait plus d'images : test incomplet."); return true; }
-            string verdict = _key == "latency" ? Verdict(_key, off, on, App.GameBoost.Cap.Cap, App.GameBoost.Cap.Status) : Verdict(_key, off, on, null, PowerHint());
+            if (_key == "boost" && !Comparable(off, on))
+            { status("Test écarté. Gardez le même jeu et le même mode Latency pendant les deux mesures de 40 s."); return true; }
+            string verdict = _key == "latency" ? Verdict(_key, off, on, App.GameBoost.Cap.Cap, App.GameBoost.Cap.Status) : Verdict(_key, off, on, null, null);
             var tests = App.Settings.Stats.Tests;
             tests.Add(new PerfTest { What = _key, Game = game.Length > 0 ? game : "Jeu", Date = DateTime.Now, Off = off, On = on, Verdict = verdict });
             if (tests.Count > 20) tests.RemoveRange(0, tests.Count - 20);
@@ -239,7 +238,7 @@ public sealed class PerfEffect
         finally
         {
             // Le mode est remis exactement comme avant le test.
-            try { if (_isOn() != before) await _set(before); } catch (Exception e) { Log.Error("Test / remise en état", e); }
+            try { if (_isOn() != before || (_key == "boost" && !before && App.Boost.NeedsRestore)) await _set(before); } catch (Exception e) { Log.Error("Test / remise en état", e); }
             _run.Dispose(); _run = null;
         }
         return true;

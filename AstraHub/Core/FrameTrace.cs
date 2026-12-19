@@ -27,6 +27,9 @@ namespace AstraHub.Core;
 public sealed unsafe class FrameTrace : IDisposable
 {
     public const string SessionName = "AstraHub-Images";
+    private readonly string _name;
+    public FrameTrace() : this(false) { }
+    internal FrameTrace(bool isolated) => _name = isolated ? $"{SessionName}-Check-{Environment.ProcessId}" : SessionName;
 
     // ───────────── Fournisseurs et événements utiles ─────────────
     private static readonly Guid DxgiId = new("CA11C036-0102-4A2D-A6AD-F03CFED5D3C9");
@@ -90,6 +93,8 @@ public sealed unsafe class FrameTrace : IDisposable
     private readonly Dictionary<uint, Frame> _bySeq = new();               // SubmitSequence → image
     private readonly Dictionary<(ulong, ulong, ulong), Frame> _byToken = new();
     private readonly List<Frame> _waitingDwm = new();
+    // Utilisé uniquement sous _gate, le temps de traiter un événement VSync MPO.
+    private readonly List<ulong> _flipSequences = new();
     private readonly Dictionary<int, Proc> _procs = new();
     // Utilisés uniquement sous _gate. Les résultats renvoyés au journal restent indépendants.
     private readonly Dictionary<ulong, int> _swapCounts = new();
@@ -111,7 +116,7 @@ public sealed unsafe class FrameTrace : IDisposable
         try
         {
             StopSession();                       // une session restée ouverte après un plantage
-            int nameBytes = (SessionName.Length + 1) * 2;
+            int nameBytes = (_name.Length + 1) * 2;
             int size = sizeof(EventTraceProperties) + nameBytes;
             var buf = stackalloc byte[size];
             new Span<byte>(buf, size).Clear();
@@ -125,7 +130,7 @@ public sealed unsafe class FrameTrace : IDisposable
             p->LogFileMode = 0x100;               // temps réel
             p->FlushTimer = 1;
             p->LoggerNameOffset = (uint)sizeof(EventTraceProperties);
-            int err = StartTraceW(out _session, SessionName, p);
+            int err = StartTraceW(out _session, _name, p);
             if (err != 0) { Error = $"session ETW refusée ({err})" + (err == 5 ? " : administrateur requis" : ""); return false; }
 
             int dxgi = Enable(DxgiId, 5, 0x8000000000000003, DxgiPresentStart, DxgiPresentStop, DxgiMpoStart, DxgiMpoStop);
@@ -141,7 +146,7 @@ public sealed unsafe class FrameTrace : IDisposable
 
             var log = stackalloc byte[LogFileSize];
             new Span<byte>(log, LogFileSize).Clear();
-            fixed (char* name = SessionName)
+            fixed (char* name = _name)
             {
                 *(char**)(log + 8) = name;                                       // LoggerName
                 *(uint*)(log + 28) = 0x100 | 0x10000000 | 0x1000;                // temps réel | EVENT_RECORD | horodatage brut
@@ -159,7 +164,7 @@ public sealed unsafe class FrameTrace : IDisposable
     public void Dispose()
     {
         if (_trace != ulong.MaxValue) { CloseTrace(_trace); _trace = ulong.MaxValue; }
-        StopSession();
+        if (_current == this) StopSession();
         _thread?.Join(2000);
         if (_current == this) _current = null;
     }
@@ -178,7 +183,7 @@ public sealed unsafe class FrameTrace : IDisposable
         return err;
     }
 
-    private static void StopSession()
+    private void StopSession()
     {
         int size = sizeof(EventTraceProperties) + 1024;
         var buf = stackalloc byte[size];
@@ -186,7 +191,7 @@ public sealed unsafe class FrameTrace : IDisposable
         var p = (EventTraceProperties*)buf;
         p->Wnode.BufferSize = (uint)size;
         p->LoggerNameOffset = (uint)sizeof(EventTraceProperties);
-        ControlTraceW(0, SessionName, p, 1);   // EVENT_TRACE_CONTROL_STOP
+        ControlTraceW(0, _name, p, 1);   // EVENT_TRACE_CONTROL_STOP
     }
 
     // ───────────── Lecture des statistiques ─────────────
@@ -252,9 +257,11 @@ public sealed unsafe class FrameTrace : IDisposable
     /// Images de la chaîne principale reçues depuis <paramref name="cursor"/> (temps d'image ms, latence ms ou NaN).
     /// Les 300 dernières ms sont laissées de côté : leur latence n'est pas encore connue.
     /// </summary>
-    public List<(double Ft, double Lat)> Take(int pid, ref long cursor)
+    public List<(double Ft, double Lat)> Take(int pid, ref long cursor) => Take(pid, ref cursor, new());
+
+    internal List<(double Ft, double Lat)> Take(int pid, ref long cursor, List<(double Ft, double Lat)> list)
     {
-        var list = new List<(double, double)>();
+        list.Clear();
         lock (_gate)
         {
             if (!_procs.TryGetValue(pid, out var pr) || pr.Samples.Count == 0) return list;
@@ -365,7 +372,14 @@ public sealed unsafe class FrameTrace : IDisposable
                             if (pr.HasRuntime && !_dwm.Contains(pid)) return;        // paquet interne d'un jeu DXGI déjà relié
                             // Présentation sans runtime DXGI/D3D9 (Vulkan, OpenGL, DWM) : l'image naît ici.
                             f = new Frame { Pid = pid, Tid = tid, Start = ts, Stop = ts };
-                            if (_dwm.Contains(pid)) { f.Dependents = new List<Frame>(_waitingDwm); _waitingDwm.Clear(); }
+                            if (_dwm.Contains(pid))
+                            {
+                                if (_waitingDwm.Count != 0)
+                                {
+                                    f.Dependents = new List<Frame>(_waitingDwm);
+                                    _waitingDwm.Clear();
+                                }
+                            }
                             else
                             {
                                 if (pr.Swaps.TryGetValue(0, out var sw)) f.CpuStart = sw.LastStop;
@@ -398,7 +412,8 @@ public sealed unsafe class FrameTrace : IDisposable
                     case KVSyncDpcMpo:
                     {
                         var ev = Decode(r, stackalloc FieldSlot[InlineFields]);
-                        foreach (ulong v in ev.Array("FlipSubmitSequence"))
+                        ev.ReadArray("FlipSubmitSequence", _flipSequences);
+                        foreach (ulong v in _flipSequences)
                         {
                             uint seq = (uint)(v >> 32);
                             if (seq != 0 && _bySeq.TryGetValue(seq, out var f) && f.WaitVsync) Display(f, ts, "VSync");
@@ -488,20 +503,28 @@ public sealed unsafe class FrameTrace : IDisposable
         f.Sample.Mode = f.Mode;
     }
 
+    internal static void PruneSwaps(Dictionary<ulong, (long LastStart, long LastStop)> swaps, long keep)
+    {
+        foreach (var pair in swaps)
+            if (pair.Value.LastStop < keep) swaps.Remove(pair.Key);
+    }
+
     private void Prune(long now)
     {
         long keep = now - _freq * 30;
-        foreach (var (pid, p) in _procs.ToList())
+        // Dictionary.Remove conserve la validité de l'énumérateur depuis .NET Core 3.
+        foreach (var (pid, p) in _procs)
         {
             while (p.Samples.Count > 0 && p.Samples.Peek().T < keep) p.Samples.Dequeue();
             while (p.Open.Count > 0 && now - p.Open.Peek().Start > _freq) p.Open.Dequeue();
+            PruneSwaps(p.Swaps, keep);
             if (now - p.LastSeen > _freq * 30) _procs.Remove(pid);
         }
-        foreach (var k in _lastStart.Where(k => now - k.Value > _freq * 30).Select(k => k.Key).ToList()) _lastStart.Remove(k);
+        foreach (var k in _lastStart) if (k.Value < keep) _lastStart.Remove(k.Key);
         long old = now - _freq * 2;
-        foreach (var k in _bySeq.Where(k => k.Value.Start < old).Select(k => k.Key).ToList()) _bySeq.Remove(k);
-        foreach (var k in _byToken.Where(k => k.Value.Start < old).Select(k => k.Key).ToList()) _byToken.Remove(k);
-        foreach (var k in _inPresent.Where(k => k.Value.Start < old).Select(k => k.Key).ToList()) _inPresent.Remove(k);
+        foreach (var k in _bySeq) if (k.Value.Start < old) _bySeq.Remove(k.Key);
+        foreach (var k in _byToken) if (k.Value.Start < old) _byToken.Remove(k.Key);
+        foreach (var k in _inPresent) if (k.Value.Start < old) _inPresent.Remove(k.Key);
         _waitingDwm.RemoveAll(f => f.Start < old);
     }
 
@@ -670,14 +693,13 @@ public sealed unsafe class FrameTrace : IDisposable
         }
 
         /// <summary>Éléments d'un tableau d'entiers nommé.</summary>
-        public List<ulong> Array(string name)
+        public void ReadArray(string name, List<ulong> list)
         {
-            var list = new List<ulong>();
-            if (_s == null || !_s.Index.TryGetValue(name, out int i)) return list;
+            list.Clear();
+            if (_s == null || !_s.Index.TryGetValue(name, out int i)) return;
             ref readonly var slot = ref _slots[i];
-            if (slot.Size is not (4 or 8)) return list;
+            if (slot.Size is not (4 or 8)) return;
             for (int k = 0; k < slot.Count; k++) list.Add(Read(slot.Offset + k * slot.Size, slot.Size));
-            return list;
         }
     }
 

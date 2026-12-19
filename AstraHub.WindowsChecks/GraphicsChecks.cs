@@ -229,28 +229,52 @@ internal static class GraphicsChecks
     {
         var shift = new TranslateTransform();
         var host = new System.Windows.Controls.ContentControl { RenderTransform = shift };
-        window.Content = host;
+        var tab = new RadioButton { IsChecked = true, Content = "Jeux" };
+        var offset = new TranslateTransform();
+        var tabs = new System.Windows.Controls.ContentControl { RenderTransform = offset };
+        window.Content = new StackPanel { Children = { tab, host, tabs } };
         window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+        PageTransition.Press(tab);
+        if (tab.HasAnimatedProperties) throw new InvalidOperationException("Animation sur la page active");
+        tab.IsChecked = false;
+        PageTransition.Press(tab);
+        PageTransition.Press(tab);
+        bool pressed = tab.HasAnimatedProperties;
         for (int i = 0; i < 5; i++)
         {
             host.Content = $"Page {i}";
             PageTransition.Play(host, shift);
+            tabs.Content = $"Onglet {i}";
+            PageTransition.Play(tabs, offset, i % 2 == 0 ? 1 : -1);
         }
         bool cached = host.CacheMode != null;
+        bool interrupted = false;
         var frame = new DispatcherFrame();
         var timeout = System.Diagnostics.Stopwatch.StartNew();
         var poll = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(20) };
         poll.Tick += (_, _) =>
         {
+            if (!interrupted && offset.X > 0 && timeout.ElapsedMilliseconds < 140)
+            {
+                interrupted = true;
+                PageTransition.Play(tabs, offset, -1);
+            }
+            if (interrupted && offset.X < 0 && (offset.X < -6.001 || tabs.Opacity < .819))
+                throw new InvalidOperationException("Reprise trop brusque après changement de direction");
             if (timeout.ElapsedMilliseconds > 3000 ||
-                (host.CacheMode == null && host.Opacity == 1 && shift.Y == 0)) frame.Continue = false;
+                (host.CacheMode == null && host.Opacity == 1 && shift.Y == 0 && tab.Opacity == 1 &&
+                 tabs.CacheMode == null && tabs.Opacity == 1 && offset.X == 0)) frame.Continue = false;
         };
         poll.Start();
         try { Dispatcher.PushFrame(frame); }
         finally { poll.Stop(); }
+        if (tabs.CacheMode != null || tabs.Opacity != 1 || offset.X != 0 || !Equals(tabs.Content, "Onglet 4"))
+            throw new InvalidOperationException("Transition horizontale interrompue ou cache conservé");
         if (host.CacheMode != null || host.Opacity != 1 || shift.Y != 0 || !Equals(host.Content, "Page 4"))
             throw new InvalidOperationException("Transition interrompue ou cache conservé");
-        Console.WriteLine($"Navigation rapide vérifiée, cache temporaire utilisé = {cached}");
+        if (tab.Opacity != 1 || tab.IsChecked != false || (cached && !SystemParameters.HighContrast && !pressed))
+            throw new InvalidOperationException("Retour visuel de navigation incorrect");
+        Console.WriteLine($"Navigation rapide vérifiée, cache temporaire utilisé = {cached}, appui animé = {pressed}, inversion = {interrupted}");
     }
 
     private static void CheckHoverAfterReload(Window window)

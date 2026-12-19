@@ -24,6 +24,7 @@ public sealed class HubView : UserControl
     private readonly List<HubTab> _defs;
     private readonly ContentControl _host = new() { Focusable = false };
     private readonly TranslateTransform _shift = new();
+    private int _activeTab;
 
     public HubView(string hub, params HubTab[] tabs)
     {
@@ -38,6 +39,7 @@ public sealed class HubView : UserControl
             var chip = new RadioButton { Style = (Style)FindResource("Chip"), GroupName = "Hub_" + hub, Content = content, Margin = new Thickness(_tabs.Count == 0 ? 0 : 3, 0, 0, 0), Padding = new Thickness(15, 7, 16, 7) };
             System.Windows.Automation.AutomationProperties.SetName(chip, tab.Text);
             System.Windows.Automation.AutomationProperties.SetAutomationId(chip, "Tab-" + tab.Key);
+            chip.PreviewMouseLeftButtonDown += PageTransition.OnPress;
             chip.Checked += (_, _) => Show(tab.Key);
             _tabs[tab.Key] = chip;
             bar.Children.Add(chip);
@@ -83,9 +85,12 @@ public sealed class HubView : UserControl
         if (!_views.TryGetValue(key, out var view)) _views[key] = view = _defs.First(d => d.Key == key).Create();
         if (_host.Content == view) return view;
         bool animate = _host.Content != null && IsVisible;
+        int next = _defs.FindIndex(t => t.Key == key);
+        int direction = next < _activeTab ? -1 : 1;
+        _activeTab = next;
         _host.Content = view;
         // À l'ouverture de la famille, la fenêtre anime déjà tout le contenu.
-        if (animate) PageTransition.Play(_host, _shift);
+        if (animate) PageTransition.Play(_host, _shift, direction);
         return view;
     }
 }
@@ -94,6 +99,14 @@ internal static class PageTransition
 {
     // Seul le réglage est partagé. Chaque élément possède sa propre surface pendant le mouvement.
     private static readonly BitmapCache TransitionCache = CreateCache();
+    private static readonly CubicEase Ease = CreateEase();
+
+    private static CubicEase CreateEase()
+    {
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        ease.Freeze();
+        return ease;
+    }
 
     private static BitmapCache CreateCache()
     {
@@ -102,40 +115,66 @@ internal static class PageTransition
         return cache;
     }
 
-    internal static void Play(ContentControl host, TranslateTransform shift)
+    private static int AnimationRate(Visual visual)
     {
-        if (!SystemParameters.ClientAreaAnimation)
+        if (App.Settings.SoftwareRendering || RenderCapability.Tier < 0x20000 ||
+            PresentationSource.FromVisual(visual) is not HwndSource source || source.Handle == IntPtr.Zero)
+            return 0;
+        var screen = System.Windows.Forms.Screen.FromHandle(source.Handle);
+        return Math.Min(Core.Screens.CurrentHz(screen.DeviceName), 280);
+    }
+
+    // Réveiller le rendu dès l'appui, sans attendre ni intercepter le clic.
+    internal static void OnPress(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (sender is RadioButton button) Press(button);
+    }
+
+    internal static void Press(RadioButton button)
+    {
+        if (button.IsChecked == true || !button.IsEnabled || !SystemParameters.ClientAreaAnimation ||
+            SystemParameters.HighContrast) return;
+        int rate = AnimationRate(button);
+        if (rate <= 60) return;
+        var pulse = new DoubleAnimation(.76, 1, TimeSpan.FromMilliseconds(160)) { FillBehavior = FillBehavior.Stop };
+        Timeline.SetDesiredFrameRate(pulse, rate);
+        button.BeginAnimation(UIElement.OpacityProperty, pulse);
+    }
+
+    internal static void Play(ContentControl host, TranslateTransform shift, int tabDirection = 0)
+    {
+        bool tab = tabDirection != 0;
+        if (App.Settings.NavigationSounds && host.IsVisible && Window.GetWindow(host)?.IsActive == true)
+            Core.UiSounds.Navigate(tab);
+        var axis = tab ? TranslateTransform.XProperty : TranslateTransform.YProperty;
+        if (!SystemParameters.ClientAreaAnimation || SystemParameters.HighContrast)
         {
             host.BeginAnimation(UIElement.OpacityProperty, null);
-            shift.BeginAnimation(TranslateTransform.YProperty, null);
+            shift.BeginAnimation(axis, null);
             ReleaseCache(host);
             return;
         }
-        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-        var fade = new DoubleAnimation(.65, 1, TimeSpan.FromMilliseconds(140))
-            { EasingFunction = ease, FillBehavior = FillBehavior.Stop };
-        var slide = new DoubleAnimation(8, 0, TimeSpan.FromMilliseconds(190))
-            { EasingFunction = ease, FillBehavior = FillBehavior.Stop };
-        if (!App.Settings.SoftwareRendering && RenderCapability.Tier >= 0x20000 &&
-            PresentationSource.FromVisual(host) is HwndSource source && source.Handle != IntPtr.Zero)
+        // En navigation rapide, éviter de réassombrir la page et de relancer un grand déplacement.
+        bool interrupted = (tab ? shift.X : shift.Y) != 0;
+        var fade = new DoubleAnimation(interrupted ? Math.Max(.82, host.Opacity) : .78, 1, TimeSpan.FromMilliseconds(140))
+            { EasingFunction = Ease, FillBehavior = FillBehavior.Stop };
+        double distance = tab ? 12 * tabDirection : 8;
+        var slide = new DoubleAnimation(interrupted ? distance * .5 : distance, 0,
+            TimeSpan.FromMilliseconds(interrupted ? 140 : 190))
+            { EasingFunction = Ease, FillBehavior = FillBehavior.Stop };
+        int rate = AnimationRate(host);
+        if (rate > 60)
         {
-            var screen = System.Windows.Forms.Screen.FromHandle(source.Handle);
-            int hz = Core.Screens.CurrentHz(screen.DeviceName);
-            if (hz > 60)
-            {
-                int rate = Math.Min(hz, 280);
-                // Quand le déplacement devient inférieur au pixel, le fondu continue
-                // à alimenter le rendu jusqu'à la fin des 190 ms de transition.
-                fade.Duration = slide.Duration;
-                Timeline.SetDesiredFrameRate(fade, rate);
-                Timeline.SetDesiredFrameRate(slide, rate);
-                if (host.CacheMode == null) host.CacheMode = TransitionCache;
-            }
+            // Le fondu entretient le rendu lorsque le déplacement devient inférieur au pixel.
+            fade.Duration = slide.Duration;
+            Timeline.SetDesiredFrameRate(fade, rate);
+            Timeline.SetDesiredFrameRate(slide, rate);
+            if (host.CacheMode == null) host.CacheMode = TransitionCache;
         }
         // Une nouvelle navigation remplace l'horloge précédente, y compris si l'écran a changé.
         slide.Completed += (_, _) => ReleaseCache(host);
         host.BeginAnimation(UIElement.OpacityProperty, fade);
-        shift.BeginAnimation(TranslateTransform.YProperty, slide);
+        shift.BeginAnimation(axis, slide);
     }
 
     private static void ReleaseCache(ContentControl host)

@@ -47,7 +47,9 @@ public class Game : Observable
     private bool _hidden;
     private DateTime _lastPlayed;
 
-    public string Id { get; set; } = "";
+    private string? _journalKey;
+    public string Id { get; set { field = value; _journalKey = null; } } = "";
+    internal string JournalKey => _journalKey ??= "pc:" + Id;
     public string Name { get => _name; set => Set(ref _name, value); }
     public GameSource Source { get; set; }
     public string InstallDir { get; set; } = "";
@@ -108,6 +110,7 @@ public class NamedToggle : Observable
 
 public class BoostOptions
 {
+    public bool Adaptive { get; set; } = true;
     /// <summary>Pendant une partie : jeu jamais bridé par l'économie d'énergie (sa priorité n'est pas changée).</summary>
     public bool GameFocus { get; set; } = true;
     /// <summary>Pendant une partie : applications de fond en priorité basse et mode efficacité.</summary>
@@ -438,6 +441,7 @@ public class AppSettings
     /// <summary>La croix de la fenêtre réduit AstraHub dans la zone de notification au lieu de le quitter.</summary>
     public bool CloseToTray { get; set; } = true;
     public bool SoftwareRendering { get; set; }
+    public bool NavigationSounds { get; set; }
     /// <summary>Rappel « AstraHub reste ouvert » à la première réduction de chaque session.</summary>
     public bool TrayHint { get; set; } = true;
     public List<Emulator> Emulators { get; set; } = new();

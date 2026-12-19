@@ -66,7 +66,7 @@ public sealed class UnfinishedShelf : UserControl
             do
             {
                 _again = false;
-                (_list, _done) = await Task.Run(() => (UnfinishedGames.List(), UnfinishedGames.List(true)));
+                (_list, _done) = await Task.Run(UnfinishedGames.Lists);
                 _shown = "";
                 Show();
             }

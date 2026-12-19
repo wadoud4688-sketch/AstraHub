@@ -20,7 +20,14 @@ internal sealed class BackgroundEngine : IDisposable
         NetworkService.StartGamePriority();
     }
 
-    private static void OnGameEnded(string key, string name) => _ = SaveBackup.AfterPlayAsync(key, name);
+    private static void OnGameEnded(string key, string name)
+    {
+        _ = SaveBackup.AfterPlayAsync(key, name);
+        // Sans mesures ETW, StopEngine ne sera jamais appelé pour reprendre le nettoyage différé.
+        if (!App.Quitting && App.Current is App app && !app.Dispatcher.HasShutdownStarted)
+            app.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,
+                () => App.Shell?.ResumeBackgroundRelease());
+    }
 
     internal void StartMaintenance()
     {

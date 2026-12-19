@@ -135,7 +135,7 @@ public sealed class HomeTop : UserControl
         {
             if (g.Hidden) continue;
             var when = g.LastPlayed;
-            if (lastByKey.TryGetValue("pc:" + g.Id, out var j) && j > when) when = j;
+            if (lastByKey.TryGetValue(g.JournalKey, out var j) && j > when) when = j;
             if (when > bestWhen) { best = g; bestWhen = when; }
         }
         return bestWhen > DateTime.MinValue.AddYears(1) ? (best, bestWhen) : (null, DateTime.MinValue);
@@ -165,7 +165,7 @@ public sealed class HomeTop : UserControl
         if (_game == null) return;
 
         _title.Text = _game.Name;
-        double total = App.Play.Sessions.Where(s => s.Key == "pc:" + _game.Id).Sum(s => s.Minutes);
+        double total = App.Play.Sessions.Where(s => s.Key == _game.JournalKey).Sum(s => s.Minutes);
         _meta.Text = string.Join("   ·   ", new[] { _game.SourceLabel, Ago(when), total > 0 ? GameView.Duration(total) + " au total" : "" }.Where(s => s.Length > 0));
         ShowRunning();
     }
