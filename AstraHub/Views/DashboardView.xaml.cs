@@ -27,11 +27,11 @@ public partial class DashboardView : UserControl
         GpuSub.Text = gpu.Length > 0 ? gpu : "Carte graphique";
         GpuSub.ToolTip = gpu;
 
-        this.Bind<Action<SystemMonitor.Snapshot>>(h => App.Sys.Updated += h, h => App.Sys.Updated -= h, s => Dispatcher.BeginInvoke(() => OnStats(s)));
-        this.Bind<Action<DiskMonitor.Snapshot>>(h => App.Disk.Updated += h, h => App.Disk.Updated -= h, s => Dispatcher.BeginInvoke(() => OnDisks(s)));
+        this.BindVisible<Action<SystemMonitor.Snapshot>>(h => App.Sys.Updated += h, h => App.Sys.Updated -= h, s => Dispatcher.BeginInvoke(() => OnStats(s)));
+        this.BindVisible<Action<DiskMonitor.Snapshot>>(h => App.Disk.Updated += h, h => App.Disk.Updated -= h, s => Dispatcher.BeginInvoke(() => OnDisks(s)));
         OnDisks(App.Disk.Last);
-        this.Bind<Action<PowerMonitor.Snapshot>>(h => App.Power.Updated += h, h => App.Power.Updated -= h, s => Dispatcher.BeginInvoke(() => OnPower(s)));
-        this.Bind<Action>(h => App.Library.Changed += h, h => App.Library.Changed -= h, () => Dispatcher.BeginInvoke(RefreshRecent));
+        this.BindVisible<Action<PowerMonitor.Snapshot>>(h => App.Power.Updated += h, h => App.Power.Updated -= h, s => Dispatcher.BeginInvoke(() => OnPower(s)));
+        this.BindVisible<Action>(h => App.Library.Changed += h, h => App.Library.Changed -= h, () => Dispatcher.BeginInvoke(RefreshRecent));
         IsVisibleChanged += (_, _) =>
         {
             App.DashboardVisible = IsVisible;
@@ -333,8 +333,27 @@ public partial class DashboardView : UserControl
     private void OpenLibrary_Click(object sender, RoutedEventArgs e) => App.Shell?.Navigate("library");
 
     // ───────────── Jeux récents ─────────────
+    // Les jeux restent modifiables quand la page est détachée. Comparer les clés du tri
+    // et l'identité des objets avant de reconstruire la sélection des vingt premiers.
+    private readonly record struct RecentInput(Game Game, DateTime Last, string Name, bool Hidden);
+    private RecentInput[]? _recentInputs;
+    private Game? _recentExcluded;
+
     private void RefreshRecent()
     {
+        var games = App.Library.Games;
+        bool changed = _recentInputs?.Length != games.Count || !ReferenceEquals(_recentExcluded, _top.Current);
+        if (_recentInputs?.Length != games.Count) _recentInputs = new RecentInput[games.Count];
+        _recentExcluded = _top.Current;
+        for (int i = 0; i < games.Count; i++)
+        {
+            var g = games[i];
+            var input = new RecentInput(g, g.LastPlayed, g.Name, g.Hidden);
+            if (ReferenceEquals(g, _recentInputs[i].Game) && input == _recentInputs[i]) continue;
+            _recentInputs[i] = input;
+            changed = true;
+        }
+        if (!changed) { FitRecent(); return; }
         _recent = App.Library.Games.Where(g => !g.Hidden && !ReferenceEquals(g, _top.Current))
             .OrderByDescending(g => g.LastPlayed).ThenBy(g => g.Name).Take(20).ToList();
         FitRecent();

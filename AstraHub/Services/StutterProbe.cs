@@ -343,47 +343,43 @@ public sealed class StutterProbe : IDisposable
     }
 
 
-    // ───────────── Cause probable ─────────────
-    /// <summary>
-    /// Cause la plus probable d'une saccade d'après la seconde où elle a eu lieu : « vram », « ram », « shader » (compilation),
-    /// « driver » (pilote, DPC), « disk:programme », « cpu:programme », « start:programme », « slowdisk », « save » (le jeu
-    /// écrivait), « load » (le jeu chargeait), « heat » (bridage), « cpu », « gpu » ou « unknown ». « purge » : AstraHub
-    /// venait de vider la mémoire en attente et le jeu relisait ses fichiers ; AstraHub se compte parmi les suspects.
-    /// </summary>
+    /// <summary>Signaux simultanés, sans priorité arbitraire. Le séparateur est interdit dans un nom Windows.</summary>
     public static string Cause(SystemSecond s)
     {
-        if (s.AfterPurge && (s.GameReadMBps >= 30 || s.GameHardFaults >= 50)) return "purge";
-        if (ResourcePressure.LowRam(s) && s.GameHardFaults >= 50) return "ram";
-        if (s.DriverSpike) return "driver";
-        if (ResourcePressure.SlowVolume(s)) return "slowdisk";
-        if (s.VramPercent is >= 95 and <= 100 && (s.GameReadMBps >= 1 || s.GpuUsage is >= 97 and <= 100)) return "vram";
-        if (s.ShaderWrites > 0) return "shader";
-        if (s.TopDiskName != null && s.TopDiskMBps >= 20 && s.DiskMeasured && s.DiskLatencyMs >= 20 && s.GameReadMBps >= 1) return "disk:" + s.TopDiskName;
-        if (s.TopCpuName != null && s.TopCpuPercent >= 15) return "cpu:" + s.TopCpuName;
-        if (s.Started != null) return "start:" + s.Started;
-        if (s.GameWriteMBps >= 5) return "save";
-        if (s.GameReadMBps >= 30) return "load";
-        if (HardwareSignals.High(s)) return "temperature";
-        if (s.CpuLimited) return "cpulimit";
-        if (s.CpuTotal >= 90) return "cpu";
-        if (s.GpuUsage >= 97) return "gpu";
-        return "unknown";
+        var signals = new List<string>(4);
+        if (s.AfterPurge && (s.GameReadMBps >= 30 || s.GameHardFaults >= 50)) signals.Add("purge");
+        if (ResourcePressure.LowRam(s) && s.GameHardFaults >= 50) signals.Add("ram");
+        if (s.DriverSpike) signals.Add("driver");
+        if (ResourcePressure.SlowVolume(s)) signals.Add("slowdisk");
+        if (s.VramPercent is >= 95 and <= 100 && (s.GameReadMBps >= 1 || s.GpuUsage is >= 97 and <= 100)) signals.Add("vram");
+        if (s.ShaderWrites > 0) signals.Add("shader");
+        if (s.TopDiskName != null && s.TopDiskMBps >= 20 && s.DiskMeasured && s.DiskLatencyMs >= 20 && s.GameReadMBps >= 1) signals.Add("disk:" + s.TopDiskName);
+        if (s.TopCpuName != null && s.TopCpuPercent >= 15) signals.Add("cpu:" + s.TopCpuName);
+        if (s.Started != null) signals.Add("start:" + s.Started);
+        if (s.GameWriteMBps >= 5) signals.Add("save");
+        if (s.GameReadMBps >= 30) signals.Add("load");
+        if (HardwareSignals.High(s)) signals.Add("temperature");
+        if (s.CpuLimited) signals.Add("cpulimit");
+        if (s.CpuTotal is >= 90 and <= 100) signals.Add("cpu");
+        if (s.GpuUsage is >= 97 and <= 100) signals.Add("gpu");
+        return signals.Count == 0 ? "unknown" : string.Join('|', signals);
     }
 
-    /// <summary>Saccade normale, due au jeu lui-même : compilation de shaders, chargement ou sauvegarde. Non comptée.</summary>
-    public static bool Normal(string cause) => cause is "shader" or "load" or "save";
+    // Un chargement ne doit jamais masquer un autre signal matériel.
+    public static bool Normal(string cause) => cause.Split('|').All(c => c is "shader" or "load" or "save");
 
     /// <summary>Texte d'une cause : « l'antivirus Microsoft Defender utilisait le disque ».</summary>
     public static string Describe(string cause)
     {
+        if (cause.Contains('|')) return string.Join(" · ", cause.Split('|').Select(Describe));
         int colon = cause.IndexOf(':');
         string kind = colon < 0 ? cause : cause[..colon], who = colon < 0 ? "" : Friendly(cause[(colon + 1)..]);
         return kind switch
         {
             "vram" => "occupation élevée de la mémoire vidéo",
             "ram" => "peu de RAM disponible et défauts de page matériels",
-            "shader" => "le pilote graphique compilait des shaders",
-            "driver" => "un pilote a bloqué le processeur (DPC / interruptions)",
+            "shader" => "écriture du cache de shaders",
+            "driver" => "pic d’activité pilote (DPC / interruptions)",
             "disk" => $"{who} utilisait le disque",
             "cpu" when who.Length > 0 => $"{who} occupait le processeur",
             "cpu" => "charge CPU élevée",
@@ -391,7 +387,7 @@ public sealed class StutterProbe : IDisposable
             "slowdisk" => "accès lents sur le volume du jeu",
             "save" => "le jeu écrivait sur le disque (sauvegarde ?)",
             "load" => "le jeu chargeait des données",
-            "purge" => "AstraHub venait de vider la mémoire en attente : le jeu relisait ses fichiers",
+            "purge" => "lectures après vidage de la mémoire en attente par AstraHub",
             "heat" => "température élevée ou limite CPU",
             "temperature" => "température élevée",
             "cpulimit" => "limite de performance CPU détectée",

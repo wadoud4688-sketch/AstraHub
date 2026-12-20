@@ -40,9 +40,9 @@ public partial class LibraryView : UserControl
         ApplySort();
         ApplyLayout();
         GameList.ItemsSource = _view;
-        this.Bind<Action>(h => App.Library.Changed += h, h => App.Library.Changed -= h, () => Dispatcher.BeginInvoke(RefreshState));
-        this.Bind<Action>(h => App.Play.Changed += h, h => App.Play.Changed -= h, () => Dispatcher.BeginInvoke(() => { PlayedText.Reset(); if (IsVisible) { ApplySort(); } }));
-        this.Bind<System.Collections.Specialized.NotifyCollectionChangedEventHandler>(
+        this.BindVisible<Action>(h => App.Library.Changed += h, h => App.Library.Changed -= h, () => Dispatcher.BeginInvoke(() => { if (IsVisible) RefreshState(); }));
+        this.BindVisible<Action>(h => App.Play.Changed += h, h => App.Play.Changed -= h, () => Dispatcher.BeginInvoke(() => { PlayedText.Reset(); if (IsVisible) { ApplySort(); } }));
+        this.BindVisible<System.Collections.Specialized.NotifyCollectionChangedEventHandler>(
             h => App.Library.Games.CollectionChanged += h, h => App.Library.Games.CollectionChanged -= h,
             (_, _) => Dispatcher.BeginInvoke(() => { if (IsVisible) UpdateCount(); }));
         IsVisibleChanged += (_, _) =>

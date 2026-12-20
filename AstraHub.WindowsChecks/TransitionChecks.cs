@@ -14,7 +14,7 @@ using AstraHub.Views;
 internal static class TransitionChecks
 {
     // Fenêtre hors écran par défaut, sans activation. Les rappels WPF ne mesurent pas la présentation physique.
-    internal static void Run(bool home, bool visible, bool profile = false, bool stationary = false)
+    internal static void Run(bool home, bool visible, bool profile = false, bool stationary = false, bool present = false, bool shell = false)
     {
         if (profile) WpfMemory.Snapshot("Avant création");
         // Même valeur par défaut que dans App.OnStartup. La transition peut la surcharger.
@@ -103,19 +103,69 @@ internal static class TransitionChecks
             last = ms;
         }
         var loop = new DispatcherFrame();
+        using var trace = present ? new AstraHub.Core.FrameTrace(true) : null;
+        if (trace != null && !trace.Start()) throw new InvalidOperationException(trace.Error);
+        var dates = new List<long>();
+        var submissions = new List<double>();
+        var delays = new List<double>();
+        int measured = 0;
+        void Collect()
+        {
+            if (trace == null || dates.Count <= measured) return;
+            long start = dates[measured++];
+            long[] times = trace.Starts(Environment.ProcessId, start, start + Stopwatch.Frequency * 190 / 1000);
+            if (times.Length == 0) return;
+            delays.Add(Stopwatch.GetElapsedTime(start, times[0]).TotalMilliseconds);
+            for (int i = 1; i < times.Length; i++)
+                submissions.Add(Stopwatch.GetElapsedTime(times[i-1], times[i]).TotalMilliseconds);
+        }
+        var button = new RadioButton { Content = "Navigation", Style = (Style)window.FindResource("Chip") };
+        if (shell)
+        {
+            App.Settings.CloseToTray = false;
+            window = new MainWindow { ShowActivated = false, ShowInTaskbar = false, IsHitTestVisible = false,
+                Title = "AstraHub • Test de navigation sur données fictives" };
+            host = (ContentControl)window.FindName("PageHost");
+            shift = (TranslateTransform)host.RenderTransform;
+        }
+        else if (present)
+        {
+            var panel = new DockPanel();
+            window.Content = panel;
+            DockPanel.SetDock(button, Dock.Top);
+            panel.Children.Add(button);
+            panel.Children.Add(host);
+        }
+        var press = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
+        press.Tick += (_, _) =>
+        {
+            press.Stop();
+            PageTransition.Press(shell ? (RadioButton)window.FindName(cycles % 2 == 0 ? "NavGames" : "NavHome") : button);
+        };
         window.Closed += (_, _) => loop.Continue = false;
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(280) };
         timer.Tick += (_, _) =>
         {
             if (cycles == 26) { allocated = GC.GetAllocatedBytesForCurrentThread() - baseline; loop.Continue = false; return; }
+            if (present) press.Start();
             if (cycles == 2) { Memory("Après chauffe"); baseline = GC.GetAllocatedBytesForCurrentThread(); }
             last = 0;
             if (profile) { longest = 0; available = -1; pause = GC.GetTotalPauseDuration(); }
+            if (window is MainWindow main && cycles > 0 && main.FindName("DockMarker") is Border marker)
+            {
+                var active = (RadioButton)main.FindName(cycles % 2 == 1 ? "NavGames" : "NavHome");
+                double y = marker.TranslatePoint(new Point(0, marker.ActualHeight / 2), active).Y;
+                if (Math.Abs(y - active.ActualHeight / 2) > 1) throw new InvalidOperationException("Repère désaligné");
+                if (main.FindName("GamesPage") is ContentControl games && games.IsVisible != (cycles % 2 == 1))
+                    throw new InvalidOperationException("Mauvaise page visible");
+            }
+            if (present && cycles >= 2) dates.Add(Stopwatch.GetTimestamp());
             watch.Restart();
             cycles++;
-            if (!stationary || cycles == 1) host.Content = cycles % 2 == 1 ? library : destination;
+            if (window is MainWindow shellWindow) shellWindow.Navigate(cycles % 2 == 1 ? "games" : "home");
+            else if (!stationary || cycles == 1) host.Content = cycles % 2 == 1 ? library : destination;
             double change = watch.Elapsed.TotalMilliseconds;
-            PageTransition.Play(host, shift);
+            if (!shell) PageTransition.Play(host, shift);
             if (cycles >= 3)
             {
                 switchTimes.Add(change);
@@ -137,8 +187,19 @@ internal static class TransitionChecks
             }
             timer.Start();
             Dispatcher.PushFrame(loop);
+            press.Stop();
             timer.Stop();
             CompositionTarget.Rendering -= Render;
+            if (present)
+            {
+                // Les tampons des différents cœurs arrivent en décalé. Lire les 8 s ensemble
+                // après deux périodes de vidage ETW (historique de 30 s).
+                System.Threading.Thread.Sleep(2100);
+                while (measured < dates.Count) Collect();
+                if (delays.Count != 24 || submissions.Count == 0) throw new InvalidOperationException($"Présentations incomplètes {delays.Count}/24");
+                // La première présentation peut provenir de l'animation d'appui, avant la nouvelle page.
+                Console.WriteLine($"D3D première présentation p95 {delays.Order().ElementAt(22):F2} ms, {delays.Count(d => d > 16)} > 16 ms. Intervalles {submissions.Count}, {submissions.Count(d => d > 16)} > 16 ms, max {submissions.Max():F2} ms");
+            }
             if (host.CacheMode != null || shift.HasAnimatedProperties && shift.Y != 0)
                 throw new InvalidOperationException("Transition non terminée.");
             Memory("Après navigation");

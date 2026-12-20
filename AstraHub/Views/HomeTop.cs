@@ -94,12 +94,12 @@ public sealed class HomeTop : UserControl
         _layout.Children.Add(tiles);
         Content = _layout;
 
-        this.Bind<Action>(h => App.Boost.Changed += h, h => App.Boost.Changed -= h, () => Dispatcher.BeginInvoke(RefreshTiles));
-        this.Bind<Action>(h => App.Latency.Changed += h, h => App.Latency.Changed -= h, () => Dispatcher.BeginInvoke(RefreshTiles));
-        this.Bind<Action>(h => App.Picture.Changed += h, h => App.Picture.Changed -= h, () => Dispatcher.BeginInvoke(RefreshTiles));
-        this.Bind<Action>(h => App.Audio.Changed += h, h => App.Audio.Changed -= h, () => Dispatcher.BeginInvoke(RefreshTiles));
-        this.Bind<Action>(h => App.Play.Changed += h, h => App.Play.Changed -= h, () => Dispatcher.BeginInvoke(RefreshGame));
-        this.Bind<Action>(h => App.Library.Changed += h, h => App.Library.Changed -= h, () => Dispatcher.BeginInvoke(RefreshGame));
+        this.BindVisible<Action>(h => App.Boost.Changed += h, h => App.Boost.Changed -= h, () => Dispatcher.BeginInvoke(RefreshTiles));
+        this.BindVisible<Action>(h => App.Latency.Changed += h, h => App.Latency.Changed -= h, () => Dispatcher.BeginInvoke(RefreshTiles));
+        this.BindVisible<Action>(h => App.Picture.Changed += h, h => App.Picture.Changed -= h, () => Dispatcher.BeginInvoke(RefreshTiles));
+        this.BindVisible<Action>(h => App.Audio.Changed += h, h => App.Audio.Changed -= h, () => Dispatcher.BeginInvoke(RefreshTiles));
+        this.BindVisible<Action>(h => App.Play.Changed += h, h => App.Play.Changed -= h, () => Dispatcher.BeginInvoke(RefreshGame));
+        this.BindVisible<Action>(h => App.Library.Changed += h, h => App.Library.Changed -= h, () => Dispatcher.BeginInvoke(RefreshGame));
         IsVisibleChanged += (_, _) => { if (IsVisible) { RefreshTiles(); RefreshGame(); } };
     }
 

@@ -413,10 +413,11 @@ public static class LaboPanel
 
     private static string Capital(string s) => s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s[1..];
 
-    /// <summary>Gravité d'une cause : rouge quand un autre programme ou Windows a gêné le jeu, orange quand c'est le PC lui-même.</summary>
+    /// <summary>Une combinaison de signaux reste une observation à vérifier.</summary>
     private static string CauseBrush(string cause) => cause switch
     {
         "unknown" => "TextDim",
+        _ when cause.Contains('|') => "Warn",
         "gpu" or "cpu" or "load" or "save" or "shader" or "heat" or "temperature" or "cpulimit" => "Warn",
         _ => "Bad",
     };
@@ -431,11 +432,9 @@ public static class LaboPanel
         var st = new StackPanel();
         if (p.Load.HitchComparison(p.Minutes) is string comparison)
             st.Children.Add(Text(comparison, 11.5, "TextDim").With(new Thickness(0, 0, 0, 8)));
+        st.Children.Add(Text(StutterDetective.Assessment(p.Pressure), 11, "Text").With(new Thickness(0, 0, 0, 3)));
         if (p.Incidents is { Count: > 0 } incidents)
         {
-            var (explained, total) = StutterDetective.Explained(p);
-            if (total > 0)
-                st.Children.Add(Text(explained == 0 ? "Aucune cause extérieure au jeu identifiée." : $"Une cause possible a été repérée pour {explained} saccades sur {total}.", 11, "Text").With(new Thickness(0, 0, 0, 3)));
             foreach (var i in incidents.OrderByDescending(i => i.Count * Math.Max(1, i.WorstMs)).Take(maxIncidents).OrderBy(i => i.At))
                 st.Children.Add(Row(CauseBrush(i.Cause), Text(StutterDetective.Line(i), 11, i.Cause == "unknown" ? "TextDim" : "Text")));
         }
@@ -447,9 +446,8 @@ public static class LaboPanel
         }
         if (p.Periodic is double period)
             st.Children.Add(Box(Text(StutterDetective.PeriodText(period), 11, "Text"), "WarnWash", "WarnLine").With(new Thickness(0, 7, 0, 0)));
-        var main = p.StutterCauses?.Where(kv => kv.Key != "unknown").OrderByDescending(kv => kv.Value).Select(kv => kv.Key).FirstOrDefault()
-            ?? p.Incidents?.Where(i => i.Cause != "unknown").OrderByDescending(i => i.Count).Select(i => i.Cause).FirstOrDefault();
-        if (main != null && StutterProbe.Advice(main) is { } tip)
+        var matches = p.Pressure.Associations().ToArray();
+        if (matches.Length == 1 && StutterProbe.Advice(matches[0].Code) is { } tip)
             st.Children.Add(Text(tip, 10.5, "TextDim").With(new Thickness(0, 6, 0, 0)));
         if (maxEvents > 0 && p.WinEvents is { Count: > 0 } events)
         {

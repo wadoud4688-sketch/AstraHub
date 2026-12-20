@@ -29,6 +29,11 @@ public static class StutterDetective
     /// <summary>Ce qui a été relevé pour cette cause, en peu de mots (null : rien de plus à dire).</summary>
     public static string? Detail(SystemSecond s, string cause)
     {
+        if (cause.Contains('|'))
+        {
+            string details = string.Join(" · ", cause.Split('|').Select(c => Detail(s, c)).Where(d => d != null));
+            return details.Length == 0 ? null : details;
+        }
         string kind = cause.Split(':')[0];
         return kind switch
         {
@@ -63,16 +68,22 @@ public static class StutterDetective
     {
         var all = new List<StutterIncident>();
         var open = new Dictionary<string, StutterIncident>();
+        var last = new Dictionary<string, DateTime>();
         foreach (var m in marks.OrderBy(m => m.At))
         {
-            if (open.TryGetValue(m.Cause, out var cur) && (m.At - cur.At).TotalSeconds <= 20 + cur.Count)
+            bool adjacent = last.TryGetValue(m.Cause, out var previous) && (m.At - previous).TotalSeconds <= 20;
+            last[m.Cause] = m.At;
+            if (adjacent && open.TryGetValue(m.Cause, out var cur))
             {
                 cur.Count += m.Count;
-                cur.WorstMs = Math.Max(cur.WorstMs, m.WorstMs);
-                cur.Detail ??= m.Detail;
+                if (m.WorstMs > cur.WorstMs)
+                {
+                    cur.WorstMs = m.WorstMs;
+                    cur.Detail = m.Detail;
+                }
                 continue;
             }
-            cur = new StutterIncident { At = m.At, Count = m.Count, WorstMs = Math.Round(m.WorstMs, 1), Cause = m.Cause, Detail = m.Detail };
+            cur = new StutterIncident { At = m.At, Count = m.Count, WorstMs = m.WorstMs, Cause = m.Cause, Detail = m.Detail };
             open[m.Cause] = cur;
             all.Add(cur);
         }
@@ -107,19 +118,30 @@ public static class StutterDetective
 
     /// <summary>Conseil pour des saccades qui reviennent à intervalle fixe.</summary>
     public static string PeriodText(double period) =>
-        $"Des saccades reviennent toutes les {period:0.#} s environ : c'est la signature d'un programme qui interroge le matériel en boucle "
-        + "(éclairage RVB, surveillance des températures, utilitaire de la carte mère ou du clavier). Fermez-les un par un pour trouver le coupable.";
+        $"Des saccades reviennent toutes les {period:0.#} s environ. Ce rythme ne permet pas d’identifier le responsable. "
+        + "Rejouez la même scène en fermant un seul utilitaire de surveillance à la fois.";
 
     /// <summary>Une ligne d'épisode : « 21:07 · 3 saccades (84 ms) — l'antivirus Microsoft Defender utilisait le disque (85 Mo/s) ».</summary>
     public static string Line(StutterIncident i) =>
         $"{i.At:HH:mm} · {(i.Count == 1 ? "1 saccade" : $"{i.Count} saccades")} ({i.WorstMs:0} ms) — {StutterProbe.Describe(i.Cause)}" + (i.Detail != null ? $" ({i.Detail})" : "");
 
-    /// <summary>Saccades expliquées (cause trouvée) sur le total.</summary>
-    public static (int Explained, int Total) Explained(PerfReport p)
+    internal static string Assessment(ResourcePressure pressure)
     {
-        if (p.StutterCauses is not { Count: > 0 } causes) return (0, p.Stutters);
-        int total = causes.Values.Sum();
-        return (total - causes.GetValueOrDefault("unknown") - causes.GetValueOrDefault("gpu") - causes.GetValueOrDefault("cpu"), total);
+        var matches = pressure.Associations().ToArray();
+        if (matches.Length == 0)
+            return "Aucune piste ne se détache dans les relevés disponibles. Les événements ci-dessous sont des coïncidences temporelles.";
+        string title = matches.Length > 1 ? "Plusieurs pistes à tester séparément" : "Une piste à vérifier";
+        var lines = matches.Select(m =>
+        {
+            var s = m.Series;
+            string label = m.Code switch
+            {
+                "cpu" => "CPU ≥ 90 %", "gpu" => "GPU ≥ 97 %", "vram" => "VRAM ≥ 95 %",
+                "ram" => "RAM libre < 6 %", _ => "Accès disque lents"
+            };
+            return $"{label} · {s.HighHitches}/{s.High} contre {s.Hitches - s.HighHitches}/{s.Samples - s.High} hors pression";
+        });
+        return $"{title} · secondes avec saccade / secondes mesurées\n" + string.Join("\n", lines);
     }
 
     // ───────────── Journaux de Windows ─────────────

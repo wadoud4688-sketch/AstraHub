@@ -57,6 +57,16 @@ internal static class Program
             TransitionChecks.Run(true, false, profile: true, stationary: args[0] == "--wpf-static");
             return;
         }
+        if (args is ["--navigation-shell"])
+        {
+            TransitionChecks.Run(true, true, present: true, shell: true);
+            return;
+        }
+        if (args is ["--navigation-present"])
+        {
+            TransitionChecks.Run(true, true, present: true);
+            return;
+        }
         if (args is ["--transitions"] or ["--transitions-home"] or ["--transitions-visible"])
         {
             TransitionChecks.Run(args[0] != "--transitions", args[0] == "--transitions-visible");

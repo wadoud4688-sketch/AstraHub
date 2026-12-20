@@ -73,7 +73,6 @@
                             <Border x:Name="TileOn" CornerRadius="14" Background="{DynamicResource AccentGradient}" Opacity="0" Effect="{DynamicResource AccentGlow}"/>
                             <TextBlock Text="{TemplateBinding Tag}" FontFamily="{StaticResource IconFont}" FontSize="18"
                                        HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{TemplateBinding Foreground}"/>
-                            <Border x:Name="Mark" Width="3" Height="16" CornerRadius="2" Background="{DynamicResource Accent}" HorizontalAlignment="Right" Margin="0,0,-12,0" Opacity="0"/>
                         </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
@@ -97,13 +96,11 @@
                                 <Trigger.EnterActions>
                                     <BeginStoryboard><Storyboard>
                                         <DoubleAnimation Storyboard.TargetName="TileOn" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.22"/>
-                                        <DoubleAnimation Storyboard.TargetName="Mark" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.22"/>
                                     </Storyboard></BeginStoryboard>
                                 </Trigger.EnterActions>
                                 <Trigger.ExitActions>
                                     <BeginStoryboard><Storyboard>
                                         <DoubleAnimation Storyboard.TargetName="TileOn" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.22"/>
-                                        <DoubleAnimation Storyboard.TargetName="Mark" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.22"/>
                                     </Storyboard></BeginStoryboard>
                                 </Trigger.ExitActions>
                             </Trigger>
@@ -164,17 +161,24 @@
                     </Border>
                 </StackPanel>
 
-                <Border VerticalAlignment="Center" HorizontalAlignment="Center" Padding="8,10" CornerRadius="24"
-                        Background="{DynamicResource Card}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1">
-                    <Border.Effect><DropShadowEffect BlurRadius="28" ShadowDepth="6" Opacity="0.28" Color="Black"/></Border.Effect>
-                    <StackPanel>
+                <Grid VerticalAlignment="Center" HorizontalAlignment="Center">
+                    <!-- L'ombre appartient au fond fixe, pas aux boutons qui s'animent. -->
+                    <Border CornerRadius="24" Background="{DynamicResource Card}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1">
+                        <Border.Effect><DropShadowEffect BlurRadius="28" ShadowDepth="6" Opacity="0.28" Color="Black"/></Border.Effect>
+                    </Border>
+                    <StackPanel Margin="9,11">
                         <RadioButton x:Name="NavHome" Style="{StaticResource DockTile}" Tag="&#xE80F;" CommandParameter="home" Checked="Nav_Checked" AutomationProperties.Name="Accueil" ToolTip="Accueil · tableau de bord"/>
                         <RadioButton x:Name="NavGames" Style="{StaticResource DockTile}" Tag="&#xE7FC;" CommandParameter="games" Checked="Nav_Checked" AutomationProperties.Name="Jeux" ToolTip="Jeux · bibliothèque, émulation, mods"/>
                         <RadioButton x:Name="NavPerf" Style="{StaticResource DockTile}" Tag="&#xE945;" CommandParameter="perf" Checked="Nav_Checked" AutomationProperties.Name="Performances" ToolTip="Performances · Super Boost, Latency"/>
                         <RadioButton x:Name="NavMedia" Style="{StaticResource DockTile}" Tag="&#xE7F4;" CommandParameter="media" Checked="Nav_Checked" AutomationProperties.Name="Image et son" ToolTip="Image et son · Dolby Vision, Dolby Atmos"/>
                         <RadioButton x:Name="NavCare" Style="{StaticResource DockTile}" Tag="&#xE90F;" CommandParameter="care" Checked="Nav_Checked" AutomationProperties.Name="Entretien" ToolTip="Entretien · Dyson, réseau, drivers, sécurité"/>
                     </StackPanel>
-                </Border>
+                    <Border x:Name="DockMarker" Width="4" Height="26" CornerRadius="2" IsHitTestVisible="False"
+                            VerticalAlignment="Top" HorizontalAlignment="Right" Margin="0,25,-2,0"
+                            Background="{DynamicResource AccentGradient}">
+                        <Border.RenderTransform><TranslateTransform x:Name="MarkerShift"/></Border.RenderTransform>
+                    </Border>
+                </Grid>
             </DockPanel>
 
             <!-- ═════════ Contenu ═════════ -->
@@ -471,6 +475,10 @@
                     <ContentControl.RenderTransform>
                         <TranslateTransform x:Name="PageShift"/>
                     </ContentControl.RenderTransform>
+                    <Grid>
+                        <ContentControl x:Name="RegularPage" Focusable="False"/>
+                        <ContentControl x:Name="GamesPage" Focusable="False" Visibility="Collapsed"/>
+                    </Grid>
                 </ContentControl>
 
                 <!-- Notification -->

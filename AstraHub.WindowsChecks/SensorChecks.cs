@@ -52,7 +52,7 @@ internal static class SensorChecks
         var hot = empty with { GpuHotspot = 105, GpuUsage = 99, PerfLimitPercent = 100 };
         HardwareSignals heat = default, limit = default;
         if (heat.Observe(empty with { CpuTemp = double.NaN, GpuTemp = 0, GpuHotspot = 999 }) != default ||
-            StutterProbe.Cause(hot) != "temperature" || StutterProbe.Cause(limited) != "cpulimit")
+            StutterProbe.Cause(hot) != "temperature|gpu" || StutterProbe.Cause(limited) != "cpulimit")
             throw new InvalidOperationException("Capteur absent ou cause matérielle incorrecte.");
         HardwareSignals cool = default;
         for (int i = 0; i < 30; i++)
@@ -328,18 +328,35 @@ internal static class SensorChecks
         var busy = idle with { VramPercent = 99, RamAvailPercent = 3, DiskMeasured = true, DiskLatencyMs = 100, GameReadMBps = 3 };
         if (StutterProbe.Cause(idle with { GameHardFaults = 600 }) != "unknown" ||
             StutterProbe.Cause(idle with { VramPercent = 99, RamAvailPercent = 4 }) != "unknown" ||
-            StutterProbe.Cause(busy) != "slowdisk" || StutterProbe.Cause(busy with { GameHardFaults = 80 }) != "ram" ||
-            StutterProbe.Cause(busy with { AfterPurge = true, GameHardFaults = 80 }) != "purge")
+            StutterProbe.Cause(busy) != "slowdisk|vram" || StutterProbe.Cause(busy with { GameHardFaults = 80 }) != "ram|slowdisk|vram" ||
+            StutterProbe.Cause(busy with { AfterPurge = true, GameHardFaults = 80 }) != "purge|ram|slowdisk|vram")
             throw new InvalidOperationException("Attribution de saccade trop affirmative");
         ResourcePressure a = default, b = default;
-        if (a.Observe(idle, true) != default) throw new InvalidOperationException("Sonde absente comptée");
+        if (a.Observe(idle with { CpuTotal = -1, GpuUsage = 101 }, true) != default) throw new InvalidOperationException("Sonde absente comptée");
+        var shader = idle with { ShaderWrites = 1, GameReadMBps = 35 };
+        var mixed = StutterProbe.Cause(shader with { CpuTotal = 96, GpuUsage = 99 });
+        if (!StutterProbe.Normal(StutterProbe.Cause(shader)) || StutterProbe.Normal(mixed) ||
+            !StutterProbe.Describe(mixed).Contains("GPU") || !StutterProbe.Describe(mixed).Contains("CPU"))
+            throw new InvalidOperationException("Conflit de signaux masqué");
+        var t = DateTime.Today;
+        var episodes = StutterDetective.Group([
+            new(t, 30, 42, "gpu", "A"), new(t.AddSeconds(21), 1, 50, "gpu", "B"),
+            new(t.AddSeconds(40), 1, 80, "gpu", "C"), new(t.AddSeconds(58), 1, 60, "gpu", "D")]);
+        if (episodes.Count != 2 || episodes[1].Count != 3 || episodes[1].Detail != "C" || episodes[1].WorstMs != 80)
+            throw new InvalidOperationException("Détail ou limites des épisodes incorrects");
+        ResourcePressure loads = default;
+        for (int i = 0; i < 60; i++)
+            loads = loads.Observe(idle with { CpuTotal = 95, GpuUsage = i < 30 ? 98 : 60 }, i < 6);
+        if (loads.Associations().Single().Code != "gpu" || !StutterDetective.Assessment(loads).Contains("6/30 contre 0/30"))
+            throw new InvalidOperationException("Charge constante confondue avec un signal discriminant");
         for (int i = 0; i < 30; i++)
         {
             a = a.Observe(busy, i < 6);
             b = b.Observe(idle with { VramPercent = 52, RamAvailPercent = 30, DiskMeasured = true }, i == 0);
         }
         var merged = a + b;
-        if (a.Video.Comparable || !merged.Video.Associated || !merged.Disk.Associated || !merged.Memory.Associated ||
+        if (!StutterDetective.Assessment(merged).Contains("Plusieurs") ||
+            a.Video.Comparable || !merged.Video.Associated || !merged.Disk.Associated || !merged.Memory.Associated ||
             merged.Memory.Peak != 97 || merged.Disk.Peak != 100 || JsonSerializer.Deserialize<ResourcePressure>(JsonSerializer.Serialize(merged)) != merged)
             throw new InvalidOperationException("Comparaison des périodes ou relecture incorrecte");
     }

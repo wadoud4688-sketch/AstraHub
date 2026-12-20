@@ -259,6 +259,17 @@ public sealed unsafe class FrameTrace : IDisposable
     /// </summary>
     public List<(double Ft, double Lat)> Take(int pid, ref long cursor) => Take(pid, ref cursor, new());
 
+    // Horodatages QPC des présentations pour la mesure de navigation isolée.
+    internal long[] Starts(int pid, long from, long until)
+    {
+        lock (_gate)
+        {
+            if (!_procs.TryGetValue(pid, out var proc)) return [];
+            var (chain, _, _) = MainChain(proc.Samples, from, until, _swapCounts);
+            return proc.Samples.Where(s => s.T >= from && s.T <= until && s.Swap == chain).Select(s => s.T).Order().ToArray();
+        }
+    }
+
     internal List<(double Ft, double Lat)> Take(int pid, ref long cursor, List<(double Ft, double Lat)> list)
     {
         list.Clear();

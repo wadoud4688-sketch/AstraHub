@@ -53,8 +53,8 @@ public sealed class UnfinishedShelf : UserControl
 
         _items.SizeChanged += (_, e) => { if (e.WidthChanged) Show(); };
         IsVisibleChanged += (_, _) => { if (IsVisible) Reload(); };
-        this.Bind<Action>(h => UnfinishedGames.Changed += h, h => UnfinishedGames.Changed -= h, () => Dispatcher.BeginInvoke(Reload));
-        this.Bind<Action>(h => App.Library.Changed += h, h => App.Library.Changed -= h, () => Dispatcher.BeginInvoke(Reload));
+        this.BindVisible<Action>(h => UnfinishedGames.Changed += h, h => UnfinishedGames.Changed -= h, () => Dispatcher.BeginInvoke(Reload));
+        this.BindVisible<Action>(h => App.Library.Changed += h, h => App.Library.Changed -= h, () => Dispatcher.BeginInvoke(Reload));
     }
 
     private async void Reload()

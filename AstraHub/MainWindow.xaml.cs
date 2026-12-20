@@ -192,16 +192,40 @@ public partial class MainWindow : Window
             };
             _pages[key] = page;
         }
-        bool first = PageHost.Content == null;
+        bool first = _current.Length == 0;
         bool settings = key == "settings";
         if (settings != (_current == "settings"))
         {
             SettingsOn.BeginAnimation(OpacityProperty, new DoubleAnimation(settings ? 1 : 0, TimeSpan.FromMilliseconds(250)));
             SettingsOutline.BeginAnimation(OpacityProperty, new DoubleAnimation(settings ? 0 : 1, TimeSpan.FromMilliseconds(250)));
         }
+        static int Index(string pageKey) => pageKey switch
+        {
+            "home" => 0, "games" => 1, "perf" => 2, "media" => 3, "care" => 4, _ => 5
+        };
+        int next = Index(key), previous = Index(_current);
+        DockMarker.Visibility = settings ? Visibility.Hidden : Visibility.Visible;
+        double pitch = NavHome.Height + NavHome.Margin.Top + NavHome.Margin.Bottom;
+        PageTransition.MoveMarker(DockMarker, MarkerShift, next * pitch, !first && !settings && previous < 5);
         _current = key;
-        PageHost.Content = page;
-        if (!first) PageTransition.Play(PageHost, PageShift);
+        // Garder les deux arbres WPF pendant les allers-retours Accueil / Jeux.
+        // Les fiches et les autres onglets reçoivent toujours Unloaded à leur départ.
+        if (key == "games")
+        {
+            RegularPage.Visibility = Visibility.Collapsed;
+            if (RegularPage.Content is not DashboardView) RegularPage.Content = null;
+            GamesPage.Content = page;
+            GamesPage.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            GamesPage.Visibility = Visibility.Collapsed;
+            if (key != "home" || GamesPage.Content is not HubView { CanParkLibrary: true })
+                GamesPage.Content = null;
+            RegularPage.Content = page;
+            RegularPage.Visibility = Visibility.Visible;
+        }
+        if (!first) PageTransition.Play(PageHost, PageShift, 0, Math.Sign(next - previous));
     }
 
     // ───────────── Thèmes (bouton carré « T-shirt ») ─────────────
@@ -262,6 +286,8 @@ public partial class MainWindow : Window
     private void RebuildPages()
     {
         string key = _current;
+        GamesPage.Content = null;
+        RegularPage.Content = null;
         _pages.Clear();
         _current = "";
         if (key.Length > 0) ShowPage(key);

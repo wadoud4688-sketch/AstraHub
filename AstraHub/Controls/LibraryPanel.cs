@@ -15,6 +15,10 @@ public sealed class LibraryPanel : VirtualizingPanel
     private double RowHeight => Math.Max(_measuredHeight, Rows ? 78 : 230);
     private int _columns = 1;
     private ScrollViewer? _scroll;
+    // MeasureOverride précède Loaded lors du retour dans Jeux. Ne pas recréer les
+    // premières rangées pour les jeter dès que le ScrollViewer est reconnecté.
+    private double _lastViewport = 900;
+    private double _lastOffset;
 
     public LibraryPanel()
     {
@@ -61,8 +65,13 @@ public sealed class LibraryPanel : VirtualizingPanel
         _columns = Rows ? 1 : Math.Max(1, (int)(width / 156));
         int rows = (count + _columns - 1) / _columns;
         double height = rows * RowHeight;
-        double viewport = _scroll is { ViewportHeight: > 0 } ? _scroll.ViewportHeight : 900;
-        double top = Math.Clamp(_scroll?.VerticalOffset ?? 0, 0, Math.Max(0, height - viewport));
+        if (_scroll is { ViewportHeight: > 0 })
+        {
+            _lastViewport = _scroll.ViewportHeight;
+            _lastOffset = _scroll.VerticalOffset;
+        }
+        double viewport = _lastViewport;
+        double top = Math.Clamp(_lastOffset, 0, Math.Max(0, height - viewport));
         int first = Math.Max(0, (int)(top / RowHeight) - 1) * _columns;
         int end = Math.Min(count, ((int)Math.Ceiling((top + viewport) / RowHeight) + 1) * _columns);
 

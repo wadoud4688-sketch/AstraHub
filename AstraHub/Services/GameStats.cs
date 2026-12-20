@@ -404,7 +404,7 @@ public sealed class GameStats : IDisposable
                 {
                     var pids = new HashSet<int>(games.Where(g => games.Count == 1 || g.Pids.Contains(pid)).SelectMany(g => g.Pids));
                     if (pid > 0) pids.Add(pid);
-                    try { sec = (_probe ??= new StutterProbe()).Sample(pids, _cpu, _gpu, CpuTemp.Value, _gpuTemp, _gpuHot, pid); } catch (Exception e) { Log.Error("Sonde des saccades", e); }
+                    try { sec = (_probe ??= new StutterProbe()).Sample(pids, freshCpu ? _cpu : -1, _gpu, CpuTemp.Value, _gpuTemp, _gpuHot, pid); } catch (Exception e) { Log.Error("Sonde des saccades", e); }
                 }
                 else if (_probe != null) { _probe.Dispose(); _probe = null; }
                 int fg = ProcessUtil.ForegroundAppPid();
@@ -424,14 +424,14 @@ public sealed class GameStats : IDisposable
                         int hitches = Feed(acc, got);
                         // Mesurer les coïncidences avant tout classement pour éviter un biais circulaire.
                         if (sec != null) acc.Pressure = acc.Pressure.Observe(sec, hitches > 0);
-                        if (hitches > 0 && sec != null && StutterProbe.Normal(StutterProbe.Cause(sec))) { Normalize(acc, hitches); hitches = 0; }
-                        if (hitches > 0 && sec != null)
+                        string cause = hitches > 0 && sec != null ? StutterProbe.Cause(sec) : "unknown";
+                        if (hitches > 0 && StutterProbe.Normal(cause)) { Normalize(acc, hitches); hitches = 0; }
+                        if (hitches > 0)
                         {
-                            string cause = StutterProbe.Cause(sec);
                             acc.Causes[cause] = acc.Causes.GetValueOrDefault(cause) + hitches;
                             acc.LastCause = cause;
                             acc.LastStutter = DateTime.Now;
-                            if (acc.Marks.Count < 4000) acc.Marks.Add(new StutterDetective.Mark(DateTime.Now, hitches, acc.LastWorst, cause, StutterDetective.Detail(sec, cause)));
+                            if (acc.Marks.Count < 4000) acc.Marks.Add(new StutterDetective.Mark(DateTime.Now, hitches, acc.LastWorst, cause, sec == null ? null : StutterDetective.Detail(sec, cause)));
                         }
                         if (sec != null)
                         {

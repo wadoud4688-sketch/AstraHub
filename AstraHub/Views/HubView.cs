@@ -69,6 +69,7 @@ public sealed class HubView : UserControl
     public bool Has(string key) => _tabs.ContainsKey(key);
 
     internal LibraryView? CachedLibrary => _views.GetValueOrDefault("bibliotheque") as LibraryView;
+    internal bool CanParkLibrary => _host.Content is LibraryView library && library.GamePane.Content == null;
 
     /// <summary>Affiche une page de la famille et la rend (pour agir dessus, par exemple choisir un jeu dans Mods).</summary>
     public UserControl Open(string key)
@@ -110,7 +111,8 @@ internal static class PageTransition
 
     private static BitmapCache CreateCache()
     {
-        var cache = new BitmapCache { SnapsToDevicePixels = true };
+        // Le cache disparaît au repos. Pendant le mouvement, conserver les fractions de pixel.
+        var cache = new BitmapCache { SnapsToDevicePixels = false };
         cache.Freeze();
         return cache;
     }
@@ -141,7 +143,26 @@ internal static class PageTransition
         button.BeginAnimation(UIElement.OpacityProperty, pulse);
     }
 
+    internal static void MoveMarker(FrameworkElement marker, TranslateTransform shift, double target, bool animate)
+    {
+        double from = shift.Y;
+        shift.Y = target;
+        if (!animate || from == target || !SystemParameters.ClientAreaAnimation || SystemParameters.HighContrast)
+        {
+            shift.BeginAnimation(TranslateTransform.YProperty, null);
+            return;
+        }
+        var motion = new DoubleAnimation(from, target, TimeSpan.FromMilliseconds(210))
+            { EasingFunction = Ease, FillBehavior = FillBehavior.Stop };
+        int rate = AnimationRate(marker);
+        if (rate > 60) Timeline.SetDesiredFrameRate(motion, rate);
+        shift.BeginAnimation(TranslateTransform.YProperty, motion);
+    }
+
     internal static void Play(ContentControl host, TranslateTransform shift, int tabDirection = 0)
+        => Play(host, shift, tabDirection, 1);
+
+    internal static void Play(ContentControl host, TranslateTransform shift, int tabDirection, int pageDirection)
     {
         bool tab = tabDirection != 0;
         if (App.Settings.NavigationSounds && host.IsVisible && Window.GetWindow(host)?.IsActive == true)
@@ -158,8 +179,8 @@ internal static class PageTransition
         bool interrupted = (tab ? shift.X : shift.Y) != 0;
         var fade = new DoubleAnimation(interrupted ? Math.Max(.82, host.Opacity) : .78, 1, TimeSpan.FromMilliseconds(140))
             { EasingFunction = Ease, FillBehavior = FillBehavior.Stop };
-        double distance = tab ? 12 * tabDirection : 8;
-        var slide = new DoubleAnimation(interrupted ? distance * .5 : distance, 0,
+        double distance = tab ? 24 * tabDirection : 22 * pageDirection;
+        var slide = new DoubleAnimation(interrupted ? distance * .25 : distance, 0,
             TimeSpan.FromMilliseconds(interrupted ? 140 : 190))
             { EasingFunction = Ease, FillBehavior = FillBehavior.Stop };
         int rate = AnimationRate(host);

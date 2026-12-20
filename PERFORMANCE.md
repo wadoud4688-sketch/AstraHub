@@ -1,5 +1,32 @@
 # AstraHub Windows • performances
 
+## Après la 2.28 • Navigation et analyse des saccades
+
+Le parcours local `dotnet run --project AstraHub.WindowsChecks -c Release -- --navigation-shell` ouvre la fenêtre WPF sans activation avec 2 000 jeux fictifs, sans lancer les services de démarrage. Il alterne Accueil et Jeux toutes les 280 ms et simule un appui 80 ms avant chaque navigation. Après deux passages de chauffe, il relève 24 transitions. Le mode `--navigation-present` conserve le parcours sans le menu pour isoler le coût des pages.
+
+La trace ETW isolée mesure les appels de présentation du processus sur les 190 premières ms de chaque transition. Le premier appel peut encore appartenir à l’appui. Le premier rappel WPF après navigation donne un autre repère. Aucun des deux ne mesure directement l’instant où les pixels changent sur la dalle. Les allocations cumulées du fil d’interface sont distinctes de la RAM résidente.
+
+La bibliothèque réutilise la position et la hauteur du défilement avant le retour de son événement Loaded. Accueil et la grille restent attachés lors des allers-retours, avec désabonnement des vues masquées. Les fiches de jeu et les autres onglets sont détachés au départ. Le repère du menu se déplace indépendamment de l’ombre du fond.
+
+### Comparaison locale à 280 Hz, WPF niveau 2
+
+Même banc en Release, dans l’ordre du tableau. La référence reprend le code de la 2.28 avec l’instrumentation ETW. Les valeurs sont propres à ce parcours.
+
+| Série | Premier rappel WPF p95 (ms) | Allocations UI (Kio) | Intervalles D3D > 16 ms / total | Max D3D (ms) |
+|---|---:|---:|---:|---:|
+| 2.28 | 37,13 | 53 264 | 19 / 1 074 | 43,03 |
+| Correctif | 8,11 | 5 668 | 4 / 1 178 | 26,32 |
+| Correctif | 6,15 | 5 655 | 1 / 1 170 | 25,13 |
+| 2.28 | 40,44 | 53 206 | 23 / 1 059 | 45,30 |
+
+Le premier rappel dépasse 16 ms sur 26 des 48 navigations de référence et sur aucune des 48 navigations corrigées. Pendant le mouvement, 5 intervalles sur 2 348 dépassent encore 16 ms avec le correctif. Le p95 des intervalles WPF est de 3,88 ms sur les deux références et de 3,91 puis 6,77 ms avec le correctif. La réduction des gros pics ne garantit donc pas une cadence constante.
+
+### Lecture du Labo
+
+Le Labo compare aussi les secondes à ≥ 90 % de CPU ou ≥ 97 % de GPU aux secondes sous ces seuils, selon les mêmes critères que la mémoire et le stockage. Les anciennes sessions ne comptent pas comme témoins quand ces compteurs manquent. Chaque saccade est comptée une seule fois même si plusieurs signaux coïncident. Une écriture du cache de shaders, une lecture ou une sauvegarde ne suffisent plus à écarter un incident en présence d’un autre signal.
+
+Deux relevés de mêmes signaux sont regroupés si l’écart depuis le dernier relevé ne dépasse pas 20 s. Le détail décrit la pire image du groupe. Les observations sont faites à l’échelle de la seconde et peuvent recouvrir plusieurs événements indépendants.
+
 ## 2.28 • Diagnostic du Labo
 
 ### Mémoire et stockage

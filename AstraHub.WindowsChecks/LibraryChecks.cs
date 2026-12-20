@@ -180,6 +180,14 @@ internal static class LibraryChecks
                 view.Scroller.ScrollToBottom();
                 flush();
                 Check(1999);
+                var bottom = view.GameList.ItemContainerGenerator.ContainerFromIndex(1999);
+                window.Content = null;
+                flush();
+                window.Content = view;
+                flush();
+                Check(1999);
+                if (!ReferenceEquals(bottom, view.GameList.ItemContainerGenerator.ContainerFromIndex(1999)))
+                    throw new InvalidOperationException("Dernière carte recréée au retour dans Jeux");
                 var last = (Game)view.GameList.Items[1999];
                 App.Library.Games.Remove(last);
                 flush();
