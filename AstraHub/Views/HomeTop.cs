@@ -141,11 +141,13 @@ public sealed class HomeTop : UserControl
         return bestWhen > DateTime.MinValue.AddYears(1) ? (best, bestWhen) : (null, DateTime.MinValue);
     }
 
+    private string _panorama = "";
     private void RefreshGame()
     {
         var (game, when) = LastGame();
-        if (!ReferenceEquals(game, _game))
+        if (!ReferenceEquals(game, _game) || _panorama != (game?.Panorama ?? ""))
         {
+            _panorama = game?.Panorama ?? "";
             if (_game != null) PropertyChangedEventManager.RemoveHandler(_game, OnGameChanged, nameof(Game.IsRunning));
             _game = game;
             if (_game != null) PropertyChangedEventManager.AddHandler(_game, OnGameChanged, nameof(Game.IsRunning));
@@ -196,15 +198,15 @@ public sealed class HomeTop : UserControl
 
     private async void LoadArtAsync(Game game)
     {
-        string appId = game.SteamAppId, cover = game.CoverIsIcon ? "" : game.CoverPath;
+        string panorama = game.Panorama, appId = game.SteamAppId, cover = game.CoverIsIcon ? "" : game.CoverPath;
         bool isSteam = game.Source == GameSource.Steam;
         var (hero, logo, blurred) = await Task.Run(() =>
         {
             string steam = "";
             try { steam = isSteam ? SteamScanner.FindSteamPath(App.Settings.SteamPath) : ""; } catch { }
-            return GameView.LoadArt(isSteam, steam, appId, cover);
+            return GameView.LoadArt(isSteam, steam, appId, cover, panorama);
         });
-        if (!ReferenceEquals(game, _game)) return;   // un autre jeu a pris la place entre-temps
+        if (!ReferenceEquals(game, _game) || panorama != _panorama) return;   // un autre jeu a pris la place entre-temps
         if (hero != null)
         {
             _art.Source = hero;

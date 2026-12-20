@@ -42,6 +42,8 @@ public class Game : Observable
 {
     private string _name = "";
     private string _coverPath = "";
+    private string _panorama = "";
+    public string Panorama { get => _panorama; set => Set(ref _panorama, value ?? ""); }
     private bool _coverIsIcon;
     private bool _isRunning;
     private bool _hidden;

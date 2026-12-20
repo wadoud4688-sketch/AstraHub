@@ -321,7 +321,7 @@ public sealed class JournalView : UserControl
             bool isSteam = game?.Source == GameSource.Steam;
             string appId = game?.SteamAppId ?? "", cover = IsIcon(key) ? "" : CoverOf(key), steam = "";
             if (isSteam) try { steam = SteamScanner.FindSteamPath(App.Settings.SteamPath) ?? ""; } catch { }
-            var (hero, logo, blurred) = await Task.Run(() => GameView.LoadArt(isSteam, steam, appId, cover));
+            var (hero, logo, blurred) = await Task.Run(() => GameView.LoadArt(isSteam, steam, appId, cover, game?.Panorama));
             if (key != _artKey) return;   // un autre jeu entre-temps
             if (hero != null)
             {

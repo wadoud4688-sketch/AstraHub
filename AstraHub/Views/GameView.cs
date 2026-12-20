@@ -135,7 +135,11 @@ public sealed class GameView : UserControl
         lower.Children.Add(Card("Réglages du jeu", _settingsBody, 2, new Thickness(0)));
 
         var page = new StackPanel { Margin = new Thickness(0, 0, 10, 10) };
-        page.Children.Add(backButton);
+        var decor = new Button { Style = Res<Style>("GhostButton"), Content = "Personnaliser le décor",
+            Padding = new Thickness(14,6,14,6), Margin = new Thickness(0,0,0,12), HorizontalAlignment = HorizontalAlignment.Right };
+        decor.Click += (_, _) => ChoosePanorama();
+        DockPanel.SetDock(decor, Dock.Right);
+        page.Children.Add(new DockPanel { Children = { decor, backButton } });
         page.Children.Add(hero);
         page.Children.Add(_stats);
         page.Children.Add(_crash);
@@ -219,28 +223,78 @@ public sealed class GameView : UserControl
         .Tweak(t => t.SetResourceReference(TextBlock.ForegroundProperty, "TextDim"));
 
     // ───────────── Image du jeu (hors du fil d'interface) ─────────────
+    private int _artVersion;
+
+    private async void ChoosePanorama()
+    {
+        string path = "";
+        int choice = _game.Panorama.Length == 0 ? 1 : Dialogs.Choose("Décor de la fiche",
+            "La jaquette et les fichiers du jeu restent inchangés.", "Revenir au décor automatique", "Choisir une image");
+        if (choice == 1)
+        {
+            var picker = new Microsoft.Win32.OpenFileDialog { Title = "Choisir un panorama • image horizontale",
+                Filter = "Images JPEG et PNG|*.jpg;*.jpeg;*.png" };
+            if (picker.ShowDialog(Window.GetWindow(this)) != true) return;
+            path = picker.FileName;
+            if (await Task.Run(() => PanoramaImage(path)) == null)
+            {
+                App.Toast("Choisissez une image horizontale JPEG ou PNG locale et lisible.", true);
+                return;
+            }
+        }
+        else if (choice != 0) return;
+        _game.Panorama = path;
+        App.Library.Save();
+        LoadArtAsync();
+    }
+
+    internal static BitmapSource? PanoramaImage(string? file)
+    {
+        if (string.IsNullOrEmpty(file) || !Path.IsPathFullyQualified(file) || file.StartsWith(@"\\") ||
+            !File.Exists(file) || Path.GetExtension(file).ToLowerInvariant() is not (".png" or ".jpg" or ".jpeg")) return null;
+        try
+        {
+            using var stream = File.OpenRead(file);
+            var frame = BitmapDecoder.Create(stream, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None).Frames[0];
+            if (frame.PixelWidth <= frame.PixelHeight) return null;
+            return Load(file, Math.Min(frame.PixelWidth, 1600));
+        }
+        catch (Exception ex) when (ex is IOException or NotSupportedException or ArgumentException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
+        { return null; }
+    }
+
     private async void LoadArtAsync()
     {
+        int version = ++_artVersion;
+        string panorama = _game.Panorama;
         string steam = "", appId = _game.SteamAppId, cover = _game.CoverIsIcon ? "" : _game.CoverPath;
         try { steam = SteamScanner.FindSteamPath(App.Settings.SteamPath) ?? ""; } catch { }
         bool isSteam = _game.Source == GameSource.Steam;
-        var (hero, logo, blurred) = await Task.Run(() => LoadArt(isSteam, steam, appId, cover));
+        var (hero, logo, blurred) = await Task.Run(() => LoadArt(isSteam, steam, appId, cover, panorama));
+        if (version != _artVersion) return;
+        _hero.BeginAnimation(OpacityProperty, null);
+        _hero.Opacity = 0;
+        _hero.Source = null;
+        _hero.Effect = null;
+        _hero.Margin = new Thickness(0);
         if (hero != null)
         {
             _hero.Source = hero;
             if (blurred) { _hero.Effect = new System.Windows.Media.Effects.BlurEffect { Radius = 40 }; _hero.Margin = new Thickness(-60); }
-            _hero.BeginAnimation(OpacityProperty, new DoubleAnimation(blurred ? 0.6 : 1, TimeSpan.FromMilliseconds(260)));
+            _hero.Opacity = blurred ? .6 : 1;
+            if (PopupMotion.Enabled && IsVisible)
+                _hero.BeginAnimation(OpacityProperty, new DoubleAnimation(0, _hero.Opacity, TimeSpan.FromMilliseconds(220)) { FillBehavior = FillBehavior.Stop });
         }
         if (logo != null) { _logo.Source = logo; _logo.Visibility = Visibility.Visible; _title.Visibility = Visibility.Collapsed; }
     }
 
     /// <summary>Grande image et logo du jeu depuis le cache local de Steam (sinon la pochette, à flouter). À appeler hors du fil d'interface.</summary>
-    internal static (BitmapSource? Hero, BitmapSource? Logo, bool Blurred) LoadArt(bool isSteam, string steam, string appId, string cover)
+    internal static (BitmapSource? Hero, BitmapSource? Logo, bool Blurred) LoadArt(bool isSteam, string steam, string appId, string cover, string? panorama = null)
     {
-        BitmapSource? h = null, l = null; bool blur = false;
-        string? heroFile = isSteam ? SteamScanner.FindLocalArt(steam, appId, "library_hero") : null;
+        BitmapSource? h = PanoramaImage(panorama), l = null; bool blur = false;
+        string? heroFile = h == null && isSteam ? SteamScanner.FindLocalArt(steam, appId, "library_hero") : null;
         if (heroFile != null) h = Load(heroFile, 1600);
-        else if (cover.Length > 0 && File.Exists(cover)) { h = Load(cover, 600); blur = true; }   // sans image large : la pochette, floutée
+        if (h == null && cover.Length > 0 && File.Exists(cover)) { h = Load(cover, 600); blur = true; }   // sans image large : la pochette, floutée
         string? logoFile = isSteam ? SteamScanner.FindLocalArt(steam, appId, "logo") : null;
         if (logoFile != null) l = Load(logoFile, 760);
         return (h, l, blur);

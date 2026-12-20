@@ -10,4 +10,6 @@ Suite envisagée selon validation : panoramas personnalisés, collections et acc
 
 ## État
 
-Dossier de reprise créé avant développement. Aucun changement fonctionnel validé à ce stade.
+Premier lot livré. « Personnaliser le décor » dans la fiche du jeu choisit un JPEG ou PNG horizontal. Seul le chemin est conservé dans la bibliothèque. La fiche, l’accueil, le journal et les mods utilisent cette image au prochain chargement, puis le décor automatique si elle manque. La jaquette reste indépendante.
+
+Test Windows `--panorama` validé sur images synthétiques, y compris les fichiers absents et invalides. Prochaine étape : couleurs extraites de la jaquette et vérification visuelle sur une bibliothèque personnelle. Ne pas modifier le Liquid Glass dans ce lot.

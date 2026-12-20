@@ -67,6 +67,7 @@ internal static class Program
         // Comme dans Application.Run, les continuations des vues reviennent sur le dispatcher WPF.
         SynchronizationContext.SetSynchronizationContext(
             new System.Windows.Threading.DispatcherSynchronizationContext(app.Dispatcher));
+        if (args is ["--panorama"]) { PanoramaChecks.Verify(); return; }
         if (args is ["--popup-checks", var images]) { PopupChecks.Verify(images); return; }
         if (args is ["--glass-preview"]) { GlassChecks.Preview(); return; }
         if (args is ["--glass-bench"]) { GlassChecks.Bench(); return; }
@@ -106,6 +107,7 @@ internal static class Program
         }
         LaboChecks.Verify();
         if (args is ["--labo-trials"]) return;
+        PanoramaChecks.Verify();
         BoostParticipantChecks.Verify();
         FrameChecks.Verify();
         GlassChecks.Verify();

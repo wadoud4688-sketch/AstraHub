@@ -348,7 +348,7 @@ public sealed class ModsView : UserControl
             bool isSteam = g.Source == GameSource.Steam;
             string appId = g.SteamAppId, cover = g.CoverIsIcon ? "" : g.CoverPath, steam = "";
             if (isSteam) try { steam = SteamScanner.FindSteamPath(App.Settings.SteamPath) ?? ""; } catch { }
-            var (hero, logo, blurred) = await Task.Run(() => GameView.LoadArt(isSteam, steam, appId, cover));
+            var (hero, logo, blurred) = await Task.Run(() => GameView.LoadArt(isSteam, steam, appId, cover, g.Panorama));
             if (_artFor != g.Id) return;
             if (hero != null)
             {
