@@ -1,7 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
+using AstraHub.Controls;
 using System.Windows.Media.Effects;
 using AstraHub.Services;
 
@@ -193,7 +193,7 @@ public static class PerfReportCard
         {
             WindowStyle = WindowStyle.None, AllowsTransparency = true, Background = Brushes.Transparent, Topmost = true,
             ShowInTaskbar = false, ShowActivated = false, ResizeMode = ResizeMode.NoResize, SizeToContent = SizeToContent.WidthAndHeight,
-            FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI"), UseLayoutRounding = true, Opacity = 0, Cursor = System.Windows.Input.Cursors.Hand,
+            FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI"), UseLayoutRounding = true, Cursor = System.Windows.Input.Cursors.Hand,
             ToolTip = "Cliquer pour ouvrir le Journal",
             Content = Build(s, App.Play.Sessions),
         };
@@ -202,12 +202,20 @@ public static class PerfReportCard
             var area = SystemParameters.WorkArea;
             win.Left = area.Right - win.ActualWidth;
             win.Top = area.Bottom - win.ActualHeight;
-            win.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(260)));
         };
-        void Close() => win.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(220)) { FillBehavior = FillBehavior.Stop }.Also(a => a.Completed += (_, _) => win.Close()));
-        win.MouseLeftButtonUp += (_, _) => { Close(); App.ShowMain(); (Application.Current.MainWindow as MainWindow)?.Navigate("journal"); };
+        PopupMotion.Attach(win);
         var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(s.Crash != null ? 40 : 16) };
-        timer.Tick += (_, _) => { timer.Stop(); if (!win.IsMouseOver) Close(); else timer.Start(); };
+        bool closing = false;
+        void Close()
+        {
+            if (closing) return;
+            closing = true;
+            timer.Stop();
+            PopupMotion.Exit((FrameworkElement)win.Content, () => { if (win.IsVisible) win.Close(); });
+        }
+        win.MouseLeftButtonUp += (_, _) => { Close(); App.ShowMain(); (Application.Current.MainWindow as MainWindow)?.Navigate("journal"); };
+        win.Closed += (_, _) => timer.Stop();
+        timer.Tick += (_, _) => { if (!win.IsMouseOver) Close(); };
         timer.Start();
         win.Show();
     }

@@ -472,16 +472,7 @@
                 </ContentControl>
 
                 <!-- Notification -->
-                <Border x:Name="ToastBox" Grid.Row="2" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,30"
-                        Padding="18,12" CornerRadius="12" Background="{DynamicResource ToastBg}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1"
-                        Opacity="0" IsHitTestVisible="False" MaxWidth="640">
-                    <Border.Effect><DropShadowEffect BlurRadius="24" ShadowDepth="4" Opacity="0.5" Color="Black"/></Border.Effect>
-                    <Border.RenderTransform><TranslateTransform x:Name="ToastShift" Y="12"/></Border.RenderTransform>
-                    <StackPanel Orientation="Horizontal">
-                        <Ellipse x:Name="ToastDot" Width="8" Height="8" Fill="{DynamicResource Accent2}" VerticalAlignment="Center"/>
-                        <TextBlock x:Name="ToastText" Margin="11,0,0,0" TextWrapping="Wrap" MaxWidth="580"/>
-                    </StackPanel>
-                </Border>
+                <c:ToastNotice x:Name="ToastBox" Grid.Row="2" Margin="16,0,16,30"/>
             </Grid>
         </Grid>
     </Border>

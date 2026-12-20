@@ -69,7 +69,9 @@ Le Labo compare les essais, signale les gains insuffisants et restaure le régla
 
 ### Fin de 2.29 • Animations et interactions
 
-- [ ] Harmoniser les animations et les interactions page par page, y compris les interrupteurs, les fenêtres contextuelles et les notifications.
+- [x] Harmoniser les dialogues, la fenêtre des réglages de jeu, les notifications internes et la carte de fin de partie. Vérifier le remplacement des messages et le rendu sans animation.
+- [x] Intégrer le correctif de Claude pour les applications fermées pendant Super Boost adaptatif. Vérifier les identifiants réutilisés et le départ du dernier participant.
+- [ ] Poursuivre la vérification des interactions page par page, y compris les interrupteurs.
 - [x] Prototyper un survol inspiré du Liquid Glass sur les boutons, onglets, interrupteurs, menu latéral, lignes de bibliothèque et cartes sans jaquette. Conserver le reflet existant des jaquettes 3D.
 - [ ] Vérifier la lisibilité dans chaque thème, conserver un focus visible au clavier et prévoir un rendu statique quand les animations Windows sont désactivées.
 - [x] Comparer les présentations du survol à 280 Hz et vérifier l’arrêt au repos sur le banc WPF. Voir [les mesures](PERFORMANCE.md).

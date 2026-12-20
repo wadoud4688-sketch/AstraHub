@@ -59,6 +59,7 @@ public static class Dialogs
         };
         border.MouseLeftButtonDown += (_, e) => { if (e.OriginalSource is Border or TextBlock or DockPanel) { try { win.DragMove(); } catch { } } };
         win.Content = border;
+        PopupMotion.Attach(win);
         win.KeyDown += (_, e) => { if (e.Key == Key.Escape) win.Close(); };
         Created?.Invoke(win);
         return win;

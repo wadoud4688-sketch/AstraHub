@@ -21,6 +21,8 @@ public partial class GameSettingsWindow : Window
     public GameSettingsWindow(Game game)
     {
         InitializeComponent();
+        PopupMotion.Attach(this);
+        KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
         _game = game;
         var s = game.Settings;
 
@@ -107,7 +109,7 @@ public partial class GameSettingsWindow : Window
     private void Capture_Click(object sender, RoutedEventArgs e)
     {
         int n = Services.GameProfiles.Capture(_game, _profile);
-        App.Toast(n > 0 ? $"Profil {Services.GameProfiles.Name(_profile)} : {n} réglages repris du jeu." : "Aucun réglage lu.", n == 0);
+        SettingsNotice.Show(n > 0 ? $"Profil {Services.GameProfiles.Name(_profile)} : {n} réglages repris du jeu." : "Aucun réglage lu.", n == 0);
         ShowProfile();
     }
 
@@ -164,13 +166,13 @@ public partial class GameSettingsWindow : Window
         string exe = ExeBox.Text.Trim().Trim('"');
         if (exe.Length > 0 && !File.Exists(exe))
         {
-            App.Toast("L'exécutable indiqué est introuvable.", true);
+            SettingsNotice.Show("L'exécutable indiqué est introuvable.", true);
             return;
         }
         ulong mask = 0;
         for (int i = 0; i < _cores.Count; i++)
             if (_cores[i].IsChecked == true) mask |= 1UL << i;
-        if (mask == 0) { App.Toast("Sélectionnez au moins un cœur CPU.", true); return; }
+        if (mask == 0) { SettingsNotice.Show("Sélectionnez au moins un cœur CPU.", true); return; }
         bool allCores = _cores.All(c => c.IsChecked == true);
 
         var s = _game.Settings;

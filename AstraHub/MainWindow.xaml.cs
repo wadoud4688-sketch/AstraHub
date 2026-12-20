@@ -558,18 +558,7 @@ public partial class MainWindow : Window
     }
 
     // ───────────── Notifications ─────────────
-    public void ShowToast(string message, bool error)
-    {
-        ToastText.Text = message;
-        ToastDot.Fill = (Brush)FindResource(error ? "Bad" : "Accent2");
-        var fade = new DoubleAnimationUsingKeyFrames();
-        fade.KeyFrames.Add(new LinearDoubleKeyFrame(1, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(180))));
-        fade.KeyFrames.Add(new LinearDoubleKeyFrame(1, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(error ? 6500 : 4000))));
-        fade.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(error ? 6900 : 4400))));
-        ToastBox.BeginAnimation(OpacityProperty, fade);
-        ToastShift.BeginAnimation(TranslateTransform.YProperty,
-            new DoubleAnimation(12, 0, TimeSpan.FromMilliseconds(260)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
-    }
+    public void ShowToast(string message, bool error) => ToastBox.Show(message, error);
 
     // ───────────── Barre de titre ─────────────
     private void Minimize_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
