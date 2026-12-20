@@ -1,5 +1,15 @@
 # AstraHub Windows • performances
 
+## 2.29 en développement • Comparaison du Labo
+
+Une référence nécessite huit minutes de jeu. Pour valider un essai, le Labo exige au moins deux parties comparables de trois minutes ou plus et huit minutes cumulées. Le début de la dernière partie traitée est enregistré pour éviter de la compter deux fois. Une empreinte attendue mais absente ou un 1 % low indisponible écarte la partie.
+
+Les FPS moyens sont pondérés par durée. Pour chaque groupe, le Labo retient le plus faible des 1 % low des parties. Ce choix prudent ne calcule pas le centile de toutes les images réunies. Le seuil des FPS est le plus grand écart à la moyenne des références de quatre minutes ou plus, avec un plancher de 4 % et une valeur de repli de 6 %. Celui du 1 % low vaut 1,5 fois ce seuil. Ces seuils sont des heuristiques, sans garantie statistique.
+
+Pour une baisse de qualité visant les performances, le gain doit franchir le seuil sur le cumul et sur au moins deux parties pour le même indicateur. Une baisse du 1 % low atteignant son seuil annule le bénéfice des FPS. Pour une hausse de qualité, la cible doit rester atteinte sans régression mesurable. Après trois écarts de FPS de plus de 60 %, le Labo interrompt l’essai et tente une restauration.
+
+Le contrôle `dotnet run --project AstraHub.WindowsChecks -c Release -- --labo-trials` utilise des rapports synthétiques et un fichier INI temporaire. Il couvre la persistance, les doublons, les variations de contexte, les gains isolés, la restauration différée, les changements externes et deux rendus WPF hors écran.
+
 ## Après la 2.28 • Navigation et analyse des saccades
 
 Le parcours local `dotnet run --project AstraHub.WindowsChecks -c Release -- --navigation-shell` ouvre la fenêtre WPF sans activation avec 2 000 jeux fictifs, sans lancer les services de démarrage. Il alterne Accueil et Jeux toutes les 280 ms et simule un appui 80 ms avant chaque navigation. Après deux passages de chauffe, il relève 24 transitions. Le mode `--navigation-present` conserve le parcours sans le menu pour isoler le coût des pages.

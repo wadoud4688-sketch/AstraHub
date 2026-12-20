@@ -155,11 +155,17 @@ public static class LaboPanel
         {
             p.Children.Add(Caps("Essai en cours", "Accent2"));
             p.Children.Add(Text($"{t.Label} : {t.Text(t.Original)} → {t.Text(t.Written)}", 15, "Text", FontWeights.SemiBold).With(new Thickness(0, 3, 0, 8)));
-            double done = Math.Clamp(t.TestMinutes / Labo.MinMinutes, 0, 1);
-            p.Children.Add(Progress(done));
-            p.Children.Add(Text($"{t.TestMinutes:0} / {Labo.MinMinutes:0} min de jeu comparables" + (t.TestSessions > 0 ? $" ({t.TestSessions} partie{(t.TestSessions > 1 ? "s" : "")})" : "")
-                + ". Jouez normalement : le verdict tombe tout seul.", 11.5, "TextDim").With(new Thickness(0, 5, 0, 0)));
-            p.Children.Add(Text($"Référence : {t.Baseline.Fps:0} images/s, 1 % low {t.Baseline.Low1:0} ({t.BaselineSessions} partie{(t.BaselineSessions > 1 ? "s" : "")}, {t.BaselineMinutes:0} min, écart habituel ±{t.Noise:0} %).", 11.5, "TextDim").With(new Thickness(0, 3, 0, 0)));
+            if (!t.PendingRestore)
+            {
+                p.Children.Add(Progress(t.Progress));
+                string count = t.TestSessions switch { 0 => "En attente de la première partie", 1 => "1 partie comparable", _ => $"{t.TestSessions} parties comparables" };
+                p.Children.Add(Text($"{count} · {t.TestMinutes:0.#} min cumulées", 12, "Text").With(new Thickness(0, 5, 0, 0)));
+                p.Children.Add(Text($"Minimum de 2 parties de 3 min ou plus et {Labo.MinMinutes:0} min au total.", 11.5, "TextDim"));
+            }
+            p.Children.Add(Text($"Référence sur {t.BaselineMinutes:0.#} min · {t.Baseline.Fps:0.#} FPS · 1 % low {t.Baseline.Low1:0.#}", 11.5, "TextDim").With(new Thickness(0, 6, 0, 0)));
+            if (t.Test is { } test)
+                p.Children.Add(Text($"Essai provisoire · {test.Fps:0.#} FPS · 1 % low {test.Low1:0.#}", 12, "Text"));
+            p.Children.Add(Text($"Seuils de comparaison · FPS ±{Math.Max(4,t.Noise):0.#} % · 1 % low ±{1.5*Math.Max(4,t.Noise):0.#} %", 11.5, "TextDim"));
             if (t.PendingRestore)
                 p.Children.Add(Text($"Le réglage d'origine (« {t.Text(t.Original)} ») sera remis dès que le fichier du jeu sera libre.", 11.5, "WarnText").With(new Thickness(0, 6, 0, 0)));
             if (t.Ignored.Count > 0)
@@ -217,7 +223,7 @@ public static class LaboPanel
                     go.SetResourceReference(FrameworkElement.StyleProperty, "PrimaryButton");
                     go.Click += (_, _) => Run(go, () => Labo.Apply(d.Game, prop, r), $"Essai lancé : {prop.Knob.Label} à « {Labo.Show(prop.Knob, prop.ToValue)} ». Jouez normalement.");
                     options.Children.Add(go);
-                    options.Children.Add(Text("Écrit dans le fichier de réglages du jeu (copie d'origine gardée). Jugé sur vos prochaines parties dans les mêmes conditions.", 10.5, "TextDim").With(new Thickness(0, 6, 0, 0)));
+                    options.Children.Add(Text("Le Labo sauvegarde le réglage puis compare au moins deux parties similaires. Sans gain confirmé en mode performance, il remet la valeur initiale.", 10.5, "TextDim").With(new Thickness(0, 6, 0, 0)));
                 }
             }
         }
@@ -240,6 +246,8 @@ public static class LaboPanel
                 }
                 var text = new StackPanel();
                 text.Children.Add(Text($"{h.Label} : {h.FromText ?? Labo.Show(SectionOf(h.Id), h.From)} → {h.ToText ?? Labo.Show(SectionOf(h.Id), h.To)} · {h.Verdict}", 12));
+                if (h.Sessions > 0 && h.FpsGain.HasValue)
+                    text.Children.Add(Text($"FPS {h.BeforeFps:0.#} → {h.AfterFps:0.#}   ·   1 % low {h.BeforeLow:0.#} → {h.AfterLow:0.#}   ·   {h.Sessions} parties", 11.5, "Text"));
                 text.Children.Add(Text($"{Day(h.When)} · {h.Note}", 10.5, "TextDim"));
                 line.Children.Add(Row(brush, text));
                 p.Children.Add(line);
@@ -464,7 +472,8 @@ public static class LaboPanel
     {
         var st = Labo.StateOf(g);
         if (st.Trial is { } t)
-            return $"{g.Name} : essai en cours, {t.Label.ToLowerInvariant()} ({t.TestMinutes:0} / {Labo.MinMinutes:0} min de jeu).";
+            return t.PendingRestore ? $"{g.Name} · restauration en attente" :
+                $"{g.Name} · {t.Label} en essai · {t.TestSessions} partie{(t.TestSessions > 1 ? "s" : "")}, {t.TestMinutes:0.#} min · objectif de 2 parties et {Labo.MinMinutes:0} min.";
         if (st.Alert is { Bad: true } a && (DateTime.Now - a.When).TotalDays < 30)
             return $"{g.Name} : performances en baisse depuis une mise à jour. Ouvrez la fiche du jeu pour le détail.";
         var last = Measured(sessions).LastOrDefault();

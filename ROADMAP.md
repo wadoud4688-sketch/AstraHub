@@ -55,10 +55,19 @@ La progression automatique de l’histoire est conservée sur [une branche dédi
 
 ## 2.29 • Labo
 
-Piste à évaluer en début de version, selon disponibilité du code de Latency intelligent V10. Comparer les moteurs sur les mêmes scènes, vérifier les configurations non compatibles et la restauration après interruption avant toute activation par défaut. Reprendre aussi le test prolongé de navigation reporté de la 2.28.1.
+La 2.28.1 est [publiée](https://github.com/wadoud4688-sketch/AstraHub/releases/tag/v2.28.1). Les essais Latency restent sur leur branche dédiée. Reprendre le test prolongé de navigation en fin de 2.29.
 
 Comparer les réglages avant et après sur plusieurs essais. Signaler les gains inférieurs à la marge d’erreur, restaurer automatiquement les réglages précédents en cas de régression et mémoriser les préférences par jeu.
 
+### Fin de 2.29 • Animations et interactions
+
+- [ ] Harmoniser les animations et les interactions page par page, y compris les interrupteurs, les fenêtres contextuelles et les notifications.
+- [ ] Prototyper un survol inspiré du Liquid Glass d’Apple sur les boutons, les onglets et les cartes. Un reflet translucide suit le pointeur, les contours s’éclairent à son approche et l’effet s’estompe à la sortie.
+- [ ] Vérifier la lisibilité dans chaque thème, conserver un focus visible au clavier et prévoir un rendu statique quand les animations Windows sont désactivées.
+- [ ] Comparer le survol actuel et le prototype à 280 Hz avant généralisation. Mesurer les intervalles au-dessus de 16 ms et la charge GPU, puis vérifier que le rendu animé s’arrête au repos.
+
 ## 3.0 • Optimisation adaptative et expérience premium
+
+Réserver Latency intelligent V13 à la 3.0. Comparer aux V11 et V12 dans les mêmes scènes et en combat, vérifier les pertes de FPS sur 5 et 30 secondes (plafond de 3 %), la compatibilité des pilotes et la restauration après interruption avant toute intégration.
 
 Adapter les recommandations au matériel et aux jeux. Unifier les pages, améliorer la lisibilité des données techniques, la personnalisation et la navigation à la manette. Vérifier la fluidité sur écran à haute fréquence et le temps d’ouverture des onglets.

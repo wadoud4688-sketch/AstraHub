@@ -93,6 +93,8 @@ internal static class Program
             TransitionChecks.Run(args[0] != "--transitions", args[0] == "--transitions-visible");
             return;
         }
+        LaboChecks.Verify();
+        if (args is ["--labo-trials"]) return;
         FrameChecks.Verify();
         VerifyPatchUpdate();
         CyberpunkChecks.Verify();
