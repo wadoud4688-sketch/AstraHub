@@ -252,13 +252,10 @@ internal static class GraphicsChecks
         window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
         foreach (Control control in new Control[] { tab, button })
         {
-            if (control.Template.FindName("Feedback", control) is not InteractionLine line || line.IsHitTestVisible)
-                throw new InvalidOperationException("Indicateur d’interaction absent ou bloquant");
-            line.Active = true;
-            line.Active = false;
-            line.Active = true;
-            if (((ScaleTransform)line.RenderTransform).GetAnimationBaseValue(ScaleTransform.ScaleXProperty) is not 1d)
-                throw new InvalidOperationException("Indicateur mal réinitialisé");
+            if (control.Template.FindName("Feedback", control) != null ||
+                control.Template.FindName("Depth", control) is not GlassDepth { IsHitTestVisible: false } ||
+                control.FocusVisualStyle != window.FindResource("GlassKeyboardFocus"))
+                throw new InvalidOperationException("Ancien trait, relief bloquant ou focus clavier absent");
         }
         PageTransition.Press(tab);
         if (tab.HasAnimatedProperties) throw new InvalidOperationException("Animation sur la page active");

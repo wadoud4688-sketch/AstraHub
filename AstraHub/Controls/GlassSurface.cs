@@ -13,9 +13,9 @@ public sealed class GlassSurface : FrameworkElement
         new FrameworkPropertyMetadata(new CornerRadius(10), FrameworkPropertyMetadataOptions.AffectsRender));
     public CornerRadius Radius { get => (CornerRadius)GetValue(RadiusProperty); set => SetValue(RadiusProperty, value); }
 
-    private RadialGradientBrush? _light, _edge;
+    private RadialGradientBrush? _light, _edge, _reflection;
     private Brush? _film;
-    private Pen? _rim, _highlight;
+    private Pen? _highlight;
     private bool _over;
     private Point _point;
     private bool _motion;
@@ -44,7 +44,7 @@ public sealed class GlassSurface : FrameworkElement
             if (scale.IsFrozen) el.RenderTransform = scale = scale.Clone();
             bool down = (bool)e.NewValue;
             double from = scale.ScaleX;
-            scale.ScaleX = scale.ScaleY = down && Animated ? .966 : 1;
+            scale.ScaleX = scale.ScaleY = down && Animated ? .98 : 1;
             var pulse = Animated && el.IsVisible ? Motion(from, scale.ScaleX, TimeSpan.FromMilliseconds(down ? 68 : 165)) : null;
             scale.BeginAnimation(ScaleTransform.ScaleXProperty, pulse);
             scale.BeginAnimation(ScaleTransform.ScaleYProperty, pulse);
@@ -128,8 +128,10 @@ public sealed class GlassSurface : FrameworkElement
         if (_light == null || _edge == null) return;
         double x = Math.Clamp(_point.X, 0, ActualWidth);
         double y = Math.Clamp(_point.Y, 0, ActualHeight);
-        _light.Center = _light.GradientOrigin = new Point(x, y * .72);
+        _light.Center = _light.GradientOrigin = new Point(x, y * .65);
         _edge.Center = _edge.GradientOrigin = new Point(x, y);
+        if (_reflection != null)
+            _reflection.Center = _reflection.GradientOrigin = new Point(ActualWidth * .78 - x * .56, ActualHeight + 1 + y * .08);
     }
 
     internal void Hide()
@@ -170,8 +172,8 @@ public sealed class GlassSurface : FrameworkElement
 
     private void Clear()
     {
-        _film = _light = _edge = null;
-        _rim = _highlight = null;
+        _film = _light = _edge = _reflection = null;
+        _highlight = null;
         InvalidateVisual();
     }
 
@@ -190,33 +192,29 @@ public sealed class GlassSurface : FrameworkElement
         }
         if (_film == null)
         {
-            Color Read(string key, Color fallback) => (TryFindResource(key) as SolidColorBrush)?.Color ?? fallback;
-            var accent = Read("Accent2", Colors.Cyan);
-            var tint = Read("Accent", Colors.SlateBlue);
-            var paper = Read("Card", Colors.Black);
+            var paper = (TryFindResource("Bg0") as SolidColorBrush)?.Color ?? Colors.Black;
             bool light = paper.R + paper.G + paper.B > 480;
-            var sheen = light ? tint : Colors.White;
-            _film = new LinearGradientBrush(new GradientStopCollection {
-                new(Alpha(sheen, 34), 0), new(Alpha(sheen, 10), .42),
-                new(Alpha(tint, 14), .65), new(Alpha(accent, 27), 1)
-            }, 90);
-            _rim = new Pen(new LinearGradientBrush(new GradientStopCollection {
-                new(Alpha(sheen, 145), 0), new(Alpha(sheen, 26), .52), new(Alpha(accent, 106), 1)
-            }, 90), 1);
+            _film = new SolidColorBrush(light ? Alpha(Colors.Black, 12) : Alpha(Colors.White, 7));
             _light = new RadialGradientBrush(new GradientStopCollection {
-                new(Alpha(sheen, 52), 0), new(Alpha(accent, 39), .42), new(Alpha(tint, 0), 1)
+                new(Alpha(Colors.White, 36), 0), new(Alpha(Colors.White, 14), .42), new(Alpha(Colors.White, 0), 1)
             }) { MappingMode = BrushMappingMode.Absolute };
             _edge = new RadialGradientBrush(new GradientStopCollection {
-                new(Alpha(sheen, 255), 0), new(Alpha(accent, 216), .48), new(Alpha(accent, 0), 1)
+                new(Alpha(Colors.White, 84), 0), new(Alpha(Colors.White, 32), .48), new(Alpha(Colors.White, 0), 1)
             }) { MappingMode = BrushMappingMode.Absolute };
-            _highlight = new Pen(_edge, 1.45);
+            _highlight = new Pen(_edge, .85);
+            _reflection = new RadialGradientBrush(new GradientStopCollection {
+                new(Alpha(Colors.White, 28), 0), new(Alpha(Colors.White, 11), .36), new(Alpha(Colors.White, 0), 1)
+            }) { MappingMode = BrushMappingMode.Absolute };
         }
         _light!.RadiusX = Math.Clamp(w * .77, 45, 154);
         _light.RadiusY = Math.Clamp(h * 1.15, 30, 106);
         _edge!.RadiusX = Math.Clamp(w * .59, 38, 123);
         _edge.RadiusY = Math.Clamp(h * 1.25, 30, 104);
+        _reflection!.RadiusX = Math.Clamp(w * .62, 34, 138);
+        _reflection.RadiusY = Math.Clamp(h * .74, 12, 42);
         MoveLight();
-        dc.DrawRoundedRectangle(_film, _rim, bounds, r, r);
+        dc.DrawRoundedRectangle(_film, null, bounds, r, r);
         dc.DrawRoundedRectangle(_light, _highlight, bounds, r, r);
+        dc.DrawRoundedRectangle(_reflection, null, bounds, r, r);
     }
 }

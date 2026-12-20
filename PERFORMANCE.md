@@ -2,6 +2,14 @@
 
 ## 2.29 en développement • Survols Liquid Glass
 
+### Relief et retour d’appui
+
+Le relief des boutons, onglets et interrupteurs utilise des dégradés neutres partagés. À l’appui, la lumière et l’ombre s’inversent. Les reflets mobiles sont blancs et translucides. L’aperçu monochrome isole ces reflets des accents du thème, conservés dans l’application. Le focus clavier reste visible. Le trait horizontal existe uniquement dans le projet de test pour reproduire l’ancien survol.
+
+Sur l’écran 280 Hz, la série avec verre neutre compte 2 intervalles de plus de 16 ms sur 1 777 présentations, contre 18 sur 1 348 pour la reproduction de l’ancien survol. Les 95es centiles sont de 3,79 ms aux deux passages avec verre, de 3,88 et 3,82 ms pour la référence. Aucune présentation pendant 1,2 s au repos. Le compteur GPU est resté nul et ne permet pas de quantifier le coût. La comparaison se limite à cette série.
+
+### Protocole et premier prototype
+
 Le banc `dotnet run --project AstraHub.WindowsChecks -c Release -- --glass-bench` utilise le même bouton et reproduit le fond blanc et le trait de l’ancien survol. Il simule un passage toutes les 400 ms sans déplacer la souris. Après chauffe, quatre fenêtres de 3,2 secondes alternent dans l’ordre ancien, verre, verre, ancien. ETW relève les présentations du processus du banc, sans mesurer la réponse physique de l’écran. Les pauses entre passages font partie des intervalles.
 
 | Écran 280 Hz, WPF niveau 2 | Présentations | Intervalles > 16 ms | 95e centile par passage |

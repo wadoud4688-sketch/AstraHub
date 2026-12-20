@@ -15,6 +15,15 @@ using AstraHub.Core;
 
 internal static class GlassChecks
 {
+    private sealed class TestButton : Button
+    {
+        internal void Press(bool pressed) => IsPressed = pressed;
+    }
+
+    private sealed class TestTab : RadioButton
+    {
+        internal void Press(bool pressed) => IsPressed = pressed;
+    }
     static Style Style(string key) => (Style)Application.Current.FindResource(key);
     static Brush Ink(string key) => (Brush)Application.Current.FindResource(key);
     static GlassSurface Glass(Control c) => (GlassSurface)c.Template.FindName("Glass", c);
@@ -41,7 +50,7 @@ internal static class GlassChecks
         var controls = new List<Control>();
         foreach (var (id,label) in new[] { ("sombre","Sombre"), ("clair","Clair"), ("oled","Noir OLED") })
         {
-            var chip = new RadioButton { Style = Style("Chip"), Content = label, GroupName = "Appearance",
+            var chip = new TestTab { Style = Style("Chip"), Content = label, GroupName = "Appearance",
                 IsChecked = ThemeService.Shown == id, Padding = new Thickness(22,9,22,9) };
             chip.Click += (_, _) => changeMode?.Invoke(id);
             modes.Children.Add(chip);
@@ -63,7 +72,7 @@ internal static class GlassChecks
         secondary.Children.Add(Text("Notifications en jeu", 14));
         card.Children.Add(secondary);
         var row = new UniformGrid { Rows = 1, Margin = new Thickness(0,24,0,0) };
-        var primary = new Button { Style = Style("PrimaryButton"), Content = "Simuler un essai", Height = 46, Margin = new Thickness(0,0,6,0) };
+        var primary = new TestButton { Style = Style("PrimaryButton"), Content = "Simuler un essai", Height = 46, Margin = new Thickness(0,0,6,0) };
         var ghost = new Button { Style = Style("GhostButton"), Content = "Réinitialiser", Height = 46, Margin = new Thickness(6,0,0,0) };
         primary.Click += (_, _) => { big.IsChecked = true; toggle.IsChecked = true; };
         ghost.Click += (_, _) => { big.IsChecked = false; toggle.IsChecked = false; };
@@ -75,6 +84,30 @@ internal static class GlassChecks
         ((TextBlock)body.Children[^1]).Margin = new Thickness(0,16,0,0);
         items = controls.ToArray();
         return new Border { Background = Ink("Bg0"), Padding = new Thickness(28), Child = body, UseLayoutRounding = true };
+    }
+
+    // Palette limitée à l’aperçu pour distinguer les reflets des couleurs du thème.
+    static void NeutralPreview(Border view)
+    {
+        bool light = ThemeService.Shown == "clair";
+        SolidColorBrush Gray(byte alpha, byte value) => new(Color.FromArgb(alpha,value,value,value));
+        view.Background = Gray(255, light ? (byte)242 : ThemeService.Shown == "oled" ? (byte)0 : (byte)13);
+        var resources = view.Resources;
+        var card = new LinearGradientBrush { StartPoint = new Point(0,.35), EndPoint = new Point(1,.75) };
+        foreach (var (position, shade) in new[] { (0d,24), (.34,33), (.58,58), (.82,30), (1d,21) })
+        {
+            byte level = (byte)(light ? 264 - shade : shade);
+            card.GradientStops.Add(new GradientStop(Color.FromRgb(level,level,level), position));
+        }
+        resources["Card"] = card;
+        resources["TextDim"] = Gray(255, light ? (byte)72 : (byte)185);
+        resources["Raise3"] = Gray(35, light ? (byte)0 : (byte)255);
+        resources["AccentGradient"] = light ? Gray(170, 8) : Gray(42, 255);
+        resources["AccentGlow"] = new System.Windows.Media.Effects.DropShadowEffect
+            { Color = Colors.Black, Opacity = .16, BlurRadius = 12, ShadowDepth = 2, Direction = 270 };
+        resources["Raise2"] = Gray(28, light ? (byte)0 : (byte)255);
+        resources["Raise4"] = Gray(12, 128);
+        resources["Stroke"] = Gray(32, 128);
     }
 
     static RenderTargetBitmap Render(Border view)
@@ -109,11 +142,18 @@ internal static class GlassChecks
                     Check(((TranslateTransform)thumb.RenderTransform).X == 0, "Interrupteur bloqué à droite");
                     toggle.IsChecked = initial;
                 }
-                var button = (Button)items[5];
-                var root = (Grid)button.Template.FindName("Root",button);
-                GlassSurface.SetPressed(root,true);
-                GlassSurface.SetPressed(root,false);
-                Check(((ScaleTransform)root.RenderTransform).ScaleX == 1, "Bouton resté enfoncé");
+                foreach (var control in new[] { items[1], items[5] })
+                {
+                    var root = (Grid)control.Template.FindName("Root",control);
+                    var depth = (GlassDepth)control.Template.FindName("Depth",control);
+                    foreach (bool down in new[] { true, false })
+                    {
+                        if (control is TestTab tab) tab.Press(down);
+                        else ((TestButton)control).Press(down);
+                        Check(depth.Down == down && GlassSurface.GetPressed(root) == down && control.Template.FindName("Feedback",control) == null, "Relief incorrect à l’appui");
+                    }
+                    Check(((ScaleTransform)root.RenderTransform).ScaleX == 1, "Bouton resté enfoncé");
+                }
                 foreach (var c in items)
                 {
                     var g = Glass(c);
@@ -133,6 +173,8 @@ internal static class GlassChecks
                 }
                 if (folder != null && theme.Id == ThemeService.DefaultId)
                 {
+                    NeutralPreview(view);
+                    Render(view);
                     foreach (int i in new[] { 1,3,6 })
                     {
                         var g = Glass(items[i]);
@@ -152,12 +194,14 @@ internal static class GlassChecks
 
     internal static void Preview()
     {
-        var win = new Window { Title = "AstraHub 2.29 · Liquid Glass · Aperçu", Width = 600, SizeToContent = SizeToContent.Height,
+        var win = new Window { Title = "AstraHub 2.29 · Liquid Glass · Verre neutre", Width = 600, SizeToContent = SizeToContent.Height,
             ResizeMode = ResizeMode.CanMinimize, ShowActivated = false, WindowStartupLocation = WindowStartupLocation.CenterScreen };
         void Mode(string id)
         {
             ThemeService.Apply(id, ThemeService.DefaultId);
-            win.Content = Gallery(out _, Mode);
+            var view = Gallery(out _, Mode);
+            NeutralPreview(view);
+            win.Content = view;
         }
         Mode("sombre");
         Application.Current.ShutdownMode = ShutdownMode.OnLastWindowClose;
@@ -179,7 +223,9 @@ internal static class GlassChecks
         var parent = (Grid)VisualTreeHelper.GetParent(g);
         var wash = new Border { Background = Ink("HoverWash"), Opacity = 0, CornerRadius = new CornerRadius(10), IsHitTestVisible = false };
         parent.Children.Insert(1,wash);
-        var line = (InteractionLine)button.Template.FindName("Feedback",button);
+        var line = new InteractionLine { Background = button.Foreground };
+        parent.Children.Add(line);
+        var depth = (GlassDepth)button.Template.FindName("Depth",button);
         var counter = new PerformanceCounterCategory("GPU Engine");
         Dictionary<string,CounterSample> Snapshot()
         {
@@ -226,6 +272,7 @@ internal static class GlassChecks
             foreach (int i in new[] { -1,0,1,2,3 })
             {
                 glass = i is -1 or 1 or 2;
+                depth.Visibility = glass ? Visibility.Visible : Visibility.Hidden;
                 var before = Snapshot();
                 start = Stopwatch.GetTimestamp();
                 CompositionTarget.Rendering += Simulate;

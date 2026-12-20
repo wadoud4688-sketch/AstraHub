@@ -1,3 +1,4 @@
+using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -5,7 +6,7 @@ using System.Windows.Media.Animation;
 
 namespace AstraHub.Controls;
 
-/// <summary>Trait de survol et de focus commun aux boutons et aux sélecteurs.</summary>
+/// <summary>Ancien trait, conservé exclusivement pour la référence du banc de survol.</summary>
 public sealed class InteractionLine : Border
 {
     public static readonly DependencyProperty ActiveProperty = DependencyProperty.Register(

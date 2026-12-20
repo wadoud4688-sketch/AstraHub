@@ -130,21 +130,30 @@
     </Style>
 
     <!-- ═════════ Boutons ═════════ -->
+    <!-- WPF réserve cet adorner à la navigation au clavier. -->
+    <Style x:Key="GlassKeyboardFocus" TargetType="Control">
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Control">
+                    <Border Margin="-3" CornerRadius="12" BorderThickness="2" IsHitTestVisible="False"
+                            BorderBrush="{DynamicResource Accent2}"/>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
     <ControlTemplate x:Key="ButtonTemplate" TargetType="ButtonBase">
         <Grid x:Name="Root" RenderTransformOrigin="0.5,0.5">
             <Grid.RenderTransform><ScaleTransform/></Grid.RenderTransform>
-            <Border CornerRadius="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}, FallbackValue=10, TargetNullValue=10}"
+            <Border CornerRadius="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}, FallbackValue=20, TargetNullValue=20}"
                     Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"/>
-            <c:GlassSurface x:Name="Glass" Radius="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}, FallbackValue=10, TargetNullValue=10}"/>
+            <c:GlassDepth x:Name="Depth" Radius="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}, FallbackValue=20, TargetNullValue=20}" Down="{TemplateBinding IsPressed}"/>
+            <c:GlassSurface x:Name="Glass" Radius="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}, FallbackValue=20, TargetNullValue=20}"/>
             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}" RecognizesAccessKey="False"/>
-            <c:InteractionLine x:Name="Feedback" Background="{TemplateBinding Foreground}"/>
         </Grid>
         <ControlTemplate.Triggers>
-            <Trigger Property="IsKeyboardFocused" Value="True">
-                <Setter TargetName="Feedback" Property="Active" Value="True"/>
-            </Trigger>
             <Trigger Property="IsPressed" Value="True">
                 <Setter TargetName="Root" Property="c:GlassSurface.Pressed" Value="True"/>
+                <Setter TargetName="Glass" Property="Visibility" Value="Hidden"/>
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
                 <Setter Property="Opacity" Value="0.4"/>
@@ -155,7 +164,7 @@
     <Style x:Key="BaseButton" TargetType="ButtonBase">
         <Setter Property="Template" Value="{StaticResource ButtonTemplate}"/>
         <Setter Property="Cursor" Value="Hand"/>
-        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        <Setter Property="FocusVisualStyle" Value="{StaticResource GlassKeyboardFocus}"/>
         <Setter Property="FontSize" Value="13"/>
         <Setter Property="FontWeight" Value="SemiBold"/>
         <Setter Property="Padding" Value="16,9"/>
@@ -166,8 +175,9 @@
         <Setter Property="Background" Value="{DynamicResource AccentGradient}"/>
         <Setter Property="Foreground" Value="White"/>
     </Style>
+    <SolidColorBrush x:Key="NeutralGlass" Color="#14808080"/>
     <Style x:Key="GhostButton" TargetType="Button" BasedOn="{StaticResource BaseButton}">
-        <Setter Property="Background" Value="{DynamicResource CardAlt}"/>
+        <Setter Property="Background" Value="{StaticResource NeutralGlass}"/>
         <Setter Property="BorderBrush" Value="{DynamicResource Stroke}"/>
         <Setter Property="BorderThickness" Value="1"/>
     </Style>
@@ -226,6 +236,7 @@
                     <Grid Background="Transparent">
                         <Border CornerRadius="13" Background="{DynamicResource Raise3}"/>
                         <Border x:Name="On" CornerRadius="13" Background="{DynamicResource AccentGradient}" Opacity="0"/>
+                        <c:GlassDepth Radius="13" Down="{TemplateBinding IsPressed}"/>
                         <c:GlassSurface x:Name="Glass" Radius="13"/>
                         <Ellipse x:Name="Thumb" Width="18" Height="18" Fill="White" HorizontalAlignment="Left" Margin="4,0,0,0"/>
                         <Border x:Name="FocusRing" CornerRadius="13" Margin="-3" BorderBrush="{DynamicResource Accent2}" BorderThickness="1.5" Opacity="0" IsHitTestVisible="False"/>
@@ -261,6 +272,7 @@
                         <Border x:Name="On" CornerRadius="24" Background="{DynamicResource AccentGradient}" Opacity="0">
                             <Border.Effect><DynamicResource ResourceKey="AccentGlow"/></Border.Effect>
                         </Border>
+                        <c:GlassDepth Radius="24" Down="{TemplateBinding IsPressed}"/>
                         <c:GlassSurface x:Name="Glass" Radius="24"/>
                         <Ellipse x:Name="Thumb" Width="36" Height="36" Fill="White" HorizontalAlignment="Left" Margin="6,0,0,0"/>
                         <Border x:Name="FocusRing" CornerRadius="24" Margin="-3" BorderBrush="{DynamicResource Accent2}" BorderThickness="1.5" Opacity="0" IsHitTestVisible="False"/>
@@ -291,30 +303,27 @@
         <Setter Property="Margin" Value="0,0,6,6"/>
         <Setter Property="VerticalAlignment" Value="Center"/>
         <Setter Property="Cursor" Value="Hand"/>
-        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        <Setter Property="FocusVisualStyle" Value="{StaticResource GlassKeyboardFocus}"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ToggleButton">
-                    <Grid>
-                        <Border x:Name="B" CornerRadius="9" Background="{DynamicResource CardAlt}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1"/>
-                        <Border x:Name="On" CornerRadius="9" Background="{DynamicResource AccentGradient}" Opacity="0"/>
-                        <c:GlassSurface x:Name="Glass" Radius="9"/>
-                        <c:InteractionLine x:Name="Feedback" Background="{DynamicResource Accent}"/>
+                    <Grid x:Name="Root" RenderTransformOrigin="0.5,0.5">
+                        <Grid.RenderTransform><ScaleTransform/></Grid.RenderTransform>
+                        <Border x:Name="B" CornerRadius="17" Background="{StaticResource NeutralGlass}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1"/>
+                        <Border x:Name="On" CornerRadius="17" Background="{DynamicResource AccentGradient}" Opacity="0"/>
+                        <c:GlassDepth x:Name="Depth" Radius="17" Down="{TemplateBinding IsPressed}"/>
+                        <c:GlassSurface x:Name="Glass" Radius="17"/>
                         <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Grid>
                     <ControlTemplate.Triggers>
-                        <Trigger Property="IsKeyboardFocused" Value="True">
-                            <Setter TargetName="Feedback" Property="Active" Value="True"/>
-                        </Trigger>
                         <Trigger Property="IsPressed" Value="True">
-                            <Setter TargetName="Feedback" Property="Active" Value="True"/>
-                            <Setter Property="Opacity" Value="0.8"/>
+                            <Setter TargetName="Root" Property="c:GlassSurface.Pressed" Value="True"/>
+                            <Setter TargetName="Glass" Property="Visibility" Value="Hidden"/>
                         </Trigger>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter Property="Foreground" Value="{DynamicResource Text}"/>
                         </Trigger>
                         <Trigger Property="IsChecked" Value="True">
-                            <Setter TargetName="Feedback" Property="Background" Value="White"/>
                             <Setter TargetName="On" Property="Opacity" Value="1"/>
                             <Setter Property="Foreground" Value="White"/>
                         </Trigger>

@@ -92,6 +92,7 @@
                                 <ControlTemplate TargetType="Button">
                                     <Grid>
                                         <Border CornerRadius="18" Background="{DynamicResource AccentGradient}"/>
+                                        <c:GlassDepth Radius="18" Down="{TemplateBinding IsPressed}"/>
                                         <c:GlassSurface Radius="18"/>
                                         <StackPanel Orientation="Horizontal" Margin="44,18,50,18">
                                             <TextBlock Text="&#xE768;" FontFamily="{StaticResource IconFont}" FontSize="26" VerticalAlignment="Center" Margin="0,2,18,0" Foreground="White"/>
