@@ -65,6 +65,11 @@ internal static class Program
         // Comme dans Application.Run, les continuations des vues reviennent sur le dispatcher WPF.
         SynchronizationContext.SetSynchronizationContext(
             new System.Windows.Threading.DispatcherSynchronizationContext(app.Dispatcher));
+        if (args is ["--labo-preview", var journal, var output])
+        {
+            LaboChecks.Preview(journal, output);
+            return;
+        }
         if (args is ["--labo-journal", var path])
         {
             SensorChecks.Replay(path);

@@ -31,7 +31,7 @@ public sealed record LaboData(Game Game, LaboGame State, IReadOnlyList<PlaySessi
 /// ce que le Labo surveille pour que les comparaisons restent honnêtes, et les saccades de la dernière partie avec leur
 /// cause. Construit à partir de données passées en paramètre (vérifiable hors écran).
 /// </summary>
-public static class LaboPanel
+public static partial class LaboPanel
 {
     private static readonly CultureInfo Fr = CultureInfo.GetCultureInfo("fr-FR");
     private static readonly int[] Targets = { 60, 90, 120, 144, 165, 240 };
@@ -82,14 +82,14 @@ public static class LaboPanel
     }
 
     // ───────────── Carte du Labo ─────────────
-    public static Border Card(LaboData d)
+    public static Border Card(LaboData d, Action<int>? previewTarget = null)
     {
         var root = new StackPanel();
 
         // En-tête : icône, titre, objectif.
-        var head = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
-        var targets = new WrapPanel { Margin = new Thickness(48, 0, 0, 10) };
-        targets.Children.Add(Text("Objectif (images/s)", 11.5, "TextDim").With(new Thickness(0, 0, 10, 6)).Also(t => t.VerticalAlignment = VerticalAlignment.Center));
+        var head = new DockPanel { Margin = new Thickness(0, 0, 0, 16) };
+        var targets = new WrapPanel { Margin = new Thickness(0, 16, 0, 8) };
+        targets.Children.Add(Caps("Objectif FPS").With(new Thickness(0, 0, 14, 6)).Also(t => t.VerticalAlignment = VerticalAlignment.Center));
         var values = Targets.Where(v => d.ScreenHz <= 0 || v <= d.ScreenHz).ToList();
         if (d.ScreenHz > 0 && !values.Contains(d.ScreenHz)) values.Add(d.ScreenHz);
         if (d.State.Target > 0 && !values.Contains(d.State.Target)) values.Add(d.State.Target);
@@ -99,7 +99,7 @@ public static class LaboPanel
                 ToolTip = v == d.ScreenHz ? $"{v} images par seconde : la fréquence de votre écran" : $"{v} images par seconde, stables" };
             chip.SetResourceReference(FrameworkElement.StyleProperty, "Chip");
             int value = v;
-            chip.Click += (_, _) => { chip.IsChecked = true; Labo.SetTarget(d.Game, value); };
+            chip.Click += (_, _) => { chip.IsChecked = true; if (previewTarget != null) previewTarget(value); else Labo.SetTarget(d.Game, value); };
             targets.Children.Add(chip);
         }
         var icon = LabIcon.Create(36).With(new Thickness(0, 0, 12, 0));
@@ -107,11 +107,13 @@ public static class LaboPanel
         DockPanel.SetDock(icon, Dock.Left);
         head.Children.Add(icon);
         var title = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        title.Children.Add(Text("Le Labo", 16, "Text", FontWeights.Bold));
-        title.Children.Add(Text("Un réglage du jeu à la fois, jugé sur vos vraies parties. Pire ou sans effet : il est remis tout seul.", 11.5, "TextDim"));
+        title.Children.Add(Text("Le Labo", 19, "Text", FontWeights.Bold));
+        title.Children.Add(Text(d.Game.Name, 12, "TextDim"));
+        var tabs = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
+        DockPanel.SetDock(tabs, Dock.Right);
+        head.Children.Add(tabs);
         head.Children.Add(title);
         root.Children.Add(head);
-        root.Children.Add(targets);
 
         // Alerte : performances changées après une mise à jour.
         if (d.State.Alert is { } alert && (DateTime.Now - alert.When).TotalDays < 30)
@@ -119,6 +121,7 @@ public static class LaboPanel
             var body = new DockPanel();
             var ok = new Button { Content = "OK", Padding = new Thickness(12, 3, 12, 4), VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(10, 0, 0, 0), ToolTip = "Fermer cette alerte" };
             ok.SetResourceReference(FrameworkElement.StyleProperty, "GhostButton");
+            ok.IsEnabled = previewTarget == null;
             ok.Click += (_, _) => Labo.DismissAlert(d.Game);
             DockPanel.SetDock(ok, Dock.Right);
             body.Children.Add(ok);
@@ -130,23 +133,41 @@ public static class LaboPanel
             root.Children.Add(Box(body, alert.Bad ? "BadWash" : "AccentWash", alert.Bad ? "BadLine" : "Stroke").With(new Thickness(0, 0, 0, 14)));
         }
 
-        var grid = new Grid();
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.25, GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(18) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var left = Status(d);
-        var right = Watch(d.Sessions);
-        Grid.SetColumn(right, 2);
-        grid.Children.Add(left);
-        grid.Children.Add(right);
-        root.Children.Add(grid);
+        var content = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch, Focusable = false };
+        var overview = new StackPanel();
+        PlaySession? chosen = null;
+        overview.Children.Add(Dashboard(d, row => chosen = row));
+        overview.Children.Add(targets);
+        overview.Children.Add(new Border { Background = Res("Stroke"), Height = 1, Margin = new Thickness(0, 0, 0, 14) });
+        var status = Status(d, previewTarget != null);
+        overview.Children.Add(d.State.History.Count == 0 ? status : Pair(status, History(d.State), 1.15));
+        content.Content = overview;
+        root.Children.Add(content);
+        foreach (string label in new[] { "Performances", "Conditions", "Saccades" })
+        {
+            var tab = new ToggleButton { Content = label, IsChecked = label == "Performances", Padding = new Thickness(12,6,12,6), Margin = new Thickness(6,0,0,0) };
+            tab.SetResourceReference(FrameworkElement.StyleProperty, "Chip");
+            tab.Click += (_, _) =>
+            {
+                foreach (ToggleButton item in tabs.Children) item.IsChecked = item == tab;
+                IReadOnlyList<PlaySession> sessions = chosen == null || label == "Performances" ? d.Sessions :
+                    d.Sessions.Where(x => x.Start < chosen.Start).Append(chosen).ToList();
+                content.Content = label switch
+                {
+                    "Conditions" => Watch(sessions),
+                    "Saccades" => DetectiveCard(sessions),
+                    _ => overview
+                };
+            };
+            tabs.Children.Add(tab);
+        }
         return CardFrame(root);
     }
 
     private static T Also<T>(this T t, Action<T> a) { a(t); return t; }
 
     /// <summary>Essai en cours, prochain essai ou raison de ne rien proposer, puis les derniers résultats.</summary>
-    private static StackPanel Status(LaboData d)
+    private static StackPanel Status(LaboData d, bool preview)
     {
         var st = d.State;
         var p = new StackPanel();
@@ -164,7 +185,7 @@ public static class LaboPanel
             }
             p.Children.Add(Text($"Référence sur {t.BaselineMinutes:0.#} min · {t.Baseline.Fps:0.#} FPS · 1 % low {t.Baseline.Low1:0.#}", 11.5, "TextDim").With(new Thickness(0, 6, 0, 0)));
             if (t.Test is { } test)
-                p.Children.Add(Text($"Essai provisoire · {test.Fps:0.#} FPS · 1 % low {test.Low1:0.#}", 12, "Text"));
+                p.Children.Add(Compare(t.Baseline.Fps, test.Fps, t.Baseline.Low1, test.Low1));
             p.Children.Add(Text($"Seuils de comparaison · FPS ±{Math.Max(4,t.Noise):0.#} % · 1 % low ±{1.5*Math.Max(4,t.Noise):0.#} %", 11.5, "TextDim"));
             if (t.PendingRestore)
                 p.Children.Add(Text($"Le réglage d'origine (« {t.Text(t.Original)} ») sera remis dès que le fichier du jeu sera libre.", 11.5, "WarnText").With(new Thickness(0, 6, 0, 0)));
@@ -176,19 +197,21 @@ public static class LaboPanel
             }
             var cancel = new Button { Content = $"Annuler l'essai (remettre « {t.Text(t.Original)} »)", Padding = new Thickness(12, 5, 12, 6), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 10, 0, 0) };
             cancel.SetResourceReference(FrameworkElement.StyleProperty, "GhostButton");
+            cancel.IsEnabled = !preview;
             cancel.Click += (_, _) => Run(cancel, () => Labo.Cancel(d.Game), "Essai annulé : réglage d'origine remis.");
             p.Children.Add(cancel);
         }
         else if (r == null)
         {
-            p.Children.Add(Caps("Référence"));
+            p.Children.Add(Caps("Prochaine étape", "Accent2"));
             p.Children.Add(Text(why, 12.5).With(new Thickness(0, 4, 0, 0)));
             if (d.Knobs.Count == 0)
                 p.Children.Add(Text("Ce jeu n'a pas de réglages que le Labo sait changer : il surveille quand même ses performances après chaque mise à jour.", 11.5, "TextDim").With(new Thickness(0, 6, 0, 0)));
         }
         else
         {
-            p.Children.Add(Text($"Vos parties : {r.Perf.Fps:0} images/s, 1 % low {r.Perf.Low1:0} · {r.Sessions} partie{(r.Sessions > 1 ? "s" : "")} ({r.Minutes:0} min), "
+            p.Children.Add(Caps("Recommandation", "Accent2").With(new Thickness(0,0,0,6)));
+            p.Children.Add(Text($"Référence · {r.Perf.Fps:0} FPS, 1 % low {r.Perf.Low1:0} · {r.Sessions} partie{(r.Sessions > 1 ? "s" : "")} ({r.Minutes:0} min), "
                 + (r.NoiseKnown ? $"écart habituel ±{r.Noise:0} %" : "écart entre parties encore inconnu"), 11.5, "TextDim").With(new Thickness(0, 0, 0, 8)));
             p.Children.Add(Text(r.Perf.Load.Summary(r.Minutes) ?? "Aucun relevé simultané du CPU et du GPU pour ces parties.",
                 11.5, "TextDim").With(new Thickness(0, 0, 0, 8)));
@@ -219,7 +242,7 @@ public static class LaboPanel
                 else
                 {
                     var go = new Button { Content = "Essayer ce réglage", Padding = new Thickness(16, 7, 16, 8), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 10, 0, 0), Tag = 10,
-                        IsEnabled = !d.Game.IsRunning, ToolTip = d.Game.IsRunning ? "Fermez le jeu pour lancer l'essai" : null };
+                        IsEnabled = !preview && !d.Game.IsRunning, ToolTip = preview ? "Aperçu en lecture seule" : d.Game.IsRunning ? "Fermez le jeu pour lancer l'essai" : null };
                     go.SetResourceReference(FrameworkElement.StyleProperty, "PrimaryButton");
                     go.Click += (_, _) => Run(go, () => Labo.Apply(d.Game, prop, r), $"Essai lancé : {prop.Knob.Label} à « {Labo.Show(prop.Knob, prop.ToValue)} ». Jouez normalement.");
                     options.Children.Add(go);
@@ -228,10 +251,15 @@ public static class LaboPanel
             }
         }
 
-        // Derniers résultats.
+        return p;
+    }
+
+    private static StackPanel History(LaboGame st)
+    {
+        var p = new StackPanel();
         if (st.History.Count > 0)
         {
-            p.Children.Add(Caps("Résultats").With(new Thickness(0, 16, 0, 4)));
+            p.Children.Add(Caps("Derniers essais").With(new Thickness(0, 0, 0, 6)));
             foreach (var h in st.History.AsEnumerable().Reverse().Take(4))
             {
                 string brush = h.Verdict == "gardé" ? "Good" : h.Verdict == "remis" ? "Warn" : "TextDim";
@@ -246,7 +274,9 @@ public static class LaboPanel
                 }
                 var text = new StackPanel();
                 text.Children.Add(Text($"{h.Label} : {h.FromText ?? Labo.Show(SectionOf(h.Id), h.From)} → {h.ToText ?? Labo.Show(SectionOf(h.Id), h.To)} · {h.Verdict}", 12));
-                if (h.Sessions > 0 && h.FpsGain.HasValue)
+                if (h == st.History.Last() && h.Sessions > 0 && h.FpsGain.HasValue)
+                    text.Children.Add(Compare(h.BeforeFps, h.AfterFps, h.BeforeLow, h.AfterLow));
+                else if (h.Sessions > 0 && h.FpsGain.HasValue)
                     text.Children.Add(Text($"FPS {h.BeforeFps:0.#} → {h.AfterFps:0.#}   ·   1 % low {h.BeforeLow:0.#} → {h.AfterLow:0.#}   ·   {h.Sessions} parties", 11.5, "Text"));
                 text.Children.Add(Text($"{Day(h.When)} · {h.Note}", 10.5, "TextDim"));
                 line.Children.Add(Row(brush, text));
@@ -303,7 +333,8 @@ public static class LaboPanel
         }
         var last = measured[^1];
         var prev = measured.Count > 1 ? measured[^2] : null;
-        p.Children.Add(Text(prev != null ? "Dernière partie, comparée à celle d'avant. Orange : changé, la partie n'est pas comparée à l'autre." : "Dernière partie mesurée.", 10.5, "TextDim").With(new Thickness(0, 2, 0, 8)));
+        var date = sessions.Where(s => s.Perf is { Fps: > 0, Minutes: >= 3 }).Max(s => s.Start);
+        p.Children.Add(Text(date.ToString("d MMMM à HH:mm", Fr) + (prev != null ? " · Les changements depuis la partie précédente apparaissent en orange." : ""), 12, "TextDim").With(new Thickness(0, 2, 0, 8)));
         bool fresh = last.Driver != null || last.OtherCpu != null;
         const string later = "relevé dès la prochaine partie";
         void Item(string name, string value, string brush, string tip)
@@ -410,7 +441,7 @@ public static class LaboPanel
         var perf = s.Perf!;
         double perMin = perf.Minutes > 0 ? perf.Stutters / perf.Minutes : 0;
         string level = perf.Stutters == 0 ? "Good" : perMin >= 2 ? "Bad" : perMin >= 0.5 ? "Warn" : "Good";
-        p.Children.Add(Text($"Dernière partie, le {s.Start.ToString("d MMMM à HH:mm", Fr)}", 11.5, "TextDim"));
+        p.Children.Add(Text($"Partie du {s.Start.ToString("d MMMM à HH:mm", Fr)}", 11.5, "TextDim"));
         p.Children.Add(Text(perf.Stutters == 0 ? "Aucune saccade" : $"{perf.Stutters} saccade{(perf.Stutters > 1 ? "s" : "")}" + (perMin >= 0.1 ? $" · {perMin:0.#} par minute" : ""),
             15, level, FontWeights.SemiBold).With(new Thickness(0, 2, 0, 8)));
         if (Findings(perf, 5, 4) is { } f) p.Children.Add(f);

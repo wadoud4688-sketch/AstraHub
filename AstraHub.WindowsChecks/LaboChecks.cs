@@ -3,6 +3,8 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using AstraHub.Models;
@@ -11,6 +13,45 @@ using AstraHub.Views;
 
 internal static class LaboChecks
 {
+    internal static void Preview(string journal, string output)
+    {
+        var sessions = JsonSerializer.Deserialize<JournalData>(File.ReadAllText(journal))!.Sessions
+            .Where(s => s.Name == "Cyberpunk 2077").OrderBy(s => s.Start).ToList();
+        Check(sessions.Count > 0, "Aucune partie de Cyberpunk");
+        var game = new Game { Name = sessions.Last().Name };
+        var state = new LaboGame { Target = 144 };
+        string settings = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(journal))!, "..", "CD Projekt Red", "Cyberpunk 2077", "UserSettings.json");
+        var data = new LaboData(game, state, sessions, Labo.Cyberpunk(settings), sessions.Last().Perf?.Settings, 280);
+        var frame = new System.Windows.Controls.Border { Background = (Brush)Application.Current.FindResource("Bg0"),
+            Padding = new Thickness(18), UseLayoutRounding = true };
+        void SetGoal(int target)
+        {
+            state.Target = target;
+            frame.Child = LaboPanel.Card(data, SetGoal);
+        }
+        SetGoal(144);
+        if (output == "--window")
+        {
+            var win = new Window { Title = "AstraHub 2.29 · Aperçu du Labo · Lecture seule", Width = 1100, Height = 750,
+                MinWidth = 640, MinHeight = 440, WindowStartupLocation = WindowStartupLocation.CenterScreen, ShowActivated = false,
+                Background = frame.Background, Content = new System.Windows.Controls.ScrollViewer { Content = frame,
+                    VerticalScrollBarVisibility = System.Windows.Controls.ScrollBarVisibility.Auto,
+                    HorizontalScrollBarVisibility = System.Windows.Controls.ScrollBarVisibility.Disabled } };
+            Application.Current.ShutdownMode = ShutdownMode.OnLastWindowClose;
+            Application.Current.Run(win);
+            return;
+        }
+        frame.Measure(new Size(1080, double.PositiveInfinity));
+        frame.Arrange(new Rect(0,0,1080,frame.DesiredSize.Height));
+        frame.UpdateLayout();
+        var image = new RenderTargetBitmap(1080, (int)Math.Ceiling(frame.ActualHeight), 96, 96, PixelFormats.Pbgra32);
+        image.Render(frame);
+        var png = new PngBitmapEncoder();
+        png.Frames.Add(BitmapFrame.Create(image));
+        using var stream = File.Create(output);
+        png.Save(stream);
+    }
+
     static void Check(bool ok, string detail)
     {
         if (!ok) throw new InvalidOperationException(detail);
@@ -44,15 +85,31 @@ internal static class LaboChecks
         }
         void Render(LaboGame state)
         {
-            var card = LaboPanel.Card(new(game, state, [], [], null, 280));
-            card.Measure(new Size(900, double.PositiveInfinity));
-            card.Arrange(new Rect(card.DesiredSize));
-            card.UpdateLayout();
-            var bmp = new RenderTargetBitmap(900, (int)Math.Ceiling(card.ActualHeight), 96, 96, PixelFormats.Pbgra32);
-            bmp.Render(card);
-            int[] pixels = new int[bmp.PixelWidth * bmp.PixelHeight];
-            bmp.CopyPixels(pixels, bmp.PixelWidth * 4, 0);
-            Check(pixels.Any(p => p != pixels[0]), "Rendu du Labo vide");
+            var rows = Enumerable.Range(1,14).Select(i => Session(i, 100+i, i == 12 ? 0 : 80+i)).ToList();
+            foreach (int count in new[] { 0, 1, 14 })
+            {
+                var card = LaboPanel.Card(new(game, state, rows.Take(count).ToList(), [], null, 280));
+                var root = (StackPanel)card.Child;
+                var tabs = ((DockPanel)root.Children[0]).Children.OfType<WrapPanel>().Single();
+                var content = root.Children.OfType<ContentControl>().Single();
+                var overview = content.Content;
+                foreach (var (index,width) in new[] { (0,900), (1,580), (2,900), (0,580) })
+                {
+                    var tab = (ToggleButton)tabs.Children[index];
+                    tab.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                    Check(tab.IsChecked == true && tabs.Children.OfType<ToggleButton>().Count(b => b.IsChecked == true) == 1, "Sélection des onglets");
+                    Check((content.Content == overview) == (index == 0), "Navigation du Labo");
+                    card.Measure(new Size(width, double.PositiveInfinity));
+                    card.Arrange(new Rect(0,0,width,card.DesiredSize.Height));
+                    card.UpdateLayout();
+                    Check(card.ActualWidth <= width + 1, "Débordement du Labo");
+                    var bmp = new RenderTargetBitmap(width, (int)Math.Ceiling(card.ActualHeight), 96, 96, PixelFormats.Pbgra32);
+                    bmp.Render(card);
+                    int[] pixels = new int[bmp.PixelWidth * bmp.PixelHeight];
+                    bmp.CopyPixels(pixels, bmp.PixelWidth * 4, 0);
+                    Check(pixels.Any(p => p != pixels[0]), "Rendu du Labo vide");
+                }
+            }
         }
         try
         {

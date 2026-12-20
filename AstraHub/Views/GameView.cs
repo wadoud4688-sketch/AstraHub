@@ -388,15 +388,7 @@ public sealed class GameView : UserControl
         catch (Exception e) { Log.Error("Labo de " + _game.Name, e); return; }
         if (round != _laboRound) return;
         _labo.Children.Clear();
-        _labo.ColumnDefinitions.Clear();
-        _labo.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.75, GridUnitType.Star) });
-        _labo.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var card = LaboPanel.Card(data);
-        card.Margin = new Thickness(0, 0, 12, 0);
-        var detective = LaboPanel.DetectiveCard(sessions);
-        Grid.SetColumn(detective, 1);
-        _labo.Children.Add(card);
-        _labo.Children.Add(detective);
+        _labo.Children.Add(LaboPanel.Card(data));
         _labo.Visibility = Visibility.Visible;
     }
 
