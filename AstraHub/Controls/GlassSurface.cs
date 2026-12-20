@@ -14,7 +14,6 @@ public sealed class GlassSurface : FrameworkElement
     public CornerRadius Radius { get => (CornerRadius)GetValue(RadiusProperty); set => SetValue(RadiusProperty, value); }
 
     private RadialGradientBrush? _light, _edge, _reflection;
-    private Brush? _film;
     private Pen? _highlight;
     private bool _over;
     private Point _point;
@@ -128,10 +127,16 @@ public sealed class GlassSurface : FrameworkElement
         if (_light == null || _edge == null) return;
         double x = Math.Clamp(_point.X, 0, ActualWidth);
         double y = Math.Clamp(_point.Y, 0, ActualHeight);
-        _light.Center = _light.GradientOrigin = new Point(x, y * .65);
-        _edge.Center = _edge.GradientOrigin = new Point(x, y);
-        if (_reflection != null)
-            _reflection.Center = _reflection.GradientOrigin = new Point(ActualWidth * .78 - x * .56, ActualHeight + 1 + y * .08);
+        // Le reflet direct suit le pointeur. Le reflet opposé s’efface près du centre.
+        var cursor = new Point(x, y);
+        var light = _motion ? cursor : new Point(x, 0);
+        _light.Center = _light.GradientOrigin = light;
+        _edge.Center = _edge.GradientOrigin = cursor;
+        if (_reflection == null) return;
+        double dy = 2 * light.Y / Math.Max(1, ActualHeight) - 1;
+        _reflection.Opacity = dy * dy;
+        _reflection.Center = _reflection.GradientOrigin =
+            new Point(ActualWidth - x, ActualHeight - light.Y - 2 * dy);
     }
 
     internal void Hide()
@@ -163,7 +168,7 @@ public sealed class GlassSurface : FrameworkElement
 
     private void Reset()
     {
-        if (!_over && _film == null && !HasAnimatedProperties && Opacity == 0) return;
+        if (!_over && _light == null && !HasAnimatedProperties && Opacity == 0) return;
         _over = false;
         BeginAnimation(OpacityProperty, null);
         Opacity = 0;
@@ -172,7 +177,7 @@ public sealed class GlassSurface : FrameworkElement
 
     private void Clear()
     {
-        _film = _light = _edge = _reflection = null;
+        _light = _edge = _reflection = null;
         _highlight = null;
         InvalidateVisual();
     }
@@ -181,7 +186,7 @@ public sealed class GlassSurface : FrameworkElement
 
     protected override void OnRender(DrawingContext dc)
     {
-        if ((!_over && _film == null) || ActualWidth < 3 || ActualHeight < 3) return;
+        if ((!_over && _light == null) || ActualWidth < 3 || ActualHeight < 3) return;
         double w = ActualWidth, h = ActualHeight;
         var bounds = new Rect(.75,.75,w-1.5,h-1.5);
         double r = Math.Max(0, Math.Min(Radius.TopLeft, Math.Min(w,h)/2) - .75);
@@ -190,30 +195,26 @@ public sealed class GlassSurface : FrameworkElement
             dc.DrawRoundedRectangle(null, new Pen(SystemColors.HighlightBrush, 1.5), bounds, r, r);
             return;
         }
-        if (_film == null)
+        if (_light == null)
         {
-            var paper = (TryFindResource("Bg0") as SolidColorBrush)?.Color ?? Colors.Black;
-            bool light = paper.R + paper.G + paper.B > 480;
-            _film = new SolidColorBrush(light ? Alpha(Colors.Black, 12) : Alpha(Colors.White, 7));
             _light = new RadialGradientBrush(new GradientStopCollection {
-                new(Alpha(Colors.White, 36), 0), new(Alpha(Colors.White, 14), .42), new(Alpha(Colors.White, 0), 1)
+                new(Alpha(Colors.White, 48), 0), new(Alpha(Colors.White, 14), .42), new(Alpha(Colors.White, 0), 1)
             }) { MappingMode = BrushMappingMode.Absolute };
             _edge = new RadialGradientBrush(new GradientStopCollection {
                 new(Alpha(Colors.White, 84), 0), new(Alpha(Colors.White, 32), .48), new(Alpha(Colors.White, 0), 1)
             }) { MappingMode = BrushMappingMode.Absolute };
             _highlight = new Pen(_edge, .85);
             _reflection = new RadialGradientBrush(new GradientStopCollection {
-                new(Alpha(Colors.White, 28), 0), new(Alpha(Colors.White, 11), .36), new(Alpha(Colors.White, 0), 1)
+                new(Alpha(Colors.White, 40), 0), new(Alpha(Colors.White, 16), .36), new(Alpha(Colors.White, 0), 1)
             }) { MappingMode = BrushMappingMode.Absolute };
         }
-        _light!.RadiusX = Math.Clamp(w * .77, 45, 154);
-        _light.RadiusY = Math.Clamp(h * 1.15, 30, 106);
-        _edge!.RadiusX = Math.Clamp(w * .59, 38, 123);
-        _edge.RadiusY = Math.Clamp(h * 1.25, 30, 104);
-        _reflection!.RadiusX = Math.Clamp(w * .62, 34, 138);
-        _reflection.RadiusY = Math.Clamp(h * .74, 12, 42);
+        _light!.RadiusX = Math.Clamp(w * .34, 28, 72);
+        _light.RadiusY = Math.Clamp(h * .45, 10, 48);
+        _edge!.RadiusX = Math.Clamp(w * .36, 28, 76);
+        _edge.RadiusY = Math.Clamp(h * .72, 16, 64);
+        _reflection!.RadiusX = Math.Clamp(w * .42, 28, 94);
+        _reflection.RadiusY = Math.Clamp(h * .60, 12, 42);
         MoveLight();
-        dc.DrawRoundedRectangle(_film, null, bounds, r, r);
         dc.DrawRoundedRectangle(_light, _highlight, bounds, r, r);
         dc.DrawRoundedRectangle(_reflection, null, bounds, r, r);
     }

@@ -175,9 +175,8 @@
         <Setter Property="Background" Value="{DynamicResource AccentGradient}"/>
         <Setter Property="Foreground" Value="White"/>
     </Style>
-    <SolidColorBrush x:Key="NeutralGlass" Color="#14808080"/>
     <Style x:Key="GhostButton" TargetType="Button" BasedOn="{StaticResource BaseButton}">
-        <Setter Property="Background" Value="{StaticResource NeutralGlass}"/>
+        <Setter Property="Background" Value="Transparent"/>
         <Setter Property="BorderBrush" Value="{DynamicResource Stroke}"/>
         <Setter Property="BorderThickness" Value="1"/>
     </Style>
@@ -269,9 +268,7 @@
                 <ControlTemplate TargetType="ToggleButton">
                     <Grid Background="Transparent">
                         <Border CornerRadius="24" Background="{DynamicResource Raise2}" BorderBrush="{DynamicResource Raise4}" BorderThickness="1"/>
-                        <Border x:Name="On" CornerRadius="24" Background="{DynamicResource AccentGradient}" Opacity="0">
-                            <Border.Effect><DynamicResource ResourceKey="AccentGlow"/></Border.Effect>
-                        </Border>
+                        <Border x:Name="On" CornerRadius="24" Background="{DynamicResource AccentGradient}" Opacity="0"/>
                         <c:GlassDepth Radius="24" Down="{TemplateBinding IsPressed}"/>
                         <c:GlassSurface x:Name="Glass" Radius="24"/>
                         <Ellipse x:Name="Thumb" Width="36" Height="36" Fill="White" HorizontalAlignment="Left" Margin="6,0,0,0"/>
@@ -309,7 +306,7 @@
                 <ControlTemplate TargetType="ToggleButton">
                     <Grid x:Name="Root" RenderTransformOrigin="0.5,0.5">
                         <Grid.RenderTransform><ScaleTransform/></Grid.RenderTransform>
-                        <Border x:Name="B" CornerRadius="17" Background="{StaticResource NeutralGlass}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1"/>
+                        <Border x:Name="B" CornerRadius="17" Background="Transparent" BorderBrush="{DynamicResource Stroke}" BorderThickness="1"/>
                         <Border x:Name="On" CornerRadius="17" Background="{DynamicResource AccentGradient}" Opacity="0"/>
                         <c:GlassDepth x:Name="Depth" Radius="17" Down="{TemplateBinding IsPressed}"/>
                         <c:GlassSurface x:Name="Glass" Radius="17"/>

@@ -86,30 +86,6 @@ internal static class GlassChecks
         return new Border { Background = Ink("Bg0"), Padding = new Thickness(28), Child = body, UseLayoutRounding = true };
     }
 
-    // Palette limitée à l’aperçu pour distinguer les reflets des couleurs du thème.
-    static void NeutralPreview(Border view)
-    {
-        bool light = ThemeService.Shown == "clair";
-        SolidColorBrush Gray(byte alpha, byte value) => new(Color.FromArgb(alpha,value,value,value));
-        view.Background = Gray(255, light ? (byte)242 : ThemeService.Shown == "oled" ? (byte)0 : (byte)13);
-        var resources = view.Resources;
-        var card = new LinearGradientBrush { StartPoint = new Point(0,.35), EndPoint = new Point(1,.75) };
-        foreach (var (position, shade) in new[] { (0d,24), (.34,33), (.58,58), (.82,30), (1d,21) })
-        {
-            byte level = (byte)(light ? 264 - shade : shade);
-            card.GradientStops.Add(new GradientStop(Color.FromRgb(level,level,level), position));
-        }
-        resources["Card"] = card;
-        resources["TextDim"] = Gray(255, light ? (byte)72 : (byte)185);
-        resources["Raise3"] = Gray(35, light ? (byte)0 : (byte)255);
-        resources["AccentGradient"] = light ? Gray(170, 8) : Gray(42, 255);
-        resources["AccentGlow"] = new System.Windows.Media.Effects.DropShadowEffect
-            { Color = Colors.Black, Opacity = .16, BlurRadius = 12, ShadowDepth = 2, Direction = 270 };
-        resources["Raise2"] = Gray(28, light ? (byte)0 : (byte)255);
-        resources["Raise4"] = Gray(12, 128);
-        resources["Stroke"] = Gray(32, 128);
-    }
-
     static RenderTargetBitmap Render(Border view)
     {
         view.Measure(new Size(580,double.PositiveInfinity));
@@ -120,9 +96,50 @@ internal static class GlassChecks
         return bitmap;
     }
 
+    static void CheckClearGlass()
+    {
+        if (SystemParameters.HighContrast) return;
+        var surface = new GlassSurface();
+        var layer = new Grid { Width = 200, Height = 48, Children = { new GlassDepth(), surface } };
+        layer.Measure(new Size(200,48));
+        layer.Arrange(new Rect(0,0,200,48));
+        surface.Show(new Point(18,4), false);
+        layer.UpdateLayout();
+        var image = new RenderTargetBitmap(200,48,96,96,PixelFormats.Pbgra32);
+        image.Render(layer);
+        var pixels = new byte[200*48*4];
+        image.CopyPixels(pixels,800,0);
+        bool visible = false;
+        for (int i = 0; i < pixels.Length; i += 4)
+        {
+            Check(pixels[i] == pixels[i+1] && pixels[i] == pixels[i+2], "Reflet coloré");
+            visible |= pixels[i+3] > 0;
+        }
+        Check(visible && pixels[(24*200+100)*4+3] <= 3, "Centre du verre opaque ou reflet absent");
+        surface.Hide();
+        if (!SystemParameters.ClientAreaAnimation) return;
+
+        surface.Show(new Point(42,9), true);
+        layer.UpdateLayout();
+        int AlphaAt(int x, int y) => pixels[(y*200+x)*4+3];
+        foreach (var (x,y) in new[] { (42,9), (42,39), (100,24), (158,9), (158,39) })
+        {
+            surface.Follow(new Point(x,y));
+            image.Clear();
+            image.Render(layer);
+            image.CopyPixels(pixels,800,0);
+            Check(AlphaAt(x,y) > AlphaAt(x, y < 24 ? 39 : 9) + 10 &&
+                  AlphaAt(x,y) > AlphaAt(x < 100 ? 158 : 42, y) + 10,
+                  $"Le reflet ne suit pas le curseur en ({x}, {y})");
+        }
+        surface.Hide();
+        Check(!surface.Tracking, "Suivi encore actif après la sortie");
+    }
+
     internal static void Verify(string? folder = null)
     {
         int count = 0;
+        CheckClearGlass();
         var old = (ThemeService.Mode, ThemeService.Current);
         try
         {
@@ -173,8 +190,6 @@ internal static class GlassChecks
                 }
                 if (folder != null && theme.Id == ThemeService.DefaultId)
                 {
-                    NeutralPreview(view);
-                    Render(view);
                     foreach (int i in new[] { 1,3,6 })
                     {
                         var g = Glass(items[i]);
@@ -194,14 +209,12 @@ internal static class GlassChecks
 
     internal static void Preview()
     {
-        var win = new Window { Title = "AstraHub 2.29 · Liquid Glass · Verre neutre", Width = 600, SizeToContent = SizeToContent.Height,
+        var win = new Window { Title = "AstraHub 2.29 · Liquid Glass · Survol libre", Width = 600, SizeToContent = SizeToContent.Height,
             ResizeMode = ResizeMode.CanMinimize, ShowActivated = false, WindowStartupLocation = WindowStartupLocation.CenterScreen };
         void Mode(string id)
         {
             ThemeService.Apply(id, ThemeService.DefaultId);
-            var view = Gallery(out _, Mode);
-            NeutralPreview(view);
-            win.Content = view;
+            win.Content = Gallery(out _, Mode);
         }
         Mode("sombre");
         Application.Current.ShutdownMode = ShutdownMode.OnLastWindowClose;
