@@ -250,16 +250,10 @@ internal static class GraphicsChecks
         var tabs = new System.Windows.Controls.ContentControl { RenderTransform = offset };
         window.Content = new StackPanel { Children = { tab, button, host, tabs } };
         window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+        // La barre horizontale sous les boutons au survol et au clic a été retirée à la demande de l'utilisateur.
         foreach (Control control in new Control[] { tab, button })
-        {
-            if (control.Template.FindName("Feedback", control) is not InteractionLine line || line.IsHitTestVisible)
-                throw new InvalidOperationException("Indicateur d’interaction absent ou bloquant");
-            line.Active = true;
-            line.Active = false;
-            line.Active = true;
-            if (((ScaleTransform)line.RenderTransform).GetAnimationBaseValue(ScaleTransform.ScaleXProperty) is not 1d)
-                throw new InvalidOperationException("Indicateur mal réinitialisé");
-        }
+            if (control.Template.FindName("Feedback", control) != null)
+                throw new InvalidOperationException("Barre de survol revenue sous les boutons");
         PageTransition.Press(tab);
         if (tab.HasAnimatedProperties) throw new InvalidOperationException("Animation sur la page active");
         tab.IsChecked = false;
