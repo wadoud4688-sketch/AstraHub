@@ -30,6 +30,7 @@
                                         <Grid Height="192">
                                             <Border CornerRadius="12" Background="{DynamicResource CardAlt}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1"
                                                     Visibility="{Binding CoverIsIcon, Converter={StaticResource BoolVis}}"/>
+                                            <c:GlassSurface Radius="12" Visibility="{Binding CoverIsIcon, Converter={StaticResource BoolVis}}"/>
                                             <Image Source="{Binding CoverPath, Converter={StaticResource Cover}, ConverterParameter=card}" Width="64" Height="64"
                                                    Visibility="{Binding CoverIsIcon, Converter={StaticResource BoolVis}}"/>
                                             <Border x:Name="CoverSlot" CornerRadius="12" Visibility="{Binding CoverIsIcon, Converter={StaticResource NotBoolVis}}">

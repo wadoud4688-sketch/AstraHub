@@ -65,6 +65,9 @@ internal static class Program
         // Comme dans Application.Run, les continuations des vues reviennent sur le dispatcher WPF.
         SynchronizationContext.SetSynchronizationContext(
             new System.Windows.Threading.DispatcherSynchronizationContext(app.Dispatcher));
+        if (args is ["--glass-preview"]) { GlassChecks.Preview(); return; }
+        if (args is ["--glass-bench"]) { GlassChecks.Bench(); return; }
+        if (args is ["--glass-images", var folder]) { GlassChecks.Verify(folder); return; }
         if (args is ["--labo-preview", var journal, var output])
         {
             LaboChecks.Preview(journal, output);
@@ -101,6 +104,7 @@ internal static class Program
         LaboChecks.Verify();
         if (args is ["--labo-trials"]) return;
         FrameChecks.Verify();
+        GlassChecks.Verify();
         VerifyPatchUpdate();
         CyberpunkChecks.Verify();
         var notice = App.StartupErrorWindow("settings.json");

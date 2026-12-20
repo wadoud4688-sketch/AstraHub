@@ -1,5 +1,20 @@
 # AstraHub Windows • performances
 
+## 2.29 en développement • Survols Liquid Glass
+
+Le banc `dotnet run --project AstraHub.WindowsChecks -c Release -- --glass-bench` utilise le même bouton et reproduit le fond blanc et le trait de l’ancien survol. Il simule un passage toutes les 400 ms sans déplacer la souris. Après chauffe, quatre fenêtres de 3,2 secondes alternent dans l’ordre ancien, verre, verre, ancien. ETW relève les présentations du processus du banc, sans mesurer la réponse physique de l’écran. Les pauses entre passages font partie des intervalles.
+
+| Écran 280 Hz, WPF niveau 2 | Présentations | Intervalles > 16 ms | 95e centile par passage |
+|---|---:|---:|---|
+| Ancien rendu reproduit, série 1 | 618 | 19 | 8,92 et 9,11 ms |
+| Verre, série 1 | 764 | 3 | 9,30 et 9,19 ms |
+| Ancien rendu reproduit, série 2 | 609 | 20 | 8,97 et 9,09 ms |
+| Verre, série 2 | 767 | 2 | 9,00 et 8,95 ms |
+
+Les deux périodes de repos de 1,2 seconde comptent zéro présentation. Le nouveau rendu génère davantage de présentations et réduit les longs intervalles sur ce parcours. Les 95es centiles sont proches. Impossible de conclure sur la charge GPU, les valeurs brutes du compteur 3D par processus sont restées à zéro. Ces mesures concernent le survol isolé et ne caractérisent pas la navigation complète.
+
+`--glass-preview` ouvre un aperçu interactif isolé. `--glass-images <dossier>` contrôle sept accents dans trois modes et exporte trois rendus avec des reflets simulés. Le contrôle automatique vérifie le changement de pixels, le retour au repos en mode statique et les positions des interrupteurs. Il ne garantit pas la lisibilité de chaque combinaison.
+
 ## 2.29 en développement • Comparaison du Labo
 
 Une référence nécessite huit minutes de jeu. Pour valider un essai, le Labo exige au moins deux parties comparables de trois minutes ou plus et huit minutes cumulées. Le début de la dernière partie traitée est enregistré pour éviter de la compter deux fois. Une empreinte attendue mais absente ou un 1 % low indisponible écarte la partie.

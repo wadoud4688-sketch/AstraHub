@@ -57,14 +57,19 @@ La progression automatique de l’histoire est conservée sur [une branche dédi
 
 La 2.28.1 est [publiée](https://github.com/wadoud4688-sketch/AstraHub/releases/tag/v2.28.1). Les essais Latency restent sur leur branche dédiée. Reprendre le test prolongé de navigation en fin de 2.29.
 
-Comparer les réglages avant et après sur plusieurs essais. Signaler les gains inférieurs à la marge d’erreur, restaurer automatiquement les réglages précédents en cas de régression et mémoriser les préférences par jeu.
+Le Labo compare les essais, signale les gains insuffisants et restaure le réglage précédent en cas de régression. L’utilisateur choisit les essais.
+
+### À voir
+
+- [ ] Labo automatique et sélection dynamique des profils. Les modes normal et canapé proposent déjà des profils. Conserver cette idée pour une réévaluation ultérieure, hors du périmètre de la 2.29.
 
 ### Fin de 2.29 • Animations et interactions
 
 - [ ] Harmoniser les animations et les interactions page par page, y compris les interrupteurs, les fenêtres contextuelles et les notifications.
-- [ ] Prototyper un survol inspiré du Liquid Glass d’Apple sur les boutons, les onglets et les cartes. Un reflet translucide suit le pointeur, les contours s’éclairent à son approche et l’effet s’estompe à la sortie.
+- [x] Prototyper un survol inspiré du Liquid Glass sur les boutons, onglets, interrupteurs, menu latéral, lignes de bibliothèque et cartes sans jaquette. Conserver le reflet existant des jaquettes 3D.
 - [ ] Vérifier la lisibilité dans chaque thème, conserver un focus visible au clavier et prévoir un rendu statique quand les animations Windows sont désactivées.
-- [ ] Comparer le survol actuel et le prototype à 280 Hz avant généralisation. Mesurer les intervalles au-dessus de 16 ms et la charge GPU, puis vérifier que le rendu animé s’arrête au repos.
+- [x] Comparer les présentations du survol à 280 Hz et vérifier l’arrêt au repos sur le banc WPF. Voir [les mesures](PERFORMANCE.md).
+- [ ] Confirmer le coût GPU par un autre compteur. Le compteur Windows du moteur 3D reste à zéro dans les deux scénarios.
 
 ## 3.0 • Optimisation adaptative et expérience premium
 
