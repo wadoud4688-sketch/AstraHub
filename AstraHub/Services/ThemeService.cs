@@ -61,7 +61,7 @@ public static class ThemeService
         "HeroGradient", "HeroGradient2", "CoverGradient", "GlowA", "GlowB", "AccentGlow", "Accent2Glow",
         "Good", "Warn", "Bad", "HoverWash", "TitleHover", "WarnText", "WarnWash", "WarnLine", "BadText", "BadWash", "BadLine", "InfoText",
         "DangerBg", "DangerLine", "Pane", "TipBg", "DockTileOn", "LensFill", "LensRim",
-        "LiquidSheen", "LiquidShade", "LiquidRim", "LiquidDrop", "HoverLine", "SelectLine", "CardHoverLine", "SelectGlow",
+        "LiquidGlow", "LiquidLight", "LiquidRim", "LiquidDrop", "HoverLine", "SelectLine", "CardHoverLine", "SelectGlow",
     };
 
     public static Color Parse(string hex) => (Color)ColorConverter.ConvertFromString(hex);
@@ -222,7 +222,7 @@ public static class ThemeService
         resources["DockTileOn"] = resources["AccentGradient"];
         resources["LensFill"] = Brushes.Transparent;
         resources["LensRim"] = Brushes.Transparent;
-        foreach (string key in new[] { "LiquidSheen", "LiquidShade", "LiquidRim", "LiquidDrop" }) resources[key] = Brushes.Transparent;
+        foreach (string key in new[] { "LiquidGlow", "LiquidLight", "LiquidRim", "LiquidDrop" }) resources[key] = Brushes.Transparent;
         resources["HoverLine"] = resources["Accent"];
         resources["SelectLine"] = resources["Accent"];
         resources["CardHoverLine"] = resources["Accent2Line"];
@@ -290,14 +290,14 @@ public static class ThemeService
         resources["LensRim"] = Linear(new Point(0, 0), new Point(1, 1),
             (Alpha(white, 0xC8), 0), (Alpha(white, 0x30), 0.4), (Alpha(white, 0x14), 0.7), (Alpha(white, 0x70), 1));
 
-        // Boutons en verre liquide : lèvre de lumière en haut, surface bombée (plus sombre en bas), liseré qui accroche
-        // la lumière en haut à gauche et la renvoie en bas à droite, ombre portée douce. Plus aucun contour violet :
-        // survol et sélection se marquent par un liseré de lumière blanche.
-        resources["LiquidSheen"] = Linear(new Point(0, 0), new Point(0, 1), (Alpha(white, 0x6A), 0), (Alpha(white, 0x24), 0.5), (Alpha(white, 0), 1));
-        resources["LiquidShade"] = Linear(new Point(0, 0), new Point(0, 1), (Alpha(black, 0), 0.45), (Alpha(black, 0x40), 1));
-        resources["LiquidRim"] = Linear(new Point(0, 0), new Point(1, 1),
-            (Alpha(white, 0xD0), 0), (Alpha(white, 0x40), 0.32), (Alpha(white, 0x16), 0.62), (Alpha(white, 0x78), 1));
-        resources["LiquidDrop"] = Solid(Alpha(black, 0x38));
+        // Boutons en verre liquide (Controls/LiquidRelief), à la manière d'iOS : surface plate et claire, liseré fin plus
+        // vif en haut et en bas, lueur du bord intérieur (épaisseur du verre), lumière qui suit le pointeur, ombre légère.
+        // Plus aucun contour violet : survol et sélection se marquent par un liseré de lumière blanche.
+        resources["LiquidRim"] = Linear(new Point(0, 0), new Point(0, 1),
+            (Alpha(white, 0xE6), 0), (Alpha(white, 0x58), 0.3), (Alpha(white, 0x30), 0.6), (Alpha(white, 0xB4), 1));
+        resources["LiquidGlow"] = Solid(Alpha(white, 0x2C));
+        resources["LiquidLight"] = Solid(white);
+        resources["LiquidDrop"] = Solid(Alpha(black, 0x40));
         resources["HoverLine"] = Solid(Alpha(white, 0x96));
         resources["SelectLine"] = Solid(Alpha(white, 0xB4));
         resources["CardHoverLine"] = Solid(Alpha(white, 0x64));

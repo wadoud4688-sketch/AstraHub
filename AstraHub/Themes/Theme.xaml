@@ -38,8 +38,8 @@
     <SolidColorBrush x:Key="LensFill" Color="Transparent"/>
     <SolidColorBrush x:Key="LensRim" Color="Transparent"/>
     <!-- Relief des boutons (Controls/LiquidRelief) : invisible hors Liquid Glass -->
-    <SolidColorBrush x:Key="LiquidSheen" Color="Transparent"/>
-    <SolidColorBrush x:Key="LiquidShade" Color="Transparent"/>
+    <SolidColorBrush x:Key="LiquidGlow" Color="Transparent"/>
+    <SolidColorBrush x:Key="LiquidLight" Color="Transparent"/>
     <SolidColorBrush x:Key="LiquidRim" Color="Transparent"/>
     <SolidColorBrush x:Key="LiquidDrop" Color="Transparent"/>
     <!-- Contours au survol et à la sélection : couleur d'accent, sauf en Liquid Glass (liseré de lumière) -->
