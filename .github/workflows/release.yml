@@ -28,10 +28,10 @@ jobs:
             $version = $env:GITHUB_REF_NAME.TrimStart('v')
           } else {
             $subject = git log -1 --format=%s
-            if ($subject -notmatch '^Publier AstraHub v([0-9]+[.][0-9]+)$') { throw 'Titre de publication incorrect' }
+            if ($subject -notmatch '^Publier AstraHub v([0-9]+[.][0-9]+(?:[.][0-9]+)?)$') { throw 'Titre de publication incorrect' }
             $version = $Matches[1]
           }
-          if ($version -notmatch '^[0-9]+[.][0-9]+$') { throw 'Version incorrecte' }
+          if ($version -notmatch '^[0-9]+[.][0-9]+(?:[.][0-9]+)?$') { throw 'Version incorrecte' }
           if ((Get-Content AstraHub/AstraHub.csproj -Raw) -notmatch "<InformationalVersion>$([regex]::Escape($version))</InformationalVersion>") { throw "AstraHub.csproj n'est pas en version $version" }
           if ((Get-Content installer/AstraHub.iss -Raw) -notmatch "AppVersion=$([regex]::Escape($version))\s") { throw "AstraHub.iss n'est pas en version $version" }
           "VERSION=$version" >> $env:GITHUB_ENV

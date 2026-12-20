@@ -23,6 +23,8 @@ Le premier rappel dépasse 16 ms sur 26 des 48 navigations de référence et sur
 
 ### Lecture du Labo
 
+Le parcours court de la candidate 2.28.1 avec les nouveaux effets de survol a donné un premier rappel WPF p95 de 8,76 ms, 7 intervalles D3D sur 920 au-dessus de 16 ms et un maximum de 33,88 ms sur 24 navigations. La vérification prolongée reste à faire.
+
 Le Labo compare aussi les secondes à ≥ 90 % de CPU ou ≥ 97 % de GPU aux secondes sous ces seuils, selon les mêmes critères que la mémoire et le stockage. Les anciennes sessions ne comptent pas comme témoins quand ces compteurs manquent. Chaque saccade est comptée une seule fois même si plusieurs signaux coïncident. Une écriture du cache de shaders, une lecture ou une sauvegarde ne suffisent plus à écarter un incident en présence d’un autre signal.
 
 Deux relevés de mêmes signaux sont regroupés si l’écart depuis le dernier relevé ne dépasse pas 20 s. Le détail décrit la pire image du groupe. Les observations sont faites à l’échelle de la seconde et peuvent recouvrir plusieurs événements indépendants.

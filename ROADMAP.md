@@ -6,6 +6,7 @@
 | 2.26 | Tests automatisés et prévention des régressions | [Publiée](https://github.com/wadoud4688-sketch/AstraHub/releases/tag/v2.26) |
 | 2.27 | Optimisation des performances internes | [Publiée](https://github.com/wadoud4688-sketch/AstraHub/releases/tag/v2.27) |
 | 2.28 | Diagnostic matériel approfondi | [Publiée](https://github.com/wadoud4688-sketch/AstraHub/releases/tag/v2.28) |
+| 2.28.1 | Navigation, interactions et diagnostic des saccades | [Correctif Windows](https://github.com/wadoud4688-sketch/AstraHub/releases/tag/v2.28.1) |
 | 2.29 | Refonte et amélioration du Labo | Prévue |
 | 3.0 | Optimisation adaptative et expérience utilisateur premium | Objectif final |
 
@@ -53,6 +54,8 @@ Le Labo sépare les alertes de température et les limites CPU. Le comparatif Cy
 La progression automatique de l’histoire est conservée sur [une branche dédiée](https://github.com/wadoud4688-sketch/AstraHub/tree/codex/story-progress) pour une version ultérieure.
 
 ## 2.29 • Labo
+
+Piste à évaluer en début de version, selon disponibilité du code de Latency intelligent V10. Comparer les moteurs sur les mêmes scènes, vérifier les configurations non compatibles et la restauration après interruption avant toute activation par défaut. Reprendre aussi le test prolongé de navigation reporté de la 2.28.1.
 
 Comparer les réglages avant et après sur plusieurs essais. Signaler les gains inférieurs à la marge d’erreur, restaurer automatiquement les réglages précédents en cas de régression et mémoriser les préférences par jeu.
 

@@ -9,6 +9,27 @@ using AstraHub.Views;
 
 internal static class Program
 {
+    private static void VerifyPatchUpdate()
+    {
+        using var release = System.Text.Json.JsonDocument.Parse("""
+            {"tag_name":"v2.28.1","assets":[{"name":"AstraHub-Setup-2.28.1.exe","browser_download_url":"https://example.org/setup","size":1}]}
+            """);
+        var update = AstraHub.Services.UpdateService.Read(release.RootElement);
+        if (update?.Label != "2.28.1" || update.Version <= AstraHub.Services.UpdateService.Parse("v2.28") ||
+            update.Version >= AstraHub.Services.UpdateService.Parse("v2.29"))
+            throw new InvalidOperationException("Numéro du correctif incorrect");
+        var folder = System.IO.Directory.CreateTempSubdirectory("astra-update-");
+        try
+        {
+            foreach (string suffix in new[] { "2.28.exe", "2.28.1.exe", "2.28.2.exe", "2.29.exe.part" })
+                System.IO.File.WriteAllText(System.IO.Path.Combine(folder.FullName, "AstraHub-Setup-" + suffix), "test");
+            if (AstraHub.Services.UpdateService.CleanOldSetups(folder.FullName, update.Version).Files != 3 ||
+                folder.GetFiles("AstraHub-Setup-2.28.2.exe").Length != 1)
+                throw new InvalidOperationException("Nettoyage des correctifs incorrect");
+        }
+        finally { folder.Delete(true); }
+    }
+
     [STAThread]
     static void Main(string[] args)
     {
@@ -73,6 +94,7 @@ internal static class Program
             return;
         }
         FrameChecks.Verify();
+        VerifyPatchUpdate();
         CyberpunkChecks.Verify();
         var notice = App.StartupErrorWindow("settings.json");
         notice.Left = notice.Top = -30000;

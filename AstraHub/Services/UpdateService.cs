@@ -84,7 +84,7 @@ public sealed class UpdateService
         if (!Directory.Exists(dir)) return (0, 0);
         foreach (string f in Directory.EnumerateFiles(dir))
         {
-            var m = Regex.Match(Path.GetFileName(f), @"^AstraHub-Setup-(\d+\.\d+)\.exe(\.part)?$", RegexOptions.IgnoreCase);
+            var m = Regex.Match(Path.GetFileName(f), @"^AstraHub-Setup-(\d+\.\d+(?:\.\d+)?)\.exe(\.part)?$", RegexOptions.IgnoreCase);
             if (!m.Success) continue;
             if (!m.Groups[2].Success && Parse(m.Groups[1].Value) is { } v && v > current) continue;
             try
@@ -167,6 +167,7 @@ public sealed class UpdateService
         var version = Parse(release.GetProperty("tag_name").GetString() ?? "");
         if (version == null) return null;
         string label = $"{version.Major}.{version.Minor:00}";
+        if (version.Build > 0) label += $".{version.Build}";
         foreach (var asset in release.GetProperty("assets").EnumerateArray())
         {
             string name = asset.GetProperty("name").GetString() ?? "";

@@ -244,11 +244,22 @@ internal static class GraphicsChecks
         if (subscriptions != 0) throw new InvalidOperationException("Abonnement après retrait");
         var shift = new TranslateTransform();
         var host = new System.Windows.Controls.ContentControl { RenderTransform = shift };
-        var tab = new RadioButton { IsChecked = true, Content = "Jeux" };
+        var tab = new RadioButton { IsChecked = true, Content = "Jeux", Style = (Style)window.FindResource("Chip") };
+        var button = new Button { Content = "Jouer", Style = (Style)window.FindResource("PrimaryButton") };
         var offset = new TranslateTransform();
         var tabs = new System.Windows.Controls.ContentControl { RenderTransform = offset };
-        window.Content = new StackPanel { Children = { tab, host, tabs } };
+        window.Content = new StackPanel { Children = { tab, button, host, tabs } };
         window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+        foreach (Control control in new Control[] { tab, button })
+        {
+            if (control.Template.FindName("Feedback", control) is not InteractionLine line || line.IsHitTestVisible)
+                throw new InvalidOperationException("Indicateur d’interaction absent ou bloquant");
+            line.Active = true;
+            line.Active = false;
+            line.Active = true;
+            if (((ScaleTransform)line.RenderTransform).GetAnimationBaseValue(ScaleTransform.ScaleXProperty) is not 1d)
+                throw new InvalidOperationException("Indicateur mal réinitialisé");
+        }
         PageTransition.Press(tab);
         if (tab.HasAnimatedProperties) throw new InvalidOperationException("Animation sur la page active");
         tab.IsChecked = false;

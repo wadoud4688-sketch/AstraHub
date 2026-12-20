@@ -162,10 +162,10 @@ internal static class PageTransition
     internal static void Play(ContentControl host, TranslateTransform shift, int tabDirection = 0)
         => Play(host, shift, tabDirection, 1);
 
-    internal static void Play(ContentControl host, TranslateTransform shift, int tabDirection, int pageDirection)
+    internal static void Play(ContentControl host, TranslateTransform shift, int tabDirection, int pageDirection, bool sound = true)
     {
         bool tab = tabDirection != 0;
-        if (App.Settings.NavigationSounds && host.IsVisible && Window.GetWindow(host)?.IsActive == true)
+        if (sound && App.Settings.NavigationSounds && host.IsVisible && Window.GetWindow(host)?.IsActive == true)
             Core.UiSounds.Navigate(tab);
         var axis = tab ? TranslateTransform.XProperty : TranslateTransform.YProperty;
         if (!SystemParameters.ClientAreaAnimation || SystemParameters.HighContrast)

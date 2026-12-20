@@ -302,8 +302,7 @@ public partial class LibraryView : UserControl
         ListPane.Visibility = Visibility.Hidden;
         var shift = new System.Windows.Media.TranslateTransform();
         GamePane.RenderTransform = shift;
-        GamePane.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220)));
-        shift.BeginAnimation(System.Windows.Media.TranslateTransform.YProperty, new System.Windows.Media.Animation.DoubleAnimation(14, 0, TimeSpan.FromMilliseconds(300)) { EasingFunction = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut } });
+        PageTransition.Play(GamePane, shift, 0, 1, sound: false);
     }
 
     public void CloseGame()

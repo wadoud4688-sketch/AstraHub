@@ -190,6 +190,13 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 2.28.1 — Navigation et diagnostic des saccades
+
+- Les transitions suivent le sens de navigation. Un repère glisse sur le menu et un trait souligne les boutons et les onglets au survol ou au clavier.
+- Les allers-retours entre Accueil et Jeux réutilisent les pages et les jaquettes. Les pages masquées suspendent leurs abonnements.
+- Le Labo compare les saccades avec et sans forte charge CPU ou GPU. Il affiche les signaux simultanés et les détails de la pire image de chaque épisode.
+- Les prochaines mises à jour affichent aussi le numéro du correctif.
+
 ### Version 2.28 — Diagnostic matériel et Super Boost adaptatif
 
 - **Labo.** Le rapport compare les périodes avec et sans forte occupation de la VRAM et de la RAM. Il suit aussi le temps d’accès au volume de l’exécutable et signale les mesures indisponibles.
