@@ -159,6 +159,51 @@ internal static class PageTransition
         shift.BeginAnimation(TranslateTransform.YProperty, motion);
     }
 
+    /// <summary>
+    /// Lentille de verre du dock (mode Liquid Glass) : elle glisse vers l'onglet choisi en s'étirant comme une goutte,
+    /// puis se pose avec un léger rebond. Cible négative : lentille masquée. Une lentille qui apparaît est posée
+    /// directement, sans trajet.
+    /// </summary>
+    internal static void MoveLens(FrameworkElement lens, TranslateTransform shift, ScaleTransform scale, double target, double pitch, bool animate)
+    {
+        double from = shift.Y;
+        bool show = target >= 0, wasVisible = lens.Visibility == Visibility.Visible;
+        lens.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (!show) return;
+        shift.Y = target;
+        if (!animate || !wasVisible || from == target || !SystemParameters.ClientAreaAnimation || SystemParameters.HighContrast)
+        {
+            shift.BeginAnimation(TranslateTransform.YProperty, null);
+            scale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+            scale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+            return;
+        }
+        double jump = Math.Min(4, Math.Abs(target - from) / pitch);
+        var time = TimeSpan.FromMilliseconds(380 + 40 * jump);
+        var move = new DoubleAnimation(from, target, time)
+        {
+            EasingFunction = new ElasticEase { Oscillations = 1, Springiness = 7, EasingMode = EasingMode.EaseOut },
+            FillBehavior = FillBehavior.Stop,
+        };
+        // La goutte s'allonge dans le sens du trajet et s'affine, puis reprend sa forme.
+        var settle = new ElasticEase { Oscillations = 1, Springiness = 6, EasingMode = EasingMode.EaseOut };
+        var rise = new SineEase { EasingMode = EasingMode.EaseOut };
+        var stretch = new DoubleAnimationUsingKeyFrames { FillBehavior = FillBehavior.Stop, Duration = time };
+        stretch.KeyFrames.Add(new EasingDoubleKeyFrame(1, KeyTime.FromPercent(0)));
+        stretch.KeyFrames.Add(new EasingDoubleKeyFrame(1 + Math.Min(0.3, 0.12 * jump), KeyTime.FromPercent(0.22), rise));
+        stretch.KeyFrames.Add(new EasingDoubleKeyFrame(1, KeyTime.FromPercent(1), settle));
+        var thin = new DoubleAnimationUsingKeyFrames { FillBehavior = FillBehavior.Stop, Duration = time };
+        thin.KeyFrames.Add(new EasingDoubleKeyFrame(1, KeyTime.FromPercent(0)));
+        thin.KeyFrames.Add(new EasingDoubleKeyFrame(1 - Math.Min(0.12, 0.04 * jump), KeyTime.FromPercent(0.22), rise));
+        thin.KeyFrames.Add(new EasingDoubleKeyFrame(1, KeyTime.FromPercent(1), settle));
+        int rate = AnimationRate(lens);
+        if (rate > 60)
+            foreach (var t in new Timeline[] { move, stretch, thin }) Timeline.SetDesiredFrameRate(t, rate);
+        shift.BeginAnimation(TranslateTransform.YProperty, move);
+        scale.BeginAnimation(ScaleTransform.ScaleYProperty, stretch);
+        scale.BeginAnimation(ScaleTransform.ScaleXProperty, thin);
+    }
+
     internal static void Play(ContentControl host, TranslateTransform shift, int tabDirection = 0)
         => Play(host, shift, tabDirection, 1);
 

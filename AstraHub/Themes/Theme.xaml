@@ -28,6 +28,15 @@
     <SolidColorBrush x:Key="InfoText" Color="#BAE6FD"/>
     <SolidColorBrush x:Key="DangerBg" Color="#2A1820"/>
     <SolidColorBrush x:Key="DangerLine" Color="#5A2A33"/>
+    <!-- Liquid Glass (ThemeService) : panneaux, infobulles et tuile du dock. Ailleurs, mêmes couleurs que Card, CardAlt et AccentGradient. -->
+    <SolidColorBrush x:Key="Pane" Color="#151925"/>
+    <SolidColorBrush x:Key="TipBg" Color="#1B2030"/>
+    <LinearGradientBrush x:Key="DockTileOn" StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Color="#7C5CFF" Offset="0"/>
+        <GradientStop Color="#22D3EE" Offset="1"/>
+    </LinearGradientBrush>
+    <SolidColorBrush x:Key="LensFill" Color="Transparent"/>
+    <SolidColorBrush x:Key="LensRim" Color="Transparent"/>
 
     <!-- Nuances dérivées (recalculées par ThemeService pour chaque thème) -->
     <SolidColorBrush x:Key="Raise0" Color="#12151F"/>
@@ -122,7 +131,7 @@
     </Style>
 
     <Style x:Key="CardBorder" TargetType="Border">
-        <Setter Property="Background" Value="{DynamicResource Card}"/>
+        <Setter Property="Background" Value="{DynamicResource Pane}"/>
         <Setter Property="BorderBrush" Value="{DynamicResource Stroke}"/>
         <Setter Property="BorderThickness" Value="1"/>
         <Setter Property="CornerRadius" Value="16"/>
@@ -618,7 +627,7 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ToolTip">
-                    <Border Background="{DynamicResource CardAlt}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" CornerRadius="8" Padding="10,7" MaxWidth="340">
+                    <Border Background="{DynamicResource TipBg}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" CornerRadius="8" Padding="10,7" MaxWidth="340">
                         <ContentPresenter>
                             <ContentPresenter.Resources>
                                 <Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/></Style>

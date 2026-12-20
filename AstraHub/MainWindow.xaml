@@ -70,7 +70,7 @@
                         <Grid Background="Transparent" RenderTransformOrigin="0.5,0.5">
                             <Grid.RenderTransform><ScaleTransform x:Name="TileScale"/></Grid.RenderTransform>
                             <Border x:Name="Hover" CornerRadius="14" Background="{DynamicResource HoverWash}" Opacity="0"/>
-                            <Border x:Name="TileOn" CornerRadius="14" Background="{DynamicResource AccentGradient}" Opacity="0" Effect="{DynamicResource AccentGlow}"/>
+                            <Border x:Name="TileOn" CornerRadius="14" Background="{DynamicResource DockTileOn}" Opacity="0" Effect="{DynamicResource AccentGlow}"/>
                             <TextBlock Text="{TemplateBinding Tag}" FontFamily="{StaticResource IconFont}" FontSize="18"
                                        HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{TemplateBinding Foreground}"/>
                         </Grid>
@@ -163,8 +163,29 @@
 
                 <Grid VerticalAlignment="Center" HorizontalAlignment="Center">
                     <!-- L'ombre appartient au fond fixe, pas aux boutons qui s'animent. -->
-                    <Border CornerRadius="24" Background="{DynamicResource Card}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1">
+                    <Border CornerRadius="24" Background="{DynamicResource Pane}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1">
                         <Border.Effect><DropShadowEffect BlurRadius="28" ShadowDepth="6" Opacity="0.28" Color="Black"/></Border.Effect>
+                    </Border>
+                    <!-- Liquid Glass : lentille de verre sous l'onglet choisi, qui s'étire comme une goutte en changeant d'onglet -->
+                    <Border x:Name="DockLens" Width="46" Height="46" Margin="9,15,9,0" VerticalAlignment="Top" CornerRadius="14"
+                            Background="{DynamicResource LensFill}" BorderBrush="{DynamicResource LensRim}" BorderThickness="1.2"
+                            IsHitTestVisible="False" Visibility="Collapsed" RenderTransformOrigin="0.5,0.5">
+                        <Border.RenderTransform>
+                            <TransformGroup>
+                                <ScaleTransform x:Name="LensScale"/>
+                                <TranslateTransform x:Name="LensShift"/>
+                            </TransformGroup>
+                        </Border.RenderTransform>
+                        <Border.Effect><DropShadowEffect BlurRadius="18" ShadowDepth="3" Opacity="0.35" Color="Black"/></Border.Effect>
+                        <!-- Reflet : une demi-lune claire en haut de la lentille -->
+                        <Border CornerRadius="13,13,22,22" Margin="5,3,5,22" Opacity="0.55">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                    <GradientStop Color="#80FFFFFF" Offset="0"/>
+                                    <GradientStop Color="#00FFFFFF" Offset="1"/>
+                                </LinearGradientBrush>
+                            </Border.Background>
+                        </Border>
                     </Border>
                     <StackPanel Margin="9,11">
                         <RadioButton x:Name="NavHome" Style="{StaticResource DockTile}" Tag="&#xE80F;" CommandParameter="home" Checked="Nav_Checked" AutomationProperties.Name="Accueil" ToolTip="Accueil · tableau de bord"/>

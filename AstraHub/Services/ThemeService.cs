@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
 using Microsoft.Win32;
+using AstraHub.Core;
 
 namespace AstraHub.Services;
 
@@ -11,7 +12,7 @@ namespace AstraHub.Services;
 /// </summary>
 public record ThemeDef(string Id, string Name, string Bg, string Card, string Accent, string Accent2, string LightAccent, string LightAccent2);
 
-/// <summary>Mode d'affichage : Sombre, Noir OLED, Clair, ou celui de Windows.</summary>
+/// <summary>Mode d'affichage : Sombre, Noir OLED, Clair, Liquid Glass, ou celui de Windows.</summary>
 public record ThemeMode(string Id, string Name);
 
 /// <summary>
@@ -37,14 +38,14 @@ public static class ThemeService
 
     public static readonly ThemeMode[] Modes =
     {
-        new("sombre", "Sombre"), new("oled", "Noir OLED"), new("clair", "Clair"), new("auto", "Suivre Windows"),
+        new("sombre", "Sombre"), new("oled", "Noir OLED"), new("clair", "Clair"), new("verre", "Liquid Glass"), new("auto", "Suivre Windows"),
     };
 
     /// <summary>Accent choisi.</summary>
     public static string Current { get; private set; } = DefaultId;
     /// <summary>Mode choisi (« auto » compris).</summary>
     public static string Mode { get; private set; } = "sombre";
-    /// <summary>Mode réellement affiché : sombre, oled ou clair.</summary>
+    /// <summary>Mode réellement affiché : sombre, oled, clair ou verre.</summary>
     public static string Shown { get; private set; } = "sombre";
     public static bool IsLight => Shown == "clair";
     /// <summary>Le thème affiché a changé (choix de l'utilisateur, ou Windows passé en clair ou en sombre).</summary>
@@ -59,7 +60,7 @@ public static class ThemeService
         "Raise0", "Raise1", "Raise2", "Raise3", "Raise4", "Raise5", "SidebarBg", "ToastBg", "AccentTint", "AccentWash", "Accent2Wash", "Accent2Line",
         "HeroGradient", "HeroGradient2", "CoverGradient", "GlowA", "GlowB", "AccentGlow", "Accent2Glow",
         "Good", "Warn", "Bad", "HoverWash", "TitleHover", "WarnText", "WarnWash", "WarnLine", "BadText", "BadWash", "BadLine", "InfoText",
-        "DangerBg", "DangerLine",
+        "DangerBg", "DangerLine", "Pane", "TipBg", "DockTileOn", "LensFill", "LensRim",
     };
 
     public static Color Parse(string hex) => (Color)ColorConverter.ConvertFromString(hex);
@@ -114,6 +115,7 @@ public static class ThemeService
     {
         "clair" => (Parse("#F2F3F7"), Colors.White, Parse(t.LightAccent), Parse(t.LightAccent2)),
         "oled" => (Colors.Black, Parse("#0B0B0E"), Parse(t.Accent), Parse(t.Accent2)),
+        "verre" => (Mix(Parse(t.Bg), Parse(t.Accent), 0.10), Mix(Parse(t.Card), Colors.White, 0.12), Parse(t.Accent), Parse(t.Accent2)),
         _ => (Parse(t.Bg), Parse(t.Card), Parse(t.Accent), Parse(t.Accent2)),
     };
 
@@ -142,9 +144,16 @@ public static class ThemeService
         }
 
         var resources = Application.Current.Resources;
+        if (Shown == "verre")
+        {
+            ApplyGlass(resources, theme);
+            RefreshWindows();
+            return;
+        }
         if (Shown == "sombre" && theme.Id == DefaultId)
         {
             foreach (string key in Keys) resources.Remove(key);   // retour aux valeurs de Theme.xaml
+            RefreshWindows();
             return;
         }
 
@@ -206,5 +215,106 @@ public static class ThemeService
         resources["InfoText"] = Solid(light ? "#075985" : "#BAE6FD");
         resources["DangerBg"] = Solid(light ? "#FDECEC" : "#2A1820");
         resources["DangerLine"] = Solid(light ? "#F5C2C7" : "#5A2A33");
+        // Hors Liquid Glass : panneaux, bulles et tuile du dock gardent leur aspect habituel.
+        resources["Pane"] = resources["Card"];
+        resources["TipBg"] = resources["CardAlt"];
+        resources["DockTileOn"] = resources["AccentGradient"];
+        resources["LensFill"] = Brushes.Transparent;
+        resources["LensRim"] = Brushes.Transparent;
+        RefreshWindows();
+    }
+
+    /// <summary>
+    /// Liquid Glass : panneaux translucides posés sur le fond acrylique de Windows 11, liserés de lumière (reflet en haut
+    /// à gauche, rappel en bas à droite) et lentille de verre dans le dock. Les fenêtres et bulles flottantes (menus,
+    /// infobulles, boîtes de dialogue, superposition en jeu) restent presque opaques : elles s'affichent au-dessus de
+    /// n'importe quoi et doivent rester lisibles. Sans fond acrylique (Windows 10), le fond de la fenêtre reste opaque et
+    /// les panneaux de verre se posent sur les lueurs d'ambiance du thème.
+    /// </summary>
+    private static void ApplyGlass(ResourceDictionary resources, ThemeDef theme)
+    {
+        Color white = Colors.White, black = Colors.Black;
+        Color bg = Parse(theme.Bg), card = Parse(theme.Card), accent = Parse(theme.Accent), accent2 = Parse(theme.Accent2);
+        bool acrylic = GlassBackdrop.Supported;
+        Color tint = Mix(Mix(bg, accent, 0.06), black, 0.25);
+        Color solid = Mix(card, white, 0.05);
+        Color text = Parse("#F6F8FC");
+
+        // Fond : voile teinté sur l'acrylique de Windows (assez dense pour garder le texte lisible sur un bureau clair).
+        resources["Bg0"] = Solid(acrylic ? Alpha(tint, 0x9E) : Mix(bg, accent, 0.05));
+        resources["Bg1"] = Solid(acrylic ? Alpha(tint, 0xB8) : Mix(bg, card, 0.35));
+        // Panneau de verre : givre plus clair en haut, comme une plaque éclairée par au-dessus.
+        resources["Pane"] = Linear(new Point(0, 0), new Point(0, 1), (Alpha(white, 0x1C), 0), (Alpha(white, 0x0D), 0.6), (Alpha(white, 0x0A), 1));
+        resources["Card"] = Solid(Alpha(solid, 0xF2));
+        resources["CardAlt"] = Solid(Alpha(white, 0x12));
+        resources["TipBg"] = Solid(Alpha(Mix(solid, white, 0.04), 0xF6));
+        resources["Field"] = Solid(Alpha(black, 0x4A));
+        // Liseré spéculaire : la lumière accroche le bord haut gauche et revient faiblement en bas à droite.
+        resources["Stroke"] = Linear(new Point(0, 0), new Point(1, 1),
+            (Alpha(white, 0x6E), 0), (Alpha(white, 0x24), 0.32), (Alpha(white, 0x10), 0.62), (Alpha(white, 0x36), 1));
+        resources["Text"] = Solid(text);
+        resources["TextDim"] = Solid(Parse("#BAC1D4"));
+        resources["Accent"] = Solid(accent);
+        resources["Accent2"] = Solid(accent2);
+        resources["AccentGradient"] = Linear(new Point(0, 0), new Point(1, 1), (accent, 0), (accent2, 1));
+        resources["AccentSoft"] = Linear(new Point(0, 0), new Point(1, 0), (Alpha(accent, 0x4A), 0), (Alpha(accent2, 0x14), 1));
+        resources["Raise0"] = Solid(Alpha(white, 0x06));
+        resources["Raise1"] = Solid(Alpha(white, 0x0A));
+        resources["Raise2"] = Solid(Alpha(white, 0x14));
+        resources["Raise3"] = Solid(Alpha(white, 0x1C));
+        resources["Raise4"] = Solid(Alpha(white, 0x28));
+        resources["Raise5"] = Solid(Alpha(white, 0x46));
+        resources["SidebarBg"] = Solid(Alpha(tint, 0x60));
+        resources["ToastBg"] = Solid(Alpha(solid, 0xF2));
+        resources["AccentTint"] = Solid(Alpha(accent, 0x30));
+        resources["AccentWash"] = Solid(Alpha(accent, 0x26));
+        resources["Accent2Wash"] = Solid(Alpha(accent2, 0x24));
+        resources["Accent2Line"] = Solid(Alpha(accent2, 0x50));
+        resources["HeroGradient"] = Linear(new Point(0, 0), new Point(1, 1), (Alpha(accent, 0x55), 0), (Alpha(white, 0x0C), 0.55), (Alpha(accent2, 0x40), 1));
+        resources["HeroGradient2"] = Linear(new Point(0, 0), new Point(1, 1), (Alpha(accent2, 0x40), 0), (Alpha(white, 0x0C), 0.5), (Alpha(accent, 0x55), 1));
+        resources["CoverGradient"] = Linear(new Point(0, 0), new Point(1, 1), (Alpha(white, 0x1C), 0), (Alpha(white, 0x08), 1));
+        resources["GlowA"] = Radial(Alpha(accent, 0x58), Alpha(accent, 0));
+        resources["GlowB"] = Radial(Alpha(accent2, 0x3C), Alpha(accent2, 0));
+        resources["AccentGlow"] = Glow(accent, 24, 0.6);
+        resources["Accent2Glow"] = Glow(accent2, 26, 0.5);
+        // La tuile choisie du dock laisse la place à la lentille de verre, qui glisse d'un onglet à l'autre.
+        resources["DockTileOn"] = Brushes.Transparent;
+        resources["LensFill"] = Linear(new Point(0, 0), new Point(0, 1),
+            (Alpha(Mix(white, accent, 0.25), 0x40), 0), (Alpha(accent, 0x30), 0.55), (Alpha(accent2, 0x38), 1));
+        resources["LensRim"] = Linear(new Point(0, 0), new Point(1, 1),
+            (Alpha(white, 0xC8), 0), (Alpha(white, 0x30), 0.4), (Alpha(white, 0x14), 0.7), (Alpha(white, 0x70), 1));
+
+        resources["Good"] = Solid("#34D399");
+        resources["Warn"] = Solid("#FBBF24");
+        resources["Bad"] = Solid("#F87171");
+        resources["HoverWash"] = Solid(white);
+        resources["TitleHover"] = Solid("#26FFFFFF");
+        resources["WarnText"] = Solid("#FDE68A");
+        resources["WarnWash"] = Solid("#22FBBF24");
+        resources["WarnLine"] = Solid("#50FBBF24");
+        resources["BadText"] = Solid("#FECACA");
+        resources["BadWash"] = Solid("#26F87171");
+        resources["BadLine"] = Solid("#50F87171");
+        resources["InfoText"] = Solid("#BAE6FD");
+        resources["DangerBg"] = Solid(Alpha(Parse("#2A1820"), 0xE6));
+        resources["DangerLine"] = Solid("#5A2A33");
+    }
+
+    private static bool _windowHook;
+
+    /// <summary>Pose ou retire le fond acrylique sur les fenêtres ouvertes, et sur celles qui s'ouvriront.</summary>
+    private static void RefreshWindows()
+    {
+        if (!GlassBackdrop.Supported || Application.Current == null) return;
+        if (!_windowHook)
+        {
+            _windowHook = true;
+            EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent, new RoutedEventHandler((sender, _) =>
+            {
+                if (Shown == "verre" && sender is Window w) GlassBackdrop.Set(w, true);
+            }));
+        }
+        foreach (Window w in Application.Current.Windows)
+            if (w.IsLoaded) GlassBackdrop.Set(w, Shown == "verre");
     }
 }

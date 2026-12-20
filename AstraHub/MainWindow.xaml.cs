@@ -115,7 +115,7 @@ public partial class MainWindow : Window
         System.ComponentModel.DependencyPropertyDescriptor.FromProperty(System.Windows.Controls.Primitives.Popup.IsOpenProperty, typeof(System.Windows.Controls.Primitives.Popup))
             .AddValueChanged(ThemePopup, (_, _) => { if (!ThemePopup.IsOpen) _themeClosedAt = Environment.TickCount64; });
         // Mode « Suivre Windows » : Windows vient de passer en clair ou en sombre.
-        ThemeService.Changed += () => { AppIcon.Refresh(); RebuildPages(); };
+        ThemeService.Changed += () => { AppIcon.Refresh(); RebuildPages(); SyncLens(); };
         App.Sys.Updated += s => Dispatcher.BeginInvoke(() => UpdateSidebar(s));
         App.Boost.Changed += () => Dispatcher.BeginInvoke(UpdateModeBars);
         App.Latency.Changed += () => Dispatcher.BeginInvoke(UpdateModeBars);
@@ -207,6 +207,7 @@ public partial class MainWindow : Window
         DockMarker.Visibility = settings ? Visibility.Hidden : Visibility.Visible;
         double pitch = NavHome.Height + NavHome.Margin.Top + NavHome.Margin.Bottom;
         PageTransition.MoveMarker(DockMarker, MarkerShift, next * pitch, !first && !settings && previous < 5);
+        MoveLens(settings ? -1 : next * pitch, !first && previous < 5);
         _current = key;
         // Garder les deux arbres WPF pendant les allers-retours Accueil / Jeux.
         // Les fiches et les autres onglets reçoivent toujours Unloaded à leur départ.
@@ -253,6 +254,9 @@ public partial class MainWindow : Window
                 Margin = new Thickness(0, 0, 4, 4), Padding = new Thickness(11, 6, 11, 6),
             };
             if (mode.Id == "auto") chip.ToolTip = "Clair ou sombre comme Windows, et change avec lui";
+            if (mode.Id == "verre") chip.ToolTip = Core.GlassBackdrop.Supported
+                ? "Panneaux de verre translucides : le bureau apparaît flouté derrière AstraHub (flou calculé par Windows 11)"
+                : "Panneaux de verre translucides. Le flou du bureau derrière la fenêtre demande Windows 11 22H2 ou plus";
             chip.Checked += (_, _) =>
             {
                 if (App.Settings.ThemeMode == mode.Id) return;
@@ -280,6 +284,20 @@ public partial class MainWindow : Window
         AppIcon.Refresh();
         BuildThemeChoices();
         RebuildPages();
+        SyncLens();
+    }
+
+    private double _lensTarget = -1;
+
+    /// <summary>Liquid Glass : replace la lentille du dock sous l'onglet choisi, sans animation (changement de thème).</summary>
+    private void SyncLens() => MoveLens(_lensTarget, false);
+
+    /// <summary>Lentille de verre du dock (mode Liquid Glass). -1 : aucun onglet du dock (Paramètres).</summary>
+    private void MoveLens(double target, bool animate)
+    {
+        _lensTarget = target;
+        PageTransition.MoveLens(DockLens, LensShift, LensScale, ThemeService.Shown == "verre" ? target : -1,
+            NavHome.Height + NavHome.Margin.Top + NavHome.Margin.Bottom, animate);
     }
 
     /// <summary>Les pages construisent une partie de leur contenu en code : on les recrée avec les couleurs du thème.</summary>
