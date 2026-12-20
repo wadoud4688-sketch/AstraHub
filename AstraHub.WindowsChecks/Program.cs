@@ -33,6 +33,8 @@ internal static class Program
     [STAThread]
     static void Main(string[] args)
     {
+        if (args is ["--participant-child"]) { Console.ReadLine(); return; }
+        if (args is ["--boost-participants"]) { BoostParticipantChecks.Verify(); return; }
         if (args is ["--adaptive-cyberpunk"])
         {
             CyberpunkChecks.Live();
@@ -103,6 +105,7 @@ internal static class Program
         }
         LaboChecks.Verify();
         if (args is ["--labo-trials"]) return;
+        BoostParticipantChecks.Verify();
         FrameChecks.Verify();
         GlassChecks.Verify();
         VerifyPatchUpdate();

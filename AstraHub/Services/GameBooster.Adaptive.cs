@@ -134,26 +134,57 @@ public sealed partial class GameBooster
         if (_background.Count == 0) return false;
         if (_participants.Count == 0)
             foreach (var (pid, saved) in _background) _participants.Add(pid, saved.Start);
-        return _participants.Count == _background.Count && _background.All(x =>
-            x.Value.Eco && _participants.TryGetValue(x.Key, out var start) && start == x.Value.Start);
+        // Une application fermée depuis le premier essai ne compte plus ; une encore ouverte mais non remise en retrait fausserait la comparaison.
+        return _background.All(x => x.Value.Eco && _participants.TryGetValue(x.Key, out var start) && start == x.Value.Start)
+            && _participants.All(x => _background.ContainsKey(x.Key) || ProbeProcess(x.Key, x.Value, BoostAction.None) == null);
     }
 
     private bool StillApplied(Guid? plan)
     {
         if (_applied == BoostAction.Plan) return OnMains() && Owner.IsTrialPlan(plan);
         if (_applied == BoostAction.Focus)
+            return _game != null && ProbeProcess(_gamePid, _game.Start, BoostAction.Focus) == true;
+        return _applied != BoostAction.Background || CheckBackground(_background, ProbeProcess);
+    }
+
+    // null : processus terminé ou PID réutilisé. Un accès refusé ne prouve pas une fermeture.
+    internal static bool? ProbeProcess(int pid, DateTime start, BoostAction action)
+    {
+        Process p;
+        try { p = Process.GetProcessById(pid); }
+        catch (ArgumentException) { return null; }
+        using (p)
         {
-            using var p = Process.GetProcessById(_gamePid);
-            return p.StartTime == _game?.Start && HasPolicy(p, 1, 0);
-        }
-        if (_applied == BoostAction.Background)
-            foreach (var (pid, saved) in _background)
+            try
             {
-                using var p = Process.GetProcessById(pid);
-                if (p.StartTime != saved.Start || p.PriorityClass != ProcessPriorityClass.BelowNormal || !HasPolicy(p, 1, 1))
-                    return false;
+                if (p.HasExited || p.StartTime != start) return null;
+                return action switch
+                {
+                    BoostAction.Background => p.PriorityClass == ProcessPriorityClass.BelowNormal && HasPolicy(p, 1, 1),
+                    BoostAction.Focus => HasPolicy(p, 1, 0),
+                    _ => true
+                };
             }
-        return true;
+            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+            {
+                try { if (p.HasExited) return null; }
+                catch (Exception check) when (check is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+                return false;
+            }
+        }
+    }
+
+    internal static bool CheckBackground(Dictionary<int, Saved> background, Func<int, DateTime, BoostAction, bool?> probe)
+    {
+        // Dictionary autorise Remove pendant l’énumération depuis .NET Core 3.
+        foreach (var (pid, saved) in background)
+        {
+            var active = probe(pid, saved.Start, BoostAction.Background);
+            if (active == null) background.Remove(pid);
+            else if (!active.Value) return false;
+        }
+        // Sans participant restant, impossible d’attribuer un gain au réglage.
+        return background.Count != 0;
     }
 
     private bool UndoTrial()

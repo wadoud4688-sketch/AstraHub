@@ -20,7 +20,7 @@ namespace AstraHub.Services;
 /// </summary>
 public sealed partial class GameBooster
 {
-    private sealed record Saved(DateTime Start, ProcessPriorityClass Priority, bool Eco);
+    internal sealed record Saved(DateTime Start, ProcessPriorityClass Priority, bool Eco);
 
     private readonly object _gate = new();
     private Timer? _timer;
@@ -346,7 +346,7 @@ public sealed partial class GameBooster
                         continue;
                     }
                     if (_applied == BoostAction.Background && (!HasPolicy(p, 0, 0) ||
-                        (_participants.Count != 0 && !_participants.ContainsKey(p.Id)))) continue;
+                        (_participants.Count != 0 && (!_participants.TryGetValue(p.Id, out var start) || start != p.StartTime)))) continue;
                     var saved = new Saved(p.StartTime, ProcessPriorityClass.Normal, false);
                     p.PriorityClass = ProcessPriorityClass.BelowNormal;
                     _background[p.Id] = saved;
