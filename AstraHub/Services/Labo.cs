@@ -40,8 +40,18 @@ public class LaboTrial
     /// <summary>Parties écartées et pourquoi (« 10 déc. : génération d'images différente »).</summary>
     public List<string> Ignored { get; set; } = new();
     public int Resets { get; set; }
-    /// <summary>L'essai est jugé mauvais mais le fichier n'a pas encore pu être remis (jeu ouvert, fichier verrouillé).</summary>
+    /// <summary>Restauration à terminer après un verdict ou une annulation.</summary>
     public bool PendingRestore { get; set; }
+    public string? RestoreReason { get; set; }
+    public double? PendingFpsGain { get; set; }
+    public double? PendingLowGain { get; set; }
+    public bool CancelRequested { get; set; }
+
+    internal void Ignore(string reason)
+    {
+        Ignored.Add(reason);
+        if (Ignored.Count > 12) Ignored.RemoveRange(0, Ignored.Count - 12);
+    }
 
     /// <summary>Valeur lisible : celle de l'essai si c'est l'une des deux, sinon la valeur telle quelle.</summary>
     public string Text(string value) =>
@@ -572,17 +582,29 @@ public static class Labo
     /// <summary>Arrête l'essai et remet la valeur d'origine (si le jeu ne l'a pas déjà changée). Message, vide si tout va bien.</summary>
     public static string Cancel(Game g, string why = "annulé à la main")
     {
-        if (g.IsRunning) return "Fermez le jeu pour annuler l'essai.";
+        if (g.IsRunning) return "Fermez le jeu pour remettre le réglage.";
+        string? status;
         lock (Gate)
         {
             if (!States.TryGetValue(g.Id, out var st) || st.Trial is not { } t) return "";
-            if (!TryRestore(t)) { t.PendingRestore = true; Save(); return "Le fichier de réglages du jeu n'a pas pu être remis (verrouillé ou en lecture seule) : AstraHub réessaiera à la prochaine occasion."; }
-            End(st, t, "annulé", null, null, why);
+            status = CancelOrRetry(st, t, why);
             Save();
         }
-        Log.Info($"Labo : essai annulé sur {g.Name} ({why}).");
         Changed?.Invoke(g.Id);
+        if (status == null) return "Réglage inaccessible. Le Labo réessaiera à la prochaine occasion.";
+        Log.Info($"Labo : {g.Name} · {status}");
         return "";
+    }
+
+    internal static string? CancelOrRetry(LaboGame st, LaboTrial t, string why)
+    {
+        if (!t.PendingRestore)
+        {
+            t.PendingRestore = true;
+            t.CancelRequested = true;
+            t.RestoreReason = why;
+        }
+        return RetryRestore(st, t);
     }
 
     private static string? Current(LaboTrial t)
@@ -596,7 +618,8 @@ public static class Labo
         try
         {
             if (GameProfiles.Open(t.Place) is not { } doc) return false;
-            if (doc.Get(t.Section, t.Key) != t.Written) return true;   // changé depuis par le jeu ou par vous : on n'y touche pas
+            if (doc.Get(t.Section, t.Key) is not string value) return false;
+            if (value != t.Written) return true;   // changé depuis par le jeu ou par vous : on n'y touche pas
             if (!doc.Set(t.Section, t.Key, t.Original)) return false;
             doc.Save();
             return Current(t) == t.Original;
@@ -686,8 +709,10 @@ public static class Labo
     {
         if (!TryRestore(t) || Current(t) is not string value) return null;
         bool restored = value == t.Original;
-        string note = restored ? "Réglage d’origine vérifié." : "Changement externe conservé.";
-        End(st, t, restored ? "remis" : "annulé", null, null, note);
+        if (!restored && value == t.Written) return null;
+        string status = restored ? "Réglage d’origine vérifié." : "Changement externe conservé.";
+        string note = t.RestoreReason is { Length: > 0 } reason ? $"{reason} · {status}" : status;
+        End(st, t, restored && !t.CancelRequested ? "remis" : "annulé", t.PendingFpsGain, t.PendingLowGain, note);
         return $"{t.Label} · {note}";
     }
 
@@ -696,24 +721,24 @@ public static class Labo
     {
         if (t.PendingRestore) return RetryRestore(st, t);
         if (s.Start < t.Applied || s.Start <= t.LastSession || s.Perf is not { Fps: > 0 } p) return null;
-        string day = s.Start.ToString("d MMM", CultureInfo.GetCultureInfo("fr-FR"));
-        if (p.Minutes < 3) { t.Ignored.Add($"{day} : partie trop courte ({p.Minutes:0.#} min)"); return null; }
+        t.LastSession = s.Start;
+        string day = s.Start.ToString("d MMM HH:mm", CultureInfo.GetCultureInfo("fr-FR"));
+        if (p.Minutes < 3) { t.Ignore($"{day} : partie trop courte ({p.Minutes:0.#} min)"); return null; }
         string? now = Current(t);
         string Label(string v) => t.Text(v);
-        if (now == null) { t.Ignored.Add($"{day} : fichier de réglages du jeu illisible"); return null; }
+        if (now == null) { t.Ignore($"{day} : fichier de réglages du jeu illisible"); return null; }
         if (now != t.Written)
         {
             End(st, t, "annulé", null, null, $"le jeu affiche maintenant « {Label(now)} » : changé dans le jeu ou remis par le jeu lui-même");
             Log.Info($"Labo : essai arrêté sur {g.Name}, {t.Label} n'est plus à la valeur essayée.");
             return $"Essai « {t.Label} » arrêté : le réglage a été changé dans le jeu.";
         }
-        if (p.SettingsChanged) { t.Ignored.Add($"{day} : réglages changés pendant la partie"); return null; }
+        if (p.SettingsChanged) { t.Ignore($"{day} : réglages changés pendant la partie"); return null; }
         if (t.Expected != null && p.Settings != null && p.Settings != t.Expected)
         {
-            bool back = TryRestore(t);
-            if (back) End(st, t, "remis", null, null, "D’autres réglages ont changé pendant l’essai.");
-            else t.PendingRestore = true;
-            return $"Essai « {t.Label} » interrompu. D’autres réglages ont changé. " + (back ? $"« {Label(t.Original)} » est remis." : "Restauration en attente.");
+            t.PendingRestore = true;
+            t.RestoreReason = "D’autres réglages ont changé pendant l’essai.";
+            return RetryRestore(st, t) ?? $"{t.Label} · {t.RestoreReason} Restauration en attente.";
         }
         var diffs = Differences(t.Baseline, p);
         if (t.Expected != null && p.Settings == null) diffs.Add("réglages de la partie non vérifiés");
@@ -721,17 +746,17 @@ public static class Labo
         if (t.Test is { } previous && (previous.Power.OtherCard(p.Power) || previous.Power.Changed ||
             previous.Power.Conflicts(p.Power)))
             diffs.Add("carte graphique ou limite AMD différente des premières mesures de l’essai");
-        if (diffs.Count > 0) { t.Ignored.Add($"{day} : " + string.Join(", ", diffs)); if (t.Ignored.Count > 12) t.Ignored.RemoveAt(0); return null; }
+        if (diffs.Count > 0) { t.Ignore($"{day} : " + string.Join(", ", diffs)); return null; }
 
-        t.LastSession = s.Start;
         double n = Math.Max(4, t.Noise);
         double sessionFps = Pct(p.Fps, t.Baseline.Fps);
         double sessionLow = Pct(p.Low1, t.Baseline.Low1);
         if (Math.Abs(sessionFps) > 60)
         {
-            t.Ignored.Add($"{day} · écart de {sessionFps:+0;−0} % trop élevé pour isoler l’effet du réglage");
+            t.Ignore($"{day} · écart de {sessionFps:+0;−0} % trop élevé pour isoler l’effet du réglage");
             if (++t.Resets < 3) return null;
             t.PendingRestore = true;
+            t.RestoreReason = "Trois écarts extrêmes.";
             return RetryRestore(st, t) ?? "Trois écarts extrêmes. Restauration en attente.";
         }
         if (sessionFps >= n && sessionLow > -1.5 * n) t.FpsWins++;
@@ -744,19 +769,17 @@ public static class Labo
         var test = t.Test!;
         double fps = Pct(test.Fps, t.Baseline.Fps), low = Pct(test.Low1, t.Baseline.Low1);
         string gains = $"{fps:+0;−0} % d'images/s, 1 % low {low:+0;−0} %";
-        string verdict, note;
+        string note;
         bool keep;
         if (t.Baseline.Low1 <= 0 || low <= -1.5 * n || fps <= -n)
         {
             keep = false;
-            verdict = "remis";
             note = t.Baseline.Low1 <= 0 ? "1 % low de référence indisponible" :
                 low <= -1.5 * n ? "baisse du 1 % low" : "baisse des FPS moyens";
         }
         else if (!t.Raise)
         {
             keep = fps >= n && t.FpsWins >= 2 || low >= 1.5 * n && fps > -n / 2 && t.LowWins >= 2;
-            verdict = keep ? "gardé" : "remis";
             note = keep ? "gain confirmé sur plusieurs parties" : fps >= n || low >= 1.5 * n
                 ? "gain non confirmé sur plusieurs parties" : $"gain sous le seuil de comparaison (FPS ±{n:0.#} %, 1 % low ±{1.5*n:0.#} %)";
         }
@@ -764,19 +787,22 @@ public static class Labo
         {
             bool worse = st.Target > 0 && !Met(test, st.Target);
             keep = !worse;
-            verdict = keep ? "gardé" : "remis";
             note = keep ? "plus belle image sans perte mesurable" : st.Target > 0 && !Met(test, st.Target) ? "l'objectif n'est plus atteint" : "trop coûteux";
         }
         string from = Label(t.Original), to = Label(t.Written);
-        if (!keep && !TryRestore(t))
+        if (!keep)
         {
             t.PendingRestore = true;
-            Log.Info($"Labo : {t.Label} de {g.Name} sera remis à la prochaine occasion.");
-            return $"{t.Label} {from} → {to} : {gains}, {note}. Le réglage d'origine sera remis dès que possible.";
+            t.RestoreReason = note;
+            t.PendingFpsGain = fps;
+            t.PendingLowGain = low;
+            string status = RetryRestore(st, t) ?? $"{t.Label} · {note}. Restauration en attente.";
+            Log.Info($"Labo : {g.Name}, {gains} · {status}");
+            return $"{gains} · {status}";
         }
-        End(st, t, verdict, fps, low, note);
-        Log.Info($"Labo : {g.Name}, {t.Label} {from} → {to} : {gains} → {verdict} ({note}).");
-        return keep ? $"{t.Label} {from} → {to} : {gains}. Réglage gardé ({note})." : $"{t.Label} {from} → {to} : {gains}, {note}. « {from} » est remis.";
+        End(st, t, "gardé", fps, low, note);
+        Log.Info($"Labo : {g.Name}, {t.Label} {from} → {to} : {gains} → gardé ({note}).");
+        return $"{t.Label} {from} → {to} : {gains}. Réglage gardé ({note}).";
     }
 
     // ───────────── Baisse après une mise à jour ─────────────

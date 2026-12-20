@@ -174,7 +174,7 @@ public static partial class LaboPanel
         var (r, why) = Labo.Baseline(d.Sessions, d.SettingsNow);
         if (st.Trial is { } t)
         {
-            p.Children.Add(Caps("Essai en cours", "Accent2"));
+            p.Children.Add(Caps(t.PendingRestore ? "Restauration en attente" : "Essai en cours", "Accent2"));
             p.Children.Add(Text($"{t.Label} : {t.Text(t.Original)} → {t.Text(t.Written)}", 15, "Text", FontWeights.SemiBold).With(new Thickness(0, 3, 0, 8)));
             if (!t.PendingRestore)
             {
@@ -188,17 +188,21 @@ public static partial class LaboPanel
                 p.Children.Add(Compare(t.Baseline.Fps, test.Fps, t.Baseline.Low1, test.Low1));
             p.Children.Add(Text($"Seuils de comparaison · FPS ±{Math.Max(4,t.Noise):0.#} % · 1 % low ±{1.5*Math.Max(4,t.Noise):0.#} %", 11.5, "TextDim"));
             if (t.PendingRestore)
-                p.Children.Add(Text($"Le réglage d'origine (« {t.Text(t.Original)} ») sera remis dès que le fichier du jeu sera libre.", 11.5, "WarnText").With(new Thickness(0, 6, 0, 0)));
+            {
+                if (t.RestoreReason is { Length: > 0 } reason)
+                    p.Children.Add(Text(reason, 12, "WarnText", FontWeights.SemiBold).With(new Thickness(0, 6, 0, 0)));
+                p.Children.Add(Text($"Le Labo réessaiera de remettre « {t.Text(t.Original)} » dès que le réglage sera accessible. Tout changement externe sera conservé.", 11.5, "TextDim"));
+            }
             if (t.Ignored.Count > 0)
             {
                 p.Children.Add(Text("Parties écartées (pas comparables) :", 11.5, "Text").With(new Thickness(0, 8, 0, 2)));
                 foreach (var line in t.Ignored.TakeLast(3))
                     p.Children.Add(Row("Warn", Text(line, 11, "TextDim")));
             }
-            var cancel = new Button { Content = $"Annuler l'essai (remettre « {t.Text(t.Original)} »)", Padding = new Thickness(12, 5, 12, 6), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 10, 0, 0) };
+            var cancel = new Button { Content = t.PendingRestore ? "Réessayer la restauration" : $"Annuler l'essai (remettre « {t.Text(t.Original)} »)", Padding = new Thickness(12, 5, 12, 6), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 10, 0, 0) };
             cancel.SetResourceReference(FrameworkElement.StyleProperty, "GhostButton");
             cancel.IsEnabled = !preview;
-            cancel.Click += (_, _) => Run(cancel, () => Labo.Cancel(d.Game), "Essai annulé : réglage d'origine remis.");
+            cancel.Click += (_, _) => Run(cancel, () => Labo.Cancel(d.Game), "Essai terminé. Consultez le résultat dans l’historique.");
             p.Children.Add(cancel);
         }
         else if (r == null)

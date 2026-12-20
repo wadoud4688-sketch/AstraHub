@@ -27,6 +27,10 @@ Les deux périodes de repos de 1,2 seconde comptent zéro présentation. Le nouv
 
 ## 2.29 en développement • Comparaison du Labo
 
+Le Labo conserve les 12 dernières exclusions horodatées et ignore les rapports déjà traités, y compris après rechargement. Si le fichier est verrouillé au moment de remettre un réglage, les écarts de FPS et de 1 % low et la raison du verdict restent associés à l’essai. Le bouton « Réessayer la restauration » reprend ce verdict. Une clé manquante maintient la restauration en attente et une valeur externe est préservée.
+
+Le banc Windows simule deux parties de quatre minutes sur un INI temporaire. Par rapport à une référence de 100 FPS et 80 FPS au 1 % low, les mesures synthétiques donnent −5 % et −25 %. Le test verrouille le fichier en écriture, recharge l’état JSON, retire temporairement la clé puis vérifie la restauration et l’historique. Ces chiffres servent uniquement à tester le verdict.
+
 Une référence nécessite huit minutes de jeu. Pour valider un essai, le Labo exige au moins deux parties comparables de trois minutes ou plus et huit minutes cumulées. Le début de la dernière partie traitée est enregistré pour éviter de la compter deux fois. Une empreinte attendue mais absente ou un 1 % low indisponible écarte la partie.
 
 Les FPS moyens sont pondérés par durée. Pour chaque groupe, le Labo retient le plus faible des 1 % low des parties. Ce choix prudent ne calcule pas le centile de toutes les images réunies. Le seuil des FPS est le plus grand écart à la moyenne des références de quatre minutes ou plus, avec un plancher de 4 % et une valeur de repli de 6 %. Celui du 1 % low vaut 1,5 fois ce seuil. Ces seuils sont des heuristiques, sans garantie statistique.

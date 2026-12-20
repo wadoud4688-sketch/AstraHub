@@ -114,6 +114,44 @@ internal static class LaboChecks
         try
         {
             var st = Trial();
+            for (int i = 1; i <= 16; i++)
+            {
+                Feed(st, Session(i, 100, 80, 1));
+                Feed(st, Session(i, 100, 80, 1));
+            }
+            Check(st.Trial!.Ignored.Count == 12 && st.Trial.LastSession == Session(16, 100, 80).Start,
+                "Historique des exclusions non borné ou doublons");
+            st = JsonSerializer.Deserialize<LaboGame>(JsonSerializer.Serialize(st))!;
+            Feed(st, Session(16, 100, 80));
+            Check(st.Trial!.TestSessions == 0, "Partie écartée recomptée après reprise");
+
+            st = Trial();
+            Feed(st, Session(1, 100, 60));
+            using (File.Open(file, FileMode.Open, FileAccess.Read, FileShare.Read))
+                Feed(st, Session(2, 90, 70));
+            Check(st.Trial?.PendingRestore == true, "Régression non mise en attente");
+            st = JsonSerializer.Deserialize<LaboGame>(JsonSerializer.Serialize(st))!;
+            Render(st);
+            File.WriteAllText(file, "[Video]\nOther=42\n");
+            Feed(st, Session(3, 110, 75));
+            Check(st.Trial?.PendingRestore == true, "Clé manquante prise pour une restauration");
+            File.WriteAllText(file, "[Video]\nQuality=2\nOther=42\n");
+            Labo.CancelOrRetry(st, st.Trial!, "annulé à la main");
+            Outcome(st, "remis", "3");
+            Check(st.History.Single() is { FpsGain: -5, LowGain: -25, Sessions: 2 } result &&
+                result.Note.Contains("baisse du 1 % low"), "Verdict perdu après restauration différée");
+            Render(st);
+
+            st = Trial();
+            File.SetAttributes(file, FileAttributes.ReadOnly);
+            Check(Labo.CancelOrRetry(st, st.Trial!, "annulation manuelle") == null, "Annulation non vérifiée");
+            st = JsonSerializer.Deserialize<LaboGame>(JsonSerializer.Serialize(st))!;
+            File.SetAttributes(file, FileAttributes.Normal);
+            Feed(st, Session(1, 90, 75));
+            Outcome(st, "annulé", "3");
+            Check(st.History.Single().Note.Contains("annulation manuelle"), "Motif de l’annulation perdu");
+
+            st = Trial();
             Feed(st, Session(1, 115, 82, 12));
             Check(st.Trial?.Progress == .5, "Partie unique acceptée");
             Render(st);

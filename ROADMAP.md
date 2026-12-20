@@ -7,7 +7,7 @@
 | 2.27 | Optimisation des performances internes | [Publiée](https://github.com/wadoud4688-sketch/AstraHub/releases/tag/v2.27) |
 | 2.28 | Diagnostic matériel approfondi | [Publiée](https://github.com/wadoud4688-sketch/AstraHub/releases/tag/v2.28) |
 | 2.28.1 | Navigation, interactions et diagnostic des saccades | [Correctif Windows](https://github.com/wadoud4688-sketch/AstraHub/releases/tag/v2.28.1) |
-| 2.29 | Refonte et amélioration du Labo | Prévue |
+| 2.29 | Refonte et amélioration du Labo | En cours |
 | 3.0 | Optimisation adaptative et expérience utilisateur premium | Objectif final |
 
 La [PR nº 2](https://github.com/wadoud4688-sketch/AstraHub/pull/2) a été fusionnée pour la 2.26. Chaque optimisation doit avoir une justification technique, une méthode de vérification et, lorsque c’est possible, une procédure de restauration.
@@ -58,6 +58,10 @@ La progression automatique de l’histoire est conservée sur [une branche dédi
 La 2.28.1 est [publiée](https://github.com/wadoud4688-sketch/AstraHub/releases/tag/v2.28.1). Les essais Latency restent sur leur branche dédiée. Reprendre le test prolongé de navigation en fin de 2.29.
 
 Le Labo compare les essais, signale les gains insuffisants et restaure le réglage précédent en cas de régression. L’utilisateur choisit les essais.
+
+- [x] Conserver les mesures et la raison du verdict lors d’une restauration différée. Permettre une nouvelle tentative depuis la fiche du jeu.
+- [x] Dater les exclusions à la minute, ignorer les doublons et conserver les 12 dernières raisons par essai.
+- [ ] Vérifier le parcours complet sur une vraie partie avant la publication.
 
 ### À voir
 
