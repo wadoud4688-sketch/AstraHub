@@ -134,8 +134,9 @@ public sealed partial class GameBooster
         if (_background.Count == 0) return false;
         if (_participants.Count == 0)
             foreach (var (pid, saved) in _background) _participants.Add(pid, saved.Start);
-        return _participants.Count == _background.Count && _background.All(x =>
-            x.Value.Eco && _participants.TryGetValue(x.Key, out var start) && start == x.Value.Start);
+        // Une application fermée depuis le premier essai ne compte plus ; une encore ouverte mais non remise en retrait fausserait la comparaison.
+        return _background.All(x => x.Value.Eco && _participants.TryGetValue(x.Key, out var start) && start == x.Value.Start)
+            && _participants.All(x => _background.ContainsKey(x.Key) || !Alive(x.Key, x.Value));
     }
 
     private bool StillApplied(Guid? plan)
@@ -143,15 +144,23 @@ public sealed partial class GameBooster
         if (_applied == BoostAction.Plan) return OnMains() && Owner.IsTrialPlan(plan);
         if (_applied == BoostAction.Focus)
         {
+            if (_game == null || !Alive(_gamePid, _game.Start)) return false;
             using var p = Process.GetProcessById(_gamePid);
-            return p.StartTime == _game?.Start && HasPolicy(p, 1, 0);
+            return p.StartTime == _game.Start && HasPolicy(p, 1, 0);
         }
         if (_applied == BoostAction.Background)
-            foreach (var (pid, saved) in _background)
+            foreach (var (pid, saved) in _background.ToArray())
             {
-                using var p = Process.GetProcessById(pid);
-                if (p.StartTime != saved.Start || p.PriorityClass != ProcessPriorityClass.BelowNormal || !HasPolicy(p, 1, 1))
-                    return false;
+                // Un onglet de navigateur ou un utilitaire qui se ferme pendant l'essai n'a plus rien à rendre :
+                // on l'oublie au lieu d'abandonner l'essai (avant, GetProcessById levait une exception et tout repartait de zéro).
+                if (!Alive(pid, saved.Start)) { _background.Remove(pid); continue; }
+                try
+                {
+                    using var p = Process.GetProcessById(pid);
+                    if (p.PriorityClass != ProcessPriorityClass.BelowNormal || !HasPolicy(p, 1, 1)) return false;
+                }
+                catch (ArgumentException) { _background.Remove(pid); }
+                catch (InvalidOperationException) { _background.Remove(pid); }
             }
         return true;
     }
