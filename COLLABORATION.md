@@ -1,0 +1,25 @@
+# AstraHub 2.30 • Relais pour Claude et Codex
+
+Développement sur `codex/experience-v230`, issu du commit 2.29 `2adf158`. La 2.29 reste à valider. Le brouillon local de Liquid Glass est séparé. La suite du Labo et Latency Intelligent V13 restent en 3.0.
+
+## Reprendre en cas d’interruption
+
+1. Lire le dernier commit de la branche distante et les trois fiches ci-dessous. Le dernier commit publié sur cette branche fait foi. Les changements locaux non envoyés restent sur la machine de leur auteur.
+2. Partir de cette branche dans un dossier séparé. Pour Claude, créer une branche `claude/<sujet>`. Vérifier les modifications récentes avant de reprendre une fonction. Les trois sujets sont ouverts aux deux contributeurs.
+3. Noter dans la fiche concernée le travail effectué, les limites, les tests et la prochaine étape. Éviter les essais matériels simultanés. Utiliser des données fictives et des dossiers temporaires pour les tests de restauration.
+4. Pousser les commits sur sa branche pour relecture. Codex gère l’intégration et les versions officielles. Aucune publication de version depuis cette branche.
+
+## Chantiers choisis
+
+- [03 • Bibliothèque immersive](2.30/03-immersion/README.md)
+- [07 • Diagnostic réseau en jeu](2.30/07-reseau/README.md)
+- [09 • Mods 2.0](2.30/09-mods/README.md)
+
+Contrôles communs sous Windows avec le SDK .NET 10
+
+```powershell
+dotnet test AstraHub.Tests -c Release
+dotnet run --project AstraHub.WindowsChecks -c Release
+```
+
+Ne pas envoyer de journaux de partie personnels, de fichiers de jeux, de chemins utilisateur ni d’adresses réseau dans Git.
