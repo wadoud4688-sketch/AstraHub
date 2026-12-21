@@ -257,6 +257,66 @@ public sealed class RecoveryTests : IDisposable
         Assert.Equal("new", File.ReadAllText(Save));
     }
 
+    [Fact]
+    public void ModProfilesPreservePriorityAndOriginals()
+    {
+        string game = Directory.CreateDirectory(Path.Combine(root, "game")).FullName;
+        string src = Directory.CreateDirectory(Path.Combine(root, "source")).FullName;
+        string dest = Path.Combine(game, "asset.dat");
+        File.WriteAllText(dest, "original");
+        var m = new ModManager(new Game("test", game), root);
+        m.SaveProfile("Vanilla");
+        File.WriteAllText(Path.Combine(src, "asset.dat"), "one");
+        var a = m.AddFromFolder(src, "Premier", "");
+        File.WriteAllText(Path.Combine(src, "asset.dat"), "two");
+        var b = m.AddFromFolder(src, "Second", "");
+        Assert.Equal(b, Assert.Single(m.Conflicts([a,b])).Winner);
+        Assert.Equal("original", File.ReadAllText(dest));
+        m.SetEnabled(a,true);
+        m.SetEnabled(b,true);
+        m.SaveProfile("Duo");
+        Assert.Throws<InvalidOperationException>(() => m.SaveProfile(" duo "));
+        m.Move(b,-1);
+        Assert.Equal("one", File.ReadAllText(dest));
+        m = new ModManager(new Game("test", game), root);
+        var duo = m.State.Profiles[1];
+        m.ApplyProfile(duo);
+        Assert.Equal("two", File.ReadAllText(dest));
+        File.WriteAllText(dest, "new");
+        Assert.Throws<IOException>(() => m.ApplyProfile(m.State.Profiles[0]));
+        Assert.Equal("new", File.ReadAllText(dest));
+        Assert.All(m.State.Mods, mod => Assert.True(mod.Enabled));
+        File.WriteAllText(dest, "two");
+        m.ApplyProfile(m.State.Profiles[0]);
+        Assert.Equal("original", File.ReadAllText(dest));
+        Assert.Empty(m.State.Deployed);
+        m.Remove(m.State.Mods[0]);
+        Assert.Throws<InvalidOperationException>(() => m.ApplyProfile(duo));
+        Assert.Equal("original", File.ReadAllText(dest));
+        m.DeleteProfile(duo);
+        Assert.Single(m.State.Profiles);
+    }
+
+    [Fact]
+    public void ModConflictsRespectWindowsCaseAndTarget()
+    {
+        string game = Directory.CreateDirectory(Path.Combine(root, "game")).FullName;
+        var m = new ModManager(new Game("test", game), root);
+        ModEntry Add(string name, string file, string target)
+        {
+            string dir = Directory.CreateDirectory(Path.Combine(root, name)).FullName;
+            File.WriteAllText(Path.Combine(dir,file), name);
+            return m.AddFromFolder(dir,name,target);
+        }
+        var a = Add("First","X.bin","data");
+        var b = Add("Next","x.BIN","Data");
+        var c = Add("Last","x.bin","other");
+        var collision = Assert.Single(m.Conflicts([a,b,c]));
+        Assert.Equal(b, collision.Winner);
+        Assert.Equal(2, collision.Owners.Count);
+        Assert.Empty(Directory.GetFiles(game));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

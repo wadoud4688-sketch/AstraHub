@@ -29,8 +29,19 @@ public class DeployedFile
     public bool HadOriginal { get; set; }
 }
 
+public sealed record ModProfile(string Name, List<string> Active)
+{
+    public override string ToString() => $"{Name}   ·   {Active.Count} mod(s) actif(s)";
+}
+
+internal sealed record ModConflict(string Path, List<ModEntry> Owners)
+{
+    public ModEntry Winner => Owners[^1];
+}
+
 public class ModState
 {
+    public List<ModProfile> Profiles { get; set; } = new();
     public List<ModEntry> Mods { get; set; } = new();
     public List<DeployedFile> Deployed { get; set; } = new();
     public List<string> CreatedDirs { get; set; } = new();
@@ -150,6 +161,99 @@ public class ModManager
         if (!Directory.Exists(store)) return new();
         return Directory.EnumerateFiles(store, "*", SearchOption.AllDirectories)
             .Select(f => Path.Combine(mod.TargetSubDir, Path.GetRelativePath(store, f))).OrderBy(f => f).ToList();
+    }
+
+    internal List<ModConflict> Conflicts(IEnumerable<ModEntry> ordered)
+    {
+        var first = new Dictionary<string, ModEntry>(StringComparer.OrdinalIgnoreCase);
+        var shared = new Dictionary<string, ModConflict>(StringComparer.OrdinalIgnoreCase);
+        foreach (var mod in ordered)
+        {
+            var files = ListFiles(mod);
+            if (files.Count == 0) throw new IOException($"Fichiers introuvables pour « {mod.Name} ».");
+            foreach (var path in files)
+            {
+                string destination = Path.GetRelativePath(GameDir, Path.GetFullPath(Path.Combine(GameDir, path)));
+                if (first.TryAdd(destination, mod)) continue;
+                if (!shared.TryGetValue(destination, out var item))
+                    shared[destination] = item = new ModConflict(destination, new List<ModEntry> { first[destination] });
+                item.Owners.Add(mod);
+            }
+        }
+        return shared.Values.OrderBy(x => x.Path, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    internal void SaveProfile(string name)
+    {
+        name = name.Trim();
+        if (name.Length is 0 or > 60 || State.Profiles.Any(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException("Choisissez un nom unique de 1 à 60 caractères.");
+        var profile = new ModProfile(name, State.Mods.Where(m => m.Enabled).Select(m => m.Id).ToList());
+        State.Profiles.Add(profile);
+        try { SaveState(); }
+        catch { State.Profiles.Remove(profile); throw; }
+    }
+
+    internal void DeleteProfile(ModProfile profile)
+    {
+        if (!State.Profiles.Remove(profile)) return;
+        try { SaveState(); }
+        catch { State.Profiles.Add(profile); throw; }
+    }
+
+    internal List<ModEntry> Resolve(ModProfile profile)
+    {
+        var installed = State.Mods.ToDictionary(m => m.Id);
+        return profile.Active.Select(id => installed.TryGetValue(id, out var mod) ? mod :
+            throw new InvalidOperationException("Ce profil contient un mod supprimé. Aucun changement appliqué.")).ToList();
+    }
+
+    // Vérification en lecture seule avant de modifier la liste active ou le journal.
+    private void CheckProfileSwitch()
+    {
+        var deployed = State.Deployed.ToDictionary(d => d.RelPath, StringComparer.OrdinalIgnoreCase);
+        foreach (var mod in State.Mods.Where(m => m.Enabled))
+        {
+            string directory = StoreDir(mod);
+            if (!Directory.Exists(directory)) continue;
+            foreach (string source in Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories))
+            {
+                string path = Path.Combine(mod.TargetSubDir, Path.GetRelativePath(directory, source));
+                if (!deployed.TryGetValue(path, out var item) || item.ModId != mod.Id) continue;
+                string target = Path.Combine(GameDir, path);
+                if (item.HadOriginal && !File.Exists(Path.Combine(BackupDir, path)))
+                    throw new IOException($"Sauvegarde originale introuvable pour « {path} ». Profil inchangé.");
+                using var original = File.OpenRead(source);
+                using var installed = File.OpenRead(target);
+                if (original.Length != installed.Length ||
+                    !System.Security.Cryptography.SHA256.HashData(original).AsSpan().SequenceEqual(System.Security.Cryptography.SHA256.HashData(installed)))
+                    throw new IOException($"« {path} » a été modifié dans le jeu. Conservez votre copie et rétablissez le fichier du mod avant de changer de profil.");
+                deployed.Remove(path);
+            }
+        }
+        if (deployed.Count > 0) throw new IOException("Certains fichiers déployés sont introuvables dans les mods actifs. Profil inchangé.");
+    }
+
+    internal string ApplyProfile(ModProfile profile)
+    {
+        EnsureGameDir();
+        var active = Resolve(profile);
+        if (active.Any(m => !Directory.Exists(StoreDir(m)) || ListFiles(m).Count != m.FileCount))
+            throw new IOException("Un mod du profil est incomplet. Aucun changement appliqué.");
+        CheckProfileSwitch();
+        var previous = State.Mods;
+        var enabled = previous.Where(m => m.Enabled).ToHashSet();
+        State.Mods = active.Concat(previous.Except(active)).ToList();
+        var wanted = active.ToHashSet();
+        foreach (var mod in previous) mod.Enabled = wanted.Contains(mod);
+        try { return Redeploy(); }
+        catch
+        {
+            State.Mods = previous;
+            foreach (var mod in previous) mod.Enabled = enabled.Contains(mod);
+            try { Redeploy(); } catch (Exception ex) { Log.Error("Rétablissement du profil de mods", ex); }
+            throw;
+        }
     }
 
     // ───────────── Actions ─────────────

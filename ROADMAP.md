@@ -8,7 +8,7 @@
 | 2.28 | Diagnostic matériel approfondi | [Publiée](https://github.com/wadoud4688-sketch/AstraHub/releases/tag/v2.28) |
 | 2.28.1 | Navigation, interactions et diagnostic des saccades | [Correctif Windows](https://github.com/wadoud4688-sketch/AstraHub/releases/tag/v2.28.1) |
 | 2.29 | Refonte et amélioration du Labo | En cours |
-| 2.30 | Prochain chantier à choisir | Idées à discuter |
+| 2.30 | Bibliothèque immersive, diagnostic réseau en jeu et Mods 2.0 | En développement |
 | 3.0 | Optimisation adaptative et expérience utilisateur premium | Objectif final |
 
 La [PR nº 2](https://github.com/wadoud4688-sketch/AstraHub/pull/2) a été fusionnée pour la 2.26. Chaque optimisation doit avoir une justification technique, une méthode de vérification et, lorsque c’est possible, une procédure de restauration.
@@ -77,6 +77,15 @@ Le Labo compare les essais, signale les gains insuffisants et restaure le régla
 - [ ] Vérifier la lisibilité dans chaque thème, conserver un focus visible au clavier et prévoir un rendu statique quand les animations Windows sont désactivées.
 - [x] Comparer les présentations du survol à 280 Hz et vérifier l’arrêt au repos sur le banc WPF. Voir [les mesures](PERFORMANCE.md).
 - [ ] Confirmer le coût GPU par un autre compteur. Le compteur Windows du moteur 3D reste à zéro dans les deux scénarios.
+
+## 2.30 • Trois chantiers en parallèle
+
+Le [guide de reprise](COLLABORATION.md) relie les trois dossiers de suivi. Chaque dossier distingue le travail vérifié des prochaines étapes.
+
+- [x] [Immersion](2.30/03-immersion/README.md) • Décor personnel par jeu avec retour au décor automatique.
+- [x] [Réseau](2.30/07-reseau/README.md) • Suivi volontaire des temps de réponse pendant une partie.
+- [x] [Mods 2.0](2.30/09-mods/README.md) • Profils ordonnés et prévisualisation des conflits de fichiers.
+- [ ] Valider les trois parcours sur de vraies sessions et étendre les fonctions selon les retours.
 
 ## 3.0 • Optimisation adaptative et expérience premium
 

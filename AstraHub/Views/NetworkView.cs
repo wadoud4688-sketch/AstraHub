@@ -60,7 +60,7 @@ public sealed class NetworkView : UserControl
         _pcGlyph.Foreground = Brushes.White;
         var diagram = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 24, 0),
             Children = { Labeled(_pcNode, "Ce PC"), Link(_boxPing), Labeled(_boxNode, "La box"), Link(_netPing), Labeled(_netNode, "Internet") } };
-        _hero.Right.Child = new Grid { Children = { diagram } };
+        _hero.Right.Child = new Viewbox { Child = diagram, StretchDirection = StretchDirection.DownOnly };
 
         // ── Verdict (après un test) ──
         var vIcon = Glyph("\uE946", 15);

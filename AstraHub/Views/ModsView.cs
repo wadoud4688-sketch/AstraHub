@@ -34,7 +34,7 @@ public sealed class ModsView : UserControl
     private readonly Image _logo = new() { MaxHeight = 58, MaxWidth = 300, HorizontalAlignment = HorizontalAlignment.Left, Stretch = Stretch.Uniform, Visibility = Visibility.Collapsed, Margin = new Thickness(0, 0, 0, 8) };
     private readonly TextBlock _name = new() { FontSize = 28, FontWeight = FontWeights.Bold, Foreground = Brushes.White, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 0, 0, 8), FontFamily = new FontFamily("Segoe UI Variable Display, Segoe UI") };
     private readonly WrapPanel _meta = new() { Margin = new Thickness(0, 0, 0, 10) };
-    private readonly StackPanel _heroButtons = new() { Orientation = Orientation.Horizontal };
+    private readonly WrapPanel _heroButtons = new();
     private readonly TextBlock _path = new() { FontSize = 11, Foreground = new SolidColorBrush(Color.FromArgb(0xC0, 0xFF, 0xFF, 0xFF)), TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 340 };
     private readonly Border _pathPill;
     private string _artFor = "";
@@ -102,17 +102,16 @@ public sealed class ModsView : UserControl
         hero.SizeChanged += (_, _) => GameView.ClipRounded(hero, 18);
 
         // ── Mods ──
-        var hint = Dim("le plus bas l'emporte en cas de conflit", 11.5);
-        hint.TextWrapping = TextWrapping.NoWrap;
-        hint.VerticalAlignment = VerticalAlignment.Center;
-        DockPanel.SetDock(hint, Dock.Right);
-        var modsHeader = new DockPanel { Margin = new Thickness(0, 0, 0, 6), Children = { hint, Label("Mods installés").Tweak(Dimmed) } };
+        var hint = Dim("En cas de conflit, le dernier mod de la liste l’emporte.", 11.5);
+        hint.Margin = new Thickness(0,4,0,0);
+        var modsHeader = new StackPanel { Margin = new Thickness(0, 0, 0, 6), Children = { Label("Mods installés").Tweak(Dimmed), hint } };
         var dropIcon = Glyph("\uE896", 17);
         dropIcon.HorizontalAlignment = HorizontalAlignment.Center;
         dropIcon.SetResourceReference(TextBlock.ForegroundProperty, "Accent");
         var dropTile = new Border { Width = 38, Height = 38, CornerRadius = new CornerRadius(11), Child = dropIcon, Margin = new Thickness(0, 0, 12, 0) };
         dropTile.SetResourceReference(Border.BackgroundProperty, "Raise2");
         var dropTitle = new TextBlock { Text = "Glissez une archive .zip ou un dossier ici", FontSize = 12.8, FontWeight = FontWeights.SemiBold };
+        dropTitle.TextWrapping = TextWrapping.Wrap;
         dropTitle.SetResourceReference(TextBlock.ForegroundProperty, "Text");
         var dropText = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { dropTitle, Dim("Les archives .7z et .rar doivent d'abord être extraites.", 11.5) } };
         var dashed = new System.Windows.Shapes.Rectangle { RadiusX = 14, RadiusY = 14, StrokeThickness = 1.5, StrokeDashArray = new DoubleCollection { 4, 3 } };
@@ -125,6 +124,10 @@ public sealed class ModsView : UserControl
         modsCard.VerticalAlignment = VerticalAlignment.Top;
 
         var steps = new StackPanel();
+        var profiles = Button("\uE8B7", "Mes profils", "GhostButton", Profiles, out _);
+        var conflicts = Button("\uE946", "Voir les conflits", "GhostButton", () => ReviewConflicts(), out _);
+        profiles.Margin = conflicts.Margin = new Thickness(0,8,6,0);
+        modsHeader.Children.Add(new WrapPanel { Children = { profiles, conflicts } });
         AddStep(steps, 1, "Le mod est gardé à part", "dans AstraHub : rien ne touche le jeu à l'ajout");
         AddStep(steps, 2, "À l'activation, ses fichiers sont copiés", "dans le sous-dossier du jeu choisi à l'ajout");
         AddStep(steps, 3, "Un fichier du jeu remplacé est sauvegardé", "et remis en place à la désactivation");
@@ -138,6 +141,18 @@ public sealed class ModsView : UserControl
         lower.Children.Add(modsCard);
         Grid.SetColumn(howCard, 1);
         lower.Children.Add(howCard);
+        lower.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        lower.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        lower.SizeChanged += (_, e) =>
+        {
+            bool narrow = e.NewSize.Width < 730;
+            Grid.SetColumnSpan(modsCard, narrow ? 2 : 1);
+            Grid.SetColumnSpan(howCard, narrow ? 2 : 1);
+            Grid.SetRow(howCard, narrow ? 1 : 0);
+            Grid.SetColumn(howCard, narrow ? 0 : 1);
+            modsCard.Margin = narrow ? new Thickness(0,0,0,12) : new Thickness(0,0,12,0);
+            hero.Height = narrow ? 288 : 226;
+        };
         var rightStack = new StackPanel { Children = { hero, lower } };
         var rightScroll = new ScrollViewer { Content = rightStack, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false, Padding = new Thickness(0, 0, 6, 0) };
 
@@ -206,7 +221,7 @@ public sealed class ModsView : UserControl
             ToolTip = tip, FocusVisualStyle = null, Template = GameView.GlassTemplate() };
         System.Windows.Automation.AutomationProperties.SetName(b, text);
         b.Click += (_, _) => click();
-        var wrap = new Border { CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(primary ? 0 : 1), Child = b, Margin = new Thickness(0, 0, 8, 0) };
+        var wrap = new Border { CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(primary ? 0 : 1), Child = b, Margin = new Thickness(0, 6, 8, 0) };
         if (primary) wrap.SetResourceReference(Border.BackgroundProperty, "AccentGradient");
         else { wrap.Background = new SolidColorBrush(Color.FromArgb(0x6B, 0, 0, 0)); wrap.BorderBrush = new SolidColorBrush(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF)); }
         return wrap;   // le bouton reste un Button (clavier, accessibilité) ; son cadre porte la couleur
@@ -331,6 +346,7 @@ public sealed class ModsView : UserControl
         ((UIElement)_body.Children[0]).Visibility = Visibility.Visible;
         _name.Text = g.Name;
         _path.Text = g.InstallDir;
+        _pathPill.Visibility = string.IsNullOrEmpty(g.InstallDir) ? Visibility.Collapsed : Visibility.Visible;
         _pathPill.ToolTip = g.InstallDir + "\nCliquer pour ouvrir le dossier du jeu";
         Highlight();
         LoadArtAsync(g);
@@ -426,7 +442,13 @@ public sealed class ModsView : UserControl
 
         var toggle = new CheckBox { Style = Res<Style>("Switch"), IsChecked = mod.Enabled, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0), ToolTip = mod.Enabled ? "Désactiver (remet les fichiers d'origine)" : "Activer (copie les fichiers dans le jeu)" };
         System.Windows.Automation.AutomationProperties.SetName(toggle, "Activer " + mod.Name);
-        toggle.Click += async (_, _) => { bool wanted = toggle.IsChecked == true; await RunAsync(m => m.SetEnabled(mod, wanted)); };
+        toggle.Click += async (_, _) =>
+        {
+            bool wanted = toggle.IsChecked == true;
+            toggle.IsChecked = mod.Enabled;
+            if (wanted) ReviewConflicts(mod);
+            else await RunAsync(m => m.SetEnabled(mod, false));
+        };
         var actions = Row(
             IconBtn("\uE70E", "Monter (priorité plus faible)", async () => await RunAsync(m => m.Move(mod, -1)), index > 0),
             IconBtn("\uE70D", "Descendre (l'emporte en cas de conflit)", async () => await RunAsync(m => m.Move(mod, +1)), index < state.Mods.Count - 1),
@@ -449,6 +471,61 @@ public sealed class ModsView : UserControl
         System.Windows.Automation.AutomationProperties.SetName(b, tip);
         b.Click += (_, _) => click();
         return b;
+    }
+
+    private async void Profiles()
+    {
+        if (_mgr is not { } mgr || _busy) return;
+        int choice = Dialogs.Choose("Profils de mods", "Un profil mémorise les mods actifs et leur priorité pour ce jeu. Les fichiers restent dans la bibliothèque de mods.",
+            "Enregistrer", "Supprimer", "Charger");
+        if (choice < 0 || mgr != _mgr) return;
+        if (choice == 0)
+        {
+            string? name = Dialogs.EditText("Nouveau profil", "Nom de la configuration actuelle", "");
+            if (!string.IsNullOrWhiteSpace(name) && mgr == _mgr)
+                await RunAsync(m => { m.SaveProfile(name); return "Profil enregistré."; });
+            return;
+        }
+        if (mgr.State.Profiles.Count == 0) { App.Toast("Aucun profil enregistré pour ce jeu."); return; }
+        var profile = Dialogs.Pick("Profils de mods", mgr.Game.Name, mgr.State.Profiles);
+        if (profile == null || mgr != _mgr) return;
+        if (choice == 2) ReviewConflicts(profile: profile);
+        else if (Dialogs.Confirm("Supprimer le profil", $"Retirer « {profile.Name} » sans supprimer les mods ?", "Supprimer", true) && mgr == _mgr)
+            await RunAsync(m => { m.DeleteProfile(profile); return "Profil supprimé."; });
+    }
+
+    private async void ReviewConflicts(ModEntry? adding = null, ModProfile? profile = null)
+    {
+        if (_mgr is not { } mgr || _busy) return;
+        _busy = true;
+        try
+        {
+            var ordered = profile != null ? mgr.Resolve(profile) : mgr.State.Mods.Where(m => m.Enabled || m == adding).ToList();
+            var conflicts = await Task.Run(() => mgr.Conflicts(ordered));
+            if (mgr != _mgr || !IsVisible) return;
+            if (adding != null) conflicts.RemoveAll(c => !c.Owners.Contains(adding));
+            string details = conflicts.Count == 0 ? "Aucun fichier partagé." :
+                $"{conflicts.Count} fichier(s) partagé(s) · le dernier mod de chaque ligne l’emporte.\n\n" +
+                string.Join("\n\n", conflicts.Take(100).Select(c => c.Path + "\n" + string.Join(" → ", c.Owners.Select(m => m.Name)))) +
+                (conflicts.Count > 100 ? "\n\nAperçu limité aux 100 premiers fichiers." : "");
+            if (adding == null && profile == null) { Dialogs.Info("Conflits des mods actifs", details); return; }
+            if (profile != null || conflicts.Count > 0)
+            {
+                string title = profile != null ? $"Charger « {profile.Name} »" : $"Activer « {adding!.Name} »";
+                if (profile != null)
+                    details = "Les autres mods seront désactivés.\n" +
+                        (ordered.Count == 0 ? "Aucun mod actif" : string.Join(" → ", ordered.Select(m => m.Name))) + "\n\n" + details;
+                var scroll = new ScrollViewer { MaxHeight = 380, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                    Content = Dim(details, 13) };
+                var win = Dialogs.Shell(title, scroll, 540, out var buttons);
+                buttons.Children.Add(Dialogs.MakeButton("Annuler", "GhostButton", win.Close));
+                buttons.Children.Add(Dialogs.MakeButton("Appliquer", "PrimaryButton", () => win.DialogResult = true));
+                if (win.ShowDialog() != true || mgr != _mgr) return;
+            }
+        }
+        catch (Exception ex) { App.Toast(ex.Message, true); return; }
+        finally { _busy = false; }
+        await RunAsync(m => profile != null ? m.ApplyProfile(profile) : m.SetEnabled(adding!, true));
     }
 
     /// <summary>Exécute une opération de fichiers hors du fil d'interface, avec gestion d'erreur commune.</summary>
