@@ -23,6 +23,9 @@ internal sealed class CouchScreen
     /// <summary>Part de la hauteur couverte par la fenêtre principale : entre la boîte 3D et le bandeau des jaquettes.</summary>
     internal const double Cut = 0.65;
 
+    /// <summary>Hauteur de la fenêtre principale sur cet écran, en pixels.</summary>
+    internal static int CutOf(System.Drawing.Rectangle screen) => (int)Math.Round(screen.Height * Cut);
+
     private readonly Window _owner, _low;
     private readonly FrameworkElement _root, _band;
     private readonly VisualBrush _mirror;
@@ -51,11 +54,21 @@ internal sealed class CouchScreen
         {
             var h = new WindowInteropHelper(_low).Handle;
             SetWindowLongPtr(h, -20, GetWindowLongPtr(h, -20) | 0x08000000 | 0x00000080);   // WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW
+            Clear(_low);
         };
         _low.MouseMove += (_, e) => { if (Covered) Hover(e); };
         _low.MouseLeave += (_, _) => _under = new();
         _low.PreviewMouseDown += (_, _) => { if (!_owner.IsActive) _owner.Activate(); };
         _low.MouseDown += (_, e) => { if (Covered) Press(e); };
+    }
+
+    /// <summary>
+    /// Surface WPF avec transparence. À faire dès la création de la fenêtre, avant de l'agrandir : une surface recréée une fois
+    /// la fenêtre en place défile deux fois moins vite, même redevenue opaque (mesuré : 150 images par seconde au lieu de 260).
+    /// </summary>
+    internal static void Clear(Window window)
+    {
+        if (PresentationSource.FromVisual(window) is HwndSource { CompositionTarget: { } target }) target.BackgroundColor = Colors.Transparent;
     }
 
     /// <summary>Fenêtre du bas, pour y écouter la souris comme sur la principale.</summary>
@@ -74,7 +87,7 @@ internal sealed class CouchScreen
         IntPtr main = new WindowInteropHelper(_owner).Handle;
         if (!_low.IsVisible) _low.Show();
         IntPtr low = new WindowInteropHelper(_low).Handle;
-        int cut = (int)Math.Round(screen.Height * Cut);
+        int cut = CutOf(screen);
         // Deux fois : la première peut changer d'écran, donc d'échelle.
         for (int i = 0; i < 2; i++)
         {

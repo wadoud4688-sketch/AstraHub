@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:c="clr-namespace:AstraHub.Controls"
-        Title="AstraHub — mode canapé" WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="True" Background="#06080D"
+        Title="AstraHub — mode canapé" WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="True" Background="Transparent"
         Foreground="White" FontFamily="Segoe UI Variable Text, Segoe UI" UseLayoutRounding="False" Icon="pack://application:,,,/AstraHub;component/Assets/app.ico">
     <Window.Resources>
         <!-- Voiles posés sur l'image d'ambiance -->
@@ -20,9 +20,10 @@
     </Window.Resources>
     <!-- Root garde la taille de l'écran entier : la fenêtre n'en montre que le haut, CouchScreen affiche le bas -->
     <Canvas x:Name="Host" ClipToBounds="True" SizeChanged="Host_SizeChanged">
-    <Grid x:Name="Root" ClipToBounds="True">
+    <Grid x:Name="Root" ClipToBounds="True" Background="Transparent">
         <!-- Quatre calques : le fond, la boîte 3D, le bas de l'écran (déplacé dans la seconde fenêtre par CouchScreen), puis le reste -->
         <Grid x:Name="Behind">
+        <Rectangle Fill="#06080D" IsHitTestVisible="False"/>
         <!-- Fond : la jaquette du jeu choisi, floutée une fois pour toutes -->
         <Image x:Name="BackA" Stretch="UniformToFill" Opacity="0" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5"/>
         <Image x:Name="BackB" Stretch="UniformToFill" Opacity="0" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5"/>
@@ -41,6 +42,8 @@
             </Grid>
             </Viewbox>
         </Grid>
+        <!-- Fond uni du menu d'une console (Switch), devant l'image du jeu. Les fonds animés (PS2, PS3…) sont derrière la fenêtre : Core/SceneWindow.cs -->
+        <Rectangle x:Name="FlatTop" Opacity="0" Visibility="Collapsed" IsHitTestVisible="False"/>
         <Viewbox Stretch="Uniform">
             <Grid Width="1920" Height="1080">
                 <!-- Boîte en grand : stick droit pour la tourner -->
@@ -61,6 +64,7 @@
         <Grid x:Name="Band">
             <!-- Même fond que derrière, affiché seulement dans la seconde fenêtre -->
             <Grid x:Name="BandBack" Visibility="Collapsed" IsHitTestVisible="False">
+                <Rectangle Fill="#06080D"/>
                 <Image x:Name="LowA" Stretch="UniformToFill" Opacity="0" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                 <Image x:Name="LowB" Stretch="UniformToFill" Opacity="0" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                 <Rectangle Fill="{StaticResource ShadeSide}"/>
@@ -71,8 +75,11 @@
                     </Grid>
                 </Viewbox>
             </Grid>
+            <Rectangle x:Name="FlatLow" Opacity="0" Visibility="Collapsed" IsHitTestVisible="False"/>
             <Viewbox Stretch="Uniform">
             <Grid Width="1920" Height="1080">
+                <!-- Trait du bas, dans le menu de la Switch -->
+                <Rectangle x:Name="ConsoleLine" Height="2" Fill="#8CFFFFFF" VerticalAlignment="Bottom" Margin="48,0,48,84" Visibility="Collapsed" IsHitTestVisible="False"/>
                 <!-- Bandeau des jeux -->
                 <Grid VerticalAlignment="Bottom" Height="300" Margin="0,0,0,74">
                     <Canvas x:Name="Strip" HorizontalAlignment="Left" VerticalAlignment="Stretch">

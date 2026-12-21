@@ -11,7 +11,7 @@ namespace AstraHub.Core;
 /// </summary>
 public static class UiSounds
 {
-    public enum Kind { Move, Shelf, Select, Back, Launch, Page, Tab }
+    public enum Kind { Move, Shelf, Select, Back, Launch, Page, Tab, GlassMove, GlassShelf, GlassSelect, GlassBack }
 
     [DllImport("winmm.dll")] private static extern bool PlaySound(IntPtr sound, IntPtr module, uint flags);
     private const uint SND_ASYNC = 0x0001, SND_NODEFAULT = 0x0002, SND_MEMORY = 0x0004;
@@ -48,6 +48,10 @@ public static class UiSounds
         Ready[Kind.Select] = Pin(Tone((880, 0, 0.200, 0.10), (1319, 0.010, 0.220, 0.07), (1760, 0.020, 0.160, 0.03)));
         Ready[Kind.Back] = Pin(Tone((1319, 0, 0.060, 0.08), (880, 0.045, 0.110, 0.08)));
         Ready[Kind.Launch] = Pin(Launch());
+        Ready[Kind.GlassMove] = Pin(Glass(0.17, 0.05, (880, 0, 0.050, 0.17)));
+        Ready[Kind.GlassSelect] = Pin(Glass(0.75, 0.11, (587.33, 0, 0.16, 0.10), (1174.66, 0.055, 0.22, 0.11)));
+        Ready[Kind.GlassBack] = Pin(Glass(0.60, 0.11, (1174.66, 0, 0.12, 0.09), (587.33, 0.060, 0.18, 0.11)));
+        Ready[Kind.GlassShelf] = Pin(Arrival());
     }
 
     static UiSounds()
@@ -90,12 +94,16 @@ public static class UiSounds
         Queue.TryAdd(tab ? Kind.Tab : Kind.Page);
     }
 
+    /// <summary>Menu PlayStation 2 du mode canapé : la navigation sonne comme du verre.</summary>
+    public static volatile bool GlassMenu;
+
     /// <summary>Joue un son si l'utilisateur les a laissés activés. Les déplacements rapides ne s'empilent pas.</summary>
     public static void Play(Kind kind)
     {
         if (!App.Settings.Couch.Sounds) return;
+        if (GlassMenu) kind = kind switch { Kind.Move => Kind.GlassMove, Kind.Shelf => Kind.GlassShelf, Kind.Select => Kind.GlassSelect, Kind.Back => Kind.GlassBack, _ => kind };
         long now = Environment.TickCount64;
-        if (kind == Kind.Move) { if (now - _lastMove < 45) return; _lastMove = now; }
+        if (kind is Kind.Move or Kind.GlassMove) { if (now - _lastMove < 45) return; _lastMove = now; }
         Queue.TryAdd(kind);
     }
 
@@ -188,6 +196,40 @@ public static class UiSounds
         (523.25, 0.00, 0.50, 0.09), (659.25, 0.08, 0.50, 0.09), (783.99, 0.16, 0.55, 0.09), (1046.50, 0.24, 0.90, 0.11),
         (1567.98, 0.24, 0.60, 0.03), (2093.00, 0.24, 0.40, 0.02),
         (261.63, 0.00, 1.10, 0.06), (392.00, 0.12, 1.00, 0.04));
+
+    /// <summary>Verre frappé : (fréquence, départ s, extinction s, volume), les modes d'une lame (1 ; 2,76 ; 5,40) et un petit écho.</summary>
+    private static short[] Glass(double length, double echo, params (double Freq, double Start, double Decay, double Gain)[] notes)
+    {
+        var mix = new double[(int)(length * Rate)];
+        foreach (var (f, start, decay, gain) in notes)
+            for (int k = 0; k < 4; k++)
+            {
+                double level = gain * Math.Pow(0.34, k), bright = 1.0 / (1 + k);
+                for (int i = (int)((start + k * echo) * Rate), from = i; i < mix.Length; i++)
+                {
+                    double t = (double)(i - from) / Rate, a = 2 * Math.PI * f * t;
+                    mix[i] += level * Math.Min(1, t / 0.002) * (Math.Sin(a) * Math.Exp(-t / decay)
+                        + bright * (0.42 * Math.Sin(2.76 * a) * Math.Exp(-t / (decay * 0.38)) + 0.16 * Math.Sin(5.40 * a) * Math.Exp(-t / (decay * 0.14))));
+                }
+            }
+        int fade = Math.Min(mix.Length, Rate / 50);
+        for (int i = 0; i < fade; i++) mix[mix.Length - 1 - i] *= (double)i / fade;
+        return Pcm(mix);
+    }
+
+    /// <summary>Arrivée dans le menu : une vague grave qui se soulève, puis un accord de verre qui s'ouvre.</summary>
+    private static short[] Arrival()
+    {
+        var glass = Glass(2.3, 0.23, (587.33, 0.38, 0.55, 0.050), (880, 0.46, 0.55, 0.045), (1318.51, 0.56, 0.60, 0.040), (1760, 0.68, 0.50, 0.022));
+        var mix = new double[glass.Length];
+        for (int i = 0; i < mix.Length; i++)
+        {
+            double t = (double)i / Rate, swell = t < 0.42 ? Math.Pow(t / 0.42, 2) : Math.Exp(-(t - 0.42) / 0.55);
+            double low = Math.Sin(2 * Math.PI * 73.42 * t) + 0.55 * Math.Sin(2 * Math.PI * 110 * t + 0.4) + 0.30 * Math.Sin(2 * Math.PI * 146.83 * t + 1);
+            mix[i] = glass[i] / 32000.0 + low * swell * 0.12 * Math.Min(1, (mix.Length - i) / (Rate * 0.05));
+        }
+        return Pcm(mix);
+    }
 
     private static short[] Pcm(double[] mix)
     {

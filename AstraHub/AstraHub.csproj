@@ -33,6 +33,8 @@
     <Resource Include="Assets\app.ico" />
     <!-- Logos des consoles du mode canapé (Wikimedia Commons, domaine public) : voir Assets\consoles\SOURCES.txt. -->
     <Resource Include="Assets\consoles\*.png" />
+    <!-- Fonds animés des menus de console, compilés par Assets\scenes\compiler.py. -->
+    <Resource Include="Assets\scenes\*.cso" />
   </ItemGroup>
 
   <!-- Module de mesure AMD (température du processeur), sous licence AMD : extrait seulement après acceptation. -->

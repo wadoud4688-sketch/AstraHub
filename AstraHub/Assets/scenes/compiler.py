@@ -1,0 +1,19 @@
+"""Compile les fonds animés (*.hlsl -> *.cso) avec d3dcompiler_47.dll, livré avec Windows. À relancer après chaque modification."""
+import ctypes as c, pathlib, sys
+here = pathlib.Path(__file__).parent
+dll = c.WinDLL("d3dcompiler_47.dll")
+def blob(p):
+    vt = c.cast(c.cast(p, c.POINTER(c.c_void_p))[0], c.POINTER(c.c_void_p))
+    at = c.WINFUNCTYPE(c.c_void_p, c.c_void_p)(vt[3])(p); size = c.WINFUNCTYPE(c.c_size_t, c.c_void_p)(vt[4])(p)
+    return c.string_at(at, size)
+common = (here / "commun.hlsl").read_text(encoding="utf-8")
+for f in sorted(here.glob("*.hlsl")):
+    if f.stem == "commun": continue
+    src = (common + "\n#line 1\n" + f.read_text(encoding="utf-8")).encode("utf-8")
+    code, err = c.c_void_p(), c.c_void_p()
+    hr = dll.D3DCompile(src, c.c_size_t(len(src)), f.name.encode(), None, None, b"main", b"vs_4_0" if f.stem == "plein" else b"ps_4_0", 1 << 15, 0, c.byref(code), c.byref(err))   # optimisation maximale
+    if err: print(blob(err).decode(errors="replace").strip())
+    if hr: sys.exit(f"{f.name} : échec {hr & 0xffffffff:08x}")
+    data = blob(code); (here / (f.stem + ".cso")).write_bytes(data)
+    text = c.c_void_p(); dll.D3DDisassemble(data, c.c_size_t(len(data)), 0, None, c.byref(text))
+    print(f.name, len(data), "octets,", next((l.strip(" /") for l in blob(text).decode(errors="replace").splitlines() if "instruction slots" in l), ""))

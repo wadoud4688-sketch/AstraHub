@@ -356,6 +356,10 @@ public class CouchOptions
     public bool Sounds { get; set; } = true;
     /// <summary>Le mode canapé (et la lueur des jaquettes de la bibliothèque) prend les couleurs de la jaquette du jeu choisi.</summary>
     public bool GameColors { get; set; } = true;
+    /// <summary>Chaque console du mode canapé a un menu qui rappelle le sien (PS2, PS3, Switch, PS Vita).</summary>
+    public bool ConsoleMenus { get; set; } = true;
+    /// <summary>Ambiance sonore de ces menus (PS2).</summary>
+    public bool ConsoleAmbience { get; set; } = true;
 }
 
 /// <summary>Bibliothèque des émulateurs : choix automatique de l'émulateur, réglages optimisés, résultats des parties.</summary>
