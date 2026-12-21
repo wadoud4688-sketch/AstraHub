@@ -460,7 +460,7 @@ public class TiltCover : FrameworkElement
     /// <summary>Reflet de lumière qui traverse la jaquette en diagonale, une fois.</summary>
     public void Shine(double delay)
     {
-        if (Paused || !IsLoaded || !IsVisible) return;
+        if (Suspended || !IsLoaded || !IsVisible) return;
         var opacity = new DoubleAnimationUsingKeyFrames { BeginTime = TimeSpan.FromSeconds(delay), FillBehavior = FillBehavior.Stop };
         opacity.KeyFrames.Add(new LinearDoubleKeyFrame(1, KeyTime.FromTimeSpan(TimeSpan.Zero)));
         opacity.KeyFrames.Add(new LinearDoubleKeyFrame(1, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(0.85))));
@@ -507,7 +507,7 @@ public class TiltCover : FrameworkElement
     private long _returnStart;
     internal void UpdateHover(Point p)
     {
-        if (!IsVisible || Paused || ActualWidth <= 0 || ActualHeight <= 0) return;
+        if (!IsVisible || Suspended || ActualWidth <= 0 || ActualHeight <= 0) return;
         _returnStart = 0;
         if (!PopupMotion.Enabled && !Idle)
         {
@@ -543,7 +543,7 @@ public class TiltCover : FrameworkElement
 
     private void UpdateIdle()
     {
-        if (Paused || !IsVisible || !IsLoaded)
+        if (Suspended || !IsVisible || !IsLoaded)
         {
             StopAnimation();
             StopShine();
@@ -567,11 +567,25 @@ public class TiltCover : FrameworkElement
         set { if (_paused == value) return; _paused = value; PausedChanged?.Invoke(); }
     }
 
+    private static bool _couchOnly;
+
+    /// <summary>
+    /// Mode canapé devant : seules ses boîtes bougent. La vitrine de la fenêtre principale, cachée derrière, continuait de
+    /// tourner sur son fond flouté (mesuré : 224 images par seconde au lieu de 280 dans le mode canapé).
+    /// </summary>
+    public static bool CouchOnly
+    {
+        get => _couchOnly;
+        set { if (_couchOnly == value) return; _couchOnly = value; PausedChanged?.Invoke(); }
+    }
+
+    private bool Suspended => Paused || CouchOnly && Window.GetWindow(this) is MainWindow;
+
     internal bool IsAnimating => _animating;
 
     private void StartAnimation()
     {
-        if (_animating || Paused || !IsVisible || !IsLoaded) return;
+        if (_animating || Suspended || !IsVisible || !IsLoaded) return;
         _animating = true;
         _lastFrame = 0;
         CompositionTarget.Rendering += OnFrame;

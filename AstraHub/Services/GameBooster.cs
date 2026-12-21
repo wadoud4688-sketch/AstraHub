@@ -252,7 +252,7 @@ public sealed partial class GameBooster
     private static long _fullscreenAt;
 
     /// <summary>Plein écran sans être un jeu : navigateurs, lecteurs vidéo, diaporamas.</summary>
-    private static readonly HashSet<string> NotGames = new(StringComparer.OrdinalIgnoreCase)
+    internal static readonly HashSet<string> NotGames = new(StringComparer.OrdinalIgnoreCase)
     {
         "chrome", "msedge", "firefox", "opera", "opera_gx", "brave", "vivaldi", "arc", "librewolf", "zen",
         "vlc", "mpc-hc64", "mpc-be64", "PotPlayerMini64", "mpv", "Video.UI", "Microsoft.Media.Player", "wmplayer", "netflix",

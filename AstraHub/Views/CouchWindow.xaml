@@ -4,33 +4,33 @@
         xmlns:c="clr-namespace:AstraHub.Controls"
         Title="AstraHub — mode canapé" WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="True" Background="#06080D"
         Foreground="White" FontFamily="Segoe UI Variable Text, Segoe UI" UseLayoutRounding="False" Icon="pack://application:,,,/AstraHub;component/Assets/app.ico">
+    <Window.Resources>
+        <!-- Voiles posés sur l'image d'ambiance -->
+        <LinearGradientBrush x:Key="ShadeSide" StartPoint="0,0" EndPoint="1,0">
+            <GradientStop Color="#E006080D" Offset="0"/>
+            <GradientStop Color="#9006080D" Offset="0.5"/>
+            <GradientStop Color="#3806080D" Offset="1"/>
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="ShadeDown" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#9006080D" Offset="0"/>
+            <GradientStop Color="#0006080D" Offset="0.25"/>
+            <GradientStop Color="#2806080D" Offset="0.6"/>
+            <GradientStop Color="#F506080D" Offset="1"/>
+        </LinearGradientBrush>
+    </Window.Resources>
+    <!-- Root garde la taille de l'écran entier : la fenêtre n'en montre que le haut, CouchScreen affiche le bas -->
+    <Canvas x:Name="Host" ClipToBounds="True" SizeChanged="Host_SizeChanged">
     <Grid x:Name="Root" ClipToBounds="True">
+        <!-- Quatre calques : le fond, la boîte 3D, le bas de l'écran (déplacé dans la seconde fenêtre par CouchScreen), puis le reste -->
+        <Grid x:Name="Behind">
         <!-- Fond : la jaquette du jeu choisi, floutée une fois pour toutes -->
         <Image x:Name="BackA" Stretch="UniformToFill" Opacity="0" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5"/>
         <Image x:Name="BackB" Stretch="UniformToFill" Opacity="0" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5"/>
-        <Rectangle IsHitTestVisible="False">
-            <Rectangle.Fill>
-                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-                    <GradientStop Color="#E006080D" Offset="0"/>
-                    <GradientStop Color="#9006080D" Offset="0.5"/>
-                    <GradientStop Color="#3806080D" Offset="1"/>
-                </LinearGradientBrush>
-            </Rectangle.Fill>
-        </Rectangle>
-        <Rectangle IsHitTestVisible="False">
-            <Rectangle.Fill>
-                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                    <GradientStop Color="#9006080D" Offset="0"/>
-                    <GradientStop Color="#0006080D" Offset="0.25"/>
-                    <GradientStop Color="#2806080D" Offset="0.6"/>
-                    <GradientStop Color="#F506080D" Offset="1"/>
-                </LinearGradientBrush>
-            </Rectangle.Fill>
-        </Rectangle>
-
-        <Viewbox Stretch="Uniform">
-            <Grid x:Name="Stage" Width="1920" Height="1080">
-                <Ellipse Width="1150" Height="1050" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-90,-110,0" IsHitTestVisible="False">
+        <Rectangle IsHitTestVisible="False" Fill="{StaticResource ShadeSide}"/>
+        <Rectangle IsHitTestVisible="False" Fill="{StaticResource ShadeDown}"/>
+            <Viewbox Stretch="Uniform">
+            <Grid Width="1920" Height="1080">
+                <Ellipse x:Name="Glow" Width="1150" Height="1050" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-90,-110,0" IsHitTestVisible="False">
                     <Ellipse.Fill>
                         <RadialGradientBrush>
                             <GradientStop x:Name="GlowIn" Color="#407C5CFF" Offset="0"/>
@@ -38,6 +38,57 @@
                         </RadialGradientBrush>
                     </Ellipse.Fill>
                 </Ellipse>
+            </Grid>
+            </Viewbox>
+        </Grid>
+        <Viewbox Stretch="Uniform">
+            <Grid Width="1920" Height="1080">
+                <!-- Boîte en grand : stick droit pour la tourner -->
+                <Grid x:Name="BoxHost" Height="530" Width="400" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,152,250,0" Background="Transparent" RenderTransformOrigin="0.5,0.5">
+                    <Grid.RenderTransform><TransformGroup><ScaleTransform x:Name="BoxZoom"/><TranslateTransform x:Name="BoxMove"/></TransformGroup></Grid.RenderTransform>
+                    <Ellipse Height="34" VerticalAlignment="Bottom" Margin="6,0,6,-20" IsHitTestVisible="False">
+                        <Ellipse.Fill><RadialGradientBrush><GradientStop Color="#B0000000" Offset="0"/><GradientStop Color="#00000000" Offset="1"/></RadialGradientBrush></Ellipse.Fill>
+                    </Ellipse>
+                    <c:TiltCover x:Name="Box" CornerRadius="10" MaxAngle="14" Idle="True" Smoothing="0.08" CastShadow="False"/>
+                    <Border x:Name="IconBox" CornerRadius="26" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" Visibility="Collapsed">
+                        <Border.Background><StaticResource ResourceKey="CoverGradient"/></Border.Background>
+                        <Image x:Name="IconImage" Width="190" Height="190" RenderOptions.BitmapScalingMode="HighQuality"/>
+                    </Border>
+                </Grid>
+            </Grid>
+        </Viewbox>
+
+        <Grid x:Name="Band">
+            <!-- Même fond que derrière, affiché seulement dans la seconde fenêtre -->
+            <Grid x:Name="BandBack" Visibility="Collapsed" IsHitTestVisible="False">
+                <Image x:Name="LowA" Stretch="UniformToFill" Opacity="0" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                <Image x:Name="LowB" Stretch="UniformToFill" Opacity="0" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                <Rectangle Fill="{StaticResource ShadeSide}"/>
+                <Rectangle Fill="{StaticResource ShadeDown}"/>
+                <Viewbox Stretch="Uniform">
+                    <Grid Width="1920" Height="1080">
+                        <Ellipse x:Name="LowGlow" Width="1150" Height="1050" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-90,-110,0"/>
+                    </Grid>
+                </Viewbox>
+            </Grid>
+            <Viewbox Stretch="Uniform">
+            <Grid Width="1920" Height="1080">
+                <!-- Bandeau des jeux -->
+                <Grid VerticalAlignment="Bottom" Height="300" Margin="0,0,0,74">
+                    <Canvas x:Name="Strip" HorizontalAlignment="Left" VerticalAlignment="Stretch">
+                        <Canvas.RenderTransform><TranslateTransform x:Name="StripShift"/></Canvas.RenderTransform>
+                    </Canvas>
+                </Grid>
+                <!-- Aide des boutons -->
+                <StackPanel x:Name="Legend" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,96,30"/>
+                <TextBlock x:Name="Position" FontSize="19" Foreground="#8D96AA" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="96,0,0,34"/>
+            </Grid>
+            </Viewbox>
+        </Grid>
+
+        <Grid x:Name="Ahead">
+        <Viewbox Stretch="Uniform">
+            <Grid x:Name="Stage" Width="1920" Height="1080">
                 <!-- En-tête : le logo, puis une seule rangée d'étagères (LB / RB) -->
                 <StackPanel x:Name="Header" Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="96,50,0,0">
                     <Path Width="44" Height="44" Stretch="Fill" VerticalAlignment="Center"
@@ -105,25 +156,6 @@
                     </StackPanel>
                 </StackPanel>
 
-                <!-- Boîte en grand : stick droit pour la tourner -->
-                <Grid x:Name="BoxHost" Height="530" Width="400" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,186,250,0" Background="Transparent" RenderTransformOrigin="0.5,0.5">
-                    <Grid.RenderTransform><TransformGroup><ScaleTransform x:Name="BoxZoom"/><TranslateTransform x:Name="BoxMove"/></TransformGroup></Grid.RenderTransform>
-                    <Ellipse Height="40" VerticalAlignment="Bottom" Margin="6,0,6,-30" IsHitTestVisible="False">
-                        <Ellipse.Fill><RadialGradientBrush><GradientStop Color="#B0000000" Offset="0"/><GradientStop Color="#00000000" Offset="1"/></RadialGradientBrush></Ellipse.Fill>
-                    </Ellipse>
-                    <c:TiltCover x:Name="Box" CornerRadius="10" MaxAngle="14" Idle="True" Smoothing="0.08" CastShadow="False"/>
-                    <Border x:Name="IconBox" CornerRadius="26" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" Visibility="Collapsed">
-                        <Border.Background><StaticResource ResourceKey="CoverGradient"/></Border.Background>
-                        <Image x:Name="IconImage" Width="190" Height="190" RenderOptions.BitmapScalingMode="HighQuality"/>
-                    </Border>
-                </Grid>
-
-                <!-- Bandeau des jeux -->
-                <Grid VerticalAlignment="Bottom" Height="300" Margin="0,0,0,74">
-                    <Canvas x:Name="Strip" HorizontalAlignment="Left" VerticalAlignment="Stretch">
-                        <Canvas.RenderTransform><TranslateTransform x:Name="StripShift"/></Canvas.RenderTransform>
-                    </Canvas>
-                </Grid>
                 <TextBlock x:Name="Empty" FontSize="26" Foreground="#B6BDCC" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" Visibility="Collapsed"/>
 
                 <!-- Fiche du jeu (vue en grand) -->
@@ -133,10 +165,6 @@
                     <TextBlock x:Name="SheetText" FontSize="22" LineHeight="34" Foreground="#D6DAE4" TextWrapping="Wrap" Margin="0,24,0,0" MaxHeight="410" TextTrimming="WordEllipsis"/>
                     <TextBlock x:Name="SheetFacts" FontSize="20" LineHeight="32" Foreground="#AEB4C4" TextWrapping="Wrap" Margin="0,24,0,0"/>
                 </StackPanel>
-
-                <!-- Aide des boutons -->
-                <StackPanel x:Name="Legend" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,96,30"/>
-                <TextBlock x:Name="Position" FontSize="19" Foreground="#8D96AA" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="96,0,0,34"/>
             </Grid>
         </Viewbox>
 
@@ -196,5 +224,7 @@
         <Border x:Name="NoteBox" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,34,0,0" Padding="28,16" CornerRadius="16" Background="#F01B2030" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" Opacity="0" IsHitTestVisible="False" MaxWidth="1100">
             <TextBlock x:Name="NoteText" FontSize="20" TextWrapping="Wrap"/>
         </Border>
+        </Grid>
     </Grid>
+    </Canvas>
 </Window>

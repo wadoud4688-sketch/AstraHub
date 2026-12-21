@@ -84,7 +84,8 @@ public partial class CouchWindow : Window
         InitializeComponent();
         SetAccent(ThemeAccent(), false);
         _dot.Color = _accent.Item1;
-        Root.Children.Add(_beat);
+        Root.Children.Add(_beat);   // hors du calque reflété : son battement le ferait redessiner à chaque image
+        _aheadCount = Ahead.Children.Count;
         SourceInitialized += (_, _) => CoverScreen();
         Loaded += async (_, _) =>
         {
@@ -104,6 +105,7 @@ public partial class CouchWindow : Window
         {
             Fast(false);
             _ = MediaPause.ResumeAsync();
+            FullscreenApps.Restore();
             _input.Stop();
             _clock.Stop();
             App.Launcher.Status -= OnStatus;
@@ -128,63 +130,46 @@ public partial class CouchWindow : Window
         App.Launcher.GameStarted += OnGameStarted;
         App.Launcher.Finished += OnGameFinished;
         PreviewKeyDown += OnKey;
-        MouseWheel += (_, e) => { if (Woke()) return; if (MenuLayer.Visibility != Visibility.Visible) Move(e.Delta < 0 ? 1 : -1); };
-        MouseMove += (_, e) => { var p = e.GetPosition(this); if ((p - _mouse).Length > 4) { _mouse = p; _mouseIdle = 0; Mouse.OverrideCursor = null; Woke(); } };
-        PreviewMouseDown += (_, e) => { if (Woke()) e.Handled = true; };
+        Listen(this);
         Header.MouseLeave += (_, _) => LeaveConsoleRow();
         ConsoleRow.MouseLeave += (_, _) => LeaveConsoleRow();
         ShowLegend();
     }
 
     // ───────────── Fenêtre ─────────────
-    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int ht, uint flags);
-
-    [System.Runtime.InteropServices.ComImport, System.Runtime.InteropServices.Guid("602D4995-B13A-429b-A66E-1935E44F4317"), System.Runtime.InteropServices.InterfaceType(System.Runtime.InteropServices.ComInterfaceType.InterfaceIsIUnknown)]
-    private interface ITaskbarList2
+    /// <summary>Molette, pointeur et réveil de l'écran de veille, dans les deux fenêtres du mode canapé.</summary>
+    private void Listen(Window window)
     {
-        void HrInit(); void AddTab(IntPtr h); void DeleteTab(IntPtr h); void ActivateTab(IntPtr h); void SetActiveAlt(IntPtr h);
-        void MarkFullscreenWindow(IntPtr h, [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)] bool fullscreen);
+        window.MouseWheel += (_, e) => { if (Woke()) return; if (MenuLayer.Visibility != Visibility.Visible) Move(e.Delta < 0 ? 1 : -1); };
+        window.MouseMove += (_, e) => { var p = e.GetPosition(Root); if ((p - _mouse).Length > 4) { _mouse = p; _mouseIdle = 0; Mouse.OverrideCursor = null; Woke(); } };
+        window.PreviewMouseDown += (_, e) => { if (Woke()) e.Handled = true; };
     }
-    [System.Runtime.InteropServices.ComImport, System.Runtime.InteropServices.Guid("56FDF344-FD6D-11d0-958A-006097C9A090")]
-    private class TaskbarList { }
+
+    private CouchScreen? _screen;
+    private System.Drawing.Rectangle _bounds;
+    private double _scale = 1;
 
     /// <summary>
-    /// Place la fenêtre sur tout l'écran, moins la dernière ligne de pixels, bouchée par une bande d'un pixel de la couleur du
-    /// fond. Une fenêtre qui couvre l'écran exactement (ou le dépasse) est prise par Windows et le pilote graphique pour un jeu
-    /// en plein écran : la cadence de WPF s'y dérègle (mesuré sur un écran 280 Hz : 115 à 140 images en retard toutes les 5 s,
-    /// contre aucune ainsi). La barre des tâches est prévenue que la fenêtre est en plein écran : elle reste cachée.
+    /// Élément gardé en texture, à la résolution de l'écran : ses textes, contours et dégradés ne sont plus recalculés à chaque
+    /// image tant que lui-même ne change pas, même s'il glisse, grossit ou s'estompe.
     /// </summary>
-    public static Window Cover(Window owner, IntPtr hwnd, System.Drawing.Rectangle bounds)
+    private void Still(UIElement element, double zoom = 1) => element.CacheMode = new BitmapCache(_scale * zoom);
+
+    private int _aheadCount;
+
+    /// <summary>Ce qui passe par-dessus le bandeau (menu, lancement, intro, veille, fiche) est reflété en bas, sinon rien ne l'est.</summary>
+    private void Reflect()
     {
-        for (int i = 0; i < 2; i++) SetWindowPos(hwnd, IntPtr.Zero, bounds.X, bounds.Y, bounds.Width, bounds.Height - 1, 0x0004 | 0x0020);
-        // Bande du bas : fenêtre rattachée au mode canapé (passe devant ou derrière avec lui, se ferme avec lui), jamais active.
-        var strip = new Window
-        {
-            WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false, ShowActivated = false, Focusable = false,
-            Background = new SolidColorBrush(Color.FromRgb(0x06, 0x08, 0x0D)), Owner = owner, Width = 1, Height = 1, Left = -32000, Top = -32000,
-        };
-        strip.SourceInitialized += (_, _) =>
-        {
-            var h = new WindowInteropHelper(strip).Handle;
-            SetWindowLong(h, -20, GetWindowLong(h, -20) | 0x08000000 | 0x00000080);   // WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW
-        };
-        strip.Show();
-        SetWindowPos(new WindowInteropHelper(strip).Handle, IntPtr.Zero, bounds.X, bounds.Bottom - 1, bounds.Width, 1, 0x0010 | 0x0020);   // SWP_NOACTIVATE
-        try
-        {
-            var bar = (ITaskbarList2)new TaskbarList();
-            bar.HrInit();
-            bar.MarkFullscreenWindow(hwnd, true);
-        }
-        catch (Exception ex) { Log.Error("Mode canapé : barre des tâches", ex); }
-        return strip;
+        if (_screen != null) _screen.Covered = _sheet || MenuLayer.IsVisible || LaunchLayer.IsVisible || Ahead.Children.Count > _aheadCount;
     }
 
-    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern IntPtr GetWindowLongPtr(IntPtr h, int i);
-    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] private static extern IntPtr SetWindowLongPtr(IntPtr h, int i, IntPtr v);
-    private static int GetWindowLong(IntPtr h, int i) => (int)GetWindowLongPtr(h, i);
-    private static void SetWindowLong(IntPtr h, int i, int v) => SetWindowLongPtr(h, i, v);
-    private Window? _strip;
+    /// <summary>Sans CouchScreen (contenu affiché dans une autre fenêtre) : Root suit simplement la place disponible.</summary>
+    private void Host_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (_screen != null) return;
+        Root.Width = Host.ActualWidth;
+        Root.Height = Host.ActualHeight;
+    }
 
     /// <summary>Tout l'écran qui contient la fenêtre principale (pixels réels, quelle que soit l'échelle de chaque écran).</summary>
     private void CoverScreen()
@@ -195,8 +180,17 @@ public partial class CouchWindow : Window
         var bounds = screen.Bounds;
         _rate = Rate(Screens.CurrentHz(screen.DeviceName));
         Box.MaxRate = _rate;
-        _strip?.Close();
-        _strip = Cover(this, new WindowInteropHelper(this).Handle, bounds);
+        if (_screen == null)
+        {
+            _screen = new CouchScreen(this, Root, Band, Ahead);
+            LowGlow.Fill = Glow.Fill;   // même pinceau : ses couleurs glissent ensemble dans les deux fenêtres
+            BandBack.Visibility = Visibility.Visible;
+            Listen(_screen.Low);
+        }
+        _screen.Place(bounds);
+        _bounds = bounds;
+        _scale = Math.Min(Root.Width / 1920, Root.Height / 1080) * VisualTreeHelper.GetDpi(this).DpiScaleX;
+        foreach (var still in new UIElement[] { Info, Tabs, ConsoleTabs, Legend, Sheet }) Still(still);
     }
 
     /// <summary>Fréquence des animations : celle de l'écran (mesuré sur 280 Hz : une image toutes les 3,6 ms, sans à-coup ; la moitié, 140, donne une cadence irrégulière).</summary>
@@ -357,6 +351,7 @@ public partial class CouchWindow : Window
         if (dt < 0.5 / _rate) return;   // même image annoncée deux fois
         if (_lastFrame != 0) Gap(dt * 1000);
         _lastFrame = now;
+        Reflect();
         _pad.Poll(IsActive);
         if (PadIcon.IsVisible) PadIcon.Tick(dt);
         if (!IsActive || MenuLayer.Visibility == Visibility.Visible) return;
@@ -648,7 +643,7 @@ public partial class CouchWindow : Window
 
         _intro = new Grid { Background = new SolidColorBrush(Color.FromRgb(6, 8, 13)), Children = { new Viewbox { Stretch = Stretch.Uniform, Child = stage } } };
         _intro.MouseLeftButtonDown += (_, _) => SkipIntro();
-        Root.Children.Add(_intro);
+        Ahead.Children.Add(_intro);
 
         // 1) L'orage approche : deux lueurs lointaines dans le ciel.
         const double hit = 0.5;
@@ -725,7 +720,7 @@ public partial class CouchWindow : Window
         foreach (var e in new UIElement[] { Header, Info, Legend, Position }) if (e is FrameworkElement f && f.RenderTransform is TranslateTransform t) { t.BeginAnimation(TranslateTransform.XProperty, null); t.BeginAnimation(TranslateTransform.YProperty, null); }
         foreach (var p in new[] { ScaleTransform.ScaleXProperty, ScaleTransform.ScaleYProperty }) BoxZoom.BeginAnimation(p, null);
         foreach (var v in _visuals.Values) v.BeginAnimation(Canvas.TopProperty, null);
-        ShowStrip();
+        ShowStrip(true);
         var intro = _intro;
         intro.IsHitTestVisible = false;
         intro.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0, TimeSpan.FromMilliseconds(180))));
@@ -738,10 +733,13 @@ public partial class CouchWindow : Window
         var intro = _intro;
         _intro = null;
         _revealed.Clear();
-        _ = Task.Delay(250).ContinueWith(_ => Dispatcher.BeginInvoke(() => Root.Children.Remove(intro)));
+        _ = Task.Delay(250).ContinueWith(_ => Dispatcher.BeginInvoke(() => Ahead.Children.Remove(intro)));
     }
 
     // ───────────── Vue en grand ─────────────
+    /// <summary>Agrandissement de la boîte : elle s'arrête juste au-dessus de la fenêtre du bas (la refléter coûte la moitié des images).</summary>
+    private const double SheetZoom = 1.18;
+
     /// <summary>Boîte en grand, à tourner au stick droit, avec la fiche du jeu quand elle existe.</summary>
     private async void OpenSheet(Item item)
     {
@@ -752,9 +750,10 @@ public partial class CouchWindow : Window
         TabRow.Opacity = ConsoleHost.Opacity = Strip.Opacity = Position.Opacity = 0;
         Strip.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0, TimeSpan.FromMilliseconds(200))));
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-        BoxZoom.BeginAnimation(ScaleTransform.ScaleXProperty, F(new DoubleAnimation(1.42, TimeSpan.FromMilliseconds(380)) { EasingFunction = ease }));
-        BoxZoom.BeginAnimation(ScaleTransform.ScaleYProperty, F(new DoubleAnimation(1.42, TimeSpan.FromMilliseconds(380)) { EasingFunction = ease }));
-        BoxMove.BeginAnimation(TranslateTransform.YProperty, F(new DoubleAnimation(110, TimeSpan.FromMilliseconds(380)) { EasingFunction = ease }));
+        BoxZoom.BeginAnimation(ScaleTransform.ScaleXProperty, F(new DoubleAnimation(SheetZoom, TimeSpan.FromMilliseconds(380)) { EasingFunction = ease }));
+        BoxZoom.BeginAnimation(ScaleTransform.ScaleYProperty, F(new DoubleAnimation(SheetZoom, TimeSpan.FromMilliseconds(380)) { EasingFunction = ease }));
+        BoxMove.BeginAnimation(TranslateTransform.YProperty, F(new DoubleAnimation(-62, TimeSpan.FromMilliseconds(380)) { EasingFunction = ease }));
+        BoxMove.BeginAnimation(TranslateTransform.XProperty, F(new DoubleAnimation(-150, TimeSpan.FromMilliseconds(380)) { EasingFunction = ease }));   // à gauche de l'heure
         SheetWhere.Text = emu.Console.Name.ToUpper();
         SheetTitle.Text = emu.Title;
         SheetText.Text = "Recherche de la fiche du jeu…";
@@ -790,6 +789,7 @@ public partial class CouchWindow : Window
         Strip.BeginAnimation(OpacityProperty, F(new DoubleAnimation(1, TimeSpan.FromMilliseconds(240))));
         foreach (var p in new[] { ScaleTransform.ScaleXProperty, ScaleTransform.ScaleYProperty }) BoxZoom.BeginAnimation(p, F(new DoubleAnimation(1, TimeSpan.FromMilliseconds(260))));
         BoxMove.BeginAnimation(TranslateTransform.YProperty, F(new DoubleAnimation(0, TimeSpan.FromMilliseconds(260))));
+        BoxMove.BeginAnimation(TranslateTransform.XProperty, F(new DoubleAnimation(0, TimeSpan.FromMilliseconds(260))));
         Box.ResetView();
         ShowLegend();
     }
@@ -921,7 +921,8 @@ public partial class CouchWindow : Window
 
     // ───────────── Bandeau ─────────────
     /// <summary>Seules les jaquettes proches de l'écran existent : une étagère de plusieurs centaines de jeux reste fluide.</summary>
-    private void ShowStrip()
+    /// <param name="all">Remettre toutes les jaquettes en place (fin d'intro) ; sinon seules l'ancienne et la nouvelle choisies s'animent.</param>
+    private void ShowStrip(bool all = false)
     {
         var items = _shelves[_shelf].Items;
         int from = Math.Max(0, _index - 5), to = Math.Min(items.Count - 1, _index + 11);
@@ -935,6 +936,7 @@ public partial class CouchWindow : Window
                 Strip.Children.Add(v);
             }
             bool on = i == _index;
+            if (!all && on == ReferenceEquals(v, _raised)) continue;   // déjà dans cet état
             Panel.SetZIndex(v, on ? 2 : 1);
             var scale = (ScaleTransform)v.RenderTransform;
             var anim = F(new DoubleAnimation(on ? 1.13 : 1, TimeSpan.FromMilliseconds(220)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
@@ -943,8 +945,11 @@ public partial class CouchWindow : Window
             v.BeginAnimation(OpacityProperty, F(new DoubleAnimation(on ? 1 : 0.62, TimeSpan.FromMilliseconds(220))));
             ((Border)((Grid)v).Children[1]).Opacity = on ? 1 : 0;
         }
+        _raised = _visuals.GetValueOrDefault(_index);
         Position.Text = $"{_index + 1} / {items.Count}";
     }
+
+    private FrameworkElement? _raised;
 
     private FrameworkElement MakeCover(Item item, int index)
     {
@@ -971,6 +976,7 @@ public partial class CouchWindow : Window
             if (index == _index) { if (e.ClickCount >= 2) _ = PlayAsync(null); }
             else { UiSounds.Play(UiSounds.Kind.Move); GoTo(_shelf, index, false); }
         };
+        Still(grid, 1.13);   // taille de la jaquette choisie
         Canvas.SetLeft(grid, RowLeft + index * Slot + (Slot - 24 - width) / 2);
         Canvas.SetTop(grid, 34 + CoverHeight - height);
         return grid;
@@ -1234,7 +1240,7 @@ public partial class CouchWindow : Window
         // Voile sombre derrière l'heure : lisible même sur une image claire.
         var corner = new System.Windows.Shapes.Rectangle { IsHitTestVisible = false, Fill = new RadialGradientBrush(Color.FromArgb(0xA0, 6, 8, 13), Color.FromArgb(0, 6, 8, 13)) { Center = new Point(0.9, 0.1), GradientOrigin = new Point(0.9, 0.1), RadiusX = 0.32, RadiusY = 0.42 } };
         _saver = new Grid { Background = new SolidColorBrush(Color.FromRgb(6, 8, 13)), Opacity = 0, Children = { _saverImages[0], _saverImages[1], shade, corner, new Viewbox { Stretch = Stretch.Uniform, Child = stage } } };
-        Root.Children.Add(_saver);
+        Ahead.Children.Add(_saver);
         _saver.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0, 1, TimeSpan.FromSeconds(1.2))));
         Mouse.OverrideCursor = Cursors.None;
         Log.Info($"Mode canapé : écran de veille ({_slides.Count} jeu(x)).");
@@ -1296,7 +1302,7 @@ public partial class CouchWindow : Window
         _saverImages = Array.Empty<Image>();
         _lastInput = Environment.TickCount64;
         var out_ = F(new DoubleAnimation(0, TimeSpan.FromMilliseconds(280)));
-        out_.Completed += (_, _) => { Root.Children.Remove(saver); foreach (var i in saver.Children.OfType<Image>()) i.Source = null; };
+        out_.Completed += (_, _) => { Ahead.Children.Remove(saver); foreach (var i in saver.Children.OfType<Image>()) i.Source = null; };
         saver.IsHitTestVisible = false;
         saver.BeginAnimation(OpacityProperty, out_);
     }
@@ -1380,15 +1386,14 @@ public partial class CouchWindow : Window
         if (Current == item && !_sheet) Box.Source = big;
     }
 
-    /// <summary>Image copiée au format natif du rendu (Pbgra32), figée : prête à afficher sans travail sur le fil de rendu.</summary>
+    /// <summary>
+    /// Image décodée une fois pour toutes au format natif du rendu (Pbgra32), figée : prête à afficher sans travail sur le fil
+    /// de rendu. Les pixels restent hors de la mémoire de .NET : un tableau de plusieurs Mo par image déclenchait un nettoyage complet.
+    /// </summary>
     private static BitmapSource? Displayable(BitmapSource? source)
     {
         if (source == null || source.Format == PixelFormats.Pbgra32) return source;
-        var converted = new FormatConvertedBitmap(source, PixelFormats.Pbgra32, null, 0);
-        int w = converted.PixelWidth, h = converted.PixelHeight;
-        var pixels = new byte[w * h * 4];
-        converted.CopyPixels(pixels, w * 4, 0);
-        var ready = BitmapSource.Create(w, h, source.DpiX, source.DpiY, PixelFormats.Pbgra32, null, pixels, w * 4);
+        var ready = new CachedBitmap(new FormatConvertedBitmap(source, PixelFormats.Pbgra32, null, 0), BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
         ready.Freeze();
         return ready;
     }
@@ -1436,9 +1441,12 @@ public partial class CouchWindow : Window
         if (token != _shown || Instance != this) return;
         var (show, hide) = _backFlip ? (BackA, BackB) : (BackB, BackA);
         _backFlip = !_backFlip;
-        show.Source = back;
-        show.BeginAnimation(OpacityProperty, F(new DoubleAnimation(back == null ? 0 : 0.95, TimeSpan.FromMilliseconds(600))));
-        hide.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0, TimeSpan.FromMilliseconds(600))));
+        var (lowShow, lowHide) = show == BackA ? (LowA, LowB) : (LowB, LowA);
+        show.Source = lowShow.Source = back;
+        var enter = F(new DoubleAnimation(back == null ? 0 : 0.95, TimeSpan.FromMilliseconds(600)));
+        var leave = F(new DoubleAnimation(0, TimeSpan.FromMilliseconds(600)));
+        foreach (var image in new[] { show, lowShow }) image.BeginAnimation(OpacityProperty, enter);
+        foreach (var image in new[] { hide, lowHide }) image.BeginAnimation(OpacityProperty, leave);
     }
 
     /// <summary>Image d'ambiance d'un jeu : la grande image Steam si elle existe (Sharp = true), sinon la jaquette floutée.</summary>
@@ -1816,7 +1824,7 @@ public partial class CouchWindow : Window
             ("\uE708", "Écran de veille : " + saver, () => { o.SaverMinutes = o.SaverMinutes switch { 3 => 5, 5 => 10, 10 => 0, _ => 3 }; App.SaveSettings(); OpenCouchSettings(); }),
             ("\uE767", "Sons de l'interface : " + (o.Sounds ? "oui" : "non"), () => { o.Sounds = !o.Sounds; App.SaveSettings(); UiSounds.Warm(); OpenCouchSettings(); }),
             ("\uE790", "Couleurs du jeu : " + (o.GameColors ? "oui" : "non"), () => { o.GameColors = !o.GameColors; App.SaveSettings(); if (Current is { } c) ShowColors(c, _shown); OpenCouchSettings(); }),
-            ("\uE714", "Vidéos en pause à l'ouverture : " + (o.PauseMedia ? "oui" : "non"), () => { o.PauseMedia = !o.PauseMedia; App.SaveSettings(); OpenCouchSettings(); }),
+            ("\uE714", "Vidéos en pause et réduites à l'ouverture : " + (o.PauseMedia ? "oui" : "non"), () => { o.PauseMedia = !o.PauseMedia; App.SaveSettings(); OpenCouchSettings(); }),
             ("\uE945", "Priorité au mode canapé : " + (o.Priority ? "oui" : "non"), () => { o.Priority = !o.Priority; App.SaveSettings(); CouchBoost.Set(o.Priority && IsActive); OpenCouchSettings(); }),
             ("\uE72B", "Retour", OpenQuickMenu));
     }
@@ -1826,8 +1834,12 @@ public partial class CouchWindow : Window
     {
         try
         {
+            var aside = FullscreenApps.StepAside(_bounds);
             var names = await MediaPause.PauseAsync();
-            if (names.Count > 0) Note("Lecture en pause (" + string.Join(", ", names) + ") : reprise en quittant le mode canapé.");
+            var notes = new List<string>();
+            if (names.Count > 0) notes.Add("Lecture en pause : " + string.Join(", ", names) + ".");
+            if (aside.Count > 0) notes.Add("Plein écran réduit : " + string.Join(", ", aside) + ".");
+            if (notes.Count > 0) Note(string.Join(" ", notes) + " Tout revient en quittant le mode canapé.");
         }
         catch (Exception ex) { Log.Error("Mode canapé : pause des vidéos", ex); }
     }

@@ -107,3 +107,69 @@ public static class MediaPause
         return name.Length == 0 ? "lecteur" : char.ToUpper(name[0]) + name[1..];
     }
 }
+
+/// <summary>
+/// Vidéo ou navigateur resté en plein écran derrière le mode canapé : l'écran à fréquence variable suit sa cadence (25 images
+/// par seconde pour une chaîne télé) et le mode canapé avec lui. La fenêtre est réduite à l'ouverture, puis rendue à la
+/// fermeture. Seulement les programmes connus pour ne pas être des jeux : une partie en cours n'est jamais touchée.
+/// </summary>
+public static class FullscreenApps
+{
+    private delegate bool EnumProc(IntPtr h, IntPtr l);
+    [StructLayout(LayoutKind.Sequential)] private struct RECT { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] private static extern bool EnumWindows(EnumProc e, IntPtr l);
+    [DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr h, EnumProc e, IntPtr l);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr h);
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr h, out RECT r);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr h, out int pid);
+    [DllImport("user32.dll")] private static extern bool ShowWindowAsync(IntPtr h, int command);
+    [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr h, int attribute, out int value, int size);
+
+    private static readonly List<IntPtr> Aside = new();
+
+    /// <summary>Réduit les fenêtres qui couvrent tout cet écran ; renvoie le nom des programmes.</summary>
+    public static List<string> StepAside(System.Drawing.Rectangle screen)
+    {
+        var names = new List<string>();
+        EnumWindows((h, _) =>
+        {
+            if (!IsWindowVisible(h) || IsIconic(h) || !GetWindowRect(h, out var r)) return true;
+            if (r.Left > screen.Left || r.Top > screen.Top || r.Right < screen.Right || r.Bottom < screen.Bottom) return true;
+            if (DwmGetWindowAttribute(h, 14 /*DWMWA_CLOAKED*/, out int cloaked, 4) == 0 && cloaked != 0) return true;
+            if (Program(h) is not { } name || !GameBooster.NotGames.Contains(name)) return true;
+            Aside.Add(h);
+            if (!names.Contains(name)) names.Add(name);
+            ShowWindowAsync(h, 7);   // SW_SHOWMINNOACTIVE
+            return true;
+        }, IntPtr.Zero);
+        if (names.Count > 0) Log.Info($"Mode canapé : plein écran réduit ({string.Join(", ", names)}).");
+        return names;
+    }
+
+    /// <summary>Rend les fenêtres réduites par AstraHub, sauf celles déjà rouvertes ou fermées entre-temps.</summary>
+    public static void Restore()
+    {
+        foreach (var h in Aside.Where(IsIconic)) ShowWindowAsync(h, 9);   // SW_RESTORE
+        Aside.Clear();
+    }
+
+    /// <summary>Nom du programme d'une fenêtre ; celui de l'application pour un cadre du Microsoft Store.</summary>
+    private static string? Program(IntPtr h)
+    {
+        GetWindowThreadProcessId(h, out int pid);
+        string? name = Name(pid);
+        if (!string.Equals(name, "ApplicationFrameHost", StringComparison.OrdinalIgnoreCase)) return name;
+        string? app = null;
+        EnumChildWindows(h, (child, _) =>
+        {
+            GetWindowThreadProcessId(child, out int inner);
+            if (inner == pid) return true;
+            app = Name(inner);
+            return app == null;
+        }, IntPtr.Zero);
+        return app ?? name;
+    }
+
+    private static string? Name(int pid) => ProcessUtil.GetPath(pid) is { } path ? Path.GetFileNameWithoutExtension(path) : null;
+}
