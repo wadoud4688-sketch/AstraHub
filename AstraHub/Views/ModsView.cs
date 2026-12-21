@@ -43,6 +43,7 @@ public sealed class ModsView : UserControl
     private readonly StackPanel _mods = new();
     private readonly TextBlock _empty = Dim("Aucun mod pour ce jeu. Ajoutez une archive .zip ou un dossier, ou glissez-les ci-dessous.", 12);
     private readonly TextBlock _status = Dim("", 11.5);
+    private readonly Border _interrupted;
     private readonly Border _drop;
     private readonly Grid _body = new();
     private readonly StackPanel _placeholder;
@@ -120,7 +121,16 @@ public sealed class ModsView : UserControl
         DockPanel.SetDock(dropTile, Dock.Left);
         _status.Margin = new Thickness(0, 10, 0, 0);
         _empty.Margin = new Thickness(0, 4, 0, 4);
-        var modsCard = Card(modsHeader, new StackPanel { Children = { _mods, _empty, _drop, _status } }, new Thickness(0, 0, 12, 0));
+        var resume = Button("\uE72C", "Terminer la copie", "GhostButton", async () => await RunAsync(m => m.Resume()), out _);
+        resume.Margin = new Thickness(0, 8, 0, 0);
+        resume.HorizontalAlignment = HorizontalAlignment.Left;
+        var interruptedText = new TextBlock { FontSize = 12.5, TextWrapping = TextWrapping.Wrap,
+            Text = "La dernière opération sur les mods a été coupée. Le jeu contient peut-être un mélange de fichiers. Termine la copie ou restaure l’état d’origine avant de jouer." };
+        interruptedText.SetResourceReference(TextBlock.ForegroundProperty, "WarnText");
+        _interrupted = new Border { CornerRadius = new CornerRadius(12), Padding = new Thickness(14, 11, 14, 12), Margin = new Thickness(0, 4, 0, 8), Visibility = Visibility.Collapsed,
+            Child = new StackPanel { Children = { interruptedText, resume } } };
+        _interrupted.SetResourceReference(Border.BackgroundProperty, "WarnWash");
+        var modsCard = Card(modsHeader, new StackPanel { Children = { _interrupted, _mods, _empty, _drop, _status } }, new Thickness(0, 0, 12, 0));
         modsCard.VerticalAlignment = VerticalAlignment.Top;
 
         var steps = new StackPanel();
@@ -402,6 +412,7 @@ public sealed class ModsView : UserControl
         _mods.Children.Clear();
         for (int i = 0; i < state.Mods.Count; i++) _mods.Children.Add(ModRow(state, state.Mods[i], i));
         _empty.Visibility = state.Mods.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        _interrupted.Visibility = !_busy && state.Interrupted ? Visibility.Visible : Visibility.Collapsed;
         _status.Text = _busy ? "Opération en cours…" : status ?? "";
         _status.Visibility = _status.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         _counts[_mgr.Game.Id] = (state.Mods.Count, active);

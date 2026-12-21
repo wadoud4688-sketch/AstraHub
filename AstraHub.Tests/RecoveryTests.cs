@@ -375,6 +375,93 @@ public sealed class RecoveryTests : IDisposable
         Assert.Empty(manager.State.Deployed);
     }
 
+    // État laissé sur le disque par un arrêt pendant File.Copy : journal validé, fichier du jeu à moitié écrit.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TruncatedModFileDoesNotBlockRestore(bool hadOriginal)
+    {
+        string game = Directory.CreateDirectory(Path.Combine(root, "game")).FullName;
+        string folder = Directory.CreateDirectory(Path.Combine(root, "source")).FullName;
+        string dest = Path.Combine(game, "asset.dat");
+        if (hadOriginal) File.WriteAllText(dest, "original");
+        File.WriteAllText(Path.Combine(folder, "asset.dat"), "contenu du mod");
+        var manager = new ModManager(new Game("test", game), root);
+        manager.SetEnabled(manager.AddFromFolder(folder, "mod", ""), true);
+        File.WriteAllText(dest, "contenu");
+        manager = new ModManager(new Game("test", game), root);
+        manager.RestoreOriginal();
+        Assert.Equal(hadOriginal, File.Exists(dest));
+        if (hadOriginal) Assert.Equal("original", File.ReadAllText(dest));
+    }
+
+    [Theory]
+    [InlineData("copy", false)]
+    [InlineData("copy", true)]
+    [InlineData("restore", false)]
+    [InlineData("restore", true)]
+    public async Task KilledModOperationCanBeFinishedOrRestored(string phase, bool finish)
+    {
+        string game = Directory.CreateDirectory(Path.Combine(root, "game")).FullName;
+        string folder = Directory.CreateDirectory(Path.Combine(root, "source", "neuf", "dossier")).FullName;
+        var original = new byte[200_000];
+        var modded = new byte[300_000];
+        new Random(1).NextBytes(original);
+        new Random(2).NextBytes(modded);
+        File.WriteAllBytes(Path.Combine(game, "a.pak"), original);
+        File.WriteAllBytes(Path.Combine(root, "source", "a.pak"), modded);
+        File.WriteAllText(Path.Combine(folder, "b.txt"), "ajout");
+        new ModManager(new Game("test", game), root).AddFromFolder(Path.Combine(root, "source"), "mod", "");
+        var start = new ProcessStartInfo("dotnet")
+        {
+            ArgumentList = { typeof(CrashWorker).Assembly.Location, "--mods", phase },
+            WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardInput = true, RedirectStandardOutput = true
+        };
+        using var child = Process.Start(start)!;
+        try { Assert.Equal("1", await child.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(15))); }
+        finally
+        {
+            if (!child.HasExited) child.Kill();
+            await child.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
+        }
+        Assert.NotEqual(original, File.ReadAllBytes(Path.Combine(game, "a.pak")));
+
+        var manager = new ModManager(new Game("test", game), root);
+        Assert.True(manager.State.Interrupted);
+        if (finish)
+        {
+            manager.Resume();
+            Assert.Equal(modded, File.ReadAllBytes(Path.Combine(game, "a.pak")));
+            Assert.Equal("ajout", File.ReadAllText(Path.Combine(game, "neuf", "dossier", "b.txt")));
+            Assert.False(new ModManager(new Game("test", game), root).State.Interrupted);
+        }
+        manager.RestoreOriginal();
+        Assert.Equal(original, File.ReadAllBytes(Path.Combine(game, "a.pak")));
+        Assert.Equal(["a.pak"], Directory.EnumerateFileSystemEntries(game).Select(Path.GetFileName));
+        Assert.Equal(0, manager.BackupCount);
+        Assert.False(new ModManager(new Game("test", game), root).State.Interrupted);
+    }
+
+    [Theory]
+    [InlineData(0, 0, true)]          // copie complète
+    [InlineData(5_000, 0, true)]      // fin manquante
+    [InlineData(0, 1_024, true)]      // blocs jamais écrits après une coupure de courant
+    [InlineData(0, -1, false)]        // un octet changé
+    [InlineData(-1, 0, false)]        // fichier allongé
+    public void OnlyInterruptedCopiesAreRecognized(int missing, int holes, bool expected)
+    {
+        var bytes = new byte[150_000];
+        new Random(3).NextBytes(bytes);
+        string source = Path.Combine(root, "source.bin");
+        File.WriteAllBytes(source, bytes);
+        byte[] copy = missing < 0 ? [.. bytes, 1] : bytes[..^missing];
+        if (holes > 0) Array.Clear(copy, 70_144, holes);
+        if (holes < 0) copy[100_000] ^= 0xFF;
+        using var stream = new MemoryStream(copy);
+        Assert.Equal(expected, Recovery.IsCopyOf(stream, source));
+    }
+
     [Fact]
     public void ExistingJournalBlocksFreshActivation()
     {
