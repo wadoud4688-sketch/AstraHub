@@ -190,6 +190,14 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 2.29 — Interactions et suivi des essais
+
+- Les boutons, onglets et interrupteurs réagissent au pointeur sur les deux axes. Les reflets restent neutres et respectent la réduction des animations de Windows.
+- Les fenêtres et notifications de jeu adoptent une présentation commune.
+- Super Boost adaptatif tient compte des applications fermées pendant un essai et vérifie que les processus restants correspondent toujours à la mesure.
+- Le Labo conserve le verdict lors d’une restauration différée. Si un réglage a disparu, vous pouvez terminer l’essai manuellement sans écrire dans le jeu.
+- AstraBlocker 1.7.2 est inclus. Une version plus récente déjà installée conserve son code lors des mises à jour.
+
 ### Version 2.28.1 — Navigation et diagnostic des saccades
 
 - Les transitions suivent le sens de navigation. Un repère glisse sur le menu et un trait souligne les boutons et les onglets au survol ou au clavier.

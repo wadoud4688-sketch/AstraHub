@@ -72,7 +72,8 @@ public static class AstraBlocker
                 // Jamais de retour en arrière : une version plus récente que celle d'AstraHub (installée à la main,
                 // ou par un AstraHub plus récent) garde son code. Seules les listes de l'anti-pub y sont mises à jour.
                 string? there = ExtensionVersion.ReadIn(dir);
-                bool code = ExtensionVersion.MayReplace(there, Version);
+                bool code = (there != null || !File.Exists(Path.Combine(dir, "manifest.json")))
+                    && ExtensionVersion.MayReplace(there, Version);
                 if (!code && Kept.TryAdd(dir, 0))
                     Log.Info($"AstraBlocker {there} gardé dans {dir} : plus récent que la {Version} d'AstraHub, seules les listes sont mises à jour.");
                 // Le manifeste en dernier : l'extension se recharge d'elle-même quand il change (voir fond.js),

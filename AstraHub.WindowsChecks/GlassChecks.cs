@@ -132,6 +132,21 @@ internal static class GlassChecks
                   AlphaAt(x,y) > AlphaAt(x < 100 ? 158 : 42, y) + 10,
                   $"Le reflet ne suit pas le curseur en ({x}, {y})");
         }
+        // Balayage à mi-hauteur dans les deux sens, sans mouvement vertical.
+        foreach (int x in new[] { 10, 55, 100, 145, 190, 145, 100, 55, 10 })
+        {
+            surface.Follow(new Point(x,24));
+            image.Clear();
+            image.Render(layer);
+            image.CopyPixels(pixels,800,0);
+            // Le filet lumineux du contour se superpose au reflet sur les deux pixels de bord.
+            int peak = 2;
+            for (int i = 3; i < 198; i++)
+                if (AlphaAt(i,24) > AlphaAt(peak,24)) peak = i;
+            Check(Math.Abs(peak-x) <= 3, $"Reflet horizontal décalé à {peak} au lieu de {x}");
+            if (x == 10 || x == 190)
+                Check(AlphaAt(200-x,24) > 8, "Contre-reflet absent à mi-hauteur");
+        }
         surface.Hide();
         Check(!surface.Tracking, "Suivi encore actif après la sortie");
     }
@@ -149,6 +164,22 @@ internal static class GlassChecks
                 ThemeService.Apply(mode, theme.Id);
                 var view = Gallery(out var items);
                 var before = Render(view);
+                foreach (var control in items)
+                    Check(control.Focusable && control.IsTabStop &&
+                        (control.FocusVisualStyle == Style("GlassKeyboardFocus") ||
+                        control.Template.FindName("FocusRing", control) is Border { IsHitTestVisible: false }),
+                        $"Focus clavier absent : {theme.Id}/{mode} {control.GetType().Name}");
+                static double Luminance(Brush brush)
+                {
+                    var c = ((SolidColorBrush)brush).Color;
+                    return .2126 * c.ScR + .7152 * c.ScG + .0722 * c.ScB;
+                }
+                foreach (string fg in new[] { "Text", "TextDim" })
+                foreach (string bg in new[] { "Bg0", "Card" })
+                {
+                    double a1 = Luminance(Ink(fg)) + .05, b1 = Luminance(Ink(bg)) + .05;
+                    Check(Math.Max(a1,b1)/Math.Min(a1,b1) >= 4.5, $"Contraste {theme.Id}/{mode} {fg}/{bg} {a1/b1:F2}");
+                }
                 foreach (var toggle in new[] { (ToggleButton)items[3], (ToggleButton)items[4] })
                 {
                     bool initial = toggle.IsChecked == true;
@@ -209,7 +240,7 @@ internal static class GlassChecks
 
     internal static void Preview()
     {
-        var win = new Window { Title = "AstraHub 2.29 · Liquid Glass · Survol libre", Width = 600, SizeToContent = SizeToContent.Height,
+        var win = new Window { Title = "AstraHub 2.29 · Liquid Glass · Suivi X et Y", Width = 600, SizeToContent = SizeToContent.Height,
             ResizeMode = ResizeMode.CanMinimize, ShowActivated = false, WindowStartupLocation = WindowStartupLocation.CenterScreen };
         void Mode(string id)
         {
@@ -281,6 +312,17 @@ internal static class GlassChecks
         }
         try
         {
+            // ADLX mesure toute la carte. Garder la lecture hors du thread de rendu.
+            using var cancel = new System.Threading.CancellationTokenSource();
+            var readings = new System.Collections.Concurrent.ConcurrentQueue<(long at, double load)>();
+            var sampler = System.Threading.Tasks.Task.Run(() =>
+            {
+                do
+                {
+                    if (Amd.ReadGpuLoad() is { } sample)
+                        readings.Enqueue((Stopwatch.GetTimestamp(), sample.Usage));
+                } while (!cancel.Token.WaitHandle.WaitOne(250));
+            });
             Pump(500);
             foreach (int i in new[] { -1,0,1,2,3 })
             {
@@ -314,9 +356,19 @@ internal static class GlassChecks
             long idle = Stopwatch.GetTimestamp();
             Pump(1200);
             long stop = Stopwatch.GetTimestamp();
+            cancel.Cancel();
+            sampler.GetAwaiter().GetResult();
+            void Report(string label, long from, long to)
+            {
+                var samples = readings.Where(x => x.at >= from && x.at <= to).Select(x => x.load).ToArray();
+                Console.WriteLine(samples.Length == 0 ? $"ADLX {label} indisponible" :
+                    $"ADLX carte entière {label} n={samples.Length} moyenne {samples.Average():F2} % max {samples.Max():F1} %");
+            }
+            Report("repos", idle, stop);
             System.Threading.Thread.Sleep(1400);
             foreach (var run in runs)
             {
+                Report(run.name, run.start, run.stop);
                 var events = trace.Starts(Environment.ProcessId,run.start,run.stop);
                 var gaps = events.Zip(events.Skip(1),(a,b)=>Stopwatch.GetElapsedTime(a,b).TotalMilliseconds).Order().ToArray();
                 string gpu = run.gpu is double value ? $"{value:F4} %" : "indisponible";

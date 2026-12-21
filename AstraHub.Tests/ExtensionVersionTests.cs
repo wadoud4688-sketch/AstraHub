@@ -5,6 +5,9 @@ using Xunit;
 public sealed class ExtensionVersionTests
 {
     [Theory]
+    [InlineData("1.7.2", "1.4.3", false)]
+    [InlineData("1.7.3", "1.7.2", false)]
+    [InlineData("1.7.1", "1.7.2", true)]
     [InlineData(null, "1.5.1", true)]       // dossier vide : on écrit
     [InlineData("1.4.3", "1.5.1", true)]    // mise à jour
     [InlineData("1.5.1", "1.5.1", true)]    // même version : on resynchronise

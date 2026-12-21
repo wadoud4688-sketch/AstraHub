@@ -51,9 +51,10 @@ public sealed class GlassSurface : FrameworkElement
             var shift = el.RenderTransform as TranslateTransform;
             if (shift == null || shift.IsFrozen) el.RenderTransform = shift = new TranslateTransform();
             double from = shift.X;
-            shift.X = (double)e.NewValue;
+            double target = (double)e.NewValue;
+            shift.X = target;
             shift.BeginAnimation(TranslateTransform.XProperty, Animated && el.IsVisible
-                ? Motion(from, shift.X, TimeSpan.FromMilliseconds(195)) : null);
+                ? Motion(from, target, TimeSpan.FromMilliseconds(195)) : null);
         }));
     public static double GetSlide(DependencyObject d) => (double)d.GetValue(SlideProperty);
     public static void SetSlide(DependencyObject d, double value) => d.SetValue(SlideProperty, value);
@@ -126,10 +127,11 @@ public sealed class GlassSurface : FrameworkElement
         _light.Center = _light.GradientOrigin = light;
         _edge.Center = _edge.GradientOrigin = cursor;
         if (_reflection == null) return;
+        double dx = 2 * x / Math.Max(1, ActualWidth) - 1;
         double dy = 2 * light.Y / Math.Max(1, ActualHeight) - 1;
-        _reflection.Opacity = dy * dy;
+        _reflection.Opacity = 1 - (1 - .55 * dx * dx) * (1 - dy * dy);
         _reflection.Center = _reflection.GradientOrigin =
-            new Point(ActualWidth - x, ActualHeight - light.Y - 2 * dy);
+            new Point(ActualWidth - x - 2 * dx, ActualHeight - light.Y - 2 * dy);
     }
 
     internal void Hide()
