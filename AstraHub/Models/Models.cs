@@ -440,6 +440,7 @@ public class AppSettings
     public string LibrarySort { get; set; } = "recent";
     /// <summary>Bibliothèque en pochettes (grille) ou en liste.</summary>
     public bool LibraryList { get; set; }
+    public bool LibraryImmersive { get; set; }
     /// <summary>La croix de la fenêtre réduit AstraHub dans la zone de notification au lieu de le quitter.</summary>
     public bool CloseToTray { get; set; } = true;
     public bool SoftwareRendering { get; set; }

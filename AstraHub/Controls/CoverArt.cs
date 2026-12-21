@@ -143,6 +143,7 @@ public static class CoverArt
         double total = 0;
         for (int i = 0; i < px.Length; i += 4)
         {
+            if (px[i + 3] < 128) continue;
             double b = px[i] / 255.0, g = px[i + 1] / 255.0, r = px[i + 2] / 255.0;
             double max = Math.Max(r, Math.Max(g, b)), min = Math.Min(r, Math.Min(g, b)), d = max - min;
             double s = max == 0 ? 0 : d / max;
@@ -156,7 +157,8 @@ public static class CoverArt
         }
         if (total < w * h * 0.02) return null;
         // Teinte gagnante, lissée avec ses deux voisines.
-        int best = Enumerable.Range(0, 36).OrderByDescending(k => weight[k] + 0.5 * (weight[(k + 35) % 36] + weight[(k + 1) % 36])).First();
+        int best = Enumerable.Range(0, 36).Where(k => weight[k] > 0)
+            .OrderByDescending(k => weight[k] + 0.5 * (weight[(k + 35) % 36] + weight[(k + 1) % 36])).First();
         double hMain = sum[best].H / weight[best], sMain = sum[best].S / weight[best];
         // Jaunes et verts clairs assombris : le texte blanc des boutons reste lisible dessus.
         double Dim(double h) => h is >= 40 and <= 150 ? 0.80 : 0.92;

@@ -1,0 +1,90 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using AstraHub.Controls;
+using AstraHub.Models;
+using AstraHub.Services;
+
+namespace AstraHub.Views;
+
+public partial class GameSpotlight : UserControl
+{
+    internal Action<Game>? Open;
+    internal Action<int>? Step;
+    internal Game? Selected { get; private set; }
+    private int _version;
+    private (string Cover, string Scene, bool Colors) _input;
+
+    public GameSpotlight()
+    {
+        InitializeComponent();
+        Stage.SizeChanged += (_, _) => GameView.ClipRounded(Stage, 18);
+        Prev.Click += (_, _) => Step?.Invoke(-1);
+        Next.Click += (_, _) => Step?.Invoke(1);
+        Details.Click += (_, _) => { if (Selected != null) Open?.Invoke(Selected); };
+    }
+
+    internal void Clear()
+    {
+        _version++;
+        Selected = null;
+        Scene.BeginAnimation(OpacityProperty, null);
+        Scene.Source = null;
+        Poster.Background = null;
+        Visibility = Visibility.Collapsed;
+    }
+
+    internal async void Select(Game game)
+    {
+        string cover = game.CoverIsIcon ? "" : game.CoverPath;
+        string panorama = game.Panorama;
+        bool colors = App.Settings.Couch.GameColors && !SystemParameters.HighContrast;
+        Played.Text = new PlayedText().Convert(game, typeof(string), null!, System.Globalization.CultureInfo.CurrentCulture)?.ToString();
+        Title.Text = game.Name;
+        Platform.Text = game.SourceLabel.ToUpperInvariant();
+        if (game == Selected && _input == (cover, panorama, colors)) return;
+        Selected = game;
+        _input = (cover, panorama, colors);
+        Visibility = Visibility.Visible;
+        int version = ++_version;
+        Scene.Source = null;
+        Poster.Background = null;
+        Poster.Visibility = Visibility.Collapsed;
+        Atmosphere.SetResourceReference(Border.BackgroundProperty, "HeroGradient");
+        Dot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "Accent2");
+        // Traverser rapidement une rangée ne doit pas décoder chaque panorama.
+        await Task.Delay(95);
+        if (version != _version) return;
+        try
+        {
+            bool steam = game.Source == GameSource.Steam;
+            string id = game.SteamAppId, steamPath = App.Settings.SteamPath;
+            var (poster, scene, tint) = await Task.Run(() =>
+            {
+                var art = CoverArt.Load(cover, 240);
+                var wide = GameView.PanoramaImage(panorama);
+                if (wide == null && steam && SteamScanner.FindSteamPath(steamPath) is { } folder &&
+                    SteamScanner.FindLocalArt(folder, id, "library_hero") is string file)
+                    wide = GameView.Load(file, 1200);
+                var sample = art ?? wide;
+                return (art, wide, colors && sample != null ? CoverArt.TintOf(sample) : null);
+            });
+            if (version != _version) return;
+            if (tint is { } palette)
+            {
+                Atmosphere.Background = new LinearGradientBrush(palette.Second, palette.Main, 16);
+                Dot.Fill = new SolidColorBrush(palette.Main);
+            }
+            if (poster != null)
+            {
+                Poster.Background = new ImageBrush(poster) { Stretch = Stretch.UniformToFill };
+                Poster.Visibility = Visibility.Visible;
+            }
+            Scene.Source = scene;
+            Scene.BeginAnimation(OpacityProperty, scene != null && PopupMotion.Enabled && IsVisible
+                ? new DoubleAnimation(0, .86, TimeSpan.FromMilliseconds(200)) { FillBehavior = FillBehavior.Stop } : null);
+        }
+        catch (Exception ex) { Core.Log.Error("Décor de la bibliothèque", ex); }
+    }
+}

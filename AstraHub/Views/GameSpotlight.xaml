@@ -1,0 +1,35 @@
+<UserControl x:Class="AstraHub.Views.GameSpotlight"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Height="206" Focusable="False">
+    <Grid x:Name="Stage" Background="#10121A">
+        <Border x:Name="Atmosphere" Background="{DynamicResource HeroGradient}"/>
+        <Image x:Name="Scene" Stretch="UniformToFill" Opacity=".86" IsHitTestVisible="False"/>
+        <Border>
+            <Border.Background>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                    <GradientStop Color="#F0080A10" Offset="0"/>
+                    <GradientStop Color="#B0080A10" Offset=".45"/>
+                    <GradientStop Color="#26080A10" Offset=".85"/>
+                    <GradientStop Color="#80080A10" Offset="1"/>
+                </LinearGradientBrush>
+            </Border.Background>
+        </Border>
+        <Border x:Name="Poster" Width="108" Height="162" CornerRadius="10" BorderThickness="1" BorderBrush="#50FFFFFF"
+                HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,40,0" RenderTransformOrigin=".5,.5">
+            <Border.RenderTransform><RotateTransform Angle="4"/></Border.RenderTransform>
+        </Border>
+        <StackPanel Margin="28,0,185,0" VerticalAlignment="Center">
+            <StackPanel Orientation="Horizontal">
+                <Ellipse x:Name="Dot" Width="9" Height="9" Margin="0,0,9,0"/>
+                <TextBlock x:Name="Platform" FontSize="11" Foreground="#E8FFFFFF" FontWeight="SemiBold"/>
+            </StackPanel>
+            <TextBlock x:Name="Title" Foreground="White" TextTrimming="CharacterEllipsis" FontWeight="Bold" FontSize="30" Margin="0,5,0,0"/>
+            <TextBlock x:Name="Played" Foreground="#E8FFFFFF" FontSize="13" Margin="0,3,0,19"/>
+            <StackPanel Orientation="Horizontal">
+                <Button x:Name="Details" Content="Ouvrir la fiche" Padding="17,8" Style="{StaticResource PrimaryButton}" Background="White" Foreground="#101218"/>
+                <Button x:Name="Prev" Style="{StaticResource IconButton}" Margin="12,0,6,0" Content="&#xE76B;" ToolTip="Jeu précédent" AutomationProperties.Name="Jeu précédent"/>
+                <Button x:Name="Next" Style="{StaticResource IconButton}" Content="&#xE76C;" ToolTip="Jeu suivant" AutomationProperties.Name="Jeu suivant"/>
+            </StackPanel>
+        </StackPanel>
+    </Grid>
+</UserControl>

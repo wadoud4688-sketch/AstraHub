@@ -34,7 +34,15 @@ public partial class LibraryView : UserControl
         _view = new ListCollectionView(App.Library.Games) { Filter = Matches };
         _loading = true;
         SortBox.SelectedItem = SortBox.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == App.Settings.LibrarySort) ?? SortBox.Items[0];
-        (App.Settings.LibraryList ? ListMode : GridMode).IsChecked = true;
+        (App.Settings.LibraryImmersive ? ImmerseMode : App.Settings.LibraryList ? ListMode : GridMode).IsChecked = true;
+        Spotlight.Open = OpenGame;
+        ListPane.IsVisibleChanged += (_, _) => RefreshSpotlight();
+        Spotlight.Step = delta =>
+        {
+            if (_view.IsEmpty) return;
+            int current = Spotlight.Selected is Game g ? _view.IndexOf(g) : 0;
+            Spotlight.Select((Game)_view.GetItemAt((current + delta + _view.Count) % _view.Count));
+        };
         _loading = false;
         PlayedText.Reset();
         ApplySort();
@@ -47,7 +55,7 @@ public partial class LibraryView : UserControl
             (_, _) => Dispatcher.BeginInvoke(() => { if (IsVisible) UpdateCount(); }));
         IsVisibleChanged += (_, _) =>
         {
-            if (!IsVisible) return;
+            if (!IsVisible) { Spotlight.Clear(); return; }
             PlayedText.Reset();
             ApplySort();
             RestoreCards();
@@ -101,6 +109,7 @@ public partial class LibraryView : UserControl
         Chip(FilterManual, "Ajouts manuels", manual, manual > 0);
         Chip(FilterHidden, "Masqués", hidden, hidden > 0);
         EmptyState.Visibility = _view.IsEmpty ? Visibility.Visible : Visibility.Collapsed;
+        RefreshSpotlight();
         EmptyTitle.Text = App.Library.IsScanning ? "Analyse en cours…" : "Aucun jeu ici";
     }
 
@@ -178,8 +187,25 @@ public partial class LibraryView : UserControl
     private void Layout_Click(object sender, RoutedEventArgs e)
     {
         App.Settings.LibraryList = ListMode.IsChecked == true;
+        App.Settings.LibraryImmersive = ImmerseMode.IsChecked == true;
         App.SaveSettings();
         ApplyLayout();
+        RefreshSpotlight();
+    }
+
+    private void RefreshSpotlight()
+    {
+        if (ImmerseMode.IsChecked != true || _view.IsEmpty || !IsVisible || !ListPane.IsVisible)
+        {
+            Spotlight.Clear();
+            return;
+        }
+        Spotlight.Select(Spotlight.Selected is Game g && _view.Contains(g) ? g : (Game)_view.GetItemAt(0));
+    }
+
+    private void Card_Focus(object sender, System.Windows.Input.KeyboardFocusChangedEventArgs e)
+    {
+        if (ImmerseMode.IsChecked == true && GameOf(sender) is Game g) Spotlight.Select(g);
     }
 
     private void ApplyLayout()
@@ -252,6 +278,7 @@ public partial class LibraryView : UserControl
 
     private void CardRoot_Enter(object sender, System.Windows.Input.MouseEventArgs e)
     {
+        if (ImmerseMode.IsChecked == true && GameOf(sender) is Game g) Spotlight.Select(g);
         if (sender is not StackPanel root || root.FindName("CoverSlot") is not Border
             { IsVisible: true, Child: null } slot) return;
         var cover = new Controls.TiltCover { CornerRadius = 12, MaxAngle = 12, ShadeOnHover = true, HoverTarget = root };
@@ -298,6 +325,7 @@ public partial class LibraryView : UserControl
     {
         if (GamePane.Content is GameView { Game: var shown } && shown == g && GamePane.Visibility == Visibility.Visible) return;
         GamePane.Content = new GameView(g, CloseGame);
+        Spotlight.Clear();
         GamePane.Visibility = Visibility.Visible;
         ListPane.Visibility = Visibility.Hidden;
         var shift = new System.Windows.Media.TranslateTransform();

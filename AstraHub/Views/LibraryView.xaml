@@ -12,7 +12,7 @@
              Un clic ouvre la page du jeu ; clic droit : les actions rapides. -->
         <DataTemplate x:Key="GameCard">
             <StackPanel x:Name="CardRoot" Width="140" Margin="0,0,16,20" Background="Transparent" MouseLeftButtonUp="Card_Click" Cursor="Hand"
-                        MouseEnter="CardRoot_Enter" ContextMenuOpening="Card_ContextMenuOpening">
+                        MouseEnter="CardRoot_Enter" GotKeyboardFocus="Card_Focus" ContextMenuOpening="Card_ContextMenuOpening">
                 <StackPanel.ContextMenu><ContextMenu Style="{StaticResource DarkMenu}"/></StackPanel.ContextMenu>
                 <Grid Height="210" MouseEnter="Card_Enter" MouseLeave="Card_Leave">
                     <!-- Halo aux couleurs de la jaquette, au survol -->
@@ -148,6 +148,9 @@
                         <RadioButton x:Name="GridMode" Style="{StaticResource Chip}" GroupName="LibLayout" Margin="0" Padding="9,5" Click="Layout_Click" ToolTip="Pochettes">
                             <TextBlock Text="&#xF0E2;" Style="{StaticResource Icon}" FontSize="14"/>
                         </RadioButton>
+                        <RadioButton x:Name="ImmerseMode" Style="{StaticResource Chip}" GroupName="LibLayout" Margin="3,0,0,0" Padding="9,5" Click="Layout_Click" ToolTip="Vue immersive" AutomationProperties.Name="Vue immersive">
+                            <TextBlock Text="&#xE91B;" Style="{StaticResource Icon}" FontSize="14"/>
+                        </RadioButton>
                         <RadioButton x:Name="ListMode" Style="{StaticResource Chip}" GroupName="LibLayout" Margin="3,0,0,0" Padding="9,5" Click="Layout_Click" ToolTip="Liste">
                             <TextBlock Text="&#xE8FD;" Style="{StaticResource Icon}" FontSize="14"/>
                         </RadioButton>
@@ -163,7 +166,7 @@
                     </StackPanel>
                 </Button>
             </StackPanel>
-            <Grid DockPanel.Dock="Left" Width="290" Margin="0,0,12,0" VerticalAlignment="Center">
+            <Grid DockPanel.Dock="Left" Width="208" Margin="0,0,12,0" VerticalAlignment="Center">
                 <TextBox x:Name="SearchBox" Padding="34,8,10,8" TextChanged="Search_Changed"/>
                 <TextBlock Text="&#xE721;" Style="{StaticResource Icon}" FontSize="13" Foreground="{DynamicResource TextDim}" Margin="12,0,0,0"
                            HorizontalAlignment="Left" IsHitTestVisible="False"/>
@@ -179,6 +182,7 @@
             </WrapPanel>
         </DockPanel>
 
+        <v:GameSpotlight x:Name="Spotlight" DockPanel.Dock="Top" Visibility="Collapsed" Margin="8,0,16,16"/>
         <Grid>
             <ScrollViewer x:Name="Scroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
                 <ItemsControl x:Name="GameList" ItemTemplate="{StaticResource GameCard}" ItemsPanel="{StaticResource GridPanel}" Margin="8,8,0,0"/>
