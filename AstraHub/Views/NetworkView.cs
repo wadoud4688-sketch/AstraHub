@@ -130,6 +130,7 @@ public sealed class NetworkView : UserControl
     {
         var session = NetworkSession.Current;
         var title = Label("Stabilité en jeu");
+        var graph = new NetworkGraph();
         var status = Dim("");
         var metrics = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0,10,0,6), LineHeight = 20 };
         var toggle = Button("\uE9D9", "Démarrer le suivi", "GhostButton", async () =>
@@ -154,6 +155,7 @@ public sealed class NetworkView : UserControl
         void Update()
         {
             caption.Text = session.Running ? "Arrêter le suivi" : "Démarrer le suivi";
+            graph.Update(session.History);
             status.Text = session.Status + (session.Game.Length > 0 ? "   ·   " + session.Game : "") +
                 (session.PeakTime is DateTime time ? $"   ·   pic Internet à {time:HH:mm:ss}" : "");
             metrics.Visibility = session.Local.Sent == 0 ? Visibility.Collapsed : Visibility.Visible;
@@ -166,7 +168,7 @@ public sealed class NetworkView : UserControl
         };
         Update();
         return new Border { Style = Res<Style>("CardBorder"), Margin = new Thickness(0,0,0,14),
-            Child = new StackPanel { Children = { heading, metrics,
+            Child = new StackPanel { Children = { heading, graph, metrics,
                 Dim("Sondes vers la box et 1.1.1.1 toutes les 2 s pendant 30 min maximum. Le suivi repart à zéro au début du jeu détecté et s’arrête à sa fermeture. Ces sondes ne mesurent pas le serveur du jeu.") } } };
     }
 

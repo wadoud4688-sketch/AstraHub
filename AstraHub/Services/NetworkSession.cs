@@ -40,6 +40,18 @@ internal sealed class NetworkSession
     internal string Game { get; private set; } = "";
     internal DateTime? PeakTime { get; private set; }
     internal event Action? Changed;
+    internal readonly record struct Sample(DateTime Time, long? Box, long? Remote);
+    private readonly List<Sample> _history = new();
+    internal IReadOnlyList<Sample> History => _history;
+
+    internal void Record(DateTime time, long? box, long? remote)
+    {
+        if (_history.Count >= 901) _history.RemoveAt(0);
+        _history.Add(new(time, box, remote));
+        if (remote is long ms && (Internet.Peak == null || ms > Internet.Peak)) PeakTime = time;
+        Local.Add(box);
+        Internet.Add(remote);
+    }
     internal void Stop() => _stop?.Cancel();
 
     internal static async Task<long?> Probe(IPAddress target)
@@ -59,6 +71,7 @@ internal sealed class NetworkSession
         if (Running) return;
         using var stop = new CancellationTokenSource(TimeSpan.FromMinutes(30));
         _stop = stop;
+        _history.Clear();
         Local = new();
         Internet = new();
         Game = "";
@@ -76,6 +89,7 @@ internal sealed class NetworkSession
                 if (game.Length > 0 && Game.Length == 0)
                 {
                     Game = game;
+                    _history.Clear();
                     Local = new();
                     Internet = new();
                     PeakTime = null;
@@ -84,9 +98,7 @@ internal sealed class NetworkSession
                 var pair = await Task.WhenAll(probe(gateway), probe(remote));
                 stop.Token.ThrowIfCancellationRequested();
                 if (currentGame() != game) continue;
-                if (pair[1] is long ms && (Internet.Peak == null || ms > Internet.Peak)) PeakTime = time;
-                Local.Add(pair[0]);
-                Internet.Add(pair[1]);
+                Record(time, pair[0], pair[1]);
                 Changed?.Invoke();
             } while (await timer.WaitForNextTickAsync(stop.Token));
         }

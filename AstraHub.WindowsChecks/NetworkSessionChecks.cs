@@ -21,15 +21,18 @@ internal static class NetworkSessionChecks
         };
         await session.Run(IPAddress.Loopback, () => game, ip => Task.FromResult<long?>(
             ip.Equals(IPAddress.Loopback) ? 2 : game == "" ? 200 : 32)).WaitAsync(TimeSpan.FromSeconds(10));
-        if (session.Running || session.Internet.Sent != 1 || session.Internet.Peak != 32 ||
+        if (session.History.Count != 1 || session.History[0].Remote != 32 ||
+            session.Running || session.Internet.Sent != 1 || session.Internet.Peak != 32 ||
             session.Local.Peak != 2 || session.Game != "Test" || session.PeakTime == null)
             throw new Exception("Mesures hors partie ou arrêt manquant");
         var stopped = new NetworkSession();
         var run = stopped.Run(IPAddress.Loopback, () => "", _ => Task.FromResult<long?>(null));
         stopped.Stop();
         await run.WaitAsync(TimeSpan.FromSeconds(2));
-        if (stopped.Running || stopped.Internet.Mean != null || stopped.Internet.Missing != 1)
+        if (stopped.History[0].Remote != null || stopped.Running || stopped.Internet.Mean != null || stopped.Internet.Missing != 1)
             throw new Exception("Arrêt manuel ou sonde absente incorrecte");
+        for (int i = 0; i < 902; i++) stopped.Record(DateTime.Now, i, null);
+        if (stopped.History.Count != 901 || stopped.History[0].Box != 1) throw new Exception("Historique non borné");
         Console.WriteLine("Réseau : gigue, interruptions, démarrage du jeu et deux modes d’arrêt validés.");
     }
 }

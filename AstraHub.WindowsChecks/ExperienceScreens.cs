@@ -35,6 +35,9 @@ internal static class ExperienceScreens
         library.ImmerseMode.IsChecked = true;
         library.Spotlight.Select(new Game { Name = "Ancien jeu" });
         library.Spotlight.Select(game);
+        for (int i = 0; i < 80; i++)
+            NetworkSession.Current.Record(DateTime.Today.AddHours(18).AddSeconds(i*2),
+                i == 22 ? null : 2 + i%3, i is 46 or 47 ? null : i == 36 ? 65 : 18 + i*7%11);
         var screens = new (string Name, FrameworkElement Page)[] {
             ("bibliotheque", library),
             ("immersion", new GameView(game, () => { })), ("reseau", new NetworkView()), ("mods", new ModsView()) };
