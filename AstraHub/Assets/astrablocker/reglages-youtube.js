@@ -76,7 +76,13 @@ window.__astraYtReglages = {
     strip: [57, 58], // jetons et état de protection propres à iOS, retirés avant de rendre au lecteur web.
   },
 
-  // ── 7. Filet de sécurité : cadences.
+  // ── 7. Santé des couches (page.js) : jamais pire que sans bloqueur.
+  // echecsMax : échecs de suite avant de mettre une couche à l'écart pour la session de l'onglet.
+  // imageMs : son qui avance sans image décodée pendant ce temps = écran noir. blocageMs : lecture figée.
+  // cacheMaxMs : âge maximal d'une réponse récupérée réutilisée (ses liens de vidéo expirent).
+  sante: { echecsMax: 3, imageMs: 5000, blocageMs: 12000, cacheMaxMs: 3600000 },
+
+  // ── 8. Filet de sécurité : cadences.
   pollMs: 250, //intervalle de surveillance du lecteur.
   skipWindowMs: 800, // délai entre deux sauts de Short publicitaire.
   peekMax: 65536, // lecture maximale d'une réponse web pour déceler une attente sans retarder la vidéo.

@@ -27,6 +27,18 @@ const fmt = (n) => Number(n || 0).toLocaleString('fr-FR');
     const wall = typeof s.mur === 'boolean' && !s.off;
     $('murRow').hidden = !wall;
     $('murNote').hidden = !wall;
+    // YouTube : couches mises à l'écart (voir page.js, « Santé des couches »).
+    const yt = s.yt;
+    $('yt').hidden = !yt;
+    if (yt) {
+      const noms = { relais: 'relais iPhone', recup: 'récupération des vidéos bloquées' };
+      const off = Object.keys(noms).filter((k) => yt[k] && yt[k].coupe);
+      $('yt').textContent = off.length
+        ? `YouTube : protection réduite (${off.map((k) => `${noms[k]} mis à l'écart, ${yt[k].raison || 'échecs répétés'}`).join(' ; ')}). `
+          + 'Les pubs qui passent sont coupées et sautées. Un nouvel onglet réessaie tout.'
+        : 'YouTube : protection complète.';
+      $('yt').classList.toggle('warn', off.length > 0);
+    }
     $('mur').checked = !!s.mur;
     $('murLabel').textContent = s.mur ? 'Mur de pubs : ouvert au clic' : 'Mur de pubs : bloqué';
     $('murNote').textContent = s.mur

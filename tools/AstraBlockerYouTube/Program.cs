@@ -1,0 +1,186 @@
+// Contrôle d'AstraBlocker sur YouTube avant chaque version.
+// Lance un Chrome sans fenêtre avec un profil temporaire neuf (jamais celui de l'utilisateur, aucun compte connecté),
+// y charge l'extension non empaquetée, puis ouvre chaque vidéo et vérifie qu'elle joue vraiment : le temps avance, une
+// image est décodée, aucune pub ne passe à la fin, aucune erreur du lecteur, et page.js est bien chargé.
+// Le profil est supprimé à la fin. Code de sortie : nombre de vidéos en échec.
+//
+// Usage : dotnet run --project tools/AstraBlockerYouTube -- [--extension <dossier>] [--sans-extension]
+//         [--chrome <chrome.exe>] [--secondes 24] [id de vidéo ...]
+// Par défaut : l'extension d'AstraHub/Assets/astrablocker et cinq vidéos publiques.
+// Limite : sans compte, YouTube n'applique pas ses mesures contre les bloqueurs. Ce contrôle prouve que rien n'est
+// cassé ; le comportement sur un compte « repéré » se vérifie à la main.
+using System.Diagnostics;
+using System.IO.Pipes;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+string? extension = null, chrome = null;
+bool sansExtension = false;
+int secondes = 24;
+var videos = new List<string>();
+for (int i = 0; i < args.Length; i++)
+{
+    switch (args[i])
+    {
+        case "--extension": extension = args[++i]; break;
+        case "--sans-extension": sansExtension = true; break;
+        case "--chrome": chrome = args[++i]; break;
+        case "--secondes": secondes = int.Parse(args[++i]); break;
+        default: videos.Add(args[i]); break;
+    }
+}
+if (videos.Count == 0) videos.AddRange(new[] { "kJQP7kiw5Fk", "9bZkp7q19f0", "dQw4w9WgXcQ", "RgKAFK5djSk", "jNQXAC9IVRw" });
+chrome ??= new[] { @"C:\Program Files\Google\Chrome\Application\chrome.exe", @"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe" }.FirstOrDefault(File.Exists);
+if (chrome == null) { Console.Error.WriteLine("Chrome introuvable : --chrome <chemin de chrome.exe>."); return 100; }
+if (!sansExtension)
+{
+    extension ??= FindExtension();
+    if (extension == null || !File.Exists(Path.Combine(extension, "manifest.json"))) { Console.Error.WriteLine("Extension introuvable : --extension <dossier>."); return 100; }
+    extension = Path.GetFullPath(extension);
+}
+
+string profil = Directory.CreateTempSubdirectory("astrablocker-controle-").FullName;
+// Chrome écrit dans le dossier d'une extension non empaquetée (_metadata) : il charge une copie, jamais l'original.
+if (extension != null)
+{
+    string copie = Path.Combine(profil, "extension");
+    foreach (var f in Directory.EnumerateFiles(extension, "*", SearchOption.AllDirectories))
+    {
+        if (Path.GetRelativePath(extension, f).StartsWith("_metadata")) continue;
+        string cible = Path.Combine(copie, Path.GetRelativePath(extension, f));
+        Directory.CreateDirectory(Path.GetDirectoryName(cible)!);
+        File.Copy(f, cible);
+    }
+    extension = copie;
+}
+var toChrome = new AnonymousPipeServerStream(PipeDirection.Out, HandleInheritability.Inheritable);
+var fromChrome = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable);
+var psi = new ProcessStartInfo(chrome) { UseShellExecute = false };
+foreach (var a in new[] { "--headless=new", $"--user-data-dir={profil}", "--no-first-run", "--no-default-browser-check", "--mute-audio",
+             "--autoplay-policy=no-user-gesture-required", "--window-size=1280,800", "--remote-debugging-pipe",
+             $"--remote-debugging-io-pipes={toChrome.GetClientHandleAsString()},{fromChrome.GetClientHandleAsString()}",
+             "--enable-unsafe-extension-debugging", "about:blank" })
+    psi.ArgumentList.Add(a);
+using var process = Process.Start(psi)!;
+toChrome.DisposeLocalCopyOfClientHandle();
+fromChrome.DisposeLocalCopyOfClientHandle();
+
+int nextId = 0;
+var waiting = new System.Collections.Concurrent.ConcurrentDictionary<int, TaskCompletionSource<JsonNode>>();
+_ = Task.Run(() =>
+{
+    var buffer = new MemoryStream();
+    int b;
+    while ((b = fromChrome.ReadByte()) >= 0)
+    {
+        if (b != 0) { buffer.WriteByte((byte)b); continue; }
+        var message = JsonNode.Parse(Encoding.UTF8.GetString(buffer.ToArray()));
+        buffer.SetLength(0);
+        if (message?["id"] is JsonNode id && waiting.TryRemove((int)id, out var done)) done.TrySetResult(message);
+    }
+    foreach (var w in waiting.Values) w.TrySetException(new IOException("Chrome s'est fermé."));
+});
+async Task<JsonNode> Send(string method, object? parameters = null, string? session = null)
+{
+    int id = Interlocked.Increment(ref nextId);
+    var done = new TaskCompletionSource<JsonNode>(TaskCreationOptions.RunContinuationsAsynchronously);
+    waiting[id] = done;
+    var message = new JsonObject { ["id"] = id, ["method"] = method, ["params"] = JsonSerializer.SerializeToNode(parameters ?? new { }) };
+    if (session != null) message["sessionId"] = session;
+    lock (toChrome) { toChrome.Write(Encoding.UTF8.GetBytes(message.ToJsonString() + "\0")); toChrome.Flush(); }
+    var reply = await done.Task.WaitAsync(TimeSpan.FromSeconds(30));
+    if (reply["error"] is JsonNode error) throw new InvalidOperationException($"{method} : {error["message"]}");
+    return reply["result"]!;
+}
+
+int echecs = 0;
+try
+{
+    if (extension != null)
+    {
+        var loaded = await Send("Extensions.loadUnpacked", new { path = extension });
+        Console.WriteLine($"Extension chargée ({loaded["id"]}), version {JsonNode.Parse(File.ReadAllText(Path.Combine(extension, "manifest.json")))?["version"]}");
+        await Task.Delay(1500); // le service de fond enregistre les scripts de page
+    }
+    else Console.WriteLine("Sans extension (référence).");
+    const string sonde = """
+        (() => {
+          const mp = document.querySelector('#movie_player');
+          const v = mp && mp.querySelector('video');
+          let sante = null; try { sante = JSON.parse(sessionStorage.getItem('astraYtSante1') || 'null'); } catch (_) {}
+          return JSON.stringify({ ext: !!window.__astrahubYt, pub: mp ? mp.classList.contains('ad-showing') : false,
+            pause: v ? v.paused : null, t: v ? v.currentTime : null, w: v ? v.videoWidth : 0,
+            erreur: (document.querySelector('.ytp-error') || {}).innerText || null,
+            bloqueur: !!document.querySelector('ytd-enforcement-message-view-model'), sante });
+        })()
+        """;
+    Console.WriteLine($"{"vidéo",-13} {"verdict",-8} {"lu",6} {"image",9}  détail");
+    foreach (var video in videos)
+    {
+        var target = await Send("Target.createTarget", new { url = "about:blank" });
+        string targetId = target["targetId"]!.ToString();
+        string session = (await Send("Target.attachToTarget", new { targetId, flatten = true }))["sessionId"]!.ToString();
+        await Send("Network.enable", null, session);
+        // Refus des cookies non essentiels : la page de consentement européenne ne s'affiche pas.
+        await Send("Network.setCookie", new { name = "SOCS", value = "CAI", domain = ".youtube.com", path = "/", secure = true }, session);
+        await Send("Page.navigate", new { url = "https://www.youtube.com/watch?v=" + video }, session);
+        var mesures = new List<JsonNode>();
+        for (int s = 0; s < secondes; s += 2)
+        {
+            await Task.Delay(2000);
+            try
+            {
+                var r = await Send("Runtime.evaluate", new { expression = sonde, returnByValue = true }, session);
+                if (r["result"]?["value"]?.ToString() is string json) mesures.Add(JsonNode.Parse(json)!);
+            }
+            catch (Exception) { /* page en cours de chargement */ }
+        }
+        await Send("Target.closeTarget", new { targetId });
+        var (ok, detail, lu, image) = Juge(mesures, extension != null);
+        if (!ok) echecs++;
+        Console.WriteLine($"{video,-13} {(ok ? "OK" : "ÉCHEC"),-8} {lu,5:0.0}s {image,9}  {detail}");
+    }
+}
+catch (Exception ex) { Console.Error.WriteLine("Contrôle interrompu : " + ex.Message); echecs = Math.Max(echecs, 1); }
+finally
+{
+    try { await Send("Browser.close").WaitAsync(TimeSpan.FromSeconds(5)); } catch (Exception) { /* déjà fermé */ }
+    try { if (!process.WaitForExit(10000)) process.Kill(true); } catch (Exception) { /* déjà fermé */ }
+    for (int k = 0; k < 10; k++) { try { Directory.Delete(profil, true); break; } catch (IOException) { Thread.Sleep(500); } }
+}
+Console.WriteLine(echecs == 0 ? "Tout est bon." : $"{echecs} vidéo(s) en échec.");
+return echecs;
+
+// Une vidéo est bonne si page.js est chargé (avec l'extension), si le temps a avancé d'au moins 8 s, si une image est
+// décodée, si aucune pub ne passe dans les deux dernières mesures, et sans erreur ni message anti-bloqueur.
+static (bool Ok, string Detail, double Lu, string Image) Juge(List<JsonNode> m, bool avecExtension)
+{
+    if (m.Count == 0) return (false, "page muette (aucune mesure)", 0, "-");
+    var fin = m[^1];
+    var temps = m.Select(x => x["t"]?.GetValue<double?>()).Where(x => x != null).Select(x => x!.Value).ToList();
+    double lu = temps.Count > 1 ? temps[^1] - temps.Min() : 0;
+    int largeur = fin["w"]?.GetValue<int>() ?? 0;
+    string image = largeur > 0 ? $"{largeur} px" : "noire";
+    var problemes = new List<string>();
+    if (avecExtension && fin["ext"]?.GetValue<bool>() != true) problemes.Add("page.js absent ou en erreur");
+    if (lu < 8) problemes.Add($"lecture figée ({lu:0.0} s lues)");
+    if (largeur == 0) problemes.Add("aucune image décodée");
+    if (m.TakeLast(2).Any(x => x["pub"]?.GetValue<bool>() == true)) problemes.Add("une pub passe");
+    if (fin["erreur"]?.ToString() is { Length: > 0 } e) problemes.Add("erreur du lecteur : " + e.Replace('\n', ' '));
+    if (fin["bloqueur"]?.GetValue<bool>() == true) problemes.Add("message anti-bloqueur");
+    if (fin["sante"] is JsonObject s)
+        foreach (var couche in new[] { "relais", "recup" })
+            if (s[couche]?["coupe"]?.GetValue<bool>() == true) problemes.Add($"{couche} mis à l'écart ({s[couche]!["raison"]})");
+    return (problemes.Count == 0, problemes.Count == 0 ? "lecture normale, sans pub" : string.Join(", ", problemes), lu, image);
+}
+
+static string? FindExtension()
+{
+    for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
+    {
+        string candidate = Path.Combine(dir.FullName, "AstraHub", "Assets", "astrablocker");
+        if (File.Exists(Path.Combine(candidate, "manifest.json"))) return candidate;
+    }
+    return null;
+}

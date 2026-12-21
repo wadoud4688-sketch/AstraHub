@@ -404,6 +404,22 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
     }
     return;
   }
+  // État des couches YouTube de l'onglet (page.js via relais.js), gardé avec ses compteurs pour le panneau.
+  if (m.sante && typeof m.sante === 'object' && sender.tab && !sender.frameId) {
+    const yt = {};
+    for (const k of ['relais', 'recup']) {
+      const c = m.sante[k] || {};
+      yt[k] = { ok: Math.min(Number(c.ok) || 0, 1e6), echec: Math.min(Number(c.echec) || 0, 1e6), coupe: !!c.coupe, raison: String(c.raison || '').slice(0, 80) };
+    }
+    const tabId = sender.tab.id;
+    loaded.then(() => {
+      const c = perTab.get(tabId) || ZERO();
+      c.yt = yt;
+      perTab.set(tabId, c);
+      if (!flushTimer) flushTimer = setTimeout(flush, 1000);
+    });
+    return;
+  }
   // Liens de pub du site lui-même connus pour la page (donnés à son anti pop-up), et mode « mur de pubs » du site.
   if (m.redirs && sender.tab && !sender.frameId) {
     const site = siteOf(hostOf(sender.url || ''));

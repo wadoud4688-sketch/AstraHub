@@ -10,6 +10,8 @@
 //    redemandée à un client qui ne l'applique pas (Android, iOS — réglages YouTube), nettoyée, puis rendue à la page.
 // Tout ce qui est propre à YouTube (sélecteurs, motifs d'URL, clés, clients, champs protobuf) est regroupé dans
 // reglages-youtube.js ; les valeurs ci-dessous ne sont qu'un secours si ce fichier est absent ou incomplet.
+// 5. Santé : chaque couche est surveillée ; une couche qui échoue, ou qui casse la lecture d'une vidéo (sentinelle :
+//    image noire, lecture figée), est mise à l'écart. Jamais pire que sans bloqueur.
 // Rien n'est envoyé ailleurs qu'à YouTube.
 (() => {
   'use strict';
@@ -46,6 +48,7 @@
     pollMs: 250,
     skipWindowMs: 800,
     peekMax: 65536,
+    sante: { echecsMax: 3, imageMs: 5000, blocageMs: 12000, cacheMaxMs: 3600000 },
   };
   const fusion = (base, sur) => {
     const out = Array.isArray(base) ? base.slice() : { ...base };
@@ -62,6 +65,47 @@
   // Compteur du panneau d'AstraBlocker (relayé par relais.js, rien ne sort du navigateur).
   const tell = (k) => { try { document.dispatchEvent(new CustomEvent('astrablocker', { detail: k })); } catch (_) { /* rien */ } };
   const counted = new Set();
+
+  // ───────── Santé des couches : jamais pire que sans bloqueur ─────────
+  // Le relais iPhone et la récupération reposent sur des détails internes de YouTube qui changent sans prévenir.
+  // Chaque intervention est notée. Une couche qui échoue plusieurs fois de suite est mise à l'écart pour la session
+  // de l'onglet ; une couche qui a cassé la lecture d'une vidéo n'y intervient plus. YouTube se comporte alors comme
+  // sans elle : au pire une pub, coupée et passée par le filet de sécurité, jamais un écran noir.
+  // L'état est donné au panneau de l'extension (relais.js). Rien ne sort du navigateur.
+  const SANTE = 'astraYtSante1';
+  const SANS = 'astraYtSans1:';
+  const sante = (() => {
+    const neuf = () => ({ ok: 0, echec: 0, suite: 0, coupe: false, raison: '' });
+    try {
+      const v = JSON.parse(sessionStorage.getItem(SANTE) || 'null');
+      if (v && v.relais && v.recup) return v;
+    } catch (_) { /* rien */ }
+    return { relais: neuf(), recup: neuf() };
+  })();
+  const annonce = () => {
+    try { sessionStorage.setItem(SANTE, JSON.stringify(sante)); } catch (_) { /* quota dépassé */ }
+    if (window.top !== window) return;
+    try { document.dispatchEvent(new CustomEvent('astrablocker-sante', { detail: JSON.stringify(sante) })); } catch (_) { /* rien */ }
+  };
+  const sansIci = (vid) => { try { return (sessionStorage.getItem(SANS + vid) || '').split(',').filter(Boolean); } catch (_) { return []; } };
+  const actif = (couche, vid) => !sante[couche].coupe && !(vid && sansIci(vid).includes(couche));
+  const signale = (couche, ok, raison) => {
+    const c = sante[couche];
+    if (ok) { c.ok++; c.suite = 0; } else {
+      c.echec++; c.suite++;
+      c.raison = String(raison || 'échec').slice(0, 80);
+      if (c.suite >= R.sante.echecsMax) c.coupe = true;
+    }
+    annonce();
+  };
+  // La couche a cassé la lecture de cette vidéo : elle n'y intervient plus jusqu'à la fin de la session de l'onglet.
+  const ecarte = (couche, vid, raison) => {
+    try { const l = sansIci(vid); if (!l.includes(couche)) sessionStorage.setItem(SANS + vid, l.concat(couche).join(',')); } catch (_) { /* rien */ }
+    signale(couche, false, raison);
+  };
+  // Couches intervenues sur chaque vidéo : seule une couche qui est intervenue peut être tenue pour responsable.
+  const intervenu = new Map();
+  const note = (couche, vid) => { if (!vid) return; if (!intervenu.has(vid)) intervenu.set(vid, new Set()); intervenu.get(vid).add(couche); };
 
   const prune = (o) => {
     const had = R.adKeys.some((k) => k in o);
@@ -266,8 +310,12 @@
     const reqId = idOf(url);
     let sameVideo = reqId !== null && reqId === relay.webId;
 
-    if (sameVideo && relay.url && !relay.broken && Date.now() < relay.until) {
-      try { return await relayFetch(url, input, init); } catch (_) { relay.broken = true; }
+    if (sameVideo && relay.url && !relay.broken && Date.now() < relay.until && actif('relais', relay.vid)) {
+      try {
+        const out = await relayFetch(url, input, init);
+        if (relay.noted !== relay.vid) { relay.noted = relay.vid; note('relais', relay.vid); signale('relais', true); }
+        return out;
+      } catch (e) { relay.broken = true; signale('relais', false, 'relais : ' + ((e && e.message) || 'erreur')); }
     }
 
     const res = await realFetch.apply(this, arguments);
@@ -283,10 +331,11 @@
       const mp = document.querySelector(R.selectors.player);
       const pr = mp && mp.getPlayerResponse && mp.getPlayerResponse();
       const abr = pr && pr.streamingData && pr.streamingData.serverAbrStreamingUrl;
-      if (!abr || !pr.videoDetails || idOf(abr) !== reqId) return res;
+      if (!abr || !pr.videoDetails || idOf(abr) !== reqId || !actif('relais', pr.videoDetails.videoId)) return res;
       prepareRelay(pr.videoDetails.videoId, abr);
       sameVideo = true;
     }
+    if (!actif('relais', relay.vid)) return res;
     if (!relay.url && relay.pending) await Promise.race([relay.pending, new Promise((r) => setTimeout(r, 2000))]);
     if (!relay.url) return res;
     let wait = 0;
@@ -335,10 +384,25 @@
   // ouverture de la même vidéo, la bonne réponse est utilisée directement, sans attente ni rechargement.
   // Les clés portent un numéro de version : quand la forme de la réponse récupérée change (ex. « webifier »), on
   // incrémente le numéro pour qu'une réponse mise en cache par une ancienne version ne soit pas réutilisée.
-  const CACHE = 'astraYt2:';
+  // Version 3 : la réponse est gardée avec sa date. Ses liens de vidéo expirent (streamingData.expiresInSeconds) ; une
+  // réponse trop vieille n'est plus réutilisée, sinon le lecteur reste noir au rechargement.
+  const CACHE = 'astraYt3:';
   const RELOADED = 'astraYtRelu2:';
-  const cacheGet = (vid) => { try { const s = sessionStorage.getItem(CACHE + vid); return s ? JSON.parse(s) : null; } catch (_) { return null; } };
-  const cacheSet = (vid, r) => { try { sessionStorage.setItem(CACHE + vid, JSON.stringify(r)); } catch (_) { /* quota dépassé */ } };
+  const cacheGet = (vid) => {
+    try {
+      const c = JSON.parse(sessionStorage.getItem(CACHE + vid) || 'null');
+      if (!c || !c.r) return null;
+      if (!(Date.now() - c.t < c.ttl)) { sessionStorage.removeItem(CACHE + vid); return null; }
+      return c.r;
+    } catch (_) { return null; }
+  };
+  const cacheSet = (vid, r) => {
+    try {
+      const exp = Number(r && r.streamingData && r.streamingData.expiresInSeconds) * 1000;
+      const ttl = Math.min(R.sante.cacheMaxMs, exp > 0 ? exp * 0.8 : R.sante.cacheMaxMs);
+      sessionStorage.setItem(CACHE + vid, JSON.stringify({ t: Date.now(), ttl, r }));
+    } catch (_) { /* quota dépassé */ }
+  };
   const dejaRelu = (vid) => { try { return sessionStorage.getItem(RELOADED + vid) === '1'; } catch (_) { return false; } };
   const marquerRelu = (vid) => { try { sessionStorage.setItem(RELOADED + vid, '1'); } catch (_) { /* rien */ } };
 
@@ -372,8 +436,11 @@
   const recovering = new Map(); // vid -> promesse de réponse récupérée
   const recover = (vid) => {
     if (!vid) return null;
+    if (!actif('recup', vid)) return Promise.resolve(null);
     if (recovering.has(vid)) return recovering.get(vid);
     const p = (async () => {
+      // Page pas encore prête (ytcfg absent) : ce n'est pas un échec de la récupération, elle sera retentée.
+      if (!window.ytcfg || !window.ytcfg.get) return null;
       for (const c of R.clients) {
         try {
           const r = webifier(clean(await playerFor(vid, c)));
@@ -381,9 +448,12 @@
           // Premier client qui renvoie une réponse jouable : c'est elle qui est rendue à la page (iOS en premier,
           // voir reglages-youtube.js). La réponse a été nettoyée des pubs (clean) puis « webifiée » (webifier).
           if (!counted.has(vid)) { counted.add(vid); tell('pub'); }
+          note('recup', vid);
+          signale('recup', true);
           return r;
         } catch (_) { /* client suivant */ }
       }
+      signale('recup', false, 'aucun client n\'a rendu la vidéo jouable');
       return null;
     })();
     recovering.set(vid, p);
@@ -408,6 +478,14 @@
   // Demande au lecteur de charger de nouveau la vidéo et de la lancer. Un essai : si le lecteur s'est déjà installé
   // avec la réponse en erreur, c'est le rechargement de la page (une fois par vidéo et par session) qui reprend la
   // main, plus fiable — voir le contrôle après récupération.
+  // Lecteur encore bloqué : absent, réponse sans statut « OK » (ou sans statut du tout), ou sans élément vidéo.
+  const bloque = () => {
+    const mp = document.querySelector(R.selectors.player);
+    const pr = mp && mp.getPlayerResponse && mp.getPlayerResponse();
+    const st = pr && pr.playabilityStatus && pr.playabilityStatus.status;
+    return !mp || st !== 'OK' || !mp.querySelector('video');
+  };
+
   const rejouer = (vid) => {
     try {
       const mp = document.querySelector(R.selectors.player);
@@ -480,7 +558,7 @@
         if (vid && enErreur(value)) {
           // Une réponse récupérée déjà en cache pour cette vidéo : utilisée directement, la page ne voit jamais l'erreur.
           const cached = cacheGet(vid);
-          if (jouable(cached)) { value = cached; return; }
+          if (jouable(cached) && actif('recup', vid)) { value = cached; note('recup', vid); return; }
           recover(vid).then((fixed) => {
             if (!fixed) return;
             cacheSet(vid, fixed);
@@ -492,10 +570,7 @@
               // réponse : cueVideoById ne la redemande pas). On vérifie qu'il joue ; sinon la page est rechargée
               // une fois par vidéo et par session — la réponse en cache sera alors utilisée directement.
               setTimeout(() => {
-                const mp = document.querySelector(R.selectors.player);
-                const pr = mp && mp.getPlayerResponse && mp.getPlayerResponse();
-                const bloque = !mp || !pr || pr.playabilityStatus.status !== 'OK' || !mp.querySelector('video');
-                if (bloque && !dejaRelu(vid)) { marquerRelu(vid); location.reload(); }
+                if (bloque() && !dejaRelu(vid)) { marquerRelu(vid); location.reload(); }
               }, 1500);
             }
           });
@@ -530,12 +605,46 @@
     }
     if (shortMuted) { if (sv) sv.muted = false; shortMuted = false; }
   };
+  // ───────── Sentinelle de lecture ─────────
+  // Après une intervention du relais ou de la récupération sur la vidéo en cours, vérifie qu'elle joue vraiment : le
+  // temps avance ET une image est décodée. Sinon, la couche intervenue est écartée pour cette vidéo et la page est
+  // rechargée une fois : YouTube reprend la main comme sans cette couche. Sans intervention, rien n'est jugé.
+  const VEILLE = 'astraYtVeille1:';
+  const garde = { vid: null, t: -1, depuis: 0, sansImage: 0 };
+  const sentinelle = (player, video) => {
+    const vid = videoId();
+    const couches = vid && intervenu.get(vid);
+    if (!couches || !couches.size || video.paused || video.ended || R.adClasses.some((c) => player.classList.contains(c))) {
+      garde.vid = null;
+      return;
+    }
+    const now = Date.now();
+    if (garde.vid !== vid) Object.assign(garde, { vid, t: video.currentTime, depuis: now, sansImage: 0 });
+    const avance = video.currentTime !== garde.t;
+    if (avance) { garde.t = video.currentTime; garde.depuis = now; }
+    // Le son avance mais aucune image n'est décodée : l'écran noir.
+    if (avance && video.videoWidth === 0) { if (!garde.sansImage) garde.sansImage = now; } else if (video.videoWidth > 0) garde.sansImage = 0;
+    const noir = garde.sansImage > 0 && now - garde.sansImage > R.sante.imageMs;
+    // Lecture demandée, réseau présent, et rien n'avance : figée.
+    const fige = navigator.onLine !== false && now - garde.depuis > R.sante.blocageMs;
+    if (!noir && !fige) return;
+    for (const c of couches) ecarte(c, vid, noir ? 'image noire' : 'lecture figée');
+    intervenu.delete(vid);
+    garde.vid = null;
+    let deja = false;
+    try { deja = sessionStorage.getItem(VEILLE + vid) === '1'; sessionStorage.setItem(VEILLE + vid, '1'); } catch (_) { /* rien */ }
+    if (!deja) location.reload();
+  };
+
+  let annonceFaite = false;
   const surveille = () => {
+    if (!annonceFaite) { annonceFaite = true; annonce(); }
     sauteShortPub();
     repareAffichage();
     const player = document.querySelector(R.selectors.player);
     const video = player && player.querySelector('video');
     if (!video) return;
+    try { if (location.pathname.indexOf('/shorts') !== 0) sentinelle(player, video); } catch (_) { /* jamais bloquant */ }
     if (R.adClasses.some((c) => player.classList.contains(c))) {
       if (!video.muted) { video.muted = true; muted = true; tell('pub'); }
       if (isFinite(video.duration) && video.duration > 0 && video.currentTime < video.duration - 0.1) {
@@ -549,7 +658,7 @@
     }
     // Message anti-bloqueur affiché malgré tout : récupération de la réponse, puis fenêtre fermée et vidéo relancée.
     const enforcement = document.querySelector(R.selectors.enforcement);
-    if (enforcement) {
+    if (enforcement && actif('recup', videoId())) {
       const dialog = enforcement.closest(R.selectors.dialog);
       (dialog || enforcement).remove();
       document.querySelectorAll(R.selectors.backdrop).forEach((b) => b.remove());
@@ -562,10 +671,7 @@
           // Si le lecteur reste bloqué un instant plus tard, la page est rechargée une fois : la réponse en cache
           // sera alors utilisée directement, sans erreur.
           setTimeout(() => {
-            const mp = document.querySelector(R.selectors.player);
-            const pr = mp && mp.getPlayerResponse && mp.getPlayerResponse();
-            const bloque = !mp || !pr || pr.playabilityStatus.status !== 'OK' || !mp.querySelector('video');
-            if (bloque && !dejaRelu(vid)) { marquerRelu(vid); location.reload(); }
+            if (bloque() && !dejaRelu(vid)) { marquerRelu(vid); location.reload(); }
           }, 1500);
         });
       }
