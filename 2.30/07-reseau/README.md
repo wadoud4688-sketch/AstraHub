@@ -18,4 +18,14 @@ Tests Windows `--network-session` sur données synthétiques, `--experience-imag
 
 Les boutons de période affichent la session ou la dernière minute. Le 95e percentile est calculé séparément pour chaque cible sur les réponses de la période visible, avec un minimum de 20 réponses. Le résumé reste celui de la session entière.
 
-Le contrôle `--live-network-long <PID>` a réalisé 90 paires de sondes en trois minutes, jeu au premier plan sur les 90 relevés. Ce contrôle ne confirme ni la présence en combat ni la latence du serveur de jeu. La détection automatique du jeu reste testée par simulation. Restent le changement d’adaptateur et la distinction entre blocage ICMP et connexion perturbée.
+Le contrôle `--live-network-long <PID>` a réalisé 90 paires de sondes en trois minutes, jeu au premier plan sur les 90 relevés. Ce contrôle ne confirme ni la présence en combat ni la latence du serveur de jeu. La détection automatique du jeu reste testée par simulation.
+
+## Changement de carte et sondes bloquées
+
+Branche `claude/reseau-bascule`.
+
+- Windows signale les changements d’adresse. La box et la carte sont relues avant la mesure suivante. Le passage câble ↔ Wi-Fi, la perte et le retour sont datés et marqués par un trait pointillé. La gigue ne traverse pas un changement.
+- Quand 1.1.1.1 ne répond pas à la sonde, une connexion TCP vers son port 443 est essayée. Si elle passe, la sonde est notée « ignorée » en gris et n’est pas une coupure.
+- Une phrase résume la session : aucune coupure, coupure avant la box ou après la box. Quand la box ne répond jamais aux sondes, le suivi indique qu’il ne peut pas situer la coupure.
+
+Tests `--network-session` : câble, perte, Wi-Fi avec une autre box, sondes bloquées et chaque diagnostic, sur données simulées. Le basculement réel d’une carte n’a pas été essayé.
