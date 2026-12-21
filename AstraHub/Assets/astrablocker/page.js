@@ -10,7 +10,9 @@
 //    redemandée à un client qui ne l'applique pas (Android, iOS — réglages YouTube), nettoyée, puis rendue à la page.
 // Tout ce qui est propre à YouTube (sélecteurs, motifs d'URL, clés, clients, champs protobuf) est regroupé dans
 // reglages-youtube.js ; les valeurs ci-dessous ne sont qu'un secours si ce fichier est absent ou incomplet.
-// 5. Santé : chaque couche est surveillée ; une couche qui échoue, ou qui casse la lecture d'une vidéo (sentinelle :
+// 5. Pubs du fil (accueil, recherche, « À suivre ») retirées des données de YouTube, et toute case marquée
+//    « Sponsorisé » masquée, quel que soit le nom de ses éléments. Shorts publicitaires passés (trois façons).
+// 6. Santé : chaque couche est surveillée ; une couche qui échoue, ou qui casse la lecture d'une vidéo (sentinelle :
 //    image noire, lecture figée), est mise à l'écart. Jamais pire que sans bloqueur.
 // Rien n'est envoyé ailleurs qu'à YouTube.
 (() => {
@@ -35,6 +37,7 @@
       shortsVideo: 'ytd-shorts video',
       shortsUp: '#navigation-button-up button',
       shortsDown: '#navigation-button-down button',
+      shortsHost: '#shorts-inner-container > div',
     },
     adClasses: ['ad-showing', 'ad-interrupting'],
     clients: [
@@ -49,6 +52,13 @@
     skipWindowMs: 800,
     peekMax: 65536,
     sante: { echecsMax: 3, imageMs: 5000, blocageMs: 12000, cacheMaxMs: 3600000 },
+    feedAdKeys: ['adSlotRenderer', 'inFeedAdLayoutRenderer', 'promotedSparklesWebRenderer', 'promotedVideoRenderer', 'searchPyvRenderer', 'displayAdRenderer', 'compactPromotedItemRenderer', 'bannerPromoRenderer', 'statementBannerRenderer', 'brandVideoSingletonRenderer', 'brandVideoShelfRenderer', 'primetimePromoRenderer', 'movieOfferModuleRenderer', 'ticketShelfRenderer'],
+    feedPath: '\\/youtubei\\/v1\\/(browse|search|next|reel|guide)',
+    adBadges: ['Sponsorisé', 'Sponsored', 'Annonce', 'Ad', 'Anzeige', 'Gesponsert', 'Patrocinado', 'Sponsorizzato', 'Gesponsord', 'Reklama', 'Реклама'],
+    badgeSel: 'badge-shape, ytd-badge-supported-renderer, [class*="badge"], [class*="Badge"]',
+    feedItems: 'ytd-rich-item-renderer, ytd-video-renderer, ytd-compact-video-renderer, ytd-grid-video-renderer, ytd-reel-item-renderer, yt-lockup-view-model, ytm-shorts-lockup-view-model, ytd-search-pyv-renderer, ytd-ad-slot-renderer, ytd-rich-section-renderer',
+    noItem: '#movie_player, ytd-shorts, ytd-comments, #video-title, h3, ytd-channel-name, #channel-name, ytd-watch-metadata',
+    shortsEssais: 3,
   };
   const fusion = (base, sur) => {
     const out = Array.isArray(base) ? base.slice() : { ...base };
@@ -126,6 +136,45 @@
       prune(o);
       if (o.playerResponse) prune(o.playerResponse);
       if (o.response && o.response.playerResponse) prune(o.response.playerResponse);
+    } catch (_) { /* une structure inattendue ne doit jamais casser la page */ }
+    return o;
+  };
+
+  // ───────── Pubs de l'accueil, de la recherche et de la colonne « À suivre » ─────────
+  // Retirées des données de YouTube avant qu'elles ne soient affichées : un élément de liste dont la seule clé (ou
+  // celle de son contenu, pour les cases de la grille d'accueil) est un emplacement de pub (reglages-youtube.js,
+  // feedAdKeys). Le reste des données n'est pas touché. Complète page.css, qui masque ce qui passerait.
+  const FEED_KEYS = new Set(R.feedAdKeys);
+  const FEED_TEXT = new RegExp(R.feedAdKeys.join('|'));
+  const FEED_PATH = new RegExp(R.feedPath);
+  const seuleCle = (x) => {
+    if (!x || typeof x !== 'object' || Array.isArray(x)) return null;
+    const ks = Object.keys(x);
+    return ks.length === 1 ? ks[0] : null;
+  };
+  const pubDuFil = (x) => {
+    const k = seuleCle(x);
+    if (!k) return false;
+    if (FEED_KEYS.has(k)) return true;
+    const c = x[k] && x[k].content; // richItemRenderer.content, richSectionRenderer.content
+    return FEED_KEYS.has(seuleCle(c));
+  };
+  const elague = (o, prof) => {
+    if (!o || typeof o !== 'object' || prof > 48) return 0;
+    let n = 0;
+    if (Array.isArray(o)) {
+      for (let i = o.length - 1; i >= 0; i--) {
+        if (pubDuFil(o[i])) { o.splice(i, 1); n++; } else n += elague(o[i], prof + 1);
+      }
+      return n;
+    }
+    for (const k in o) { const v = o[k]; if (v && typeof v === 'object') n += elague(v, prof + 1); }
+    return n;
+  };
+  const nettoieFil = (o) => {
+    try {
+      const n = elague(o, 0);
+      for (let i = 0; i < Math.min(n, 10); i++) tell('pub');
     } catch (_) { /* une structure inattendue ne doit jamais casser la page */ }
     return o;
   };
@@ -526,13 +575,16 @@
   const parse = JSON.parse;
   JSON.parse = function (text, reviver) {
     const r = parse.call(this, text, reviver);
-    return typeof text === 'string' && text.length > 200 && AD_TEXT.test(text) ? clean(r) : r;
+    if (typeof text !== 'string' || text.length <= 200) return r;
+    if (FEED_TEXT.test(text)) nettoieFil(r);
+    return AD_TEXT.test(text) ? clean(r) : r;
   };
 
   // Réponses lues avec fetch(...).json() (lecteur, /youtubei/v1/player, /next et Shorts).
   // Si la réponse du lecteur est une erreur d'application, elle est remplacée par la réponse récupérée.
   Response.prototype.json = function () {
     return origJson.call(this).then((r) => {
+      if (FEED_PATH.test(this.url || '')) nettoieFil(r);
       if (!PLAYER_PATH.test(this.url || '')) return r;
       clean(r);
       const vid = r && r.videoDetails && r.videoDetails.videoId;
@@ -579,28 +631,92 @@
     });
   } catch (_) { /* déjà défini : le filet de sécurité prend le relais */ }
 
+  // Données de la page au premier chargement (accueil, recherche, colonne « À suivre »).
+  try {
+    let data;
+    Object.defineProperty(window, 'ytInitialData', {
+      configurable: true,
+      get: () => data,
+      set: (v) => { data = v && typeof v === 'object' ? nettoieFil(v) : v; },
+    });
+  } catch (_) { /* déjà défini : page.css masque ce qui passe */ }
+
+  // ───────── Étiquette « Sponsorisé » ─────────
+  // Les noms d'éléments de YouTube changent ; l'étiquette qui signale une pub, elle, est obligatoire. Une case du
+  // fil qui la porte est masquée, quel que soit le nom de ses éléments. Seule une étiquette courte et exacte compte
+  // (« Sponsorisé », « Sponsored »…, reglages-youtube.js) : jamais un titre, une chaîne ou un commentaire.
+  const BADGES = new Set(R.adBadges.map((t) => t.toLowerCase()));
+  const caseDuFil = (el) => {
+    const nomme = el.closest(R.feedItems);
+    if (nomme) return nomme;
+    // Noms inconnus : la case est le premier ancêtre qui a au moins deux voisins de même type (un élément de liste).
+    let x = el;
+    for (let i = 0; i < 12 && x && x.parentElement; i++, x = x.parentElement) {
+      const p = x.parentElement;
+      if (p === document.body || p.id === 'primary' || p.tagName === 'YTD-APP') return null;
+      let pareils = 0;
+      for (const f of p.children) if (f.tagName === x.tagName) pareils++;
+      if (pareils >= 3) return x;
+    }
+    return null;
+  };
+  const masqueSponsorises = () => {
+    for (const b of document.querySelectorAll(R.badgeSel)) {
+      const t = (b.textContent || '').trim();
+      if (!t || t.length > 24 || !BADGES.has(t.toLowerCase())) continue;
+      if (b.closest(R.noItem)) continue;
+      const c = caseDuFil(b);
+      if (!c || c.dataset.astraPub) continue;
+      c.dataset.astraPub = '1';
+      c.style.setProperty('display', 'none', 'important');
+      tell('pub');
+    }
+  };
+  const pubParEtiquette = (root) => {
+    if (!root) return false;
+    for (const b of root.querySelectorAll(R.badgeSel)) {
+      const t = (b.textContent || '').trim();
+      if (t && t.length <= 24 && BADGES.has(t.toLowerCase())) return true;
+    }
+    return false;
+  };
+
   // ───────── Filet de sécurité ─────────
   let muted = false;
-  let shortPos = NaN, shortDir = 1, shortSkipAt = 0, shortMuted = false;
+  let shortPos = NaN, shortDir = 1, shortSkipAt = 0, shortMuted = false, shortEssais = 0, shortEssaiPos = NaN;
   // Shorts : un Short publicitaire est passé aussitôt, dans le sens où l'on défile, son coupé le temps du passage.
   const sauteShortPub = () => {
     const inner = document.querySelector(R.selectors.shortsInner);
     if (!inner) return;
     const reel = inner.querySelector(R.selectors.shortsReel);
-    const host = reel && reel.closest(R.selectors.shortsInner + ' > div');
-    const pos = host ? parseInt(host.id, 10) : NaN;
-    if (isNaN(pos)) return;
+    if (!reel) return;
+    // Case du Short en cours et sa position. Si YouTube change l'organisation des cases (plus d'identifiant
+    // numérique), la position est prise dans l'ordre des cases.
+    const host = reel.closest(R.selectors.shortsHost) || reel.parentElement;
+    let pos = parseInt(host.id, 10);
+    if (isNaN(pos) && host.parentElement) pos = [...host.parentElement.children].indexOf(host);
+    if (isNaN(pos) || pos < 0) return;
     // Sens du défilement retenu dès que le Short change : l'étiquette de pub n'arrive qu'un instant après.
     if (pos !== shortPos) { if (!isNaN(shortPos)) shortDir = pos > shortPos ? 1 : -1; shortPos = pos; }
     const sv = reel.querySelector('video') || document.querySelector(R.selectors.shortsVideo);
-    if (host.querySelector(R.selectors.shortsAd)) {
+    if (host.querySelector(R.selectors.shortsAd) || pubParEtiquette(host)) {
       if (sv && !sv.muted) { sv.muted = true; shortMuted = true; }
       if (Date.now() - shortSkipAt < R.skipWindowMs) return;
+      // Plusieurs essais sans changer de Short : on n'insiste plus (son coupé seulement), jamais de boucle.
+      if (shortEssaiPos !== pos) { shortEssaiPos = pos; shortEssais = 0; }
+      if (shortEssais >= R.shortsEssais) return;
+      shortEssais++;
       shortSkipAt = Date.now();
-      const btn = (sel) => { const b = document.querySelector(sel); return b && !b.disabled ? b : null; };
+      if (!counted.has('short' + pos)) { counted.add('short' + pos); tell('pub'); }
+      // 1. Boutons « Vidéo suivante / précédente » ; 2. défilement jusqu'à la case voisine ; 3. touches fléchées.
+      const btn = (sel) => { const b = document.querySelector(sel); return b && !b.disabled && b.offsetParent ? b : null; };
       const up = btn(R.selectors.shortsUp), down = btn(R.selectors.shortsDown);
       const go = shortDir < 0 ? (up || down) : (down || up);
-      if (go) { go.click(); if (!counted.has('short' + pos)) { counted.add('short' + pos); tell('pub'); } }
+      if (go) { go.click(); return; }
+      const voisin = shortDir < 0 ? (host.previousElementSibling || host.nextElementSibling) : (host.nextElementSibling || host.previousElementSibling);
+      if (voisin && voisin.getBoundingClientRect().height > 0) { voisin.scrollIntoView({ block: 'start' }); return; }
+      const key = shortDir < 0 ? 'ArrowUp' : 'ArrowDown';
+      document.dispatchEvent(new KeyboardEvent('keydown', { key, code: key, keyCode: shortDir < 0 ? 38 : 40, bubbles: true }));
       return;
     }
     if (shortMuted) { if (sv) sv.muted = false; shortMuted = false; }
@@ -637,8 +753,10 @@
   };
 
   let annonceFaite = false;
+  let tour = 0;
   const surveille = () => {
     if (!annonceFaite) { annonceFaite = true; annonce(); }
+    if (++tour % 4 === 0) try { masqueSponsorises(); } catch (_) { /* jamais bloquant */ }
     sauteShortPub();
     repareAffichage();
     const player = document.querySelector(R.selectors.player);

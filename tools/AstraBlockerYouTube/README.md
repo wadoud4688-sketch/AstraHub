@@ -17,7 +17,22 @@ publiques. Pour chacune, il vérifie que :
 - il n'y a ni erreur du lecteur ni message anti-bloqueur ;
 - aucune couche n'a été mise à l'écart.
 
-Le code de sortie est le nombre de vidéos en échec. Le profil est supprimé à la fin.
+Il ouvre aussi une page de recherche, qui doit afficher ses résultats sans pub visible.
+
+Le code de sortie est le nombre de contrôles en échec. Le profil est supprimé à la fin.
+
+## Quand le lancer
+
+- Avant chaque version qui embarque AstraBlocker.
+- Une fois par semaine, même sans nouvelle version : YouTube change son site sans prévenir. Un échec signale qu'il
+  faut corriger `AstraHub/Assets/astrablocker/reglages-youtube.js` (sélecteurs, clés, étiquettes) avant que les
+  utilisateurs ne le voient.
+- Le lancer sur un PC normal. Les serveurs d'intégration continue (GitHub Actions) sont souvent pris pour des robots
+  par YouTube, ce qui donne de faux échecs.
+
+En cas d'échec, relancer une fois pour écarter un incident réseau. Ensuite, comparer avec `--sans-extension` :
+- si la vidéo échoue aussi sans l'extension, c'est YouTube ou le réseau ;
+- sinon, c'est AstraBlocker.
 
 Options :
 

@@ -40,6 +40,7 @@ window.__astraYtReglages = {
     shortsVideo: 'ytd-shorts video',
     shortsUp: '#navigation-button-up button',
     shortsDown: '#navigation-button-down button',
+    shortsHost: '#shorts-inner-container > div', // case d'un Short (identifiant numérique = sa position).
   },
   // Classes ajoutées au lecteur pendant qu'une pub passe.
   adClasses: ['ad-showing', 'ad-interrupting'],
@@ -82,7 +83,19 @@ window.__astraYtReglages = {
   // cacheMaxMs : âge maximal d'une réponse récupérée réutilisée (ses liens de vidéo expirent).
   sante: { echecsMax: 3, imageMs: 5000, blocageMs: 12000, cacheMaxMs: 3600000 },
 
-  // ── 8. Filet de sécurité : cadences.
+  // ── 8. Pubs du fil : accueil, recherche, colonne « À suivre ».
+  // feedAdKeys : emplacements de pub des données de YouTube, retirés avant l'affichage (feedPath : réponses visées).
+  // adBadges : étiquettes exactes qui signalent une pub ; une case du fil qui en porte une est masquée.
+  // badgeSel : où chercher ces étiquettes. feedItems : cases connues du fil. noItem : zones jamais masquées.
+  feedAdKeys: ['adSlotRenderer', 'inFeedAdLayoutRenderer', 'promotedSparklesWebRenderer', 'promotedVideoRenderer', 'searchPyvRenderer', 'displayAdRenderer', 'compactPromotedItemRenderer', 'bannerPromoRenderer', 'statementBannerRenderer', 'brandVideoSingletonRenderer', 'brandVideoShelfRenderer', 'primetimePromoRenderer', 'movieOfferModuleRenderer', 'ticketShelfRenderer'],
+  feedPath: '\\/youtubei\\/v1\\/(browse|search|next|reel|guide)',
+  adBadges: ['Sponsorisé', 'Sponsored', 'Annonce', 'Ad', 'Anzeige', 'Gesponsert', 'Patrocinado', 'Sponsorizzato', 'Gesponsord', 'Reklama', 'Реклама'],
+  badgeSel: 'badge-shape, ytd-badge-supported-renderer, [class*="badge"], [class*="Badge"]',
+  feedItems: 'ytd-rich-item-renderer, ytd-video-renderer, ytd-compact-video-renderer, ytd-grid-video-renderer, ytd-reel-item-renderer, yt-lockup-view-model, ytm-shorts-lockup-view-model, ytd-search-pyv-renderer, ytd-ad-slot-renderer, ytd-rich-section-renderer',
+  noItem: '#movie_player, ytd-shorts, ytd-comments, #video-title, h3, ytd-channel-name, #channel-name, ytd-watch-metadata',
+  shortsEssais: 3, // essais pour passer un Short publicitaire avant de se contenter de couper le son.
+
+  // ── 9. Filet de sécurité : cadences.
   pollMs: 250, //intervalle de surveillance du lecteur.
   skipWindowMs: 800, // délai entre deux sauts de Short publicitaire.
   peekMax: 65536, // lecture maximale d'une réponse web pour déceler une attente sans retarder la vidéo.

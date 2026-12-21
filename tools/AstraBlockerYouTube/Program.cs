@@ -1,8 +1,9 @@
 // Contrôle d'AstraBlocker sur YouTube avant chaque version.
 // Lance un Chrome sans fenêtre avec un profil temporaire neuf (jamais celui de l'utilisateur, aucun compte connecté),
 // y charge l'extension non empaquetée, puis ouvre chaque vidéo et vérifie qu'elle joue vraiment : le temps avance, une
-// image est décodée, aucune pub ne passe à la fin, aucune erreur du lecteur, et page.js est bien chargé.
-// Le profil est supprimé à la fin. Code de sortie : nombre de vidéos en échec.
+// image est décodée, aucune pub ne passe à la fin, aucune erreur du lecteur, et page.js est bien chargé. Enfin, une
+// page de recherche doit afficher ses résultats sans pub visible.
+// Le profil est supprimé à la fin. Code de sortie : nombre de contrôles en échec.
 //
 // Usage : dotnet run --project tools/AstraBlockerYouTube -- [--extension <dossier>] [--sans-extension]
 //         [--chrome <chrome.exe>] [--secondes 24] [id de vidéo ...]
@@ -140,6 +141,28 @@ try
         var (ok, detail, lu, image) = Juge(mesures, extension != null);
         if (!ok) echecs++;
         Console.WriteLine($"{video,-13} {(ok ? "OK" : "ÉCHEC"),-8} {lu,5:0.0}s {image,9}  {detail}");
+    }
+
+    // Recherche : les résultats s'affichent (les données de la page sont élaguées par page.js) et aucune pub n'est visible.
+    {
+        var target = await Send("Target.createTarget", new { url = "about:blank" });
+        string targetId = target["targetId"]!.ToString();
+        string session = (await Send("Target.attachToTarget", new { targetId, flatten = true }))["sessionId"]!.ToString();
+        await Send("Network.enable", null, session);
+        await Send("Network.setCookie", new { name = "SOCS", value = "CAI", domain = ".youtube.com", path = "/", secure = true }, session);
+        await Send("Page.navigate", new { url = "https://www.youtube.com/results?search_query=musique" }, session);
+        await Task.Delay(9000);
+        const string recherche = """
+            JSON.stringify({ resultats: document.querySelectorAll('ytd-video-renderer, yt-lockup-view-model').length,
+              pubs: [...document.querySelectorAll('ytd-ad-slot-renderer, ytd-search-pyv-renderer, ytd-promoted-sparkles-web-renderer')].filter((e) => e.offsetParent).length })
+            """;
+        var r = await Send("Runtime.evaluate", new { expression = recherche, returnByValue = true }, session);
+        await Send("Target.closeTarget", new { targetId });
+        var j = JsonNode.Parse(r["result"]?["value"]?.ToString() ?? "{}")!;
+        int resultats = j["resultats"]?.GetValue<int>() ?? 0, pubs = j["pubs"]?.GetValue<int>() ?? 0;
+        bool ok = resultats > 0 && pubs == 0;
+        if (!ok) echecs++;
+        Console.WriteLine($"{"recherche",-13} {(ok ? "OK" : "ÉCHEC"),-8} {resultats,6} résultats, {pubs} pub(s) visible(s)");
     }
 }
 catch (Exception ex) { Console.Error.WriteLine("Contrôle interrompu : " + ex.Message); echecs = Math.Max(echecs, 1); }
