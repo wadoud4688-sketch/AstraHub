@@ -39,3 +39,10 @@ header { display: flex; align-items: center; gap: 8px; font-size: 15px; }
 #list .x:focus-visible { outline: 2px solid #a89cff; }
 #list .empty { color: #9d9bae; justify-content: center; }
 #yt.warn { color: #f5b54a; }
+#youtube { margin: 10px 0; padding: 12px; border: 1px solid #393449; border-radius: 12px; background: #211e30; }
+#youtube strong { color: #c5bfff; font-size: 13px; }
+#youtube summary { cursor: pointer; margin-top: 9px; font-size: 12px; }
+#mesures { white-space: pre-line; font-variant-numeric: tabular-nums; line-height: 1.6; }
+#regles { width: 100%; box-sizing: border-box; background: #15141d; color: inherit; border: 1px solid #514c68; border-radius: 6px; resize: vertical; }
+#origine { margin-left: 12px; }
+#youtube button:focus-visible { outline: 2px solid #a89cff; }

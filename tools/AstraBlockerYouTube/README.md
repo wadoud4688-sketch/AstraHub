@@ -5,6 +5,7 @@
 ```powershell
 node --test tools/AstraBlockerYouTube/playback.test.cjs
 dotnet run --project tools/AstraBlockerYouTube -c Release
+dotnet run --project tools/AstraBlockerYouTube -c Release -- --etendu --panneau
 ```
 
 Les tests Node simulent des réponses incomplètes, des lectures concurrentes, des annulations et des écrans figés.
@@ -45,5 +46,63 @@ Options :
 - `--secondes N` : durer N secondes par vidéo (24 par défaut) ;
 - des identifiants de vidéo en fin de ligne remplacent la liste par défaut.
 
-Limite : sans compte, YouTube n'applique pas ses mesures contre les bloqueurs. Ce contrôle prouve que rien n'est
-cassé. Le comportement sur un compte « repéré » se vérifie à la main.
+## Contrôles 1.7
+
+L’option `--etendu` sélectionne un Short, un direct, une vidéo avec demande de qualité 2160p
+et une playlist. Le banc signale les scénarios non atteints, y compris si le direct devient indisponible.
+L’option `--panneau` vérifie le diagnostic, l’enregistrement d’une règle, le rejet d’une valeur invalide
+et le rétablissement du filtrage initial dans le profil temporaire. Réserver cette option à la version 1.7.
+
+Les mesures JS et de durée des tâches concernent la page entière. La première peinture concerne aussi
+l’interface. La mesure de lecture repère le premier élément vidéo en cours de lecture avec une image
+et un temps positif, à 100 ms près. La qualité peut varier entre deux passages. Pour comparer deux
+versions, alterner leur ordre, répéter les mesures et contrôler la résolution.
+
+Un profil déconnecté ne reproduit pas toutes les réponses du serveur. L’absence de publicité aux relevés
+ne prouve pas qu’une publicité aurait été proposée. La coupure en milieu de vidéo et le gel du lecteur
+sont simulés par les tests Node. Une playlist détectée indique que la liste est chargée.
+
+## Règles du fil indépendantes d’AstraHub
+
+Sur YouTube, ouvrir AstraBlocker puis **Règles locales du fil**. Coller un objet JSON et appliquer.
+Les ajouts sont conservés dans le stockage local de l’extension. Les onglets YouTube ouverts reçoivent
+les changements pour les prochains contenus. Actualiser le fil pour retraiter les éléments déjà affichés.
+Le bouton de réinitialisation efface les ajouts. Aucun téléchargement de code ni permission supplémentaire.
+
+Exemple de format avec une clé fictive pour le test.
+
+```json
+{"badges":["Contenu sponsorisé"],"cles":["testPromoRenderer"]}
+```
+
+Les étiquettes sont comparées en entier, avec 24 caractères au maximum. Les clés sont des noms
+alphanumériques de composants terminés par Renderer. Limite de 64 entrées au total. Ces ajouts
+concernent le fil et les étiquettes des Shorts. Une évolution du protocole vidéo nécessite une
+nouvelle version du code.
+
+## Décisions du moteur
+
+Le classement des clients de récupération est propre à l’onglet. Une réponse exploitable augmente
+la note du client et un échec la réduit. Deux échecs successifs suspendent ce client cinq minutes.
+Trois échecs consécutifs du relais ou de la récupération suspendent la méthode cinq minutes.
+Le panneau compte une lecture lorsque le temps et les images progressent après intervention.
+Une reprise locale est tentée en cas de gel. Une lecture à durée inconnue repart sans position imposée.
+Le rechargement de secours reste limité à une fois par vidéo et par session d’onglet.
+Le seuil de détection d’une image figée passe de 5 à 12 secondes pendant la transition de qualité
+ou en cas de données insuffisantes. Le seuil reste borné si la qualité oscille.
+
+## Repères pour la relecture de la 1.7.0
+
+- Cinq vidéos publiques, 16 secondes par vidéo et par version, en profil temporaire. Les cinq lectures
+  progressaient avec la 1.6.1 et la 1.7.0. Médiane de première peinture de 788 ms puis 800 ms.
+  Le tas JS médian de la page était de 126 puis 130 Mio environ. Résolutions et collectes mémoire
+  variables, sans preuve de gain de vitesse ou de RAM. Ne pas présenter ces chiffres comme le coût de l’extension.
+- Sur la recherche musique, cinq annonces visibles lors d’un passage sans extension, zéro avec la 1.7.
+  Les annonces servies peuvent varier entre les passages.
+- Le premier direct choisi était indisponible même sans extension. Le scénario utilise désormais
+  la page de direct de France 24. Le test Shorts recherche la vidéo active parmi les lecteurs préchargés.
+- Un passage 4K a déclenché une reprise et seulement 6,3 secondes de progression sur 16.
+  Après ajustement, deux sessions de 24 secondes ont atteint 3840 × 2160 avec respectivement
+  19,8 et 18,7 secondes de progression, sans incident ni reprise, une fois avec relais iOS.
+  La cause exacte de l’incident initial reste incertaine.
+  Conserver les tests de bascule et de délai maximal en cas de changement du détecteur.

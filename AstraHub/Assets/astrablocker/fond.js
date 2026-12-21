@@ -411,6 +411,9 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
       const c = m.sante[k] || {};
       yt[k] = { ok: Math.min(Number(c.ok) || 0, 1e6), echec: Math.min(Number(c.echec) || 0, 1e6), coupe: !!c.coupe, raison: String(c.raison || '').slice(0, 80) };
     }
+    yt.stats = {};
+    for (const k of ['filtres','pubs','reprises','incidents','retours'])
+      yt.stats[k] = Math.max(0, Math.min(1e6, Math.floor(Number(m.sante.stats?.[k]) || 0)));
     const tabId = sender.tab.id;
     loaded.then(() => {
       const c = perTab.get(tabId) || ZERO();

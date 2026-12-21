@@ -15,7 +15,19 @@
     <div class="stat"><span class="dim">Éléments bloqués</span><b id="pub">0</b></div>
     <div class="stat"><span class="dim">Pop-ups stoppés</span><b id="popup">0</b></div>
   </div>
-  <p id="yt" class="dim small" hidden></p>
+  <section id="youtube" hidden>
+    <strong>▶ YouTube · Adaptatif</strong>
+    <p id="yt" class="small" role="status"></p>
+    <div id="mesures" class="small"></div>
+    <details>
+      <summary>Règles locales du fil</summary>
+      <p class="dim small">Collez les règles JSON fournies avec AstraBlocker. Les modifications restent sur cet appareil.</p>
+      <textarea id="regles" aria-label="Règles JSON" rows="3" maxlength="8192" spellcheck="false"></textarea>
+      <button id="appliquer" class="link">Appliquer</button>
+      <button id="origine" class="link">Rétablir par défaut</button>
+      <p id="resultat" role="status" class="small"></p>
+    </details>
+  </section>
   <label class="row" id="row">
     <span id="label">Actif sur ce site</span>
     <input type="checkbox" id="on" role="switch">

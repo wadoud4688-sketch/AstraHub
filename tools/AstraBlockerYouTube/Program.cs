@@ -8,8 +8,7 @@
 // Usage : dotnet run --project tools/AstraBlockerYouTube -- [--extension <dossier>] [--sans-extension]
 //         [--chrome <chrome.exe>] [--secondes 24] [id de vidéo ...]
 // Par défaut : l'extension d'AstraHub/Assets/astrablocker et cinq vidéos publiques.
-// Limite : sans compte, YouTube n'applique pas ses mesures contre les bloqueurs. Ce contrôle prouve que rien n'est
-// cassé ; le comportement sur un compte « repéré » se vérifie à la main.
+// Un profil déconnecté ne reproduit pas toutes les réponses du serveur.
 using System.Diagnostics;
 using System.IO.Pipes;
 using System.Text;
@@ -24,6 +23,8 @@ for (int i = 0; i < args.Length; i++)
 {
     switch (args[i])
     {
+        case "--panneau": break;
+        case "--etendu": videos.AddRange(new[] { "shorts/SUoZGi3LMIE", "@FRANCE24/live", "LXb3EKWsInQ", "dQw4w9WgXcQ&list=RDdQw4w9WgXcQ" }); break;
         case "--extension": extension = args[++i]; break;
         case "--sans-extension": sansExtension = true; break;
         case "--chrome": chrome = args[++i]; break;
@@ -96,22 +97,32 @@ async Task<JsonNode> Send(string method, object? parameters = null, string? sess
 }
 
 int echecs = 0;
+string? extensionId = null;
 try
 {
     if (extension != null)
     {
         var loaded = await Send("Extensions.loadUnpacked", new { path = extension });
+        extensionId = loaded["id"]?.ToString();
         Console.WriteLine($"Extension chargée ({loaded["id"]}), version {JsonNode.Parse(File.ReadAllText(Path.Combine(extension, "manifest.json")))?["version"]}");
         await Task.Delay(1500); // le service de fond enregistre les scripts de page
     }
     else Console.WriteLine("Sans extension (référence).");
     const string sonde = """
         (() => {
-          const mp = document.querySelector('#movie_player');
-          const v = mp && mp.querySelector('video');
-          let sante = null; try { sante = JSON.parse(sessionStorage.getItem('astraYtSante1') || 'null'); } catch (_) {}
+          const short = location.pathname.startsWith('/shorts/');
+          const active = short && [...document.querySelectorAll('video')].find(v => !v.paused && v.videoWidth);
+          const mp = active?.closest?.('.html5-video-player') || document.querySelector('ytd-reel-video-renderer[is-active] .html5-video-player') || document.querySelector('#movie_player');
+          const v = active || mp?.querySelector('video');
+          let sante = null; try { sante = JSON.parse(sessionStorage.getItem('astraYtSante2') || sessionStorage.getItem('astraYtSante1') || 'null'); } catch (_) {}
           const q = v?.getVideoPlaybackQuality?.();
-          return JSON.stringify({ ext: !!window.__astrahubYt, pub: mp ? mp.classList.contains('ad-showing') || mp.classList.contains('ad-interrupting') : false,
+          return JSON.stringify({ live: !!(mp?.getVideoData?.()?.isLive || mp?.getPlayerResponse?.()?.videoDetails?.isLive), playlist: !!document.querySelector('ytd-playlist-panel-renderer #items a'),
+            shorts: location.pathname.startsWith('/shorts/'), quality: mp?.getPlaybackQuality?.(),
+            ready: v?.readyState, h: v?.videoHeight, status: mp?.getPlayerResponse?.()?.playabilityStatus?.status,
+            reason: mp?.getPlayerResponse?.()?.playabilityStatus?.reason, title: document.title,
+            videos: [...document.querySelectorAll('video')].map(x => [x.paused,x.readyState,x.videoWidth]),
+            startup: performance.getEntriesByName('first-contentful-paint')[0]?.startTime, playing: window.__firstPlaying,
+            ext: !!window.__astrahubYt, pub: mp ? mp.classList.contains('ad-showing') || mp.classList.contains('ad-interrupting') : false,
             images: q ? q.totalVideoFrames - q.droppedVideoFrames : v?.webkitDecodedFrameCount,
             pause: v ? v.paused : null, t: v ? v.currentTime : null, w: v ? v.videoWidth : 0,
             erreur: (document.querySelector('.ytp-error') || {}).innerText || null,
@@ -127,21 +138,46 @@ try
         await Send("Network.enable", null, session);
         // Refus des cookies non essentiels : la page de consentement européenne ne s'affiche pas.
         await Send("Network.setCookie", new { name = "SOCS", value = "CAI", domain = ".youtube.com", path = "/", secure = true }, session);
-        await Send("Page.navigate", new { url = "https://www.youtube.com/watch?v=" + video }, session);
+        await Send("Page.enable", null, session);
+        await Send("Performance.enable", null, session);
+        await Send("Page.addScriptToEvaluateOnNewDocument", new {
+            source = "const tickAstra = () => {if([...document.querySelectorAll('video')].some(v=>!v.paused && v.videoWidth && v.currentTime>0)) window.__firstPlaying = performance.now(); else if(performance.now()<30000) setTimeout(tickAstra,100)}; tickAstra()"
+        }, session);
+        var address = video.StartsWith("shorts/") || video.EndsWith("/live") ? video : "watch?v=" + video;
+        await Send("Page.navigate", new { url = "https://www.youtube.com/" + address }, session);
         var mesures = new List<JsonNode>();
         for (int s = 0; s < secondes; s += 2)
         {
             await Task.Delay(2000);
             try
             {
+                if (video == "LXb3EKWsInQ" && s == 2)
+                    await Send("Runtime.evaluate", new { expression = "document.querySelector('#movie_player')?.setPlaybackQualityRange?.('hd2160','hd2160')" }, session);
                 var r = await Send("Runtime.evaluate", new { expression = sonde, returnByValue = true }, session);
                 if (r["result"]?["value"]?.ToString() is string json) mesures.Add(JsonNode.Parse(json)!);
             }
             catch (Exception) { /* page en cours de chargement */ }
         }
+        var metrics = (await Send("Performance.getMetrics", null, session))["metrics"]!.AsArray();
+        double Metric(string name) => metrics.FirstOrDefault(x => x?["name"]?.ToString() == name)?["value"]?.GetValue<double>() ?? 0;
+        var last = mesures.LastOrDefault();
+        Console.WriteLine($"  JS {Metric("JSHeapUsedSize")/1048576:F1} Mio, tâches {Metric("TaskDuration"):F2}s, première peinture {last?["startup"]} ms, lecture {last?["playing"]} ms, direct={last?["live"]}, playlist={last?["playlist"]}, Shorts={last?["shorts"]}, qualité={last?["quality"]}, hauteur={last?["h"]}, stats={last?["sante"]?["stats"]?.ToJsonString()}");
         await Send("Target.closeTarget", new { targetId });
         var (ok, detail, lu, image) = Juge(mesures, extension != null);
-        if (!ok) echecs++;
+        if (video.StartsWith("shorts/") && last?["shorts"]?.GetValue<bool>() != true ||
+            video.Contains("&list=") && last?["playlist"]?.GetValue<bool>() != true ||
+            video.EndsWith("/live") && last?["live"]?.GetValue<bool>() != true ||
+            video == "LXb3EKWsInQ" && (last?["h"]?.GetValue<int>() ?? 0) < 2160)
+        {
+            ok = false;
+            detail += " — scénario demandé non atteint";
+        }
+        if (video == "LXb3EKWsInQ" || !ok)
+            Console.WriteLine(string.Join(" | ", mesures.Select(x => $"{x["t"]?.GetValue<double>():F1}s {x["h"]}p images={x["images"]} état={x["ready"]} incidents={x["sante"]?["stats"]?["incidents"]}")));
+        if (!ok) {
+            echecs++;
+            Console.WriteLine($"  {last?["title"]} {last?["status"]} {last?["reason"]} {last?["videos"]?.ToJsonString()}");
+        }
         Console.WriteLine($"{video,-13} {(ok ? "OK" : "ÉCHEC"),-8} {lu,5:0.0}s {image,9}  {detail}");
     }
 
@@ -159,6 +195,39 @@ try
               pubs: [...document.querySelectorAll('ytd-ad-slot-renderer, ytd-search-pyv-renderer, ytd-promoted-sparkles-web-renderer')].filter((e) => e.offsetParent).length })
             """;
         var r = await Send("Runtime.evaluate", new { expression = recherche, returnByValue = true }, session);
+        if (extensionId != null && args.Contains("--panneau"))
+        {
+            var popup = await Send("Target.createTarget", new { url = $"chrome-extension://{extensionId}/panneau.html", background = true });
+            string popupId = popup["targetId"]!.ToString();
+            string ui = (await Send("Target.attachToTarget", new { targetId = popupId, flatten = true }))["sessionId"]!.ToString();
+            await Task.Delay(1500);
+            const string appliquer = """
+                (async () => {
+                  const input = document.getElementById('regles');
+                  input.value = '{"badges":[],"cles":["testPromoRenderer"]}';
+                  await document.getElementById('appliquer').onclick();
+                  input.value = '{"badges":[],"cles":[".*"]}';
+                  await document.getElementById('appliquer').onclick();
+                  return !document.getElementById('youtube').hidden &&
+                    document.getElementById('mesures').textContent.includes('lectures') &&
+                    (await chrome.storage.local.get('reglesYT')).reglesYT.cles[0] === 'testPromoRenderer';
+                })()
+                """;
+            async Task<bool> Verifie(string contexte, string expression) =>
+                (await Send("Runtime.evaluate", new { expression, awaitPromise = true, returnByValue = true }, contexte))["result"]?["value"]?.ToString() == "true";
+            bool visible = await Verifie(ui, appliquer);
+            const string filtre = """
+                JSON.parse(JSON.stringify({items:[{testPromoRenderer:{}},{videoRenderer:{}}],pad:'x'.repeat(250)})).items.length
+                """;
+            await Task.Delay(500);
+            bool actif = await Verifie(session, filtre + " === 1");
+            await Verifie(ui, "document.getElementById('origine').onclick().then(()=>true)");
+            await Task.Delay(500);
+            bool restaure = await Verifie(session, filtre + " === 2");
+            Console.WriteLine($"Panneau et validation={visible}, règle appliquée={actif}, réinitialisation={restaure}");
+            if (!visible || !actif || !restaure) echecs++;
+            await Send("Target.closeTarget", new { targetId = popupId });
+        }
         await Send("Target.closeTarget", new { targetId });
         var j = JsonNode.Parse(r["result"]?["value"]?.ToString() ?? "{}")!;
         int resultats = j["resultats"]?.GetValue<int>() ?? 0, pubs = j["pubs"]?.GetValue<int>() ?? 0;

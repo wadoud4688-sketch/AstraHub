@@ -74,6 +74,11 @@
 
   // Compteur du panneau d'AstraBlocker (relayé par relais.js, rien ne sort du navigateur).
   const tell = (k) => { try { document.dispatchEvent(new CustomEvent('astrablocker', { detail: k })); } catch (_) { /* rien */ } };
+  // Limite la mémoire conservée lors d'une longue navigation YouTube sans rechargement.
+  const borne = (collection, cle, max = 96) => {
+    if (!collection.has(cle) && collection.size >= max) collection.delete(collection.keys().next().value);
+    return collection;
+  };
   const counted = new Set();
 
   // ───────── Santé des couches : jamais pire que sans bloqueur ─────────
@@ -82,7 +87,7 @@
   // de l'onglet ; une couche qui a cassé la lecture d'une vidéo n'y intervient plus. YouTube se comporte alors comme
   // sans elle : au pire une pub, coupée et passée par le filet de sécurité, jamais un écran noir.
   // L'état est donné au panneau de l'extension (relais.js). Rien ne sort du navigateur.
-  const SANTE = 'astraYtSante1';
+  const SANTE = 'astraYtSante2';
   const SANS = 'astraYtSans1:';
   const sante = (() => {
     const neuf = () => ({ ok: 0, echec: 0, suite: 0, coupe: false, raison: '' });
@@ -92,19 +97,35 @@
     } catch (_) { /* rien */ }
     return { relais: neuf(), recup: neuf() };
   })();
+  const stats = sante.stats ||= { filtres: 0, pubs: 0, reprises: 0, incidents: 0, retours: 0 };
+  const clients = sante.clients ||= {};
+  const pauseMs = 5 * 60 * 1000;
+  let notification;
+  const compte = (k, n = 1) => {
+    stats[k] += n;
+    notification ||= setTimeout(() => { notification = null; annonce(); }, 400);
+  };
   const annonce = () => {
     try { sessionStorage.setItem(SANTE, JSON.stringify(sante)); } catch (_) { /* quota dépassé */ }
     if (window.top !== window) return;
     try { document.dispatchEvent(new CustomEvent('astrablocker-sante', { detail: JSON.stringify(sante) })); } catch (_) { /* rien */ }
   };
   const sansIci = (vid) => { try { return (sessionStorage.getItem(SANS + vid) || '').split(',').filter(Boolean); } catch (_) { return []; } };
-  const actif = (couche, vid) => !sante[couche].coupe && !(vid && sansIci(vid).includes(couche));
+  const actif = (couche, vid) => {
+    const c = sante[couche];
+    if (c.coupe && Date.now() >= c.essai) {
+      c.coupe = false;
+      c.suite = R.sante.echecsMax - 1;
+      annonce();
+    }
+    return !c.coupe && !(vid && sansIci(vid).includes(couche));
+  };
   const signale = (couche, ok, raison) => {
     const c = sante[couche];
     if (ok) { c.ok++; c.suite = 0; } else {
       c.echec++; c.suite++;
       c.raison = String(raison || 'échec').slice(0, 80);
-      if (c.suite >= R.sante.echecsMax) c.coupe = true;
+      if (c.suite >= R.sante.echecsMax) { c.coupe = true; c.essai = Date.now() + pauseMs; }
     }
     annonce();
   };
@@ -115,18 +136,19 @@
   };
   // Couches intervenues sur chaque vidéo : seule une couche qui est intervenue peut être tenue pour responsable.
   const intervenu = new Map();
-  const note = (couche, vid) => { if (!vid) return; if (!intervenu.has(vid)) intervenu.set(vid, new Set()); intervenu.get(vid).add(couche); };
+  const note = (couche, vid) => { if (!vid) return; if (!intervenu.has(vid)) borne(intervenu, vid).set(vid, new Set()); intervenu.get(vid).add(couche); };
 
   const prune = (o) => {
-    const had = R.adKeys.some((k) => k in o);
+    const had = R.adKeys.some(k => k !== 'no_ads' && o[k] && (!Array.isArray(o[k]) || o[k].length));
+    if (!had) return;
     for (const k of R.adKeys) if (k in o) delete o[k];
     const vid = had && o.videoDetails && o.videoDetails.videoId;
-    if (vid && !counted.has(vid)) { counted.add(vid); tell('pub'); }
+    if (vid && !counted.has(vid)) { borne(counted, vid).add(vid); tell('pub'); compte('filtres'); }
     // Le message « les bloqueurs de pub ne sont pas autorisés » reste dans la réponse : la page de YouTube vérifie
     // ses champs (liste signée dans responseContext) et, s'il manque, couvre le lecteur d'une fausse erreur.
     // La fenêtre est fermée plus bas, au moment où YouTube l'affiche.
     // Vidéo qui avait des pubs : le relais iOS est préparé pour l'attente qui va suivre.
-    if (had && o.videoDetails && o.streamingData && o.streamingData.serverAbrStreamingUrl) prepareRelay(o.videoDetails.videoId, o.streamingData.serverAbrStreamingUrl);
+    if (vid && courante(vid) && !document.hidden && !sante.relais.suite && o.streamingData?.serverAbrStreamingUrl) prepareRelay(o.videoDetails.videoId, o.streamingData.serverAbrStreamingUrl);
   };
 
   const clean = (o) => {
@@ -145,7 +167,7 @@
   // celle de son contenu, pour les cases de la grille d'accueil) est un emplacement de pub (reglages-youtube.js,
   // feedAdKeys). Le reste des données n'est pas touché. Complète page.css, qui masque ce qui passerait.
   const FEED_KEYS = new Set(R.feedAdKeys);
-  const FEED_TEXT = new RegExp(R.feedAdKeys.join('|'));
+  let FEED_TEXT = new RegExp(R.feedAdKeys.join('|'));
   const FEED_PATH = new RegExp(R.feedPath);
   const seuleCle = (x) => {
     if (!x || typeof x !== 'object' || Array.isArray(x)) return null;
@@ -174,6 +196,7 @@
   const nettoieFil = (o) => {
     try {
       const n = elague(o, 0);
+      if (n) compte("filtres", n);
       for (let i = 0; i < Math.min(n, 10); i++) tell('pub');
     } catch (_) { /* une structure inattendue ne doit jamais casser la page */ }
     return o;
@@ -387,7 +410,7 @@
       try {
         const out = await limite(3000, signal, s => relayFetch(url, input, init, state, s));
         if (state === relay && !state.broken && actif('relais', state.vid)) {
-          if (!state.noted) { state.noted = true; note('relais', state.vid); signale('relais', true); }
+          if (!state.noted) { state.noted = true; note('relais', state.vid); }
           return out;
         }
       } catch (e) {
@@ -401,7 +424,7 @@
     }
 
     const res = await realFetch.apply(this, arguments);
-    if (!reqId || !res.ok || (sameVideo && state.broken)) return res;
+    if (!reqId || !res.ok || (sameVideo && state.broken) || !actif('relais', null)) return res;
     try {
       const head = await peekControl(res);
       if (!head) return res;
@@ -420,7 +443,12 @@
       }
       if (state.webId !== reqId || state.broken || !actif('relais', state.vid)) return res;
       if (!state.url) await state.pending;
-      if (signal?.aborted || state !== relay || !state.url || state.broken) return res;
+      if (signal?.aborted || state !== relay || state.broken) return res;
+      if (!state.url) {
+        state.broken = true;
+        signale('relais', false, 'préparation indisponible');
+        return res;
+      }
       let wait = 0;
       const edited = list.map((x) => {
         if (x.t !== R.sabr.wait) return x;
@@ -498,6 +526,8 @@
       if (sessionStorage.getItem(RELOADED + vid)) return;
       sessionStorage.setItem(RELOADED + vid, '1');
     } catch (_) { return; } // Sans mémoire du rechargement, risque de boucle.
+    compte('retours');
+    annonce();
     location.reload();
   };
 
@@ -531,6 +561,16 @@
     return await origJson.call(r);
   };
 
+  // Réponse utilisable en priorité, puis nouvel essai après refroidissement.
+  const classement = () => R.clients.filter(c => !(clients[c.clientName]?.apres > Date.now()))
+    .sort((a,b) => (clients[b.clientName]?.score || 0) - (clients[a.clientName]?.score || 0));
+  const bilan = (nom, ok) => {
+    const c = clients[nom] ||= { score: 0, suite: 0 };
+    c.score = Math.max(-4, Math.min(4, c.score + (ok ? 1 : -2)));
+    c.suite = ok ? 0 : c.suite + 1;
+    c.apres = c.suite >= 2 ? Date.now() + pauseMs : 0;
+  };
+  const source = new Map();
   const recovering = new Map(); // vid -> promesse de réponse récupérée
   const recover = (vid) => {
     if (!vid) return null;
@@ -541,18 +581,21 @@
     const p = (async () => {
       // Page pas encore prête (ytcfg absent) : ce n'est pas un échec de la récupération, elle sera retentée.
       if (!window.ytcfg || !window.ytcfg.get) return null;
-      for (const c of R.clients) {
+      const candidats = classement();
+      if (!candidats.length) return null;
+      for (const c of candidats) {
         try {
           const r = webifier(clean(await limite(2200, null, signal => playerFor(vid, c, signal))));
-          if (!jouable(r, vid)) continue;
-          // Premier client qui renvoie une réponse jouable : c'est elle qui est rendue à la page (iOS en premier,
+          if (!jouable(r, vid)) { bilan(c.clientName, false); continue; }
+          borne(source, vid).set(vid, c.clientName);
+          bilan(c.clientName, true);
+          // Premier client qui renvoie une réponse jouable dans l'ordre adaptatif (iOS à égalité,
           // voir reglages-youtube.js). La réponse a été nettoyée des pubs (clean) puis « webifiée » (webifier).
-          if (!counted.has(vid)) { counted.add(vid); tell('pub'); }
           note('recup', vid);
-          signale('recup', true);
+          annonce();
           cacheSet(vid, r);
           return r;
-        } catch (_) { /* client suivant */ }
+        } catch (_) { bilan(c.clientName, false); }
       }
       signale('recup', false, 'aucun client n\'a rendu la vidéo jouable');
       return null;
@@ -587,12 +630,12 @@
     return !mp || st !== 'OK' || !mp.querySelector('video');
   };
 
-  const rejouer = (vid) => {
+  const rejouer = (vid, position = 0) => {
     try {
       const mp = document.querySelector(R.selectors.player);
       if (!mp) return false;
-      if (typeof mp.loadVideoById === 'function') { mp.loadVideoById(vid); return true; }
-      if (typeof mp.cueVideoById === 'function') { mp.cueVideoById(vid); if (typeof mp.playVideo === 'function') mp.playVideo(); return true; }
+      if (typeof mp.loadVideoById === 'function') { mp.loadVideoById(vid, position); return true; }
+      if (typeof mp.cueVideoById === 'function') { mp.cueVideoById(vid, position); if (typeof mp.playVideo === 'function') mp.playVideo(); return true; }
     } catch (_) { /* rien */ }
     return false;
   };
@@ -699,6 +742,21 @@
   // fil qui la porte est masquée, quel que soit le nom de ses éléments. Seule une étiquette courte et exacte compte
   // (« Sponsorisé », « Sponsored »…, reglages-youtube.js) : jamais un titre, une chaîne ou un commentaire.
   const BADGES = new Set(R.adBadges.map((t) => t.toLowerCase()));
+  // Données locales uniquement. Aucun script, sélecteur ou motif fourni par le fichier.
+  document.addEventListener?.('astra-regles-yt', e => {
+    try {
+      if (typeof e.detail !== 'string' || e.detail.length > 8192) return;
+      const { badges, cles } = JSON.parse(e.detail);
+      if (!Array.isArray(badges) || !Array.isArray(cles) || badges.length + cles.length > 64 ||
+          !badges.every(b => typeof b === 'string' && b.length <= 24 && b.trim()) ||
+          !cles.every(k => typeof k === 'string' && /^[a-zA-Z][a-zA-Z0-9]{1,60}Renderer$/.test(k))) return;
+      BADGES.clear();
+      FEED_KEYS.clear();
+      for (const b of [...R.adBadges, ...badges]) BADGES.add(b.toLowerCase());
+      for (const k of [...R.feedAdKeys, ...cles]) FEED_KEYS.add(k);
+      FEED_TEXT = new RegExp([...FEED_KEYS].join('|'));
+    } catch (_) { /* conserver les règles précédentes */ }
+  });
   const caseDuFil = (el) => {
     const nomme = el.closest(R.feedItems);
     if (nomme) return nomme;
@@ -721,6 +779,7 @@
       const c = caseDuFil(b);
       if (!c || c.dataset.astraPub) continue;
       c.dataset.astraPub = '1';
+      compte('filtres');
       c.style.setProperty('display', 'none', 'important');
       tell('pub');
     }
@@ -735,8 +794,8 @@
   };
 
   // ───────── Filet de sécurité ─────────
-  let muted = false;
-  let shortPos = NaN, shortDir = 1, shortSkipAt = 0, shortMuted = false, shortEssais = 0, shortEssaiPos = NaN;
+  let muted = null, pubEnCours = false;
+  let shortPos = NaN, shortDir = 1, shortSkipAt = 0, shortMuted = null, shortEssais = 0, shortEssaiPos = NaN;
   // Shorts : un Short publicitaire est passé aussitôt, dans le sens où l'on défile, son coupé le temps du passage.
   const sauteShortPub = () => {
     const inner = document.querySelector(R.selectors.shortsInner);
@@ -753,14 +812,14 @@
     if (pos !== shortPos) { if (!isNaN(shortPos)) shortDir = pos > shortPos ? 1 : -1; shortPos = pos; }
     const sv = reel.querySelector('video') || document.querySelector(R.selectors.shortsVideo);
     if (host.querySelector(R.selectors.shortsAd) || pubParEtiquette(host)) {
-      if (sv && !sv.muted) { sv.muted = true; shortMuted = true; }
+      if (sv && !sv.muted) { sv.muted = true; shortMuted = sv; }
       if (Date.now() - shortSkipAt < R.skipWindowMs) return;
       // Plusieurs essais sans changer de Short : on n'insiste plus (son coupé seulement), jamais de boucle.
       if (shortEssaiPos !== pos) { shortEssaiPos = pos; shortEssais = 0; }
       if (shortEssais >= R.shortsEssais) return;
       shortEssais++;
       shortSkipAt = Date.now();
-      if (!counted.has('short' + pos)) { counted.add('short' + pos); tell('pub'); }
+      if (!counted.has('short' + pos)) { compte('pubs'); borne(counted, 'short' + pos).add('short' + pos); tell('pub'); }
       // 1. Boutons « Vidéo suivante / précédente » ; 2. défilement jusqu'à la case voisine ; 3. touches fléchées.
       const btn = (sel) => { const b = document.querySelector(sel); return b && !b.disabled && b.offsetParent ? b : null; };
       const up = btn(R.selectors.shortsUp), down = btn(R.selectors.shortsDown);
@@ -772,66 +831,127 @@
       document.dispatchEvent(new KeyboardEvent('keydown', { key, code: key, keyCode: shortDir < 0 ? 38 : 40, bubbles: true }));
       return;
     }
-    if (shortMuted) { if (sv) sv.muted = false; shortMuted = false; }
+    if (shortMuted) { shortMuted.muted = false; shortMuted = null; }
   };
   // ───────── Sentinelle de lecture ─────────
   // Après une intervention du relais ou de la récupération sur la vidéo en cours, vérifie qu'elle joue vraiment : le
   // temps avance ET une image est décodée. Sinon, la couche intervenue est écartée pour cette vidéo et la page est
-  // rechargée une fois : YouTube reprend la main comme sans cette couche. Sans intervention, rien n'est jugé.
+  // rechargée au plus une fois si la reprise sur place échoue. Sans intervention, rien n'est jugé.
+  const essais = new Set();
+  const confirmes = new Set();
+  const positionSure = v => Number.isFinite(v.duration) && v.currentTime > 0 && v.currentTime < v.duration ? v.currentTime : 0;
+  const repriseLocale = (vid, video) => {
+    if (essais.has(vid) || !courante(vid)) return false;
+    borne(essais, vid).add(vid);
+    const position = positionSure(video);
+    if (!rejouer(vid, position)) return false;
+    let debut, images, tours = 0;
+    const verifier = () => {
+      if (!courante(vid) || document.hidden || navigator.onLine === false) return;
+      const mp = document.querySelector(R.selectors.player);
+      const v = mp?.querySelector('video');
+      if (v?.ended || v?.seeking || (v?.paused && v.readyState >= 2) ||
+          R.adClasses.some(c => mp?.classList.contains(c))) return;
+      const frames = v?.getVideoPlaybackQuality?.()?.totalVideoFrames ?? v?.webkitDecodedFrameCount;
+      if (v && v.videoWidth && v.currentTime > debut && (frames == null || frames > images)) {
+        compte('reprises');
+        return;
+      }
+      debut = v?.currentTime;
+      images = frames;
+      if (++tours < 6) setTimeout(verifier, 1000);
+      else recharge(vid);
+    };
+    setTimeout(verifier, 1000);
+    return true;
+  };
   const garde = { vid: null, t: -1, depuis: 0, sansImage: 0 };
   const sentinelle = (player, video) => {
+    if (!intervenu.size) { garde.video = null; garde.vid = null; return; }
     const vid = videoId();
     const couches = vid && intervenu.get(vid);
     if (!couches || !couches.size || !courante(vid) || document.hidden || navigator.onLine === false ||
         video.seeking || video.paused || video.ended || R.adClasses.some((c) => player.classList.contains(c))) {
       garde.vid = null;
+      garde.video = null;
       return;
     }
     const now = Date.now();
     const q = video.getVideoPlaybackQuality?.();
     const images = q ? q.totalVideoFrames - q.droppedVideoFrames : video.webkitDecodedFrameCount;
-    if (garde.vid !== vid || garde.video !== video) Object.assign(garde, { vid, video, images, t: video.currentTime, depuis: now, sansImage: 0 });
+    const qualite = player.getPlaybackQuality?.();
+    if (garde.vid !== vid || garde.video !== video) {
+      Object.assign(garde, { vid, video, images, qualite, t: video.currentTime, depuis: now, sansImage: 0, transition: 0 });
+    }
+    // Pendant un changement de résolution le décodeur peut temporairement manquer d'images.
+    // Ne jamais repousser indéfiniment le seuil de blocage si la qualité oscille.
+    if (qualite && qualite !== garde.qualite && !garde.transition) garde.transition = now;
+    garde.qualite = qualite;
     const avance = video.currentTime !== garde.t;
     if (avance) { garde.t = video.currentTime; garde.depuis = now; }
     // Le son avance mais aucune image n'est décodée : l'écran noir.
     if (video.videoWidth > 0 && (!Number.isFinite(images) || images !== garde.images)) garde.sansImage = 0;
     else if (avance && !garde.sansImage) garde.sansImage = now;
+    if (avance && video.videoWidth > 0 && Number.isFinite(images) && images > garde.images) {
+      for (const couche of couches) {
+        const key = couche + ':' + vid;
+        if (!confirmes.has(key) && actif(couche, vid)) {
+          borne(confirmes, key, 192).add(key);
+          signale(couche, true);
+        }
+      }
+    }
     garde.images = images;
-    const noir = garde.sansImage > 0 && now - garde.sansImage > R.sante.imageMs;
+    if (!garde.sansImage && avance && video.readyState >= 3 && now - garde.transition > R.sante.imageMs)
+      garde.transition = 0;
+    const delaiImage = garde.transition || video.readyState < 3 ? R.sante.blocageMs : R.sante.imageMs;
+    const noir = garde.sansImage > 0 && now - garde.sansImage > delaiImage;
     // Lecture demandée, réseau présent, et rien n'avance : figée.
     const fige = navigator.onLine !== false && now - garde.depuis > R.sante.blocageMs;
     if (!noir && !fige) return;
+    compte('incidents');
+    if (couches.has('recup') && source.has(vid)) bilan(source.get(vid), false);
     for (const c of couches) ecarte(c, vid, noir ? 'image noire' : 'lecture figée');
     intervenu.delete(vid);
     garde.vid = null;
-    recharge(vid);
+    if (!repriseLocale(vid, video)) recharge(vid);
   };
 
   let annonceFaite = false;
   let tour = 0;
   const surveille = () => {
     if (!annonceFaite) { annonceFaite = true; annonce(); }
-    if (++tour % 4 === 0) try { masqueSponsorises(); } catch (_) { /* jamais bloquant */ }
-    sauteShortPub();
-    repareAffichage();
+    if (++tour % 6 === 0 && !document.hidden) try { masqueSponsorises(); } catch (_) { /* jamais bloquant */ }
+    if (location.pathname.startsWith('/shorts/')) {
+      garde.video = null;
+      garde.vid = null;
+      if (muted) { muted.muted = false; muted = null; }
+      pubEnCours = false;
+      sauteShortPub();
+      return;
+    }
+    if (shortMuted) { shortMuted.muted = false; shortMuted = null; }
+    if (!document.hidden && tour % 3 === 1 && (location.pathname === '/watch' || location.pathname.startsWith('/embed/'))) repareAffichage();
     const player = document.querySelector(R.selectors.player);
     const video = player && player.querySelector('video');
-    if (!video) return;
+    if (!video) { garde.vid = null; garde.video = null; return; }
     try { if (location.pathname.indexOf('/shorts') !== 0) sentinelle(player, video); } catch (_) { /* jamais bloquant */ }
     if (R.adClasses.some((c) => player.classList.contains(c))) {
-      if (!video.muted) { video.muted = true; muted = true; tell('pub'); }
+      if (!pubEnCours) { compte('pubs'); tell('pub'); pubEnCours = true; }
+      if (muted && muted !== video) { muted.muted = false; muted = null; }
+      if (!video.muted) { video.muted = true; muted = video; }
       if (isFinite(video.duration) && video.duration > 0 && video.currentTime < video.duration - 0.1) {
         try { video.currentTime = video.duration; } catch (_) { /* rien */ }
       }
       const skip = document.querySelector(R.selectors.skip);
       if (skip) skip.click();
-    } else if (muted) {
-      video.muted = false;
-      muted = false;
+    } else {
+      pubEnCours = false;
+      if (muted) { muted.muted = false; muted = null; }
     }
     // Message anti-bloqueur affiché malgré tout : récupération de la réponse, puis fenêtre fermée et vidéo relancée.
     const enforcement = document.querySelector(R.selectors.enforcement);
-    if (enforcement && actif('recup', videoId())) {
+    if (enforcement && courante(videoId()) && actif('recup', videoId())) {
       const dialog = enforcement.closest(R.selectors.dialog);
       (dialog || enforcement).remove();
       document.querySelectorAll(R.selectors.backdrop).forEach((b) => b.remove());
@@ -839,7 +959,7 @@
       if (vid) {
         recover(vid).then((fixed) => {
           if (!fixed || !courante(vid)) return;
-          rejouer(vid);
+          rejouer(vid, positionSure(video));
           // Si le lecteur reste bloqué un instant plus tard, la page est rechargée une fois : la réponse en cache
           // sera alors utilisée directement, sans erreur.
           setTimeout(() => {
