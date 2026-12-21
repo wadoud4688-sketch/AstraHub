@@ -94,6 +94,7 @@ public partial class App : Application
         Sys.SetInterval(rate);
         Disk.SetInterval(DashboardVisible ? rate : 0);
         Power.SetInterval(DashboardVisible ? rate : 0);
+        AstraHub.Controls.TiltCover.CouchOnly = AstraHub.Views.CouchWindow.Instance?.IsActive == true;
         AstraHub.Controls.TiltCover.Paused = rate != 1000 && AstraHub.Views.CouchWindow.Instance?.IsActive != true;   // vitrine immobile quand AstraHub n'est pas au premier plan
     }
     public static TrayService Tray { get; } = new();

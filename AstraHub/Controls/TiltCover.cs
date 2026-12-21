@@ -288,6 +288,23 @@ public class TiltCover : FrameworkElement
         UpdateEdges();
     }
 
+    private Material? _backFull, _backWrapFull, _backPlain;
+
+    /// <summary>
+    /// Boîtier réel : le dos n'est dessiné en entier que s'il est tourné vers nous. De face il ne fait que transparaître dans les
+    /// liserés : la teinte du plastique suffit, alors que sa surface découpée était refaite à chaque image, pour rien
+    /// (mesuré en mode canapé sur 280 Hz : 146 images par seconde avec, 229 sans).
+    /// </summary>
+    private void ShowBack()
+    {
+        if (_backFull == null) return;
+        bool seen = Math.Cos(_rotY.Angle * Math.PI / 180) * Math.Cos(_rotX.Angle * Math.PI / 180) < 0.8;
+        var back = seen ? _backFull : _backPlain;
+        if (ReferenceEquals(_back.Material, back)) return;
+        _back.Material = back;
+        _backWrap.Material = seen ? _backWrapFull : _backPlain;
+    }
+
     private void UpdateEdges()
     {
         var brush = EdgeBrush ?? Brushes.Black;
@@ -329,8 +346,12 @@ public class TiltCover : FrameworkElement
             if (SpineSource != null && _frontMaterial != null) { _caps.Material = _frontMaterial; _caps.BackMaterial = null; Paint(_backWrap, backBrush, false); }
             else { Paint(_caps, walls, false); Paint(_backWrap, walls, false); }
             if (_front != null) _front.BackMaterial = null;
+            (_backFull, _backWrapFull) = (_back.Material, _backWrap.Material);
+            _backPlain = new DiffuseMaterial(_backPlate.Background);
+            ShowBack();
             return;
         }
+        _backFull = null;
         if (_front != null) _front.BackMaterial = _frontMaterial;
         // Boîtier modélisé : tranche et dos officiels, plastique réel ; sinon tranches de la couleur de la console.
         Paint(_left, SpineSource != null ? new ImageBrush(SpineSource) { Stretch = Stretch.Fill } : brush);
@@ -365,8 +386,8 @@ public class TiltCover : FrameworkElement
     /// <summary>Recadre les textures de la face et du dos sur la taille de la carte.</summary>
     private void FrameSurfaces()
     {
-        foreach (var model in new[] { _front, _back, _caps, _backWrap })
-            if (model?.Material is DiffuseMaterial { Brush: VisualBrush brush }) Frame(brush);
+        foreach (var material in new[] { _front?.Material, _back.Material, _caps.Material, _backWrap.Material, _backFull, _backWrapFull })
+            if (material is DiffuseMaterial { Brush: VisualBrush brush }) Frame(brush);
     }
 
     private const double EdgeFeather = 1.5;
@@ -460,7 +481,7 @@ public class TiltCover : FrameworkElement
     /// <summary>Reflet de lumière qui traverse la jaquette en diagonale, une fois.</summary>
     public void Shine(double delay)
     {
-        if (Paused || !IsLoaded || !IsVisible) return;
+        if (Suspended || !IsLoaded || !IsVisible) return;
         var opacity = new DoubleAnimationUsingKeyFrames { BeginTime = TimeSpan.FromSeconds(delay), FillBehavior = FillBehavior.Stop };
         opacity.KeyFrames.Add(new LinearDoubleKeyFrame(1, KeyTime.FromTimeSpan(TimeSpan.Zero)));
         opacity.KeyFrames.Add(new LinearDoubleKeyFrame(1, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(0.85))));
@@ -507,7 +528,7 @@ public class TiltCover : FrameworkElement
     private long _returnStart;
     internal void UpdateHover(Point p)
     {
-        if (!IsVisible || Paused || ActualWidth <= 0 || ActualHeight <= 0) return;
+        if (!IsVisible || Suspended || ActualWidth <= 0 || ActualHeight <= 0) return;
         _returnStart = 0;
         if (!PopupMotion.Enabled && !Idle)
         {
@@ -543,7 +564,7 @@ public class TiltCover : FrameworkElement
 
     private void UpdateIdle()
     {
-        if (Paused || !IsVisible || !IsLoaded)
+        if (Suspended || !IsVisible || !IsLoaded)
         {
             StopAnimation();
             StopShine();
@@ -567,11 +588,25 @@ public class TiltCover : FrameworkElement
         set { if (_paused == value) return; _paused = value; PausedChanged?.Invoke(); }
     }
 
+    private static bool _couchOnly;
+
+    /// <summary>
+    /// Mode canapé devant : seules ses boîtes bougent. La vitrine de la fenêtre principale, cachée derrière, continuait de
+    /// tourner sur son fond flouté (mesuré : 224 images par seconde au lieu de 280 dans le mode canapé).
+    /// </summary>
+    public static bool CouchOnly
+    {
+        get => _couchOnly;
+        set { if (_couchOnly == value) return; _couchOnly = value; PausedChanged?.Invoke(); }
+    }
+
+    private bool Suspended => Paused || CouchOnly && Window.GetWindow(this) is MainWindow;
+
     internal bool IsAnimating => _animating;
 
     private void StartAnimation()
     {
-        if (_animating || Paused || !IsVisible || !IsLoaded) return;
+        if (_animating || Suspended || !IsVisible || !IsLoaded) return;
         _animating = true;
         _lastFrame = 0;
         CompositionTarget.Rendering += OnFrame;
@@ -624,6 +659,7 @@ public class TiltCover : FrameworkElement
         _pitch += (_pitchTarget - _pitch) * turn;
         _rotX.Angle = _cx + _pitch;
         _rotY.Angle = _cy + _spin;
+        ShowBack();
         _lift.OffsetZ = Lift * _hover;
         _glare.Opacity = _hover;
         _shade.Opacity = ShadeOnHover ? _hover : 0;
@@ -661,6 +697,7 @@ public class TiltCover : FrameworkElement
         _hover = _hoverTarget = hover;
         _rotX.Angle = _cx + _pitch;
         _rotY.Angle = _cy + _spin;
+        ShowBack();
         _lift.OffsetZ = Lift * hover;
         _glare.Opacity = hover;
         _shade.Opacity = ShadeOnHover ? hover : 0;
