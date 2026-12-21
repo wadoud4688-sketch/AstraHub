@@ -8,7 +8,7 @@
 | 2.28 | Diagnostic matériel approfondi | [Publiée](https://github.com/wadoud4688-sketch/AstraHub/releases/tag/v2.28) |
 | 2.28.1 | Navigation, interactions et diagnostic des saccades | [Correctif Windows](https://github.com/wadoud4688-sketch/AstraHub/releases/tag/v2.28.1) |
 | 2.29 | Interactions, thèmes et fiabilité des essais | [Publiée](https://github.com/wadoud4688-sketch/AstraHub/releases/tag/v2.29) |
-| 2.30 | Bibliothèque immersive, diagnostic réseau en jeu et Mods 2.0 | En développement |
+| 2.30 | Mode canapé par console, bibliothèque immersive, diagnostic réseau en jeu et Mods 2.0 | Contrôles de sortie |
 | 3.0 | Optimisation adaptative et expérience utilisateur premium | Objectif final |
 
 La [PR nº 2](https://github.com/wadoud4688-sketch/AstraHub/pull/2) a été fusionnée pour la 2.26. Chaque optimisation doit avoir une justification technique, une méthode de vérification et, lorsque c’est possible, une procédure de restauration.

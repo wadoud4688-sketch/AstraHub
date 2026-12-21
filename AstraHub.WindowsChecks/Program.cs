@@ -120,6 +120,7 @@ internal static class Program
             return;
         }
         if (args is ["--labo-abandon"]) { LaboChecks.VerifyAbandon(); return; }
+        if (args is ["--couch"]) { CouchChecks.Verify(); return; }
         LaboChecks.Verify();
         if (args is ["--labo-trials"]) return;
         PanoramaChecks.Verify();
@@ -181,6 +182,7 @@ internal static class Program
         }
         Console.WriteLine("50 arrêts du suivi FPS vérifiés");
         LibraryChecks.Verify();
+        CouchChecks.Verify();
         _ = AstraHub.Core.AppIcon.WindowIcon(AstraHub.Core.AppIcon.Build(AstraHub.Services.ThemeService.Get(AstraHub.Services.ThemeService.DefaultId)));
         GraphicsChecks.Verify();
         LibraryChecks.VerifyStartup();

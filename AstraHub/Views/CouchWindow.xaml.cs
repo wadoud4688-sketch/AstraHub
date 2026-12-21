@@ -997,7 +997,11 @@ public partial class CouchWindow : Window
                 ? new Image { Source = source, Width = 76, Height = 76 }
                 : new TextBlock { Text = item.Name, FontSize = 17, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8) };
         }
-        else if (_theme?.Covers == CoverStyle.Square) picture.Child = CoverMark.Whole(source!, width);
+        else if (_theme?.Covers == CoverStyle.Square)
+        {
+            picture.Background = Brushes.Transparent;   // sans fond, la tuile laisserait passer les clics de souris
+            picture.Child = CoverMark.Whole(source!, width);
+        }
         // Bulle : remplie par le haut du visuel, là où se trouve le titre du jeu.
         else if (tile && aspect < 1) picture.Background = new ImageBrush(source) { Stretch = Stretch.Fill, Viewbox = new Rect(0, (1 - aspect) * 0.38, 1, aspect) };
         else picture.Background = new ImageBrush(source) { Stretch = Stretch.UniformToFill };

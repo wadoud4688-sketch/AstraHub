@@ -1,13 +1,13 @@
 # AstraHub 2.30 • Relais pour Claude et Codex
 
-Développement sur `codex/experience-v230`, issu du commit 2.29 `2adf158`. La 2.29 reste à valider. Le brouillon local de Liquid Glass est séparé. La suite du Labo et Latency Intelligent V13 restent en 3.0.
+Depuis le 22 décembre 2026, Claude gère l’intégration et les versions officielles, à la demande de l’utilisateur. La 2.29 est publiée. La 2.30 est réunie sur `claude/integration-2.30` : `codex/experience-v230`, `main` et les branches `claude/mods-coupure`, `claude/reseau-bascule`, `claude/raccourci-ancienne-version`, `claude/canape-menus-consoles`. Le brouillon local de Liquid Glass est séparé. La suite du Labo et Latency Intelligent V13 restent en 3.0.
 
 ## Reprendre en cas d’interruption
 
 1. Lire le dernier commit de la branche distante et les trois fiches ci-dessous. Le dernier commit publié sur cette branche fait foi. Les changements locaux non envoyés restent sur la machine de leur auteur.
-2. Partir de cette branche dans un dossier séparé. Pour Claude, créer une branche `claude/<sujet>`. Vérifier les modifications récentes avant de reprendre une fonction. Les trois sujets sont ouverts aux deux contributeurs.
+2. Partir de `main` à jour dans un dossier séparé. Une branche par sujet, `codex/<sujet>` ou `claude/<sujet>`. Vérifier les modifications récentes avant de reprendre une fonction. Les trois sujets sont ouverts aux deux contributeurs.
 3. Noter dans la fiche concernée le travail effectué, les limites, les tests et la prochaine étape. Éviter les essais matériels simultanés. Utiliser des données fictives et des dossiers temporaires pour les tests de restauration.
-4. Pousser les commits sur sa branche pour relecture. Codex gère l’intégration et les versions officielles. Aucune publication de version depuis cette branche.
+4. Pousser les commits sur sa branche pour relecture. Claude intègre dans `main`, étiquette et publie. Codex n’écrit ni dans `main` ni dans les étiquettes `v*`. Un commit intitulé « Publier AstraHub v… » sur `main` publie une version : ne pas employer ce titre ailleurs.
 
 ## Chantiers choisis
 
@@ -16,6 +16,14 @@ Priorité actuelle à l’interface WPF. Le correctif Labo de Claude `bd85bce` e
 - [03 • Bibliothèque immersive](2.30/03-immersion/README.md)
 - [07 • Diagnostic réseau en jeu](2.30/07-reseau/README.md)
 - [09 • Mods 2.0](2.30/09-mods/README.md)
+
+## Mode canapé
+
+Deux fenêtres WPF accolées, avec derrière elles deux fenêtres Direct3D 11 pour les fonds animés (`Core/SceneWindow.cs`). Ne pas revenir à une fenêtre unique ni à un effet WPF en fond : la cadence tombe à 60 ou 140 images par seconde sur un écran à 280 Hz. Les menus de console sont dans `Views/ConsoleMenus.cs`, les shaders dans `Assets/scenes` (lancer `compiler.py` après une modification). Contrôle des clics : `AstraHub.WindowsChecks --couch`.
+
+## Avant une publication
+
+Pousser une branche `claude/integration-<version>` lance sur GitHub les tests, le rendu WPF, le parcours du véritable exécutable et la mise à jour depuis la version précédente, icône du Bureau comprise. Adapter les deux numéros de version dans `checks.yml` et `tools/Test-Migration.ps1`.
 
 Les mouvements de survol, d’appui et de légende sont dans `Controls/InteractionMotion.cs`. Le rappel de pression de `GlassSurface.cs` délègue à cette classe. Lors de la relecture du brouillon Liquid Glass, conserver ce raccord et vérifier les interactions dans les deux sens. Les mesures de la 2.30 figurent dans [PERFORMANCE.md](PERFORMANCE.md).
 

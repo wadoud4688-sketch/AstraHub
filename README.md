@@ -190,6 +190,15 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 2.30 — Mode canapé, bibliothèque immersive, réseau et mods
+
+- **Mode canapé.** Chaque console a son menu : brume bleue et prismes de verre pour la PS2, rubans de lumière pour la PS3, tuiles carrées pour la Switch, bulles pour la PS Vita. La PS2 a aussi ses sons de verre et une ambiance. Tout est dessiné et composé par AstraHub. « Menus façon console » et « Ambiance sonore des consoles » se coupent dans les réglages du mode canapé.
+- **Fluidité.** Après un jeu ou une vidéo en plein écran, le mode canapé pouvait rester bloqué vers 60 images par seconde. Il retrouve maintenant la fréquence de l’écran.
+- **Bibliothèque immersive.** Une troisième présentation affiche un grand bandeau aux couleurs du jeu choisi. Dans la fiche d’un jeu, « Personnaliser le décor » utilise votre propre image.
+- **Connexion.** « Stabilité en jeu » suit la box et Internet pendant une partie, sur une courbe datée. Le suivi reconnaît un changement de carte réseau et indique si une coupure se situe avant ou après la box.
+- **Mods.** Profils par jeu, aperçu des conflits et historique des 20 dernières configurations. Un fichier modifié hors d’AstraHub n’est plus écrasé. Une copie interrompue par un arrêt du PC peut être terminée ou annulée.
+- **Mise à jour.** Une icône du Bureau ou de la barre des tâches qui ouvrait une ancienne copie d’AstraHub est redirigée vers la version installée.
+
 ### Version 2.29 — Interactions et suivi des essais
 
 - Les boutons, onglets et interrupteurs réagissent au pointeur sur les deux axes. Les reflets restent neutres et respectent la réduction des animations de Windows.
