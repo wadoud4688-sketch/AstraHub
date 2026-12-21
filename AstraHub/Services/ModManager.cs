@@ -46,6 +46,8 @@ public class ModState
     public List<ModEntry> Mods { get; set; } = new();
     public List<DeployedFile> Deployed { get; set; } = new();
     public List<string> CreatedDirs { get; set; } = new();
+    /// <summary>Copie ou retrait commencé et jamais terminé : le jeu contient un mélange de fichiers.</summary>
+    public bool Interrupted { get; set; }
 }
 
 /// <summary>
@@ -210,12 +212,13 @@ public class ModManager
     }
 
     // Vérification en lecture seule avant de modifier la liste active ou le journal.
-    private void CheckDeployment(bool restoring = false)
+    // Un fichier absent, d’origine ou à moitié copié vient d’une opération interrompue : le retirer ne perd rien.
+    private void CheckDeployment()
     {
         var deployed = State.Deployed.ToDictionary(d => d.RelPath, StringComparer.OrdinalIgnoreCase);
         if (deployed.Count == 0) return;
         // Après un retrait interrompu, un propriétaire peut déjà être désactivé.
-        foreach (var mod in State.Mods.Where(m => restoring || m.Enabled))
+        foreach (var mod in State.Mods)
         {
             string directory = StoreDir(mod);
             if (!Directory.Exists(directory)) continue;
@@ -227,30 +230,16 @@ public class ModManager
                 string backup = Path.Combine(BackupDir, path);
                 if (item.HadOriginal && !File.Exists(backup))
                     throw new IOException($"Sauvegarde originale introuvable pour « {path} ». Aucun changement.");
-                if (restoring && !File.Exists(target) && !Directory.Exists(target))
+                if (File.Exists(target) || Directory.Exists(target))
                 {
-                    deployed.Remove(path);
-                    continue;
-                }
-                using var original = File.OpenRead(source);
-                using var installed = File.OpenRead(target);
-                if (original.Length != installed.Length ||
-                    !System.Security.Cryptography.SHA256.HashData(original).AsSpan().SequenceEqual(System.Security.Cryptography.SHA256.HashData(installed)))
-                {
-                    if (!restoring || !item.HadOriginal || !SameAsBackup(installed, backup))
+                    using var installed = File.OpenRead(target);
+                    if (!Recovery.IsCopyOf(installed, source) && !(item.HadOriginal && Recovery.IsCopyOf(installed, backup)))
                         throw new IOException($"« {path} » a été modifié dans le jeu. Conservez votre copie et rétablissez le fichier du mod avant de poursuivre.");
                 }
                 deployed.Remove(path);
             }
         }
         if (deployed.Count > 0) throw new IOException("Certains fichiers déployés sont introuvables dans les mods. Aucun changement.");
-        static bool SameAsBackup(Stream installed, string backup)
-        {
-            installed.Position = 0;
-            using var saved = File.OpenRead(backup);
-            return installed.Length == saved.Length &&
-                System.Security.Cryptography.SHA256.HashData(saved).AsSpan().SequenceEqual(System.Security.Cryptography.SHA256.HashData(installed));
-        }
     }
 
     private void Remember(string action)
@@ -328,11 +317,19 @@ public class ModManager
         TryDeleteDir(StoreDir(mod));
     }
 
+    /// <summary>Termine une copie coupée par un arrêt du PC ou d’AstraHub.</summary>
+    public string Resume()
+    {
+        EnsureGameDir();
+        CheckDeployment();
+        return Redeploy();
+    }
+
     /// <summary>Désactive tous les mods et remet tous les fichiers d'origine.</summary>
     public string RestoreOriginal()
     {
         EnsureGameDir();
-        CheckDeployment(restoring: true);
+        CheckDeployment();
         if (State.Mods.Any(m => m.Enabled)) Remember("restauration du jeu");
         int restored = Undeploy();
         foreach (var m in State.Mods) m.Enabled = false;
@@ -344,7 +341,7 @@ public class ModManager
     public string Redeploy()
     {
         EnsureGameDir();
-        Undeploy();
+        Undeploy(thenCopy: State.Mods.Any(m => m.Enabled));
 
         // Phase 1 : plan + sauvegarde des originaux, enregistrés AVANT toute copie.
         var plan = new Dictionary<string, (DeployedFile info, string source)>(StringComparer.OrdinalIgnoreCase);
@@ -365,12 +362,15 @@ public class ModManager
                     string backup = Path.Combine(BackupDir, rel);
                     Directory.CreateDirectory(Path.GetDirectoryName(backup)!);
                     // Undeploy a validé le retrait précédent. Une copie résiduelle peut être périmée.
-                    File.Copy(dest, backup, true);
+                    Recovery.CopyDurable(dest, backup);
                 }
                 plan[rel] = (new DeployedFile { RelPath = rel, ModId = mod.Id, HadOriginal = hadOriginal }, src);
             }
         }
         State.Deployed = plan.Values.Select(v => v.info).ToList();
+        // Dossiers à créer et copie en cours : inscrits au journal avant de toucher au jeu.
+        foreach (string rel in plan.Keys) TrackMissingDirs(Path.GetDirectoryName(Path.Combine(GameDir, rel))!);
+        State.Interrupted = plan.Count > 0;
         SaveState();
 
         // Phase 2 : copie.
@@ -379,10 +379,11 @@ public class ModManager
             foreach (var (rel, (info, src)) in plan)
             {
                 string dest = Path.Combine(GameDir, rel);
-                CreateDirTracked(Path.GetDirectoryName(dest)!);
+                Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
                 if (File.Exists(dest)) File.SetAttributes(dest, FileAttributes.Normal);
-                File.Copy(src, dest, true);
+                Recovery.Copy(src, dest);
             }
+            State.Interrupted = false;
         }
         catch
         {
@@ -398,8 +399,9 @@ public class ModManager
     }
 
     /// <summary>Supprime les fichiers déployés et remet les originaux. Retourne le nombre d'originaux restaurés.</summary>
-    private int Undeploy()
+    private int Undeploy(bool thenCopy = false)
     {
+        State.Interrupted = thenCopy || State.Deployed.Count > 0;
         SaveState(); // Confirmer le journal avant de toucher au jeu.
         var completed = new List<string>();
         int restored = 0;
@@ -433,6 +435,7 @@ public class ModManager
             catch { keptDirs.Add(dir); }
         }
         State.CreatedDirs = keptDirs;
+        State.Interrupted = thenCopy || remaining.Count > 0;
         SaveState();
         foreach (string file in completed)
             try { File.Delete(file); } catch (Exception e) { Log.Error("Nettoyage des originaux", e); }
@@ -442,17 +445,10 @@ public class ModManager
         return restored;
     }
 
-    private void CreateDirTracked(string dir)
+    private void TrackMissingDirs(string dir)
     {
-        var toCreate = new Stack<string>();
-        string? current = dir;
-        while (current != null && !Directory.Exists(current)) { toCreate.Push(current); current = Path.GetDirectoryName(current); }
-        while (toCreate.Count > 0)
-        {
-            string d = toCreate.Pop();
-            Directory.CreateDirectory(d);
-            if (!State.CreatedDirs.Contains(d, StringComparer.OrdinalIgnoreCase)) State.CreatedDirs.Add(d);
-        }
+        for (string? current = dir; current != null && !Directory.Exists(current); current = Path.GetDirectoryName(current))
+            if (!State.CreatedDirs.Contains(current, StringComparer.OrdinalIgnoreCase)) State.CreatedDirs.Add(current);
     }
 
     private void EnsureGameDir()

@@ -6,6 +6,7 @@ internal static class CrashWorker
 {
     public static int Main(string[] args)
     {
+        if (args is ["--mods", "copy" or "restore"]) return Mods(args[1] == "restore");
         if (args is not ["--interrupt", "apply" or "active" or "restore"]) return 2;
         Log.Redirect = Path.Combine(Environment.CurrentDirectory, "worker.log");
         var boost = new BoostService(Path.GetFullPath("boost.json"));
@@ -16,6 +17,24 @@ internal static class CrashWorker
         if (args[1] == "active") Pause(Amd.Value);
         Amd.AfterWrite = Pause;
         boost.Restore();
+        return 4;
+    }
+
+    // Le premier fichier est écrit à moitié, puis le parent tue le processus.
+    private static int Mods(bool restore)
+    {
+        Log.Redirect = Path.Combine(Environment.CurrentDirectory, "worker.log");
+        var manager = new ModManager(new AstraHub.Models.Game("test", Path.GetFullPath("game")), Environment.CurrentDirectory);
+        if (restore) manager.SetEnabled(manager.State.Mods[0], true);
+        Recovery.Copy = (source, dest) =>
+        {
+            // Les sauvegardes passent aussi par ici : seul le dossier du jeu est interrompu.
+            if (!dest.StartsWith(Path.GetFullPath("game"))) { File.Copy(source, dest, true); return; }
+            byte[] bytes = File.ReadAllBytes(source);
+            File.WriteAllBytes(dest, bytes[..(bytes.Length / 2)]);
+            Pause(1);
+        };
+        if (restore) manager.RestoreOriginal(); else manager.SetEnabled(manager.State.Mods[0], true);
         return 4;
     }
 

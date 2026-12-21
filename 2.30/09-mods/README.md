@@ -24,4 +24,15 @@ Le banc Windows facultatif `--rimworld-copy <installation>` exécute une copie t
 
 Deux mods XML locaux modifient la masse de l’acier et du bois. Un troisième module de contrôle compilé dans le dossier temporaire lit les définitions du moteur puis demande la fermeture de la copie. Le premier démarrage a donné 0,25 et 0,2. Après retour au profil de base, le second a donné 0,5 et 0,4. Les empreintes des 2 096 fichiers initiaux ont été vérifiées. Garder le rendu actif en mode batch car l’option sans rendu provoquait des exceptions Unity.
 
-Restent à vérifier les interruptions pendant la copie, les extensions tierces et le coût des comparaisons pour de très grands packs. Les conflits concernent les chemins de fichiers, sans analyse de compatibilité des scripts.
+Restent à vérifier les extensions tierces et le coût des comparaisons pour de très grands packs. Les conflits concernent les chemins de fichiers, sans analyse de compatibilité des scripts.
+
+## Coupure pendant une copie
+
+Branche `claude/mods-coupure`. Un arrêt du PC ou d’AstraHub pendant la copie laissait un fichier à moitié écrit, pris ensuite pour une modification de l’utilisateur. La restauration était refusée. Reproduit par test sur l’ancien code, avec et sans fichier d’origine.
+
+- Un fichier absent, d’origine ou partiellement copié est reconnu bloc par bloc. Un fichier réellement modifié bloque toujours l’opération.
+- `Interrupted` est inscrit au journal avant de toucher au jeu. La page Mods propose alors « Terminer la copie ».
+- Les sauvegardes et les originaux remis en place sont écrits jusqu’au disque avant l’étape suivante.
+- Les dossiers à créer sont inscrits au journal avant la copie et retirés après une coupure.
+
+Tests : processus enfant tué au milieu d’un fichier, pendant la copie puis pendant la restauration, avec reprise et avec retour à l’origine. Une vraie coupure de courant n’a pas été testée.
