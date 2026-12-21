@@ -111,7 +111,7 @@ try
     else Console.WriteLine("Sans extension (référence).");
     if (extension != null && args.Contains("--carte"))
     {
-        // Document local vierge, sans annonceur ni appel réseau. Tester les mutations entre deux tours.
+        // Document local vierge, sans annonceur ni appel réseau. Contrôler le coût hors pub et le passage de la carte.
         var target = await Send("Target.createTarget", new { url = "about:blank" });
         string targetId = target["targetId"]!.ToString();
         string session = (await Send("Target.attachToTarget", new { targetId, flatten = true }))["sessionId"]!.ToString();
@@ -121,7 +121,16 @@ try
               document.body.innerHTML = '<div id="movie_player"><video></video><div class="video-ads"></div></div>';
               const p = document.querySelector('#movie_player'), v = p.querySelector('video'), box = p.lastChild;
               let erreurs = 0, clics = 0;
-              const tour = () => new Promise(resolve => setTimeout(resolve, 0));
+              const tour = () => new Promise(resolve => setTimeout(resolve, 320));
+              let scans = 0;
+              v.style.opacity = '0.85';
+              v.style.visibility = 'visible';
+              const selection = p.querySelectorAll.bind(p);
+              p.querySelectorAll = s => { if (s.includes('skip')) scans++; return selection(s); };
+              for (let i=0; i<100; i++) p.classList.toggle('lecture');
+              await tour();
+              if (scans) throw Error('recherche de bouton pendant la lecture');
+              if (v.style.opacity !== '0.85' || v.style.getPropertyPriority('visibility')) throw Error('style forcé');
               v.dispatchEvent(new Event('play'));
               p.classList.add('ad-showing');
               await tour();
@@ -134,13 +143,13 @@ try
               if (clics || erreurs) throw Error('clic prématuré');
               const t = performance.now();
               skip.disabled = false;
-              await tour();
+              while (!clics && performance.now() - t < 800) await new Promise(resolve => setTimeout(resolve, 5));
               const delai = performance.now() - t;
               p.classList.remove('ad-showing');
               box.replaceChildren();
               await tour();
-              if (v.muted || erreurs || clics !== 1 || delai >= 250) throw Error('carte ou restauration audio');
-              return 'Carte simulée sans vidéo, un clic en ' + delai.toFixed(1) + ' ms, son restauré';
+              if (v.muted || erreurs || clics !== 1 || delai >= 800) throw Error('carte ou restauration audio');
+              return 'Aucune recherche hors pub. Carte simulée sans vidéo, un clic en ' + delai.toFixed(1) + ' ms, son restauré';
             })()
             """;
         var check = await Send("Runtime.evaluate", new { expression = script, awaitPromise = true, returnByValue = true }, session);

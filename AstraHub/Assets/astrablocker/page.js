@@ -641,30 +641,36 @@
   };
 
   // ───────── Sécurité d'affichage ─────────
-  // Symptôme constaté sur un compte repéré : le son joue et l'image apparaît dans un calque détaché du lecteur,
-  // mais le lecteur principal reste noir. La vidéo est donc jouée, mais pas rendue là où on la regarde. Deux causes
-  // possibles, traitées ici : la vidéo se trouve hors du lecteur principal (on la ramène dans son conteneur, sans la
-  // recréer), ou elle y est mais un style du lecteur la masque (on la rend visible). Rien d'autre n'est touché : ni
-  // la réponse du lecteur, ni les contrôles, ni le reste de la page.
-  const repareAffichage = () => {
-    try {
-      if (location.pathname.indexOf('/shorts') === 0) return; // les Shorts ont leur propre lecteur.
-      const player = document.querySelector(R.selectors.player);
-      if (!player || !player.getBoundingClientRect().width) return; // lecteur absent ou replié : rien à réparer.
-      let v = player.querySelector('video');
-      if (!v) {
-        // La vidéo joue hors du lecteur : on la ramène dans son conteneur. L'élément conserve son état (lecture,
-        // décodage) ; seul son emplacement dans le DOM change.
-        if (!courante(videoId())) return;
-        v = [...document.querySelectorAll('video.html5-main-video')].find(x =>
-          !x.closest('.html5-video-player, ytd-video-preview, ytd-reel-video-renderer') && !x.paused);
-        if (!v) return;
-        (player.querySelector('.html5-video-container') || player).appendChild(v);
-      }
-      // La vidéo ne doit jamais rester masquée par un style du lecteur (opacité ou visibilité).
-      if (v.style.opacity !== '1') v.style.setProperty('opacity', '1', 'important');
-      if (v.style.visibility !== 'visible') v.style.setProperty('visibility', 'visible', 'important');
-    } catch (_) { /* un lecteur absent ou inattendu ne doit jamais casser la page */ }
+  // Ne jamais réécrire les styles d'une lecture ordinaire. Une récupération peut
+  // laisser un calque masqué : attendre deux constats avec le son qui avance.
+  let masque = null;
+  const repareAffichage = (player, v) => {
+    if (!player || document.hidden || !intervenu.size || pubEnCours) { masque = null; return; }
+    const vid = videoId();
+    if (!intervenu.get(vid)?.has('recup') || !courante(vid)) { masque = null; return; }
+    if (!v) {
+      v = [...document.querySelectorAll('video.html5-main-video')].find(x =>
+        !x.closest('.html5-video-player, ytd-video-preview, ytd-reel-video-renderer') && !x.paused);
+    }
+    if (!v || v.paused || v.seeking || v.ended || v.readyState < 2 || !v.videoWidth ||
+        !player.getBoundingClientRect().width) { masque = null; return; }
+    const parent = player.querySelector('.html5-video-container') || player;
+    const cache = x => {
+      const style = getComputedStyle(x);
+      return style.visibility === 'hidden' || style.opacity === '0';
+    };
+    const detache = !player.contains(v);
+    const cible = detache ? parent : parent !== player && cache(parent) ? parent : cache(v) ? v : null;
+    if (!cible) { masque = null; return; }
+    const avant = masque;
+    masque = { vid, v, cible, t: v.currentTime, detache };
+    if (avant?.vid !== vid || avant.v !== v || avant.cible !== cible || avant.detache !== detache ||
+        !(v.currentTime > avant.t)) return;
+    masque = null;
+    if (detache) { parent.appendChild(v); return; }
+    const style = getComputedStyle(cible);
+    if (style.opacity === '0') cible.style.setProperty('opacity', '1');
+    if (style.visibility === 'hidden') cible.style.setProperty('visibility', 'visible');
   };
 
   // ───────── Branchements sur les réponses du lecteur ─────────
@@ -918,24 +924,19 @@
   };
 
   // La carte de fin peut survivre au retrait de la vidéo publicitaire.
-  // Surveiller uniquement la classe du lecteur hors publicité.
-  let suivi = null, observation, carte, dernierBouton, dernierClic = 0;
+  // Réutiliser le tour normal de la 1.7.0. Aucun observateur ni recherche de bouton hors pub.
+  let dernierBouton, dernierClic = 0;
   const finPub = () => {
-    carte?.disconnect();
-    carte = null;
     dernierBouton = null;
     pubEnCours = false;
     if (muted) { muted.muted = false; muted = null; }
   };
-  const ignorer = (player, enPub) => {
-    const controles = R.selectors.skip + ', .ytp-skip-ad-button-modern, .ytp-skip-ad-button-slot button';
-    const candidats = enPub ? controles + ', .video-ads button, .ytp-ad-module [role="button"], button[aria-label="Ignorer"]'
-      : '.ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-skip-ad-button-modern, .ytp-ad-skip-button-modern, .video-ads button, .ytp-ad-module [role="button"]';
+  const ignorer = player => {
+    const candidats = R.selectors.skip + ', .ytp-skip-ad-button-modern, .ytp-skip-ad-button-slot button, .video-ads button, .ytp-ad-module [role="button"], button[aria-label="Ignorer"]';
     const choix = player.querySelectorAll?.(candidats) || [];
     for (const b of choix) {
       if (!b.matches('.ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-skip-ad-button-modern, .ytp-ad-skip-button-modern') && !/^(ignorer(?: (?:la pub|les annonces|l’annonce))?|skip(?: ads?)?)$/i.test(
         (b.getAttribute('aria-label') || b.textContent).trim())) continue;
-      if (!enPub && !b.closest('.video-ads, .ytp-ad-module, .ytp-skip-ad-button-slot, .ytp-ad-skip-button-slot')) continue;
       if (b.disabled || b.closest('[hidden], [inert], [aria-disabled="true"], [aria-hidden="true"]') ||
           !b.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
       if (b === dernierBouton && Date.now() - dernierClic < 500) return true;
@@ -946,47 +947,23 @@
     }
     return false;
   };
-  const traitePub = (player, avance = false) => {
-    if (!player || player !== suivi || player.isConnected === false || location.pathname.startsWith('/shorts/')) return;
-    const enPub = R.adClasses.some(c => player.classList.contains(c));
-    if (!enPub) {
-      if (pubEnCours || avance && player.querySelector('.video-ads, .ytp-ad-module')) ignorer(player, false);
+  const traitePub = (player, video) => {
+    if (!player || !R.adClasses.some(c => player.classList.contains(c))) {
       if (pubEnCours) finPub();
       return;
     }
     if (!pubEnCours) {
       compte('pubs'); tell('pub'); pubEnCours = true;
-      if (typeof MutationObserver !== 'undefined') {
-        carte = new MutationObserver(() => traitePub(player));
-        carte.observe(player, { subtree: true, childList: true, attributes: true,
-          attributeFilter: ['disabled', 'hidden', 'aria-disabled', 'aria-hidden', 'aria-label', 'class'] });
-      }
     }
-    const video = player.querySelector('video');
     if (muted && muted !== video) { muted.muted = false; muted = null; }
     if (video && !video.muted) { video.muted = true; muted = video; }
     // Ignorer d'abord. Un saut à la fin peut justement ouvrir la carte de l'annonceur.
-    if (ignorer(player, true) || !video || !avance) return;
+    if (ignorer(player) || !video) return;
     if (video.ended || video.seeking || player.classList.contains('ad-interrupting') && !player.classList.contains('ad-showing')) return;
     if (Number.isFinite(video.duration) && video.duration > 0 && video.currentTime < video.duration - 0.1) {
       try { video.currentTime = video.duration; } catch (_) { /* flux non navigable */ }
     }
   };
-  const suivre = player => {
-    if (player === suivi) return;
-    observation?.disconnect();
-    finPub();
-    suivi = player;
-    if (!player || typeof MutationObserver === 'undefined') return;
-    observation = new MutationObserver(() => traitePub(player));
-    observation.observe(player, { attributes: true, attributeFilter: ['class'] });
-  };
-  document.addEventListener?.('play', e => {
-    const player = e.target.closest?.(R.selectors.player);
-    if (!player || location.pathname.startsWith('/shorts/') || player !== document.querySelector(R.selectors.player)) return;
-    suivre(player);
-    traitePub(player);
-  }, true);
 
   let annonceFaite = false;
   let tour = 0;
@@ -996,16 +973,16 @@
     if (location.pathname.startsWith('/shorts/')) {
       garde.video = null;
       garde.vid = null;
-      suivre(null);
+      if (pubEnCours) finPub();
+      masque = null;
       sauteShortPub();
       return;
     }
     if (shortMuted) { shortMuted.muted = false; shortMuted = null; }
-    if (!document.hidden && tour % 3 === 1 && (location.pathname === '/watch' || location.pathname.startsWith('/embed/'))) repareAffichage();
     const player = document.querySelector(R.selectors.player);
-    suivre(player);
-    traitePub(player, true);
     const video = player && player.querySelector('video');
+    traitePub(player, video);
+    if (tour % 3 === 1) try { repareAffichage(player, video); } catch (_) { masque = null; }
     if (!video) { garde.vid = null; garde.video = null; return; }
     try { if (location.pathname.indexOf('/shorts') !== 0) sentinelle(player, video); } catch (_) { /* jamais bloquant */ }
     // Message anti-bloqueur affiché malgré tout : récupération de la réponse, puis fenêtre fermée et vidéo relancée.

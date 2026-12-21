@@ -21,7 +21,7 @@ function setup(fetch) {
   vm.createContext(c);
   vm.runInContext(read('reglages-youtube.js'), c);
   vm.runInContext(read('page.js').replace('setInterval(surveille, R.pollMs);',
-    'Object.assign(window, {counted, intervenu, sante, clean, signale, actif, classement, bilan, repriseLocale, nettoieFil, surveille, note, sentinelle, recharge, recover, jouable, bloque, prepareRelay, state:()=>relay, limite});'), c);
+    'Object.assign(window, {repareAffichage, counted, intervenu, sante, clean, signale, actif, classement, bilan, repriseLocale, nettoieFil, surveille, note, sentinelle, recharge, recover, jouable, bloque, prepareRelay, state:()=>relay, limite});'), c);
   return c;
 }
 const player = id => ({playabilityStatus:{status:'OK'}, videoDetails:{videoId:id},
@@ -65,6 +65,22 @@ test('oscillations de qualité sans images, délai borné', () => {
     c.now+=1000; v.currentTime++; c.sentinelle(mp,v);
   }
   assert.equal(c.reloads,1);
+});
+test('aucun style forcé sur une vidéo normale ou sur une transition brève', () => {
+  const c = setup();
+  const writes = [];
+  let opacity = '0';
+  c.getComputedStyle = () => ({opacity,visibility:'visible'});
+  const mp = {contains:()=>true,querySelector:()=>null,getBoundingClientRect:()=>({width:800})};
+  const v = {videoWidth:800,readyState:4,currentTime:1,style:{setProperty:(...args)=>writes.push(args)}};
+  const tick = () => { v.currentTime++; c.repareAffichage(mp,v); };
+  tick(); tick();
+  c.note('relais','A'); tick(); tick();
+  c.note('recup','A'); tick(); opacity='1'; tick();
+  opacity='0'; tick();
+  assert.equal(writes.length,0);
+  tick();
+  assert.deepEqual(writes,[['opacity','1']]);
 });
 test('longue navigation, collections bornées et aucune préparation spéculative hors page', () => {
   const c = setup();

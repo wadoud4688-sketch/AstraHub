@@ -39,10 +39,4 @@ ytd-movie-offer-module-renderer,
   display: none !important;
 }
 
-/* Sécurité d'affichage : la vidéo du lecteur principal ne doit jamais rester masquée par un style du lecteur
-   (symptôme : son qui joue, image noire dans le lecteur). Complète repareAffichage() de page.js. */
-.html5-video-player .html5-video-container,
-.html5-video-player video.html5-main-video {
-  opacity: 1 !important;
-  visibility: visible !important;
-}
+/* Les styles vidéo restent sous le contrôle du lecteur. Voir repareAffichage dans page.js. */
