@@ -192,7 +192,9 @@ désactivation, qui remet tout comme avant.
 
 ### Version 2.30 — Mode canapé, bibliothèque immersive, réseau et mods
 
-- **Mode canapé.** Chaque console a son menu : brume bleue et prismes de verre pour la PS2, rubans de lumière pour la PS3, tuiles carrées pour la Switch, bulles pour la PS Vita. La PS2 a aussi ses sons de verre et une ambiance. Tout est dessiné et composé par AstraHub. « Menus façon console » et « Ambiance sonore des consoles » se coupent dans les réglages du mode canapé.
+- **Mode canapé.** Chaque console a son menu, au plus près de l’original : l’horloge de la PS2 à l’heure du PC, les rubans de la PS3, le menu HOME de la Switch, les bulles de la PS Vita. « Menus façon console » et « Ambiance sonore des consoles » se coupent dans les réglages du mode canapé.
+- **Menu Switch.** Grandes tuiles, contour bleu qui bat, nom du jeu au-dessus et quatre boutons ronds : Album (captures de vos émulateurs Switch), Manettes, Paramètres et Mode veille.
+- **Sons des consoles.** La PS2, la PS3, la Switch et la PS Vita ont chacune leurs sons de navigation. Ils sont recréés par AstraHub, sans aucun fichier de console. Pour mettre les vôtres, ouvrez le dossier depuis Réglages, « Vos sons dans les menus de console » (WAV, MP3, M4A, WMA ou FLAC).
 - **Fluidité.** Après un jeu ou une vidéo en plein écran, le mode canapé pouvait rester bloqué vers 60 images par seconde. Il retrouve maintenant la fréquence de l’écran.
 - **Bibliothèque immersive.** Une troisième présentation affiche un grand bandeau aux couleurs du jeu choisi. Dans la fiche d’un jeu, « Personnaliser le décor » utilise votre propre image.
 - **Connexion.** « Stabilité en jeu » suit la box et Internet pendant une partie, sur une courbe datée. Le suivi reconnaît un changement de carte réseau et indique si une coupure se situe avant ou après la box.

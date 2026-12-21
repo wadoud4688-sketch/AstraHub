@@ -118,8 +118,9 @@ public partial class CouchWindow : Window
             App.Launcher.GameStarted -= OnGameStarted;
             App.Launcher.Finished -= OnGameFinished;
             if (Instance == this) Instance = null;
-            UiSounds.GlassMenu = false;
-            Ambience.Set(false);
+            UiSounds.Console = null;
+            Ambience.Set(null);
+            _tiles.Close();
             _scene.Stop();
             Dispatcher.BeginInvoke(_scene.Dispose);   // une fois cette fenêtre détruite
             Mouse.OverrideCursor = null;
@@ -131,7 +132,7 @@ public partial class CouchWindow : Window
         Deactivated += (_, _) => { StopSaver(); if (IsLoaded) Fast(false); App.UpdateMonitoring(); Mouse.OverrideCursor = null; UpdateAmbience(); _scene.Paused = true; };
         _pad.Pressed += OnPad;
         // Manette-jauge toujours affichée : estompée sans manette, pleine quand une manette est connectée.
-        _pad.KindChanged += () => { PadIcon.Opacity = _pad.Kind.Length > 0 ? 1 : 0.35; ShowLegend(); };
+        _pad.KindChanged += () => { PadIcon.Opacity = _pad.Kind.Length > 0 ? 1 : 0.35; ShowLegend(); ShowHomePad(); };
         PadIcon.ToolTip = "Manette";
         PadBattery.Changed += ShowPadPower;
         PadBattery.WentLow += OnPadLow;
@@ -214,7 +215,7 @@ public partial class CouchWindow : Window
         _bounds = bounds;
         _scene.Place(bounds, CouchScreen.CutOf(bounds), _rate);
         _scale = Math.Min(Root.Width / 1920, Root.Height / 1080) * VisualTreeHelper.GetDpi(this).DpiScaleX;
-        foreach (var still in new UIElement[] { Info, Tabs, ConsoleTabs, Legend, Sheet }) Still(still);
+        foreach (var still in new UIElement[] { Info, Tabs, ConsoleTabs, Legend, Sheet, HomeName }) Still(still);
     }
 
     /// <summary>Fréquence des animations : celle de l'écran (mesuré sur 280 Hz : une image toutes les 3,6 ms, sans à-coup ; la moitié, 140, donne une cadence irrégulière).</summary>
@@ -330,7 +331,7 @@ public partial class CouchWindow : Window
         if (_saverClock != null) _saverClock.Text = Clock.Text;
         Report();
         int idle = App.Settings.Couch.SaverMinutes;
-        if (idle > 0 && _saver == null && IsActive && !_launching && _intro == null && !_sheet && MenuLayer.Visibility != Visibility.Visible
+        if (idle > 0 && _saver == null && IsActive && !_launching && _intro == null && !_sheet && _album == null && MenuLayer.Visibility != Visibility.Visible
             && Environment.TickCount64 - _lastInput > idle * 60_000L) StartSaver();
         if (IsActive && ++_mouseIdle >= 1) Mouse.OverrideCursor = Cursors.None;
     }
@@ -434,14 +435,14 @@ public partial class CouchWindow : Window
         if (_shelves.Count == 0)
         {
             Tabs.Children.Clear();
-            foreach (var v in _visuals.Values) Strip.Children.Remove(v);
-            _visuals.Clear();
+            ClearCovers();
             Position.Text = "";
-            Info.Visibility = BoxHost.Visibility = TabRow.Visibility = Visibility.Collapsed;
+            TabRow.Visibility = Visibility.Collapsed;
             ApplyTheme();
+            HomeLayout();
             return;
         }
-        Info.Visibility = BoxHost.Visibility = TabRow.Visibility = Visibility.Visible;
+        TabRow.Visibility = Visibility.Visible;
         _shelf = Math.Clamp(shelf, 0, _shelves.Count - 1);
         _index = Math.Clamp(index, 0, _shelves[_shelf].Items.Count - 1);
         _positions[_shelves[_shelf].Name] = _index;
@@ -450,19 +451,28 @@ public partial class CouchWindow : Window
             ApplyTheme();
             if (_shelves[_shelf].Console == null) _consoleHover = false;   // un autre onglet : la rangée des consoles se ferme tout de suite
             ShowTabs();
-            foreach (var v in _visuals.Values) Strip.Children.Remove(v);
-            _visuals.Clear();
-            StripShift.BeginAnimation(TranslateTransform.XProperty, null);
-            StripShift.X = TargetShift();
-            Strip.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(260))));
+            ClearCovers();
+            FocusTiles(quiet: true);
+            HomeLayout();
+            _homeFirst = 0;
+            RailShift.BeginAnimation(TranslateTransform.XProperty, null);
+            RailShift.X = TargetShift();
+            Rail.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(260))));
         }
-        else StripShift.BeginAnimation(TranslateTransform.XProperty, F(new DoubleAnimation(TargetShift(), TimeSpan.FromMilliseconds(260)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } }));
+        else RailShift.BeginAnimation(TranslateTransform.XProperty, F(new DoubleAnimation(TargetShift(), TimeSpan.FromMilliseconds(Home ? 180 : 260)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } }));
         ShowStrip();
         ShowCurrent();
     }
 
-    /// <summary>Le jeu choisi reste à la même place ; le bandeau défile dessous.</summary>
-    private double TargetShift() => -Math.Max(0, _index - 2) * Slot;
+    private void ClearCovers()
+    {
+        foreach (var v in _visuals.Values) (v.Parent as Panel)?.Children.Remove(v);
+        _visuals.Clear();
+        _raised = null;
+    }
+
+    /// <summary>Le jeu choisi reste à la même place ; le bandeau défile dessous (sur la Switch, c'est le contour qui avance).</summary>
+    private double TargetShift() => Home ? HomeTarget() : -Math.Max(0, _index - 2) * Slot;
 
     private bool InConsoles => _shelf < _shelves.Count && _shelves[_shelf].Console != null;
     private string? _lastConsole;
@@ -723,6 +733,7 @@ public partial class CouchWindow : Window
         Enter(Info, -70, 0, 0.16, 0.7);
         Enter(Legend, 0, 30, 0.5);
         Enter(Position, 0, 30, 0.5);
+        Enter(HomeLow, 0, 30, 0.5);
         Enter(BoxHost, 0, 0, 0.22, 0.7);
         var pop = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.3 };
         foreach (var p in new[] { ScaleTransform.ScaleXProperty, ScaleTransform.ScaleYProperty })
@@ -733,7 +744,7 @@ public partial class CouchWindow : Window
         {
             double delay = 0.3 + Math.Max(0, index - _index + 1) * 0.05;
             double y0 = Canvas.GetTop(v);
-            v.BeginAnimation(Canvas.TopProperty, F(new DoubleAnimation(y0 + 120, y0, TimeSpan.FromSeconds(0.6)) { BeginTime = TimeSpan.FromSeconds(at + delay), EasingFunction = ease }));
+            v.BeginAnimation(Canvas.TopProperty, F(new DoubleAnimation(y0 + (Home ? 14 : 120), y0, TimeSpan.FromSeconds(0.6)) { BeginTime = TimeSpan.FromSeconds(at + delay), EasingFunction = ease }));
             var target = v.Opacity;
             v.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0, index == _index ? 1 : Dim, TimeSpan.FromSeconds(0.45)) { BeginTime = TimeSpan.FromSeconds(at + delay) }));
         }
@@ -744,7 +755,7 @@ public partial class CouchWindow : Window
     {
         if (_intro == null) return;
         foreach (var (e, p) in _revealed) e.BeginAnimation(p, null);
-        foreach (var e in new UIElement[] { Header, Info, Legend, Position }) if (e is FrameworkElement f && f.RenderTransform is TranslateTransform t) { t.BeginAnimation(TranslateTransform.XProperty, null); t.BeginAnimation(TranslateTransform.YProperty, null); }
+        foreach (var e in new UIElement[] { Header, Info, Legend, Position, HomeLow }) if (e is FrameworkElement f && f.RenderTransform is TranslateTransform t) { t.BeginAnimation(TranslateTransform.XProperty, null); t.BeginAnimation(TranslateTransform.YProperty, null); }
         foreach (var p in new[] { ScaleTransform.ScaleXProperty, ScaleTransform.ScaleYProperty }) BoxZoom.BeginAnimation(p, null);
         foreach (var v in _visuals.Values) v.BeginAnimation(Canvas.TopProperty, null);
         ShowStrip(true);
@@ -773,7 +784,8 @@ public partial class CouchWindow : Window
         if (item.Emu is not { } emu) return;
         UiSounds.Play(UiSounds.Kind.Select);
         _sheet = true;
-        Info.Visibility = Visibility.Collapsed;
+        HomeLayout();
+        if (Home) { ShowBox(item); BoxHost.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(320)))); }
         TabRow.Opacity = ConsoleHost.Opacity = Strip.Opacity = Position.Opacity = 0;
         Strip.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0, TimeSpan.FromMilliseconds(200))));
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
@@ -811,7 +823,7 @@ public partial class CouchWindow : Window
         UiSounds.Play(UiSounds.Kind.Back);
         _sheet = false;
         Sheet.Visibility = Visibility.Collapsed;
-        Info.Visibility = Visibility.Visible;
+        HomeLayout();
         TabRow.Opacity = ConsoleHost.Opacity = Position.Opacity = 1;
         Strip.BeginAnimation(OpacityProperty, F(new DoubleAnimation(1, TimeSpan.FromMilliseconds(240))));
         foreach (var p in new[] { ScaleTransform.ScaleXProperty, ScaleTransform.ScaleYProperty }) BoxZoom.BeginAnimation(p, F(new DoubleAnimation(1, TimeSpan.FromMilliseconds(260))));
@@ -846,7 +858,7 @@ public partial class CouchWindow : Window
                 Child = mark,
             };
             var name = new TextBlock { Text = c.Name, FontSize = 15, FontWeight = on ? FontWeights.Bold : FontWeights.SemiBold, Foreground = on ? Brushes.White : new SolidColorBrush(Color.FromRgb(0x9A, 0xA3, 0xB6)), TextAlignment = TextAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 7, 0, 0) };
-            var line = new Border { Height = 3, Width = 34, CornerRadius = new CornerRadius(1.5), Margin = new Thickness(0, 5, 0, 0), Opacity = on ? 1 : 0 };
+            var line = new Border { Height = 3, Width = 34, CornerRadius = new CornerRadius(1.5), Margin = new Thickness(0, 5, 0, 0), Opacity = on && ThemeOf(_shelf)?.Covers != CoverStyle.Square ? 1 : 0 };   // sur la Switch, le nom du jeu est juste dessous
             line.SetResourceReference(Border.BackgroundProperty, "AccentGradient");
             var cell = new StackPanel { Width = 136, Cursor = Cursors.Hand, Background = Brushes.Transparent, Opacity = on ? 1 : 0.72, ToolTip = _shelves[i].Items.Count == 1 ? "1 jeu" : $"{_shelves[i].Items.Count} jeux", Children = { badge, name, line } };
             cell.MouseLeftButtonDown += (_, _) => SwitchShelf(target);
@@ -935,7 +947,7 @@ public partial class CouchWindow : Window
         if (_shelves.Count == 0) return;
         shelf = (shelf + _shelves.Count) % _shelves.Count;
         if (shelf == _shelf) return;
-        UiSounds.GlassMenu = ThemeOf(shelf)?.Glass == true;
+        UiSounds.Console = ThemeOf(shelf)?.Id;
         UiSounds.Play(UiSounds.Kind.Shelf);
         GoTo(shelf, _positions.GetValueOrDefault(_shelves[shelf].Name), true);
     }
@@ -944,7 +956,9 @@ public partial class CouchWindow : Window
     {
         if (_launching || _sheet || _shelves.Count == 0) return;
         int target = Math.Clamp(_index + delta, 0, _shelves[_shelf].Items.Count - 1);
+        if (_homeAt >= 0) FocusTiles(quiet: true);
         if (target != _index) { UiSounds.Play(UiSounds.Kind.Move); GoTo(_shelf, target, false); }
+        else if (Home) Bump(delta, 0, (_raised?.Tag as CoverMark)?.Front);
     }
 
     // ───────────── Bandeau ─────────────
@@ -953,27 +967,27 @@ public partial class CouchWindow : Window
     private void ShowStrip(bool all = false)
     {
         var items = _shelves[_shelf].Items;
-        int from = Math.Max(0, _index - 5), to = Math.Min(items.Count - 1, _index + 11);
-        foreach (int i in _visuals.Keys.Where(i => i < from || i > to).ToList()) { Strip.Children.Remove(_visuals[i]); _visuals.Remove(i); }
+        int from = Math.Max(0, Home ? _homeFirst - 3 : _index - 5), to = Math.Min(items.Count - 1, Home ? _homeFirst + HomeShown + 3 : _index + 11);
+        foreach (int i in _visuals.Keys.Where(i => i < from || i > to).ToList()) { Rail.Children.Remove(_visuals[i]); _visuals.Remove(i); }
         for (int i = from; i <= to; i++)
         {
             if (!_visuals.TryGetValue(i, out var v))
             {
                 v = MakeCover(items[i], i);
                 _visuals[i] = v;
-                Strip.Children.Add(v);
+                Rail.Children.Add(v);
             }
-            bool on = i == _index;
+            bool on = i == _index && _homeAt < 0;
             if (!all && on == ReferenceEquals(v, _raised)) continue;   // déjà dans cet état
             Panel.SetZIndex(v, on ? 2 : 1);
             var scale = ScaleOf(v);
-            var anim = F(new DoubleAnimation(on ? 1.13 : 1, TimeSpan.FromMilliseconds(220)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+            var anim = F(new DoubleAnimation(!on ? 1 : Home ? HomeRaise : 1.13, TimeSpan.FromMilliseconds(Home ? 110 : 220)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
             scale.BeginAnimation(ScaleTransform.ScaleXProperty, anim);
             scale.BeginAnimation(ScaleTransform.ScaleYProperty, anim);
             v.BeginAnimation(OpacityProperty, F(new DoubleAnimation(on ? 1 : Dim, TimeSpan.FromMilliseconds(220))));
             (v.Tag as CoverMark)?.Show(on, F);
         }
-        _raised = _visuals.GetValueOrDefault(_index);
+        _raised = _homeAt < 0 ? _visuals.GetValueOrDefault(_index) : null;
         Position.Text = $"{_index + 1} / {items.Count}";
     }
 
@@ -981,6 +995,7 @@ public partial class CouchWindow : Window
 
     private FrameworkElement MakeCover(Item item, int index)
     {
+        if (Home) return MakeTile(item, index);
         ImageSource? source = item.Emu?.Cover ?? (ImageSource?)((System.Windows.Data.IValueConverter)Application.Current.FindResource("Cover")).Convert(item.Game?.CoverPath ?? "", typeof(ImageSource), null!, null!);
         bool icon = item.Game?.CoverIsIcon == true || source == null;
         double aspect = icon || source == null ? 2 / 3.0 : Math.Clamp(source.Width / source.Height, 0.5, 1.2);
@@ -989,18 +1004,13 @@ public partial class CouchWindow : Window
         if (tile) width = height = ConsoleTheme.Tile;
         // Dans un menu de console, la jaquette choisie grossit vers le bas : son halo reste sous la jointure des deux fenêtres.
         var grid = new Grid { Width = width, Height = height, RenderTransformOrigin = new Point(0.5, _theme == null || tile ? 0.5 : 0.1), RenderTransform = new ScaleTransform(1, 1), Opacity = Dim, Cursor = Cursors.Hand };
-        var picture = new Border { CornerRadius = new CornerRadius(_theme?.Covers switch { null => 9, CoverStyle.Bubble => width / 2, CoverStyle.Square => 3, _ => 4 }) };
+        var picture = new Border { CornerRadius = new CornerRadius(_theme?.Covers switch { null => 9, CoverStyle.Bubble => width / 2, _ => 4 }) };
         if (icon)
         {
             picture.SetResourceReference(Border.BackgroundProperty, "CardAlt");
             picture.Child = source != null
                 ? new Image { Source = source, Width = 76, Height = 76 }
                 : new TextBlock { Text = item.Name, FontSize = 17, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8) };
-        }
-        else if (_theme?.Covers == CoverStyle.Square)
-        {
-            picture.Background = Brushes.Transparent;   // sans fond, la tuile laisserait passer les clics de souris
-            picture.Child = CoverMark.Whole(source!, width);
         }
         // Bulle : remplie par le haut du visuel, là où se trouve le titre du jeu.
         else if (tile && aspect < 1) picture.Background = new ImageBrush(source) { Stretch = Stretch.Fill, Viewbox = new Rect(0, (1 - aspect) * 0.38, 1, aspect) };
@@ -1053,11 +1063,14 @@ public partial class CouchWindow : Window
         if (item.Emu != null && App.Settings.Emu.AutoBest && item.Emu.Copies.Where(c => c.Emulator.Exists).Select(c => c.Emulator.Id).Distinct().Count() > 1) _details.Add(item.Emu.Best().Reason);
         Meta.Text = string.Join("  ·  ", meta);
         ShowLegend();
-        ShowBox(item);
-        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-        Info.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0.15, 1, TimeSpan.FromMilliseconds(300))));
-        InfoShift.BeginAnimation(TranslateTransform.XProperty, F(new DoubleAnimation(22, 0, TimeSpan.FromMilliseconds(340)) { EasingFunction = ease }));
-        BoxHost.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0.1, 1, TimeSpan.FromMilliseconds(320))));
+        if (Home) ShowHomeName(item.Name);
+        else
+        {
+            ShowBox(item);
+            Info.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0.15, 1, TimeSpan.FromMilliseconds(300))));
+            InfoShift.BeginAnimation(TranslateTransform.XProperty, F(new DoubleAnimation(22, 0, TimeSpan.FromMilliseconds(340)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } }));
+            BoxHost.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0.1, 1, TimeSpan.FromMilliseconds(320))));
+        }
         // Fond et état des sauvegardes : après un court arrêt sur le jeu, pas pendant un défilement rapide.
         _ = Task.Delay(220).ContinueWith(_ => Dispatcher.BeginInvoke(() =>
         {
@@ -1139,14 +1152,13 @@ public partial class CouchWindow : Window
     private void ApplyTheme()
     {
         var theme = ThemeOf(_shelf);
-        UiSounds.GlassMenu = theme?.Glass == true;
+        UiSounds.Console = theme?.Id;
         if (theme == _theme) return;
         _theme = theme;
         ShowScene();
         if (theme != null) SetAccent((theme.A, theme.B), true);   // tout de suite : le bouton ne garde pas la couleur du jeu précédent
         GameTitle.FontWeight = theme?.Title ?? FontWeights.Bold;
         GameTitle.Effect = theme?.Glass == true ? new System.Windows.Media.Effects.DropShadowEffect { ShadowDepth = 0, BlurRadius = 34, Color = theme.B, Opacity = 0.75 } : null;
-        ConsoleLine.Visibility = theme?.Covers == CoverStyle.Square ? Visibility.Visible : Visibility.Collapsed;
         bool floats = theme != null && (theme.Glass || theme.Covers == CoverStyle.Bubble);
         for (int i = 0; i < _float.Length; i++)
             _float[i].BeginAnimation(TranslateTransform.YProperty, !floats ? null : F(new DoubleAnimation(-3.5, 3.5, TimeSpan.FromSeconds(1.9 + i * 0.23))
@@ -1219,7 +1231,7 @@ public partial class CouchWindow : Window
 
     /// <summary>L'ambiance ne joue que devant le menu qui en a une : jamais pendant une partie, ni en veille.</summary>
     private void UpdateAmbience() =>
-        Ambience.Set(_theme?.Glass == true && IsActive && !_launching && _saver == null && App.Settings.Couch is { Sounds: true, ConsoleAmbience: true });
+        Ambience.Set(IsActive && !_launching && _saver == null && App.Settings.Couch is { Sounds: true, ConsoleAmbience: true } ? _theme?.Id : null);
 
     // ───────────── Couleurs du jeu ─────────────
 
@@ -1700,6 +1712,7 @@ public partial class CouchWindow : Window
             }
             return;
         }
+        if (_album != null) { AlbumPad(p); return; }
         if (_sheet)
         {
             switch (p)
@@ -1712,6 +1725,7 @@ public partial class CouchWindow : Window
             }
             return;
         }
+        if (HomePad(p)) return;
         switch (p)
         {
             case Pad.Start: OpenQuickMenu(); break;
@@ -1760,10 +1774,17 @@ public partial class CouchWindow : Window
         void Add(string xbox, string sony, string key, string text)
         {
             string label = pad ? ps ? sony : xbox : key;
-            Legend.Children.Add(Glyph(label, pad ? FaceColor(label) : null));
+            Legend.Children.Add(Home && !_sheet ? HomeGlyph(label) : Glyph(label, pad ? FaceColor(label) : null));
             Legend.Children.Add(new TextBlock { Text = text, FontSize = 20, Foreground = new SolidColorBrush(Color.FromRgb(0xC4, 0xCA, 0xD6)), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 34, 0) });
         }
         if (_sheet) { Add("X", "□", "R", "Retourner"); Add("A", "✕", "Entrée", "Jouer"); Add("B", "○", "Échap", "Revenir"); }
+        else if (Home)
+        {
+            // Même ordre que sur la console : l'action principale tout à droite.
+            if (_homeAt < 0) Add("Y", "△", "M", "Options");
+            Add("B", "○", "Échap", "Quitter");
+            Add("A", "✕", "Entrée", _homeAt < 0 ? "Jouer" : "OK");
+        }
         else
         {
             // Trois aides seulement ; X (profil, boîte) et Start (menu rapide) marchent toujours, et sont rappelés dans le menu.
@@ -2065,9 +2086,12 @@ public partial class CouchWindow : Window
     private void OpenExitMenu() => OpenMenu("Mode canapé", "", null,
         ("\uE72B", "Revenir aux jeux", CloseMenu),
         ("\uE8A7", "Retour à AstraHub", () => { Close(); App.ShowMain(); }),
-        ("\uE708", "Mettre le PC en veille", () => OpenMenu("Mettre le PC en veille ?", "Les jeux en cours restent ouverts.", OpenExitMenu,
-            ("\uE711", "Annuler", OpenExitMenu),
-            ("\uE708", "Mettre en veille", () => { CloseMenu(); System.Windows.Forms.Application.SetSuspendState(System.Windows.Forms.PowerState.Suspend, false, false); }))));
+        ("\uE708", "Mettre le PC en veille", () => ConfirmSleep(OpenExitMenu)));
+
+    /// <param name="back">Menu d'où l'on vient, ou null.</param>
+    private void ConfirmSleep(Action? back) => OpenMenu("Mettre le PC en veille ?", "Les jeux en cours restent ouverts.", back,
+        ("\uE711", "Annuler", back ?? CloseMenu),
+        ("\uE708", "Mettre en veille", () => { CloseMenu(); System.Windows.Forms.Application.SetSuspendState(System.Windows.Forms.PowerState.Suspend, false, false); }));
 
     // ───────────── Lancement ─────────────
     private bool _started;
@@ -2082,11 +2106,12 @@ public partial class CouchWindow : Window
         _playing = item.Name;
         LaunchText.Text = item.Name;
         CloseSheet();
+        PressTile();
         LaunchSub.Text = "Lancement…";
         LaunchLayer.Visibility = Visibility.Visible;
         UiSounds.Play(UiSounds.Kind.Launch);
         SpinnerTurn.BeginAnimation(RotateTransform.AngleProperty, F(new DoubleAnimation(0, 360, TimeSpan.FromSeconds(1.6)) { RepeatBehavior = RepeatBehavior.Forever }));
-        LaunchLayer.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(260))));
+        LaunchLayer.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(260)) { BeginTime = TimeSpan.FromMilliseconds(Home ? 130 : 0) }));
         ShowLaunchArt(item);
         bool ok;
         try
@@ -2121,6 +2146,7 @@ public partial class CouchWindow : Window
         LaunchLayer.Visibility = Visibility.Collapsed;
         SpinnerTurn.BeginAnimation(RotateTransform.AngleProperty, null);
         LaunchBack.Source = LaunchCover.Source = LaunchLogo.Source = null;   // une animation sans fin, même cachée, ferait tout redessiner sans arrêt
+        if (Home) ShowStrip(true);   // la tuile enfoncée au lancement reprend sa taille
         if (Current != null) ShowCurrent();
     }
 

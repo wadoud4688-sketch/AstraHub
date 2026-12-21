@@ -58,6 +58,17 @@
                         <Image x:Name="IconImage" Width="190" Height="190" RenderOptions.BitmapScalingMode="HighQuality"/>
                     </Border>
                 </Grid>
+                <!-- Menu de la Switch : nom du jeu au-dessus de sa tuile, et rangée de grandes tuiles (Views/CouchHome.cs) -->
+                <Canvas x:Name="HomeTop" Visibility="Collapsed">
+                    <Canvas x:Name="HomeNameClip" Canvas.Top="211" Height="66" ClipToBounds="True" IsHitTestVisible="False">
+                        <TextBlock x:Name="HomeName" FontSize="43" Foreground="#3CC8E6" FontFamily="Segoe UI Variable Display, Segoe UI">
+                            <TextBlock.RenderTransform><TranslateTransform x:Name="HomeNameShift"/></TextBlock.RenderTransform>
+                        </TextBlock>
+                    </Canvas>
+                    <Canvas x:Name="HomeStrip">
+                        <Canvas.RenderTransform><TranslateTransform x:Name="HomeShift"/></Canvas.RenderTransform>
+                    </Canvas>
+                </Canvas>
             </Grid>
         </Viewbox>
 
@@ -78,8 +89,9 @@
             <Rectangle x:Name="FlatLow" Opacity="0" Visibility="Collapsed" IsHitTestVisible="False"/>
             <Viewbox Stretch="Uniform">
             <Grid Width="1920" Height="1080">
-                <!-- Trait du bas, dans le menu de la Switch -->
-                <Rectangle x:Name="ConsoleLine" Height="2" Fill="#8CFFFFFF" VerticalAlignment="Bottom" Margin="48,0,48,84" Visibility="Collapsed" IsHitTestVisible="False"/>
+                <!-- Menu de la Switch : trait du bas, boutons ronds, manette (Views/CouchHome.cs) -->
+                <Rectangle x:Name="ConsoleLine" Height="2" Fill="#E0FFFFFF" VerticalAlignment="Bottom" Margin="46,0,44,107" Visibility="Collapsed" IsHitTestVisible="False"/>
+                <Canvas x:Name="HomeLow" Visibility="Collapsed"/>
                 <!-- Bandeau des jeux -->
                 <Grid VerticalAlignment="Bottom" Height="300" Margin="0,0,0,74">
                     <Canvas x:Name="Strip" HorizontalAlignment="Left" VerticalAlignment="Stretch">

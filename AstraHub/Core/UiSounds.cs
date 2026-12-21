@@ -11,7 +11,7 @@ namespace AstraHub.Core;
 /// </summary>
 public static class UiSounds
 {
-    public enum Kind { Move, Shelf, Select, Back, Launch, Page, Tab, GlassMove, GlassShelf, GlassSelect, GlassBack }
+    public enum Kind { Move, Shelf, Select, Back, Launch, Limit, Page, Tab }
 
     [DllImport("winmm.dll")] private static extern bool PlaySound(IntPtr sound, IntPtr module, uint flags);
     private const uint SND_ASYNC = 0x0001, SND_NODEFAULT = 0x0002, SND_MEMORY = 0x0004;
@@ -31,27 +31,42 @@ public static class UiSounds
     private static readonly int HdrSize = Marshal.SizeOf<WaveHdr>();
     /// <summary>Sortie audio ouverte (suit la sortie par défaut de Windows), et un en-tête préparé par son.</summary>
     private static IntPtr _out;
-    private static readonly Dictionary<Kind, IntPtr> Headers = new();
+    private static readonly Dictionary<(string Set, Kind), IntPtr> Headers = new();
     private static bool _outFailed;
 
     /// <summary>Sons prêts à jouer, gardés en mémoire fixe pendant toute la vie de l'application (Windows les lit pendant qu'ils jouent).</summary>
-    private static readonly Dictionary<Kind, IntPtr> Ready = new();
-    private static readonly BlockingCollection<Kind?> Queue = new(8);   // null : ouvrir la sortie à l'avance
+    private static readonly Dictionary<(string Set, Kind), IntPtr> Ready = new();
+    /// <summary>État des fichiers de l'utilisateur quand les sons d'une console ont été préparés.</summary>
+    private static readonly Dictionary<string, string> Stamps = new();
+    /// <summary>Son à jouer (console, geste) ; sans geste : préparer les sons de cette console et ouvrir la sortie à l'avance.</summary>
+    private static readonly BlockingCollection<(string Set, Kind? Kind)> Queue = new(8);
     private static long _lastMove;
 
     private static void Prepare()
     {
-        Ready[Kind.Page] = Pin(Tone((554, 0, .085, .055), (831, .028, .105, .042)));
-        Ready[Kind.Tab] = Pin(Tone((740, 0, .075, .047), (370, 0, .055, .025)));
-        Ready[Kind.Move] = Pin(Creamy());
-        Ready[Kind.Shelf] = Pin(Tone((988, 0, 0.060, 0.09), (1319, 0.045, 0.080, 0.09)));
-        Ready[Kind.Select] = Pin(Tone((880, 0, 0.200, 0.10), (1319, 0.010, 0.220, 0.07), (1760, 0.020, 0.160, 0.03)));
-        Ready[Kind.Back] = Pin(Tone((1319, 0, 0.060, 0.08), (880, 0.045, 0.110, 0.08)));
-        Ready[Kind.Launch] = Pin(Launch());
-        Ready[Kind.GlassMove] = Pin(Glass(0.17, 0.05, (880, 0, 0.050, 0.17)));
-        Ready[Kind.GlassSelect] = Pin(Glass(0.75, 0.11, (587.33, 0, 0.16, 0.10), (1174.66, 0.055, 0.22, 0.11)));
-        Ready[Kind.GlassBack] = Pin(Glass(0.60, 0.11, (1174.66, 0, 0.12, 0.09), (587.33, 0.060, 0.18, 0.11)));
-        Ready[Kind.GlassShelf] = Pin(Arrival());
+        Ready[("", Kind.Page)] = Pin(Tone((554, 0, .085, .055), (831, .028, .105, .042)));
+        Ready[("", Kind.Tab)] = Pin(Tone((740, 0, .075, .047), (370, 0, .055, .025)));
+        Ready[("", Kind.Move)] = Pin(Creamy());
+        Ready[("", Kind.Shelf)] = Pin(Tone((988, 0, 0.060, 0.09), (1319, 0.045, 0.080, 0.09)));
+        Ready[("", Kind.Select)] = Pin(Tone((880, 0, 0.200, 0.10), (1319, 0.010, 0.220, 0.07), (1760, 0.020, 0.160, 0.03)));
+        Ready[("", Kind.Back)] = Pin(Tone((1319, 0, 0.060, 0.08), (880, 0.045, 0.110, 0.08)));
+        Ready[("", Kind.Launch)] = Pin(Launch());
+    }
+
+    /// <summary>Sons d'une console : ceux de l'utilisateur, sinon ceux d'AstraHub. Refaits seulement si ses fichiers ont changé.</summary>
+    /// <param name="look">Regarder si ses fichiers ont changé (à l'arrivée sur la console, pas à chaque son).</param>
+    private static void Prepare(string set, bool look)
+    {
+        if (set.Length == 0 || !look && Stamps.ContainsKey(set)) return;
+        string stamp = OwnSounds.Stamp(set);
+        if (Stamps.TryGetValue(set, out var known) && known == stamp) return;
+        if (known != null) Close();   // la sortie tient encore les anciens
+        foreach (var kind in new[] { Kind.Move, Kind.Shelf, Kind.Select, Kind.Back, Kind.Launch, Kind.Limit })
+        {
+            if (Ready.Remove((set, kind), out var old)) Marshal.FreeHGlobal(old);
+            if ((OwnSounds.Load(set, kind) ?? ConsoleVoices.Make(set, kind)) is { } sound) Ready[(set, kind)] = Pin(sound);
+        }
+        Stamps[set] = stamp;
     }
 
     static UiSounds()
@@ -62,22 +77,26 @@ public static class UiSounds
             bool desktop = false;
             while (true)
             {
-                if (!Queue.TryTake(out var k, desktop && _out != IntPtr.Zero ? 15000 : Timeout.Infinite))
+                if (!Queue.TryTake(out var next, desktop && _out != IntPtr.Zero ? 15000 : Timeout.Infinite))
                 {
                     Close();
                     continue;
                 }
                 try
                 {
-                    desktop = k is Kind.Page or Kind.Tab;
+                    desktop = next.Kind is Kind.Page or Kind.Tab;
                     if (desktop && !App.Settings.NavigationSounds) continue;
-                    if (k is not { } kind) { if (_out == IntPtr.Zero) Open(); }
-                    else if (Write(kind) || PlaySound(Ready[kind], IntPtr.Zero, SND_ASYNC | SND_MEMORY | SND_NODEFAULT))
+                    Prepare(next.Set, next.Kind == null);
+                    if (next.Kind is not { } kind) { if (_out == IntPtr.Zero) Open(); continue; }
+                    var key = (next.Set, kind);
+                    if (!Ready.ContainsKey(key)) key = ("", kind);
+                    if (!Ready.TryGetValue(key, out var sound)) continue;   // geste muet sur cette console
+                    if (Write(key) || PlaySound(sound, IntPtr.Zero, SND_ASYNC | SND_MEMORY | SND_NODEFAULT))
                     {
                         if (desktop) Interlocked.Increment(ref _accepted);
                     }
                 }
-                catch { }
+                catch (Exception ex) { Log.Error("Sons de l'interface", ex); }
             }
         }) { IsBackground = true, Name = "Sons de l'interface" };
         worker.Start();
@@ -91,33 +110,42 @@ public static class UiSounds
         long now = Environment.TickCount64;
         if (!App.Settings.NavigationSounds || now - _lastNavigation < 100) return;
         _lastNavigation = now;
-        Queue.TryAdd(tab ? Kind.Tab : Kind.Page);
+        Queue.TryAdd(("", tab ? Kind.Tab : Kind.Page));
     }
 
-    /// <summary>Menu PlayStation 2 du mode canapé : la navigation sonne comme du verre.</summary>
-    public static volatile bool GlassMenu;
+    private static volatile string _console = "";
+    /// <summary>Menu de console affiché dans le mode canapé (« ps2 », « switch »…) : la navigation prend ses sons. Null : sons habituels.</summary>
+    public static string? Console
+    {
+        get => _console.Length > 0 ? _console : null;
+        set
+        {
+            if (_console == (value ?? "")) return;
+            _console = value ?? "";
+            if (value != null && App.Settings.Couch.Sounds) Queue.TryAdd((value, null));
+        }
+    }
 
     /// <summary>Joue un son si l'utilisateur les a laissés activés. Les déplacements rapides ne s'empilent pas.</summary>
     public static void Play(Kind kind)
     {
         if (!App.Settings.Couch.Sounds) return;
-        if (GlassMenu) kind = kind switch { Kind.Move => Kind.GlassMove, Kind.Shelf => Kind.GlassShelf, Kind.Select => Kind.GlassSelect, Kind.Back => Kind.GlassBack, _ => kind };
         long now = Environment.TickCount64;
-        if (kind is Kind.Move or Kind.GlassMove) { if (now - _lastMove < 45) return; _lastMove = now; }
-        Queue.TryAdd(kind);
+        if (kind is Kind.Move) { if (now - _lastMove < 45) return; _lastMove = now; }
+        Queue.TryAdd((_console, kind));
     }
 
     /// <summary>Ouvre la sortie audio à l'avance (elle met environ 0,3 s à s'ouvrir) : le premier son part sans délai.</summary>
-    public static void Warm() { if (App.Settings.Couch.Sounds) Queue.TryAdd(null); }
+    public static void Warm() { if (App.Settings.Couch.Sounds) Queue.TryAdd((_console, null)); }
 
     /// <summary>Joue un son sur la sortie gardée ouverte (coupe le son précédent). Faux si la sortie n'est pas utilisable.</summary>
-    private static bool Write(Kind kind)
+    private static bool Write((string Set, Kind) key)
     {
         for (int attempt = 0; attempt < 2; attempt++)
         {
             if (_out == IntPtr.Zero && !Open()) return false;
             waveOutReset(_out);
-            if (waveOutWrite(_out, Headers[kind], HdrSize) == 0) return true;
+            if (Header(key) is var hdr && hdr != IntPtr.Zero && waveOutWrite(_out, hdr, HdrSize) == 0) return true;
             Close();   // sortie perdue (casque débranché…) : rouverte une fois
         }
         return false;
@@ -128,15 +156,19 @@ public static class UiSounds
         if (_outFailed) return false;
         var format = new WaveFormat { Tag = 1, Channels = 1, SamplesPerSec = Rate, AvgBytesPerSec = Rate * 2, BlockAlign = 2, BitsPerSample = 16 };
         if (waveOutOpen(out var h, WAVE_MAPPER, ref format, IntPtr.Zero, IntPtr.Zero, 0) != 0) { _outFailed = true; return false; }
-        foreach (var (kind, wav) in Ready)
-        {
-            var hdr = Marshal.AllocHGlobal(HdrSize);
-            Marshal.StructureToPtr(new WaveHdr { Data = wav + 44, BufferLength = (uint)Marshal.ReadInt32(wav, 40) }, hdr, false);
-            if (waveOutPrepareHeader(h, hdr, HdrSize) != 0) { Marshal.FreeHGlobal(hdr); waveOutClose(h); _outFailed = true; return false; }
-            Headers[kind] = hdr;
-        }
         _out = h;
         return true;
+    }
+
+    /// <summary>En-tête d'un son pour la sortie ouverte, préparé à sa première lecture.</summary>
+    private static IntPtr Header((string Set, Kind) key)
+    {
+        if (Headers.TryGetValue(key, out var hdr)) return hdr;
+        IntPtr wav = Ready[key];
+        hdr = Marshal.AllocHGlobal(HdrSize);
+        Marshal.StructureToPtr(new WaveHdr { Data = wav + 44, BufferLength = (uint)Marshal.ReadInt32(wav, 40) }, hdr, false);
+        if (waveOutPrepareHeader(_out, hdr, HdrSize) != 0) { Marshal.FreeHGlobal(hdr); return IntPtr.Zero; }
+        return Headers[key] = hdr;
     }
 
     private static void Close()
@@ -197,41 +229,7 @@ public static class UiSounds
         (1567.98, 0.24, 0.60, 0.03), (2093.00, 0.24, 0.40, 0.02),
         (261.63, 0.00, 1.10, 0.06), (392.00, 0.12, 1.00, 0.04));
 
-    /// <summary>Verre frappé : (fréquence, départ s, extinction s, volume), les modes d'une lame (1 ; 2,76 ; 5,40) et un petit écho.</summary>
-    private static short[] Glass(double length, double echo, params (double Freq, double Start, double Decay, double Gain)[] notes)
-    {
-        var mix = new double[(int)(length * Rate)];
-        foreach (var (f, start, decay, gain) in notes)
-            for (int k = 0; k < 4; k++)
-            {
-                double level = gain * Math.Pow(0.34, k), bright = 1.0 / (1 + k);
-                for (int i = (int)((start + k * echo) * Rate), from = i; i < mix.Length; i++)
-                {
-                    double t = (double)(i - from) / Rate, a = 2 * Math.PI * f * t;
-                    mix[i] += level * Math.Min(1, t / 0.002) * (Math.Sin(a) * Math.Exp(-t / decay)
-                        + bright * (0.42 * Math.Sin(2.76 * a) * Math.Exp(-t / (decay * 0.38)) + 0.16 * Math.Sin(5.40 * a) * Math.Exp(-t / (decay * 0.14))));
-                }
-            }
-        int fade = Math.Min(mix.Length, Rate / 50);
-        for (int i = 0; i < fade; i++) mix[mix.Length - 1 - i] *= (double)i / fade;
-        return Pcm(mix);
-    }
-
-    /// <summary>Arrivée dans le menu : une vague grave qui se soulève, puis un accord de verre qui s'ouvre.</summary>
-    private static short[] Arrival()
-    {
-        var glass = Glass(2.3, 0.23, (587.33, 0.38, 0.55, 0.050), (880, 0.46, 0.55, 0.045), (1318.51, 0.56, 0.60, 0.040), (1760, 0.68, 0.50, 0.022));
-        var mix = new double[glass.Length];
-        for (int i = 0; i < mix.Length; i++)
-        {
-            double t = (double)i / Rate, swell = t < 0.42 ? Math.Pow(t / 0.42, 2) : Math.Exp(-(t - 0.42) / 0.55);
-            double low = Math.Sin(2 * Math.PI * 73.42 * t) + 0.55 * Math.Sin(2 * Math.PI * 110 * t + 0.4) + 0.30 * Math.Sin(2 * Math.PI * 146.83 * t + 1);
-            mix[i] = glass[i] / 32000.0 + low * swell * 0.12 * Math.Min(1, (mix.Length - i) / (Rate * 0.05));
-        }
-        return Pcm(mix);
-    }
-
-    private static short[] Pcm(double[] mix)
+    internal static short[] Pcm(double[] mix)
     {
         var pcm = new short[mix.Length];
         for (int i = 0; i < mix.Length; i++) pcm[i] = (short)(Math.Clamp(mix[i], -1, 1) * 32000);
