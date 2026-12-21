@@ -33,6 +33,13 @@ internal static class Program
     [STAThread]
     static void Main(string[] args)
     {
+        if (args is ["--network-loopback"])
+        {
+            long? rtt = AstraHub.Services.NetworkSession.Probe(System.Net.IPAddress.Loopback).GetAwaiter().GetResult();
+            Console.WriteLine(rtt.HasValue ? $"Sonde locale : {rtt} ms" : "Sonde locale sans réponse");
+            return;
+        }
+        if (args is ["--network-session"]) { NetworkSessionChecks.Verify().GetAwaiter().GetResult(); return; }
         if (args is ["--participant-child"]) { Console.ReadLine(); return; }
         if (args is ["--boost-participants"]) { BoostParticipantChecks.Verify(); return; }
         if (args is ["--adaptive-cyberpunk"])
@@ -109,6 +116,7 @@ internal static class Program
         if (args is ["--labo-trials"]) return;
         PanoramaChecks.Verify();
         BoostParticipantChecks.Verify();
+        System.Threading.Tasks.Task.Run(NetworkSessionChecks.Verify).GetAwaiter().GetResult();
         FrameChecks.Verify();
         GlassChecks.Verify();
         VerifyPatchUpdate();

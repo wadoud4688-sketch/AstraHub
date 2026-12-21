@@ -117,12 +117,57 @@ public sealed class NetworkView : UserControl
         page.Children.Add(_hero);
         page.Children.Add(_stats);
         page.Children.Add(_verdict);
+        page.Children.Add(SessionCard());
         page.Children.Add(body);
         Content = new ScrollViewer { Content = page, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false };
 
         ShowStats();
         ShowScores();
         IsVisibleChanged += async (_, _) => { if (IsVisible) await RefreshAsync(); };
+    }
+
+    private Border SessionCard()
+    {
+        var session = NetworkSession.Current;
+        var title = Label("Stabilité en jeu");
+        var status = Dim("");
+        var metrics = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0,10,0,6), LineHeight = 20 };
+        var toggle = Button("\uE9D9", "Démarrer le suivi", "GhostButton", async () =>
+        {
+            if (session.Running) { session.Stop(); return; }
+            var link = await Task.Run(NetworkService.Active);
+            if (!System.Net.IPAddress.TryParse(link?.Gateway, out var gateway))
+            {
+                App.Toast("Passerelle réseau introuvable.", true);
+                return;
+            }
+            await session.Run(gateway, () => App.Play.Current, NetworkSession.Probe);
+        }, out var caption);
+        DockPanel.SetDock(toggle, Dock.Right);
+        var heading = new DockPanel { Children = { toggle, new StackPanel { Children = { title, status } } } };
+        static string Line(string name, NetworkSession.Series data)
+        {
+            if (data.Mean == null) return $"{name}   ·   Aucune réponse sur {data.Sent} sondes";
+            string variation = data.Jitter is double j ? $"{j:0.#} ms" : "indisponible";
+            return $"{name}   ·   {data.Mean:0.#} ms en moyenne   ·   pic {data.Peak} ms   ·   gigue {variation}   ·   {data.Missing}/{data.Sent} sans réponse";
+        }
+        void Update()
+        {
+            caption.Text = session.Running ? "Arrêter le suivi" : "Démarrer le suivi";
+            status.Text = session.Status + (session.Game.Length > 0 ? "   ·   " + session.Game : "") +
+                (session.PeakTime is DateTime time ? $"   ·   pic Internet à {time:HH:mm:ss}" : "");
+            metrics.Visibility = session.Local.Sent == 0 ? Visibility.Collapsed : Visibility.Visible;
+            metrics.Text = Line("Box", session.Local) + "\n" + Line("Internet", session.Internet);
+        }
+        IsVisibleChanged += (_, _) =>
+        {
+            session.Changed -= Update;
+            if (IsVisible) { session.Changed += Update; Update(); }
+        };
+        Update();
+        return new Border { Style = Res<Style>("CardBorder"), Margin = new Thickness(0,0,0,14),
+            Child = new StackPanel { Children = { heading, metrics,
+                Dim("Sondes vers la box et 1.1.1.1 toutes les 2 s pendant 30 min maximum. Le suivi repart à zéro au début du jeu détecté et s’arrête à sa fermeture. Ces sondes ne mesurent pas le serveur du jeu.") } } };
     }
 
     // ───────────── Schéma ─────────────
