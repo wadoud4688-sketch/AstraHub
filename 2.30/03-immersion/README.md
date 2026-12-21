@@ -20,4 +20,6 @@ Le bandeau affiche le rang du jeu dans la sélection filtrée. Les flèches gauc
 
 Le survol attend 65 ms sur la même carte. Quitter la carte annule la sélection en attente. La navigation directe démarre le chargement immédiatement. Le décor reste visible pendant le chargement puis disparaît en fondu sur 165 ms. Le mode statique conserve le remplacement sans animation. Voir [les mesures et les limites](../../PERFORMANCE.md).
 
-Il reste à juger la fluidité au survol en utilisation prolongée. Ne pas modifier le Liquid Glass dans ce lot.
+Le survol des jaquettes 3D de la bibliothèque et des jeux récents suit désormais la cadence disponible sur le moniteur accéléré. Le retour à plat dure au plus 260 ms de temps d’animation. La vue en liste soulève seulement la miniature. La grille révèle le bouton et la légende au survol ou au focus clavier. Le mode canapé garde son propre réglage.
+
+Le banc Windows `--interaction-bench` anime un exemple de jaquette avec une trajectoire synthétique puis mesure le repos. Il contrôle aussi l’appui du bouton et la position finale de la légende. Il reste à juger le comportement en utilisation prolongée. Les dessins du verre et le brouillon de Claude restent séparés de la logique de mouvement.

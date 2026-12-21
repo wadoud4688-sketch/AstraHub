@@ -290,6 +290,8 @@ public sealed class HomeTop : UserControl
             body.Children.Add(bottom);
 
             Root = new Border { Style = Res<Style>("CardBorder"), Padding = new Thickness(16, 14, 16, 14), Margin = new Thickness(6), Child = body, Cursor = Cursors.Hand, ToolTip = tip };
+            Root.MouseEnter += (_, _) => InteractionMotion.SetLift(_icon, -3);
+            Root.MouseLeave += (_, _) => InteractionMotion.SetLift(_icon, 0);
             Root.MouseLeftButtonUp += (_, e) => { if (!FromButton(e.OriginalSource)) open(); };
         }
 

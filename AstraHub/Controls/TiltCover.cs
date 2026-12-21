@@ -405,7 +405,7 @@ public class TiltCover : FrameworkElement
     /// <summary>Rotation complète autour de l'axe vertical (degrés) : 0 = face, 180 = dos.</summary>
     public double Spin => _spinTarget;
 
-    /// <summary>Mises à jour de la scène 3D par seconde, au plus.</summary>
+    /// <summary>Cadence de la scène hors survol interactif des cartes.</summary>
     public double MaxRate { get; set; } = 60;
 
     /// <summary>Tourne la boîte jusqu'à l'angle demandé, en douceur (le chemin le plus court).</summary>
@@ -503,9 +503,21 @@ public class TiltCover : FrameworkElement
 
     private void OnMove(object sender, MouseEventArgs e) => UpdateHover(e.GetPosition(this));
 
-    private void UpdateHover(Point p)
+    private int _hoverHz;
+    private long _returnStart;
+    internal void UpdateHover(Point p)
     {
         if (!IsVisible || Paused || ActualWidth <= 0 || ActualHeight <= 0) return;
+        _returnStart = 0;
+        if (!PopupMotion.Enabled && !Idle)
+        {
+            StopAnimation();
+            SetTilt(0, 0, 1);
+            _hovered = true;
+            return;
+        }
+        if ((!_hovered || !_animating) && !Idle && HoverTarget != null)
+            _hoverHz = Views.PageTransition.AnimationRate(this);
         double nx = Math.Clamp(p.X / ActualWidth - 0.5, -0.5, 0.5), ny = Math.Clamp(p.Y / ActualHeight - 0.5, -0.5, 0.5);
         // Le côté survolé s'enfonce légèrement, l'opposé se soulève : la carte « regarde » le pointeur.
         _tx = ny * 2 * MaxAngle;
@@ -516,11 +528,16 @@ public class TiltCover : FrameworkElement
         StartAnimation();
     }
 
-    private void OnLeave(object sender, MouseEventArgs e)
+    private void OnLeave(object sender, MouseEventArgs e) => EndHover();
+
+    internal void EndHover()
     {
         _tx = _ty = 0;
         _hoverTarget = 0;
         _hovered = false;
+        if (!Idle && !PopupMotion.Enabled) { StopAnimation(); SetTilt(0, 0, 0); return; }
+        if (!Idle && HoverTarget != null) _returnStart = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (!_animating && !Idle && HoverTarget != null) _hoverHz = Views.PageTransition.AnimationRate(this);
         StartAnimation();
     }
 
@@ -562,6 +579,8 @@ public class TiltCover : FrameworkElement
 
     private void StopAnimation()
     {
+        _hoverHz = 0;
+        _returnStart = 0;
         if (!_animating) return;
         _animating = false;
         CompositionTarget.Rendering -= OnFrame;
@@ -570,11 +589,12 @@ public class TiltCover : FrameworkElement
     /// <summary>Chaque image : on se rapproche des cibles en douceur (suivi amorti, sans à-coups).</summary>
     private void OnFrame(object? sender, EventArgs e)
     {
-        // MaxRate mises à jour par seconde au plus (60 dans la fenêtre principale, réglé sur l'écran en mode canapé),
-        // et un mouvement réglé sur le temps écoulé : même vitesse sur un écran 60 Hz ou 280 Hz.
+        // Le survol et le retour des cartes suivent le moniteur. La vitrine conserve sa cadence propre.
         long now = System.Diagnostics.Stopwatch.GetTimestamp();
-        double dt = _lastFrame == 0 ? 1 / 60.0 : (now - _lastFrame) / (double)System.Diagnostics.Stopwatch.Frequency;
-        if (_lastFrame != 0 && !FrameDue(dt, MaxRate)) return;
+        double rate = _hoverHz > 60 && !Idle ? _hoverHz : MaxRate;
+        double dt = _lastFrame == 0 ? 1 / Math.Max(60, rate) : (now - _lastFrame) / (double)System.Diagnostics.Stopwatch.Frequency;
+        double returning = _returnStart == 0 ? 0 : System.Diagnostics.Stopwatch.GetElapsedTime(_returnStart, now).TotalMilliseconds;
+        if (_lastFrame != 0 && returning < 260 && !FrameDue(dt, rate)) return;
         _lastFrame = now;
         double frames = Math.Min(dt * 60, 6);
         bool idle = Idle && IsVisible && !_hovered && !Paused;
@@ -588,6 +608,14 @@ public class TiltCover : FrameworkElement
             _glareBrush.Center = _glareBrush.GradientOrigin = new Point(0.5 + _ty / (2 * MaxAngle), 0.5 + _tx / (2 * MaxAngle));
         }
         double k = 1 - Math.Pow(1 - Smoothing, frames);
+        // Retour borné à 260 ms même si WPF saute des rappels. Repartir de l’angle courant.
+        if (_returnStart != 0)
+        {
+            double left = Math.Max(0, 260 - returning);
+            double previous = Math.Min(260, left + dt * 1000);
+            k = left == 0 ? 1 : 1 - Math.Pow(left / previous, 3);
+            if (left == 0) _returnStart = 0;
+        }
         double turn = 1 - Math.Pow(0.88, frames);
         _cx += (_tx - _cx) * k;
         _cy += (_ty - _cy) * k;

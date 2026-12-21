@@ -184,12 +184,12 @@ internal static class PageTransition
         // En navigation rapide, éviter de réassombrir la page et de relancer un grand déplacement.
         double current = tab ? shift.X : shift.Y;
         bool interrupted = current != 0;
-        var fade = new DoubleAnimation(interrupted ? host.Opacity : .78, 1, TimeSpan.FromMilliseconds(140))
+        var fade = new DoubleAnimation(interrupted ? host.Opacity : tab ? .90 : .86, 1, TimeSpan.FromMilliseconds(145))
             { EasingFunction = Ease, FillBehavior = FillBehavior.Stop };
-        double distance = tab ? 24 * tabDirection : 22 * pageDirection;
+        double distance = tab ? 18 * tabDirection : 16 * pageDirection;
         // Lors d'une inversion, repartir exactement du pixel courant sans saut de direction.
         var slide = new DoubleAnimation(interrupted ? current : distance, 0,
-            TimeSpan.FromMilliseconds(interrupted ? 140 : 190))
+            TimeSpan.FromMilliseconds(interrupted ? 130 : tab ? 170 : 190))
             { EasingFunction = Ease, FillBehavior = FillBehavior.Stop };
         int rate = AnimationRate(host);
         if (rate > 60)

@@ -306,17 +306,17 @@ public partial class LibraryView : UserControl
         (System.Windows.Media.Color Main, System.Windows.Media.Color Second)? tint;
         try { tint = await System.Threading.Tasks.Task.Run(() => CoverArt.TintOf(path)); }
         catch { return; }
-        if (tint is not { } t || !root.IsMouseOver) return;
+        if (tint is not { } t || !root.IsMouseOver || !root.IsVisible || root.DataContext != g || g.CoverPath != path) return;
         var brush = new System.Windows.Media.RadialGradientBrush(System.Windows.Media.Color.FromArgb(0x66, t.Main.R, t.Main.G, t.Main.B), System.Windows.Media.Color.FromArgb(0, t.Second.R, t.Second.G, t.Second.B));
         brush.Freeze();
         glow.Background = brush;
-        glow.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(1, TimeSpan.FromMilliseconds(220)));
+        InteractionMotion.SetReveal(glow, true);
     }
 
     private void Card_Leave(object sender, System.Windows.Input.MouseEventArgs e)
     {
         if (sender is Grid root && root.Children.OfType<Border>().FirstOrDefault(b => b.Name == "Glow") is { } glow)
-            glow.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(0, TimeSpan.FromMilliseconds(260)));
+            InteractionMotion.SetReveal(glow, false);
     }
 
     /// <summary>Clic sur une carte (hors de ses boutons) : page du jeu.</summary>

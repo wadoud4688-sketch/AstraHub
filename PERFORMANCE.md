@@ -1,5 +1,28 @@
 # AstraHub Windows • performances
 
+## 2.30 • Cartes, boutons et transitions courtes
+
+Le parcours Windows Release `--interaction-bench` fait parcourir à une jaquette de 140 × 210 une trajectoire synthétique de 1,8 s par passage. Il compte les changements d’angle observés séparément des appels de présentation Direct3D. Sur ce PC, Windows indique 280 Hz et WPF le niveau 2.
+
+| Mode, deux passages | Changements 3D | Présentations | Intervalles > 16 ms |
+|---|---:|---:|---:|
+| Cadence interne limitée à 60 | 162 | 324 | 5 |
+| Adapté à l’écran | 323 | 325 | 3 |
+| Adapté sans ombre | 322 | 324 | 2 |
+
+La carte change plus souvent d’angle à cadence de présentation comparable. Une seconde et deux dixièmes au repos ont donné zéro présentation. Le faible écart sur les ombres ne justifie pas de les retirer. Le retour des cartes actives utilise le temps écoulé sur 260 ms, avec contrôle du repos à 450 ms. Le banc contrôle aussi la légende après son fondu, les dimensions du bouton et son retour après appui.
+
+Le premier essai avant interruption atteignait 957 intervalles Direct3D pour 24 navigations. La première mesure après reprise en donnait 334. Pour comparer à conditions plus proches, la référence `4ab77f1` a été recompilée séparément et alternée avec la nouvelle version. Résultats de `--navigation-shell`, 2 000 jeux fictifs, 24 navigations par ligne.
+
+| Ordre | D3D > 16 ms | Maximum D3D | Première présentation p95 | Intervalle WPF p95 |
+|---|---:|---:|---:|---:|
+| Référence | 9 / 336 | 28,03 ms | 12,57 ms | 13,41 ms |
+| Nouvelle | 6 / 337 | 27,84 ms | 12,36 ms | 13,31 ms |
+| Nouvelle | 5 / 332 | 37,88 ms | 22,20 ms | 13,29 ms |
+| Référence | 6 / 337 | 52,33 ms | 12,52 ms | 13,39 ms |
+
+Deux premières présentations dépassent 16 ms au troisième passage. Ces séries courtes ne prouvent pas de gain global. Le nombre de présentations varie fortement entre sessions malgré le même réglage de l’écran. Aucun paramètre pilote ou Windows modifié.
+
 ## 2.30 • Navigation et bibliothèque immersive
 
 Sur Windows à 280 Hz, WPF niveau 2, le parcours Release `--transitions-home` alterne 24 fois entre Accueil et une bibliothèque de 2 000 entrées fictives par passage, hors écran. Le premier passage de référence a donné 8 intervalles WPF de plus de 16 ms sur 1 016. Deux répétitions avant et deux après la modification ont donné les résultats suivants.

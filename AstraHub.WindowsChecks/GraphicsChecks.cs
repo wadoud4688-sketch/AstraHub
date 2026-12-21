@@ -327,13 +327,13 @@ internal static class GraphicsChecks
         Move(first);
         if (cover.IsAnimating) throw new InvalidOperationException("Ancienne cible encore active");
         Move(second);
-        if (!cover.IsAnimating) throw new InvalidOperationException("Nouvelle cible inactive");
+        if (cover.IsAnimating != PopupMotion.Enabled) throw new InvalidOperationException("Nouvelle cible ou mode statique incorrect");
         window.Content = null;
         window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
         if (cover.IsAnimating) throw new InvalidOperationException("Animation après retrait");
         Show();
         Move(second);
-        if (!cover.IsAnimating) throw new InvalidOperationException("Survol perdu au rechargement");
+        if (cover.IsAnimating != PopupMotion.Enabled) throw new InvalidOperationException("Survol perdu au rechargement");
         window.Content = null;
         window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
     }

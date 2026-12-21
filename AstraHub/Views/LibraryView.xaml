@@ -53,7 +53,7 @@
                                 HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,34">
                             <TextBlock Text="&#xE768;" Style="{StaticResource Icon}" FontSize="17" Margin="3,0,0,0"/>
                         </Button>
-                        <StackPanel VerticalAlignment="Bottom" Margin="11,0,11,11" IsHitTestVisible="False">
+                        <StackPanel x:Name="Caption" VerticalAlignment="Bottom" Margin="11,0,11,8" IsHitTestVisible="False">
                             <TextBlock Text="{Binding Name}" Foreground="White" FontWeight="Bold" FontSize="12.5" TextTrimming="CharacterEllipsis"/>
                             <TextBlock Text="{Binding Converter={StaticResource Played}}" Foreground="#D0FFFFFF" FontSize="11.5" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
                         </StackPanel>
@@ -64,16 +64,12 @@
             </StackPanel>
             <DataTemplate.Triggers>
                 <Trigger SourceName="CardRoot" Property="IsMouseOver" Value="True">
-                    <Trigger.EnterActions>
-                        <BeginStoryboard><Storyboard>
-                            <DoubleAnimation Storyboard.TargetName="Overlay" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.15"/>
-                        </Storyboard></BeginStoryboard>
-                    </Trigger.EnterActions>
-                    <Trigger.ExitActions>
-                        <BeginStoryboard><Storyboard>
-                            <DoubleAnimation Storyboard.TargetName="Overlay" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.2"/>
-                        </Storyboard></BeginStoryboard>
-                    </Trigger.ExitActions>
+                    <Setter TargetName="Overlay" Property="c:InteractionMotion.Reveal" Value="True"/>
+                    <Setter TargetName="Caption" Property="c:InteractionMotion.Lift" Value="-4"/>
+                </Trigger>
+                <Trigger SourceName="CardRoot" Property="IsKeyboardFocusWithin" Value="True">
+                    <Setter TargetName="Overlay" Property="c:InteractionMotion.Reveal" Value="True"/>
+                    <Setter TargetName="Caption" Property="c:InteractionMotion.Lift" Value="-4"/>
                 </Trigger>
             </DataTemplate.Triggers>
         </DataTemplate>
@@ -92,7 +88,7 @@
                             <TextBlock Text="Jouer"/>
                         </StackPanel>
                     </Button>
-                    <Grid DockPanel.Dock="Left" Width="40" Height="60" Margin="0,0,16,0">
+                    <Grid x:Name="Thumbnail" DockPanel.Dock="Left" Width="40" Height="60" Margin="0,0,16,0">
                         <Border CornerRadius="7" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" Visibility="{Binding CoverIsIcon, Converter={StaticResource BoolVis}}">
                             <Border.Background><StaticResource ResourceKey="CoverGradient"/></Border.Background>
                             <Image Source="{Binding CoverPath, Converter={StaticResource Cover}, ConverterParameter=small}" Width="26" Height="26"/>
@@ -126,6 +122,7 @@
             <DataTemplate.Triggers>
                 <Trigger SourceName="Row" Property="IsMouseOver" Value="True">
                     <Setter TargetName="Row" Property="Background" Value="{DynamicResource Raise1}"/>
+                    <Setter TargetName="Thumbnail" Property="c:InteractionMotion.Lift" Value="-2"/>
                 </Trigger>
             </DataTemplate.Triggers>
         </DataTemplate>

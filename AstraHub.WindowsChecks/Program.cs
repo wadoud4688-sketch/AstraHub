@@ -84,6 +84,7 @@ internal static class Program
         if (args is ["--popup-checks", var images]) { PopupChecks.Verify(images); return; }
         if (args is ["--glass-preview"]) { GlassChecks.Preview(); return; }
         if (args is ["--glass-bench"]) { GlassChecks.Bench(); return; }
+        if (args is ["--interaction-bench"]) { InteractionChecks.Run(); return; }
         if (args is ["--glass-images", var folder]) { GlassChecks.Verify(folder); return; }
         if (args is ["--labo-preview", var journal, var output])
         {

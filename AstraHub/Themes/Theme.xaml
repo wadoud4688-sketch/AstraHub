@@ -151,6 +151,13 @@
             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}" RecognizesAccessKey="False"/>
         </Grid>
         <ControlTemplate.Triggers>
+            <MultiTrigger>
+                <MultiTrigger.Conditions>
+                    <Condition Property="IsMouseOver" Value="True"/>
+                    <Condition Property="IsEnabled" Value="True"/>
+                </MultiTrigger.Conditions>
+                <Setter TargetName="Root" Property="c:InteractionMotion.Over" Value="True"/>
+            </MultiTrigger>
             <Trigger Property="IsPressed" Value="True">
                 <Setter TargetName="Root" Property="c:GlassSurface.Pressed" Value="True"/>
                 <Setter TargetName="Glass" Property="Visibility" Value="Hidden"/>
@@ -319,6 +326,7 @@
                         </Trigger>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+                            <Setter TargetName="Root" Property="c:InteractionMotion.Over" Value="True"/>
                         </Trigger>
                         <Trigger Property="IsChecked" Value="True">
                             <Setter TargetName="On" Property="Opacity" Value="1"/>

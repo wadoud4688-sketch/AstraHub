@@ -17,6 +17,8 @@ Priorité actuelle à l’interface WPF. Le correctif Labo de Claude `bd85bce` e
 - [07 • Diagnostic réseau en jeu](2.30/07-reseau/README.md)
 - [09 • Mods 2.0](2.30/09-mods/README.md)
 
+Les mouvements de survol, d’appui et de légende sont dans `Controls/InteractionMotion.cs`. Le rappel de pression de `GlassSurface.cs` délègue à cette classe. Lors de la relecture du brouillon Liquid Glass, conserver ce raccord et vérifier les interactions dans les deux sens. Les mesures de la 2.30 figurent dans [PERFORMANCE.md](PERFORMANCE.md).
+
 Contrôles communs sous Windows avec le SDK .NET 10
 
 ```powershell

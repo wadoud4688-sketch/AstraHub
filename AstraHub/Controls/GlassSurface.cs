@@ -39,14 +39,7 @@ public sealed class GlassSurface : FrameworkElement
     public static readonly DependencyProperty PressedProperty = DependencyProperty.RegisterAttached(
         "Pressed", typeof(bool), typeof(GlassSurface), new PropertyMetadata(false, (d, e) =>
         {
-            if (d is not FrameworkElement el || el.RenderTransform is not ScaleTransform scale) return;
-            if (scale.IsFrozen) el.RenderTransform = scale = scale.Clone();
-            bool down = (bool)e.NewValue;
-            double from = scale.ScaleX;
-            scale.ScaleX = scale.ScaleY = down && Animated ? .98 : 1;
-            var pulse = Animated && el.IsVisible ? Motion(from, scale.ScaleX, TimeSpan.FromMilliseconds(down ? 68 : 165)) : null;
-            scale.BeginAnimation(ScaleTransform.ScaleXProperty, pulse);
-            scale.BeginAnimation(ScaleTransform.ScaleYProperty, pulse);
+            if (d is FrameworkElement el) InteractionMotion.Button(el);
         }));
     public static bool GetPressed(DependencyObject d) => (bool)d.GetValue(PressedProperty);
     public static void SetPressed(DependencyObject d, bool value) => d.SetValue(PressedProperty, value);
