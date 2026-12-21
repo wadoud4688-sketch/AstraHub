@@ -23,6 +23,7 @@ for (int i = 0; i < args.Length; i++)
 {
     switch (args[i])
     {
+        case "--carte":
         case "--panneau": break;
         case "--etendu": videos.AddRange(new[] { "shorts/SUoZGi3LMIE", "@FRANCE24/live", "LXb3EKWsInQ", "dQw4w9WgXcQ&list=RDdQw4w9WgXcQ" }); break;
         case "--extension": extension = args[++i]; break;
@@ -108,6 +109,45 @@ try
         await Task.Delay(1500); // le service de fond enregistre les scripts de page
     }
     else Console.WriteLine("Sans extension (référence).");
+    if (extension != null && args.Contains("--carte"))
+    {
+        // Document local vierge, sans annonceur ni appel réseau. Tester les mutations entre deux tours.
+        var target = await Send("Target.createTarget", new { url = "about:blank" });
+        string targetId = target["targetId"]!.ToString();
+        string session = (await Send("Target.attachToTarget", new { targetId, flatten = true }))["sessionId"]!.ToString();
+        var script = File.ReadAllText(Path.Combine(extension, "reglages-youtube.js")) + "\n" +
+            File.ReadAllText(Path.Combine(extension, "page.js")) + "\n" + """
+            (async () => {
+              document.body.innerHTML = '<div id="movie_player"><video></video><div class="video-ads"></div></div>';
+              const p = document.querySelector('#movie_player'), v = p.querySelector('video'), box = p.lastChild;
+              let erreurs = 0, clics = 0;
+              const tour = () => new Promise(resolve => setTimeout(resolve, 0));
+              v.dispatchEvent(new Event('play'));
+              p.classList.add('ad-showing');
+              await tour();
+              if (!v.muted) throw Error('son non coupé');
+              v.remove();
+              box.innerHTML = '<button hidden class="ytp-skip-ad-button">Ignorer</button><button>Inscription</button><button disabled>Ignorer</button>';
+              const skip = box.lastChild;
+              box.onclick = e => { if (e.target === skip) clics++; else erreurs++; };
+              await tour();
+              if (clics || erreurs) throw Error('clic prématuré');
+              const t = performance.now();
+              skip.disabled = false;
+              await tour();
+              const delai = performance.now() - t;
+              p.classList.remove('ad-showing');
+              box.replaceChildren();
+              await tour();
+              if (v.muted || erreurs || clics !== 1 || delai >= 250) throw Error('carte ou restauration audio');
+              return 'Carte simulée sans vidéo, un clic en ' + delai.toFixed(1) + ' ms, son restauré';
+            })()
+            """;
+        var check = await Send("Runtime.evaluate", new { expression = script, awaitPromise = true, returnByValue = true }, session);
+        if (check["exceptionDetails"] != null) { echecs++; Console.WriteLine(check["result"]?["description"]); }
+        else Console.WriteLine(check["result"]?["value"]);
+        await Send("Target.closeTarget", new { targetId });
+    }
     const string sonde = """
         (() => {
           const short = location.pathname.startsWith('/shorts/');

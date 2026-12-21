@@ -917,6 +917,77 @@
     if (!repriseLocale(vid, video)) recharge(vid);
   };
 
+  // La carte de fin peut survivre au retrait de la vidéo publicitaire.
+  // Surveiller uniquement la classe du lecteur hors publicité.
+  let suivi = null, observation, carte, dernierBouton, dernierClic = 0;
+  const finPub = () => {
+    carte?.disconnect();
+    carte = null;
+    dernierBouton = null;
+    pubEnCours = false;
+    if (muted) { muted.muted = false; muted = null; }
+  };
+  const ignorer = (player, enPub) => {
+    const controles = R.selectors.skip + ', .ytp-skip-ad-button-modern, .ytp-skip-ad-button-slot button';
+    const candidats = enPub ? controles + ', .video-ads button, .ytp-ad-module [role="button"], button[aria-label="Ignorer"]'
+      : '.ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-skip-ad-button-modern, .ytp-ad-skip-button-modern, .video-ads button, .ytp-ad-module [role="button"]';
+    const choix = player.querySelectorAll?.(candidats) || [];
+    for (const b of choix) {
+      if (!b.matches('.ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-skip-ad-button-modern, .ytp-ad-skip-button-modern') && !/^(ignorer(?: (?:la pub|les annonces|l’annonce))?|skip(?: ads?)?)$/i.test(
+        (b.getAttribute('aria-label') || b.textContent).trim())) continue;
+      if (!enPub && !b.closest('.video-ads, .ytp-ad-module, .ytp-skip-ad-button-slot, .ytp-ad-skip-button-slot')) continue;
+      if (b.disabled || b.closest('[hidden], [inert], [aria-disabled="true"], [aria-hidden="true"]') ||
+          !b.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
+      if (b === dernierBouton && Date.now() - dernierClic < 500) return true;
+      dernierBouton = b;
+      dernierClic = Date.now();
+      b.click();
+      return true;
+    }
+    return false;
+  };
+  const traitePub = (player, avance = false) => {
+    if (!player || player !== suivi || player.isConnected === false || location.pathname.startsWith('/shorts/')) return;
+    const enPub = R.adClasses.some(c => player.classList.contains(c));
+    if (!enPub) {
+      if (pubEnCours || avance && player.querySelector('.video-ads, .ytp-ad-module')) ignorer(player, false);
+      if (pubEnCours) finPub();
+      return;
+    }
+    if (!pubEnCours) {
+      compte('pubs'); tell('pub'); pubEnCours = true;
+      if (typeof MutationObserver !== 'undefined') {
+        carte = new MutationObserver(() => traitePub(player));
+        carte.observe(player, { subtree: true, childList: true, attributes: true,
+          attributeFilter: ['disabled', 'hidden', 'aria-disabled', 'aria-hidden', 'aria-label', 'class'] });
+      }
+    }
+    const video = player.querySelector('video');
+    if (muted && muted !== video) { muted.muted = false; muted = null; }
+    if (video && !video.muted) { video.muted = true; muted = video; }
+    // Ignorer d'abord. Un saut à la fin peut justement ouvrir la carte de l'annonceur.
+    if (ignorer(player, true) || !video || !avance) return;
+    if (video.ended || video.seeking || player.classList.contains('ad-interrupting') && !player.classList.contains('ad-showing')) return;
+    if (Number.isFinite(video.duration) && video.duration > 0 && video.currentTime < video.duration - 0.1) {
+      try { video.currentTime = video.duration; } catch (_) { /* flux non navigable */ }
+    }
+  };
+  const suivre = player => {
+    if (player === suivi) return;
+    observation?.disconnect();
+    finPub();
+    suivi = player;
+    if (!player || typeof MutationObserver === 'undefined') return;
+    observation = new MutationObserver(() => traitePub(player));
+    observation.observe(player, { attributes: true, attributeFilter: ['class'] });
+  };
+  document.addEventListener?.('play', e => {
+    const player = e.target.closest?.(R.selectors.player);
+    if (!player || location.pathname.startsWith('/shorts/') || player !== document.querySelector(R.selectors.player)) return;
+    suivre(player);
+    traitePub(player);
+  }, true);
+
   let annonceFaite = false;
   let tour = 0;
   const surveille = () => {
@@ -925,30 +996,18 @@
     if (location.pathname.startsWith('/shorts/')) {
       garde.video = null;
       garde.vid = null;
-      if (muted) { muted.muted = false; muted = null; }
-      pubEnCours = false;
+      suivre(null);
       sauteShortPub();
       return;
     }
     if (shortMuted) { shortMuted.muted = false; shortMuted = null; }
     if (!document.hidden && tour % 3 === 1 && (location.pathname === '/watch' || location.pathname.startsWith('/embed/'))) repareAffichage();
     const player = document.querySelector(R.selectors.player);
+    suivre(player);
+    traitePub(player, true);
     const video = player && player.querySelector('video');
     if (!video) { garde.vid = null; garde.video = null; return; }
     try { if (location.pathname.indexOf('/shorts') !== 0) sentinelle(player, video); } catch (_) { /* jamais bloquant */ }
-    if (R.adClasses.some((c) => player.classList.contains(c))) {
-      if (!pubEnCours) { compte('pubs'); tell('pub'); pubEnCours = true; }
-      if (muted && muted !== video) { muted.muted = false; muted = null; }
-      if (!video.muted) { video.muted = true; muted = video; }
-      if (isFinite(video.duration) && video.duration > 0 && video.currentTime < video.duration - 0.1) {
-        try { video.currentTime = video.duration; } catch (_) { /* rien */ }
-      }
-      const skip = document.querySelector(R.selectors.skip);
-      if (skip) skip.click();
-    } else {
-      pubEnCours = false;
-      if (muted) { muted.muted = false; muted = null; }
-    }
     // Message anti-bloqueur affiché malgré tout : récupération de la réponse, puis fenêtre fermée et vidéo relancée.
     const enforcement = document.querySelector(R.selectors.enforcement);
     if (enforcement && courante(videoId()) && actif('recup', videoId())) {

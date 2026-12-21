@@ -48,6 +48,11 @@ Options :
 
 ## Contrôles 1.7
 
+Avec la 1.7.1, ajouter `--carte` pour simuler dans Chrome une publicité dont la vidéo disparaît
+avant l’activation du bouton Ignorer. Le contrôle vérifie la coupure et la restitution du son, le rejet
+du bouton masqué et de celui de l’annonceur, puis un clic unique en moins de 250 ms après activation.
+La simulation ne mesure pas le délai avant que YouTube autorise le passage d’une annonce réelle.
+
 L’option `--etendu` sélectionne un Short, un direct, une vidéo avec demande de qualité 2160p
 et une playlist. Le banc signale les scénarios non atteints, y compris si le direct devient indisponible.
 L’option `--panneau` vérifie le diagnostic, l’enregistrement d’une règle, le rejet d’une valeur invalide
