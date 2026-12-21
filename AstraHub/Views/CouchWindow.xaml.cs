@@ -997,10 +997,15 @@ public partial class CouchWindow : Window
                 ? new Image { Source = source, Width = 76, Height = 76 }
                 : new TextBlock { Text = item.Name, FontSize = 17, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8) };
         }
-        // Tuile carrée ou ronde : le haut du visuel, là où se trouve le titre du jeu.
-        else if (tile && aspect < 1) picture.Background = new ImageBrush(source) { Stretch = Stretch.Fill, Viewbox = new Rect(0, (1 - aspect) * 0.38, 1, aspect) };
+        else if (tile) picture.Child = CoverMark.Whole(source!, width, _theme!.Covers == CoverStyle.Bubble);
         else picture.Background = new ImageBrush(source) { Stretch = Stretch.UniformToFill };
-        if (_theme?.Covers == CoverStyle.Bubble) picture.Child = CoverMark.Gloss();
+        if (_theme?.Covers == CoverStyle.Bubble)
+        {
+            var bubble = new Grid();
+            if (picture.Child is { } inside) { picture.Child = null; bubble.Children.Add(inside); }
+            bubble.Children.Add(CoverMark.Gloss());
+            picture.Child = bubble;
+        }
         var mark = CoverMark.For(_theme, width, height);
         if (mark.Behind != null) grid.Children.Add(mark.Behind);
         grid.Children.Add(picture);
