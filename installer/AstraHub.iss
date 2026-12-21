@@ -79,6 +79,56 @@ begin
   Result := DesktopIconWanted(ExpandConstant('{userdesktop}\AstraHub.lnk'), ExpandConstant('{commondesktop}\AstraHub.lnk'), WizardSilent());
 end;
 
+// Une mise à jour peut changer de dossier (C:\AstraHub vers Program Files depuis la 2.23). Les raccourcis déjà posés
+// ouvraient alors l'ancienne copie, qui proposait la même mise à jour à chaque lancement. Un raccourci AstraHub vers une
+// copie absente ou plus ancienne est redirigé ; une copie égale ou plus récente, ou un autre programme, n'est pas touché.
+function OldCopy(Target, Installed: String): Boolean;
+var
+  OldMS, OldLS, NewMS, NewLS: Cardinal;
+begin
+  Result := False;
+  if (CompareText(ExtractFileName(Target), 'AstraHub.exe') <> 0) or (CompareText(Target, Installed) = 0) then
+    Exit;
+  if not FileExists(Target) then
+    Result := True
+  else if GetVersionNumbers(Target, OldMS, OldLS) and GetVersionNumbers(Installed, NewMS, NewLS) then
+    Result := (OldMS < NewMS) or ((OldMS = NewMS) and (OldLS < NewLS));
+end;
+
+procedure RedirectShortcut(Link, Installed: String);
+var
+  Shell, Shortcut: Variant;
+  Target: String;
+begin
+  if not FileExists(Link) then
+    Exit;
+  try
+    Shell := CreateOleObject('WScript.Shell');
+    Shortcut := Shell.CreateShortcut(Link);
+    Target := Shortcut.TargetPath;
+    if not OldCopy(Target, Installed) then
+      Exit;
+    Shortcut.TargetPath := Installed;
+    Shortcut.WorkingDirectory := ExtractFileDir(Installed);
+    Shortcut.Save;
+    Log('Raccourci redirigé : ' + Link + ' (avant : ' + Target + ')');
+  except
+    Log('Raccourci non redirigé : ' + Link + ' (' + GetExceptionMessage + ')');
+  end;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Installed: String;
+begin
+  if CurStep <> ssPostInstall then
+    Exit;
+  Installed := ExpandConstant('{app}\AstraHub.exe');
+  RedirectShortcut(ExpandConstant('{userdesktop}\AstraHub.lnk'), Installed);
+  RedirectShortcut(ExpandConstant('{commondesktop}\AstraHub.lnk'), Installed);
+  RedirectShortcut(ExpandConstant('{userappdata}\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar\AstraHub.lnk'), Installed);
+end;
+
 // AstraHub tourne en administrateur : son exécutable et ses bibliothèques ne doivent être modifiables que par les
 // administrateurs. Sinon, dans un dossier ouvert en écriture à tous (C:\AstraHub hérite des droits de C:\), n'importe
 // quel programme sans droits pourrait les remplacer et obtenir l'administrateur au lancement suivant. Seuls les fichiers
