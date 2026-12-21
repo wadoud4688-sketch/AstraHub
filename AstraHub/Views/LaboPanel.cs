@@ -204,6 +204,17 @@ public static partial class LaboPanel
             cancel.IsEnabled = !preview;
             cancel.Click += (_, _) => Run(cancel, () => Labo.Cancel(d.Game), "Essai terminé. Consultez le résultat dans l’historique.");
             p.Children.Add(cancel);
+            if (Labo.Unreachable(t))
+            {
+                // Sans cette sortie, l'essai resterait en attente pour toujours et bloquerait le Labo de ce jeu.
+                p.Children.Add(Text($"« {t.Label} » est introuvable dans les réglages du jeu (fichier supprimé ou réinitialisé). Rien ne peut être remis. " +
+                    $"Si le jeu repasse un jour à « {t.Text(t.Written)} », changez-le dans ses options.", 11.5, "TextDim").With(new Thickness(0, 8, 0, 0)));
+                var abandon = new Button { Content = "Abandonner l'essai", Padding = new Thickness(12, 5, 12, 6), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 6, 0, 0) };
+                abandon.SetResourceReference(FrameworkElement.StyleProperty, "GhostButton");
+                abandon.IsEnabled = !preview;
+                abandon.Click += (_, _) => Run(abandon, () => Labo.Abandon(d.Game), "Essai terminé. Le Labo est de nouveau disponible pour ce jeu.");
+                p.Children.Add(abandon);
+            }
         }
         else if (r == null)
         {

@@ -135,6 +135,13 @@ internal static class LaboChecks
             File.WriteAllText(file, "[Video]\nOther=42\n");
             Feed(st, Session(3, 110, 75));
             Check(st.Trial?.PendingRestore == true, "Clé manquante prise pour une restauration");
+            Check(Labo.Unreachable(st.Trial!), "Clé manquante sans sortie pour l'utilisateur");
+            File.Delete(file);
+            Check(Labo.CancelOrRetry(st, st.Trial!, "annulé à la main") == null && Labo.Unreachable(st.Trial!), "Fichier supprimé sans sortie pour l'utilisateur");
+            File.WriteAllText(file, "[Video]\nOther=42\n");
+            File.SetAttributes(file, FileAttributes.ReadOnly);
+            Check(!Labo.Unreachable(st.Trial!), "Fichier en lecture seule pris pour un réglage disparu");
+            File.SetAttributes(file, FileAttributes.Normal);
             File.WriteAllText(file, "[Video]\nQuality=2\nOther=42\n");
             Labo.CancelOrRetry(st, st.Trial!, "annulé à la main");
             Outcome(st, "remis", "3");
