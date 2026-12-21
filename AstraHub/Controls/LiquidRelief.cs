@@ -147,7 +147,7 @@ public sealed class LiquidRelief : FrameworkElement
         bool pill = IsPill;
         if (!pill)
         {
-            foreach (var b in _shaped) b.ClearValue(Border.CornerRadiusProperty);
+            foreach (var b in _shaped) { b.ClearValue(Border.CornerRadiusProperty); b.ClearValue(Border.BorderBrushProperty); }
             _shaped.Clear();
             return;
         }
@@ -161,8 +161,35 @@ public sealed class LiquidRelief : FrameworkElement
             }
         }
         var round = new CornerRadius(ActualHeight / 2);
-        foreach (var b in _shaped) b.CornerRadius = round;
+        foreach (var b in _shaped)
+        {
+            b.CornerRadius = round;
+            // Le contour du modèle doublerait le liseré du verre : seul le liseré éclairé en diagonale reste.
+            if (b.BorderThickness != default) b.BorderBrush = Brushes.Transparent;
+        }
     }
+
+    private static Brush Frozen(Brush b) { b.Freeze(); return b; }
+
+    private static Color White(double a) => Color.FromArgb((byte)Math.Clamp(a, 0, 255), 255, 255, 255);
+
+    /// <summary>Lumière en diagonale : vive en haut à gauche et en bas à droite, faible sur les deux autres coins.</summary>
+    private static Brush Diagonal(double scale) => Frozen(new LinearGradientBrush
+    {
+        StartPoint = new Point(0, 0), EndPoint = new Point(1, 1),
+        GradientStops =
+        {
+            new GradientStop(White(255 * scale), 0), new GradientStop(White(120 * scale), 0.12),
+            new GradientStop(White(18 * scale), 0.3), new GradientStop(White(14 * scale), 0.7),
+            new GradientStop(White(130 * scale), 0.88), new GradientStop(White(240 * scale), 1),
+        },
+    });
+
+    private static Brush Spot(Point center, double rx, double ry, double alpha) => Frozen(new RadialGradientBrush
+    {
+        MappingMode = BrushMappingMode.Absolute, Center = center, GradientOrigin = center, RadiusX = rx, RadiusY = ry,
+        GradientStops = { new GradientStop(White(alpha), 0), new GradientStop(White(alpha * 0.35), 0.45), new GradientStop(White(0), 1) },
+    });
 
     protected override void OnRender(DrawingContext dc)
     {
@@ -178,87 +205,49 @@ public sealed class LiquidRelief : FrameworkElement
             dc.Pop();
             return;
         }
-        var outline = new RectangleGeometry(new Rect(0, 0, w, h), r, r);
-        dc.PushClip(outline);
+        // Force du verre : alpha de LiquidGlow (0x2C par défaut) ramené à 1.
+        double k = GetValue(GlowProperty) is SolidColorBrush g ? g.Color.A / 44.0 : 1;
+        double shine = (double)GetValue(ShineProperty);
+        var light = GetValue(LightProperty) as SolidColorBrush;
+        var all = new Rect(0, 0, w, h);
+        dc.PushClip(new RectangleGeometry(all, r, r));
 
-        // Épaisseur du verre : lueur claire le long du bord intérieur, qui s'efface vers le centre.
-        if (GetValue(GlowProperty) is SolidColorBrush glow && glow.Color.A > 0)
-        {
-            int rings = (int)Math.Clamp(Math.Min(w, h) / 6, 3, 6);
-            for (int i = 0; i < rings; i++)
-            {
-                double inset = 1.2 + i * 1.1, fade = 1 - i / (double)rings;
-                var c = glow.Color;
-                var pen = new Pen(new SolidColorBrush(Color.FromArgb((byte)(c.A * fade * fade), c.R, c.G, c.B)), 1.2);
-                pen.Freeze();
-                double rr = Math.Max(0, r - inset);
-                dc.DrawRoundedRectangle(null, pen, new Rect(inset, inset, Math.Max(0, w - 2 * inset), Math.Max(0, h - 2 * inset)), rr, rr);
-            }
-        }
+        // Corps : verre givré très léger, un peu plus clair en haut.
+        dc.DrawRoundedRectangle(Frozen(new LinearGradientBrush(White(30 * k), White(9 * k), 90)), null, all, r, r);
+
+        // Épaisseur : bande lumineuse le long du bord (la tranche du verre accroche la lumière en diagonale),
+        // puis un fin trait sombre là où la tranche rejoint la surface.
+        double band = Math.Clamp(h * 0.12, 2.5, 6);
+        double br = Math.Max(0, r - band / 2);
+        dc.DrawRoundedRectangle(null, new Pen(Diagonal(0.5 * k), band),
+            new Rect(band / 2, band / 2, Math.Max(0, w - band), Math.Max(0, h - band)), br, br);
+        double ir = Math.Max(0, r - band);
+        var inner = new Rect(band, band, Math.Max(0, w - 2 * band), Math.Max(0, h - 2 * band));
+        dc.DrawRoundedRectangle(null, new Pen(Frozen(new SolidColorBrush(Color.FromArgb((byte)Math.Min(255, 46 * k), 0, 0, 0))), 1), inner, ir, ir);
+
+        // Reflets : un éclat net en bas, à l'intérieur du bord, et un plus doux en haut à gauche.
+        dc.DrawRectangle(Spot(new Point(w * 0.6, h - band * 0.55), Math.Max(10, w * 0.24), Math.Max(3, band * 1.6), 150 * k), null, all);
+        dc.DrawRectangle(Spot(new Point(Math.Min(r * 0.75, w * 0.25), band * 0.7), Math.Max(8, Math.Min(r * 1.3, w * 0.3)), Math.Max(3, band * 1.8), 95 * k), null, all);
 
         // Lumière du pointeur : halo dans le verre, plus fort au clic.
-        double shine = (double)GetValue(ShineProperty);
-        var light = (Brush)GetValue(LightProperty) as SolidColorBrush;
         if (shine > 0.01 && light != null)
         {
-            var c = light.Color;
             double reach = Math.Max(w, h) * 0.75;
-            var halo = new RadialGradientBrush
-            {
-                MappingMode = BrushMappingMode.Absolute, Center = _pointer, GradientOrigin = _pointer, RadiusX = reach, RadiusY = reach,
-                GradientStops =
-                {
-                    new GradientStop(Color.FromArgb((byte)Math.Min(255, c.A * 0.55 * shine), c.R, c.G, c.B), 0),
-                    new GradientStop(Color.FromArgb(0, c.R, c.G, c.B), 1),
-                },
-            };
-            halo.Freeze();
-            dc.DrawRoundedRectangle(halo, null, new Rect(0, 0, w, h), r, r);
+            dc.DrawRectangle(Spot(_pointer, reach, reach, Math.Min(255, light.Color.A * 0.42 * shine)), null, all);
         }
         dc.Pop();
 
-        // Liseré : fin et vif, plus clair en haut et en bas, comme le bord d'un verre éclairé.
+        // Liseré extérieur : trait fin et net, même lumière diagonale.
         var rim = (Brush)GetValue(RimProperty);
         double rr0 = Math.Max(0, r - 0.6);
         var edge = new Rect(0.6, 0.6, w - 1.2, h - 1.2);
         dc.DrawRoundedRectangle(null, new Pen(rim, 1.2), edge, rr0, rr0);
 
-        // Reflet irisé sur le bord bas, comme la lumière décomposée par la tranche du verre.
-        if (w > 3 * r && w > 30)
-        {
-            var iris = new LinearGradientBrush
-            {
-                StartPoint = new Point(0, 0), EndPoint = new Point(1, 0),
-                GradientStops =
-                {
-                    new GradientStop(Color.FromArgb(0, 255, 255, 255), 0),
-                    new GradientStop(Color.FromArgb(0x55, 0x7C, 0xE7, 0xFF), 0.35),
-                    new GradientStop(Color.FromArgb(0x60, 0xFF, 0xF3, 0x9C), 0.55),
-                    new GradientStop(Color.FromArgb(0x50, 0xFF, 0x8F, 0xD8), 0.75),
-                    new GradientStop(Color.FromArgb(0, 255, 255, 255), 1),
-                },
-            };
-            iris.Freeze();
-            double y = h - 0.9;
-            dc.DrawLine(new Pen(iris, 1.1), new Point(w * 0.45, y), new Point(w - r * 0.9, y));
-        }
-
         // Bord éclairé par le pointeur : la portion du liseré la plus proche de la lumière brille.
         if (shine > 0.01 && light != null)
         {
-            var c = light.Color;
             double reach = Math.Max(w, h) * 0.6;
-            var spot = new RadialGradientBrush
-            {
-                MappingMode = BrushMappingMode.Absolute, Center = _pointer, GradientOrigin = _pointer, RadiusX = reach, RadiusY = reach,
-                GradientStops =
-                {
-                    new GradientStop(Color.FromArgb((byte)Math.Min(255, 255 * 0.9 * shine), c.R, c.G, c.B), 0),
-                    new GradientStop(Color.FromArgb(0, c.R, c.G, c.B), 1),
-                },
-            };
-            spot.Freeze();
-            dc.DrawRoundedRectangle(null, new Pen(spot, 1.6), edge, rr0, rr0);
+            dc.DrawRoundedRectangle(null, new Pen(Spot(_pointer, reach, reach, Math.Min(255, 240 * shine)), 1.8), edge, rr0, rr0);
         }
     }
 }

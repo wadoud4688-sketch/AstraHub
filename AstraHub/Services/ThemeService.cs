@@ -291,10 +291,10 @@ public static class ThemeService
             (Alpha(white, 0xC8), 0), (Alpha(white, 0x30), 0.4), (Alpha(white, 0x14), 0.7), (Alpha(white, 0x70), 1));
 
         // Boutons en verre liquide (Controls/LiquidRelief), à la manière d'iOS : surface plate et claire, liseré fin plus
-        // vif en haut et en bas, lueur du bord intérieur (épaisseur du verre), lumière qui suit le pointeur, ombre légère.
+        // éclairé en diagonale, tranche épaisse qui accroche la lumière, reflets en bas et en haut à gauche, lumière qui suit le pointeur, ombre légère.
         // Plus aucun contour violet : survol et sélection se marquent par un liseré de lumière blanche.
-        resources["LiquidRim"] = Linear(new Point(0, 0), new Point(0, 1),
-            (Alpha(white, 0xE6), 0), (Alpha(white, 0x58), 0.3), (Alpha(white, 0x30), 0.6), (Alpha(white, 0xB4), 1));
+        resources["LiquidRim"] = Linear(new Point(0, 0), new Point(1, 1),
+            (Alpha(white, 0xFA), 0), (Alpha(white, 0x88), 0.12), (Alpha(white, 0x1C), 0.3), (Alpha(white, 0x16), 0.7), (Alpha(white, 0x96), 0.88), (Alpha(white, 0xF5), 1));
         resources["LiquidGlow"] = Solid(Alpha(white, 0x2C));
         resources["LiquidLight"] = Solid(white);
         resources["LiquidDrop"] = Solid(Alpha(black, 0x40));
