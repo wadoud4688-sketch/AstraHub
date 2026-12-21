@@ -16,4 +16,6 @@ Premier lot implémenté dans ModManager et ModsView. Les profils mémorisent la
 
 Les modifications externes bloquent aussi les redéploiements individuels, la suppression d’un mod actif et la restauration. Les contrôles de RecoveryTests sur jeu fictif couvrent les différences de casse, les priorités, la persistance, le profil vide, les suppressions, un fichier modifié de même taille, la limite de 20 entrées et la reprise après sauvegarde manquante.
 
-Restent à vérifier sur copie de jeu les interruptions pendant la copie et le coût de la comparaison SHA-256 pour de très grands packs. Les conflits concernent les chemins de fichiers, sans analyse de compatibilité des scripts.
+Le contrôle Windows `--mods-copy <dossier-jeu> <chemin-relatif>` duplique les fichiers ordinaires dans un dossier temporaire, sans lancer le jeu. Choisir un fichier texte existant et prévoir la place pour la copie. Deux mods de test remplacent ce fichier. Le contrôle vérifie la priorité, l’historique rouvert, la protection contre une modification externe et la restauration. Les 183 fichiers de la copie et de l’installation source correspondent aux empreintes SHA-256 initiales.
+
+Restent à vérifier les interruptions pendant la copie, le chargement de véritables mods par le jeu et le coût des comparaisons pour de très grands packs. Les conflits concernent les chemins de fichiers, sans analyse de compatibilité des scripts.

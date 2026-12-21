@@ -13,6 +13,18 @@ internal static class PanoramaChecks
         var temp = Directory.CreateTempSubdirectory("astra-art-");
         try
         {
+            var pixels = new byte[40*40*4];
+            BitmapSource Sample() => BitmapSource.Create(40,40,96,96,PixelFormats.Bgra32,null,pixels,160);
+            for (int i = 0; i < pixels.Length; i += 4)
+            {
+                pixels[i] = pixels[i+1] = pixels[i+2] = 100;
+                pixels[i+3] = 255;
+            }
+            if (AstraHub.Controls.CoverArt.TintOf(Sample(),true) != null) throw new Exception("Teinte inventée sur gris");
+            for (int i = 2; i < pixels.Length; i += 4) pixels[i] = 130;
+            if (AstraHub.Controls.CoverArt.TintOf(Sample()) != null ||
+                AstraHub.Controls.CoverArt.TintOf(Sample(),true) is not { } muted || muted.Main.R <= muted.Main.B)
+                throw new Exception("Décor désaturé incorrect");
             string file = Path.Combine(temp.FullName, "panorama.png");
             void Save(int w, int h)
             {

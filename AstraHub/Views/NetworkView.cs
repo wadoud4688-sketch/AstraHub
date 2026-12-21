@@ -150,7 +150,7 @@ public sealed class NetworkView : UserControl
         {
             if (data.Mean == null) return $"{name}   ·   Aucune réponse sur {data.Sent} sondes";
             string variation = data.Jitter is double j ? $"{j:0.#} ms" : "indisponible";
-            return $"{name}   ·   {data.Mean:0.#} ms en moyenne   ·   pic {data.Peak} ms   ·   gigue {variation}   ·   {data.Missing}/{data.Sent} sans réponse";
+            return $"{name}   ·   {data.MeanLabel} en moyenne   ·   pic {NetworkSession.Duration(data.Peak)}   ·   gigue {variation}   ·   {data.Missing}/{data.Sent} sans réponse";
         }
         void Update()
         {

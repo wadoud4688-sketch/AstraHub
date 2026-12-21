@@ -14,4 +14,6 @@ Premier lot livré. « Personnaliser le décor » dans la fiche du jeu choisit u
 
 Le troisième bouton de présentation active la vue immersive. La sélection suit le survol, le focus et les flèches du bandeau. La teinte vient de la jaquette ou du panorama, avec repli sur le thème. Le bandeau libère ses images à la sortie.
 
-Tests Windows `--panorama` et `--experience-images` sur images synthétiques, dont sélection rapide et rendu à 820 et 1140 px. Reste à vérifier sur bibliothèque personnelle. Ne pas modifier le Liquid Glass dans ce lot.
+Tests Windows `--panorama` et `--experience-images` sur images synthétiques. Le contrôle `--live-library <library.json>` lit le profil sans le sauvegarder et compare son empreinte avant et après. Sur une bibliothèque réelle de 17 entrées, les rendus WPF à 820 et 1140 px ont chargé 15 jaquettes et 12 panoramas. Les deux autres entrées utilisent des icônes. Les couleurs peu saturées sont reprises avec un dégradé discret après essai du panorama. 14 jaquettes donnent une teinte et une conserve le thème. Le gris neutre reste neutre.
+
+Il reste à juger la fluidité au survol en utilisation prolongée. Ne pas modifier le Liquid Glass dans ce lot.

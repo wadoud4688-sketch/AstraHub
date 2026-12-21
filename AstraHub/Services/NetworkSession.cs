@@ -8,6 +8,13 @@ namespace AstraHub.Services;
 internal sealed class NetworkSession
 {
     internal static readonly NetworkSession Current = new();
+    // PingReply fournit des millisecondes entières. Zéro est une réponse sous la résolution.
+    internal static string Duration(long? value) => value switch
+    {
+        null => "sans réponse",
+        0 => "< 1 ms",
+        _ => $"{value} ms"
+    };
     internal sealed class Series
     {
         private long _total, _steps;
@@ -17,6 +24,7 @@ internal sealed class NetworkSession
         public int Missing { get; private set; }
         public long? Peak { get; private set; }
         public double? Mean => Sent > Missing ? (double)_total / (Sent - Missing) : null;
+        public string MeanLabel => Mean is double mean ? (mean < 1 ? "< 1 ms" : $"{mean:0.##} ms") : "sans réponse";
         public double? Jitter => _pairs > 0 ? (double)_steps / _pairs : null;
         public void Add(long? ms)
         {

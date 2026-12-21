@@ -8,6 +8,12 @@ internal static class NetworkSessionChecks
     internal static async Task Verify()
     {
         var series = new NetworkSession.Series();
+        var fast = new NetworkSession.Series();
+        fast.Add(null);
+        if (fast.MeanLabel != "sans réponse" || NetworkSession.Duration(null) != "sans réponse") throw new Exception("Sonde absente");
+        fast.Add(0);
+        if (fast.MeanLabel != "< 1 ms" || NetworkSession.Duration(fast.Peak) != "< 1 ms" || NetworkSession.Duration(1) != "1 ms")
+            throw new Exception("Résolution de la sonde");
         foreach (var value in new long?[] { null, 0, 10, null, 60, 80 }) series.Add(value);
         if (series.Mean != 37.5 || series.Jitter != 15 || series.Missing != 2 || series.Peak != 80)
             throw new Exception("Gigue calculée à travers une coupure");

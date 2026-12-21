@@ -131,7 +131,9 @@ public static class CoverArt
     /// (les gris, noirs et blancs ne comptent pas), rendue lumineuse ; la seconde est une teinte voisine, pour un dégradé.
     /// Null si la jaquette est presque sans couleur (le thème garde alors ses couleurs).
     /// </summary>
-    public static (Color Main, Color Second)? TintOf(BitmapSource source)
+    public static (Color Main, Color Second)? TintOf(BitmapSource source) => TintOf(source, false);
+
+    internal static (Color Main, Color Second)? TintOf(BitmapSource source, bool allowMuted)
     {
         BitmapSource small = source.PixelHeight > 64 ? new TransformedBitmap(source, new ScaleTransform(48.0 / source.PixelHeight, 48.0 / source.PixelHeight)) : source;
         var bgra = new FormatConvertedBitmap(small, PixelFormats.Bgra32, null, 0);
@@ -147,7 +149,7 @@ public static class CoverArt
             double b = px[i] / 255.0, g = px[i + 1] / 255.0, r = px[i + 2] / 255.0;
             double max = Math.Max(r, Math.Max(g, b)), min = Math.Min(r, Math.Min(g, b)), d = max - min;
             double s = max == 0 ? 0 : d / max;
-            if (s < 0.28 || max < 0.22) continue;
+            if (s < (allowMuted ? 0.18 : 0.28) || max < (allowMuted ? 0.16 : 0.22)) continue;
             double hue = d == 0 ? 0 : max == r ? 60 * (((g - b) / d + 6) % 6) : max == g ? 60 * ((b - r) / d + 2) : 60 * ((r - g) / d + 4);
             double wgt = s * s * max;
             int bin = (int)(hue / 10) % 36;
@@ -155,11 +157,16 @@ public static class CoverArt
             sum[bin] = (sum[bin].H + hue * wgt, sum[bin].S + s * wgt, sum[bin].V + max * wgt);
             total += wgt;
         }
-        if (total < w * h * 0.02) return null;
+        if (total < w * h * (allowMuted ? 0.004 : 0.02)) return null;
         // Teinte gagnante, lissée avec ses deux voisines.
         int best = Enumerable.Range(0, 36).Where(k => weight[k] > 0)
             .OrderByDescending(k => weight[k] + 0.5 * (weight[(k + 35) % 36] + weight[(k + 1) % 36])).First();
         double hMain = sum[best].H / weight[best], sMain = sum[best].S / weight[best];
+        if (allowMuted)
+        {
+            double saturation = Math.Min(0.40, sMain);
+            return (FromHsv(hMain, saturation, 0.68), FromHsv(hMain, saturation, 0.30));
+        }
         // Jaunes et verts clairs assombris : le texte blanc des boutons reste lisible dessus.
         double Dim(double h) => h is >= 40 and <= 150 ? 0.80 : 0.92;
         Color main = FromHsv(hMain, Math.Clamp(sMain, 0.55, 0.85), Dim(hMain));

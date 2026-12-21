@@ -89,9 +89,8 @@ internal sealed class NetworkGraph : FrameworkElement
         if (_hover >= 0 && _hover < _points.Count)
         {
             var p = _points[_hover];
-            static string Ms(long? v) => v.HasValue ? $"{v} ms" : "sans réponse";
             dc.DrawLine(new Pen(dim, 1), new Point(X(_hover), 25), new Point(X(_hover), 138));
-            Label($"{p.Time:HH:mm:ss}    Box {Ms(p.Box)}    Internet {Ms(p.Remote)}", Color("Text"), 0, 0);
+            Label($"{p.Time:HH:mm:ss}    Box {NetworkSession.Duration(p.Box)}    Internet {NetworkSession.Duration(p.Remote)}", Color("Text"), 0, 0);
         }
         else
         {

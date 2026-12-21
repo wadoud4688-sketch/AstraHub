@@ -35,7 +35,9 @@ public partial class GameSpotlight : UserControl
         Visibility = Visibility.Collapsed;
     }
 
-    internal async void Select(Game game)
+    internal void Select(Game game) => _ = SelectAsync(game);
+
+    internal async Task SelectAsync(Game game)
     {
         string cover = game.CoverIsIcon ? "" : game.CoverPath;
         string panorama = game.Panorama;
@@ -67,8 +69,11 @@ public partial class GameSpotlight : UserControl
                 if (wide == null && steam && SteamScanner.FindSteamPath(steamPath) is { } folder &&
                     SteamScanner.FindLocalArt(folder, id, "library_hero") is string file)
                     wide = GameView.Load(file, 1200);
-                var sample = art ?? wide;
-                return (art, wide, colors && sample != null ? CoverArt.TintOf(sample) : null);
+                var tone = colors && art != null ? CoverArt.TintOf(art) : null;
+                // Une jaquette monochrome ne doit pas masquer les couleurs du décor.
+                if (colors && tone == null && wide != null) tone = CoverArt.TintOf(wide);
+                if (colors && tone == null && art != null) tone = CoverArt.TintOf(art, allowMuted: true);
+                return (art, wide, tone);
             });
             if (version != _version) return;
             if (tint is { } palette)
