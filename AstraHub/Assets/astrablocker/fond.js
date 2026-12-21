@@ -60,7 +60,7 @@ const scriptsFor = (off) => {
   const ex = off.map((d) => `*://*.${d}/*`);
   const s = (o) => (ex.length ? { ...o, excludeMatches: ex } : o);
   return [
-    s({ id: 'yt-page', matches: YT, js: ['page.js'], runAt: 'document_start', world: 'MAIN', allFrames: true }),
+    s({ id: 'yt-page', matches: YT, js: ['reglages-youtube.js', 'page.js'], runAt: 'document_start', world: 'MAIN', allFrames: true }),
     s({ id: 'yt-css', matches: YT, css: ['page.css'], runAt: 'document_start', allFrames: true }),
     s({ id: 'garde', matches: ALL, js: ['garde.js'], runAt: 'document_start', world: 'MAIN', allFrames: true, matchOriginAsFallback: true }),
     s({ id: 'relais', matches: ALL, js: ['relais.js'], runAt: 'document_start', allFrames: true, matchOriginAsFallback: true }),
@@ -404,6 +404,22 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
     }
     return;
   }
+  // État des couches YouTube de l'onglet (page.js via relais.js), gardé avec ses compteurs pour le panneau.
+  if (m.sante && typeof m.sante === 'object' && sender.tab && !sender.frameId) {
+    const yt = {};
+    for (const k of ['relais', 'recup']) {
+      const c = m.sante[k] || {};
+      yt[k] = { ok: Math.min(Number(c.ok) || 0, 1e6), echec: Math.min(Number(c.echec) || 0, 1e6), coupe: !!c.coupe, raison: String(c.raison || '').slice(0, 80) };
+    }
+    const tabId = sender.tab.id;
+    loaded.then(() => {
+      const c = perTab.get(tabId) || ZERO();
+      c.yt = yt;
+      perTab.set(tabId, c);
+      if (!flushTimer) flushTimer = setTimeout(flush, 1000);
+    });
+    return;
+  }
   // Liens de pub du site lui-même connus pour la page (donnés à son anti pop-up), et mode « mur de pubs » du site.
   if (m.redirs && sender.tab && !sender.frameId) {
     const site = siteOf(hostOf(sender.url || ''));
@@ -539,7 +555,7 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
 // ───────── Mise à jour par AstraHub ─────────
 // Le navigateur ne relit une extension non empaquetée qu'à son redémarrage. Quand AstraHub a réécrit ses fichiers
 // (nouvelle version d'AstraBlocker, ou listes anti-pub changées), elle se recharge d'elle-même, sans attendre.
-const RELUS = ['manifest.json', 'listes.json'];
+const RELUS = ['manifest.json', 'listes.json', 'reglages-youtube.js'];
 let reluA = 0;
 const lireDisque = async (f) => {
   const r = await fetch(chrome.runtime.getURL(f), { cache: 'no-store' });

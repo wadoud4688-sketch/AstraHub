@@ -38,3 +38,4 @@ header { display: flex; align-items: center; gap: 8px; font-size: 15px; }
 #list .x:hover { color: #fff; background: #3a3848; }
 #list .x:focus-visible { outline: 2px solid #a89cff; }
 #list .empty { color: #9d9bae; justify-content: center; }
+#yt.warn { color: #f5b54a; }

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -15,7 +16,7 @@ namespace AstraHub.Services;
 /// </summary>
 public static class AstraBlocker
 {
-    private static readonly string[] Files = { "manifest.json", "fond.js", "garde.js", "relais.js", "chasseur.js", "picker.js", "cookies.js", "cosmetique.css", "page.js", "page.css",
+    private static readonly string[] Files = { "manifest.json", "fond.js", "garde.js", "relais.js", "chasseur.js", "picker.js", "cookies.js", "cosmetique.css", "reglages-youtube.js", "page.js", "page.css",
         "rules.json", "traceurs.json", "liens.json", "panneau.html", "panneau.css", "panneau.js", "icon48.png", "icon128.png" };
     private const string ListsFile = "listes.json";
 
@@ -41,11 +42,10 @@ public static class AstraBlocker
         return m.ToArray();
     }
 
-    private static string ReadVersion(byte[] manifest)
-    {
-        try { return JsonDocument.Parse(manifest).RootElement.GetProperty("version").GetString() ?? "?"; }
-        catch { return "?"; }
-    }
+    private static string ReadVersion(byte[] manifest) => ExtensionVersion.Read(manifest) ?? "?";
+
+    /// <summary>Dossiers déjà signalés comme plus récents (une ligne de journal par dossier et par lancement).</summary>
+    private static readonly ConcurrentDictionary<string, byte> Kept = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// Écrit (ou remet à jour) les fichiers de l'extension dans le dossier d'AstraHub, et dans chaque copie déplacée
@@ -69,11 +69,17 @@ public static class AstraBlocker
             {
                 if (dir == Folder) Directory.CreateDirectory(dir);
                 bool here = false;
+                // Jamais de retour en arrière : une version plus récente que celle d'AstraHub (installée à la main,
+                // ou par un AstraHub plus récent) garde son code. Seules les listes de l'anti-pub y sont mises à jour.
+                string? there = ExtensionVersion.ReadIn(dir);
+                bool code = ExtensionVersion.MayReplace(there, Version);
+                if (!code && Kept.TryAdd(dir, 0))
+                    Log.Info($"AstraBlocker {there} gardé dans {dir} : plus récent que la {Version} d'AstraHub, seules les listes sont mises à jour.");
                 // Le manifeste en dernier : l'extension se recharge d'elle-même quand il change (voir fond.js),
                 // jamais sur des fichiers à moitié copiés.
-                foreach (string name in Files) if (name != "manifest.json") here |= Write(dir, name, Resource(name));
+                if (code) foreach (string name in Files) if (name != "manifest.json") here |= Write(dir, name, Resource(name));
                 here |= Write(dir, ListsFile, lists);
-                here |= Write(dir, "manifest.json", Resource("manifest.json"));
+                if (code) here |= Write(dir, "manifest.json", Resource("manifest.json"));
                 if (here && dir != Folder) Log.Info($"AstraBlocker mis à jour dans le dossier déplacé {dir}.");
                 changed |= here;
             }
