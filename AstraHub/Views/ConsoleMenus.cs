@@ -118,20 +118,18 @@ internal sealed class CoverMark
     }
 
     /// <summary>
-    /// Jaquette entière dans une tuile carrée ou ronde : jamais rognée, le titre du jeu reste lisible. Ses propres couleurs,
+    /// Jaquette entière dans une tuile carrée : jamais rognée, le titre du jeu reste lisible. Ses propres couleurs,
     /// floutées, remplissent le reste. Le tout est gardé en texture par la jaquette : le flou n'est calculé qu'une fois.
     /// </summary>
-    public static UIElement Whole(ImageSource source, double size, bool round)
+    public static UIElement Whole(ImageSource source, double size)
     {
-        double aspect = source.Width / source.Height;
-        // Carré : toute la hauteur (ou la largeur). Rond : le plus grand rectangle qui tient dans le cercle.
-        double height = round ? size * 0.99 / Math.Sqrt(1 + aspect * aspect) : Math.Min(size, size / aspect);
+        double aspect = source.Width / source.Height, height = Math.Min(size, size / aspect);
         var cover = new Image { Source = source, Width = height * aspect, Height = height, Stretch = Stretch.Fill, Effect = new DropShadowEffect { ShadowDepth = 0, BlurRadius = 16, Opacity = 0.6 } };
         RenderOptions.SetBitmapScalingMode(cover, BitmapScalingMode.HighQuality);
         return new Grid
         {
             IsHitTestVisible = false,
-            Clip = round ? new EllipseGeometry(new Rect(0, 0, size, size)) : new RectangleGeometry(new Rect(0, 0, size, size), 3, 3),
+            Clip = new RectangleGeometry(new Rect(0, 0, size, size), 3, 3),
             Children =
             {
                 new Rectangle { Margin = new Thickness(-30), Fill = new ImageBrush(source) { Stretch = Stretch.UniformToFill }, Effect = new BlurEffect { Radius = 26 } },
