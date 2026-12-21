@@ -117,13 +117,19 @@ internal static class PageTransition
         return cache;
     }
 
-    private static int AnimationRate(Visual visual)
+    [ThreadStatic] private static (string Device, long At, int Hz) _rate;
+
+    internal static int AnimationRate(Visual visual)
     {
         if (App.Settings.SoftwareRendering || RenderCapability.Tier < 0x20000 ||
             PresentationSource.FromVisual(visual) is not HwndSource source || source.Handle == IntPtr.Zero)
             return 0;
-        var screen = System.Windows.Forms.Screen.FromHandle(source.Handle);
-        return Math.Min(Core.Screens.CurrentHz(screen.DeviceName), 280);
+        string device = System.Windows.Forms.Screen.FromHandle(source.Handle).DeviceName;
+        long now = Environment.TickCount64;
+        // Appui, repère et contenu partagent la même lecture, sauf changement de moniteur.
+        if (_rate.Device != device || now - _rate.At >= 500)
+            _rate = (device, now, Math.Min(Core.Screens.CurrentHz(device), 280));
+        return _rate.Hz;
     }
 
     // Réveiller le rendu dès l'appui, sans attendre ni intercepter le clic.
@@ -176,11 +182,13 @@ internal static class PageTransition
             return;
         }
         // En navigation rapide, éviter de réassombrir la page et de relancer un grand déplacement.
-        bool interrupted = (tab ? shift.X : shift.Y) != 0;
-        var fade = new DoubleAnimation(interrupted ? Math.Max(.82, host.Opacity) : .78, 1, TimeSpan.FromMilliseconds(140))
+        double current = tab ? shift.X : shift.Y;
+        bool interrupted = current != 0;
+        var fade = new DoubleAnimation(interrupted ? host.Opacity : .78, 1, TimeSpan.FromMilliseconds(140))
             { EasingFunction = Ease, FillBehavior = FillBehavior.Stop };
         double distance = tab ? 24 * tabDirection : 22 * pageDirection;
-        var slide = new DoubleAnimation(interrupted ? distance * .25 : distance, 0,
+        // Lors d'une inversion, repartir exactement du pixel courant sans saut de direction.
+        var slide = new DoubleAnimation(interrupted ? current : distance, 0,
             TimeSpan.FromMilliseconds(interrupted ? 140 : 190))
             { EasingFunction = Ease, FillBehavior = FillBehavior.Stop };
         int rate = AnimationRate(host);

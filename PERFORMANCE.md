@@ -1,5 +1,20 @@
 # AstraHub Windows • performances
 
+## 2.30 • Navigation et bibliothèque immersive
+
+Sur Windows à 280 Hz, WPF niveau 2, le parcours Release `--transitions-home` alterne 24 fois entre Accueil et une bibliothèque de 2 000 entrées fictives par passage, hors écran. Le premier passage de référence a donné 8 intervalles WPF de plus de 16 ms sur 1 016. Deux répétitions avant et deux après la modification ont donné les résultats suivants.
+
+| Passage | Premier rappel p95 (ms) | Intervalle p95 (ms) | Intervalles > 16 ms |
+|---|---:|---:|---:|
+| Avant 1 | 13,64 | 3,99 | 5 / 1 156 |
+| Avant 2 | 13,34 | 4,03 | 6 / 1 160 |
+| Après 1 | 12,03 | 4,07 | 2 / 1 166 |
+| Après 2 | 12,41 | 4,14 | 4 / 1 154 |
+
+La fenêtre complète `--navigation-shell` après modification a donné 1 intervalle Direct3D de plus de 16 ms sur 984 présentations, avec un maximum de 22,98 ms et un premier rappel WPF p95 de 6,30 ms. Ces mesures n’établissent ni une accélération générale ni le délai physique de l’écran. Le parcours standard ne mesure pas le décodage de la vue immersive.
+
+Une inversion repart de la position et de l’opacité courantes. La lecture de fréquence est partagée pendant 500 ms sur le même écran. Les contrôles vérifient la continuité lors d’une inversion, le survol annulé, la dernière sélection et la libération du décor précédent.
+
 ## 2.29 en développement • Survols Liquid Glass
 
 ### Relief et retour d’appui

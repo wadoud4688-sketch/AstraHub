@@ -285,10 +285,13 @@ internal static class GraphicsChecks
             if (!interrupted && offset.X > 0 && timeout.ElapsedMilliseconds < 140)
             {
                 interrupted = true;
+                double before = offset.X, opacity = tabs.Opacity;
                 PageTransition.Play(tabs, offset, -1);
+                if (Math.Abs(offset.X - before) > .01 || Math.Abs(tabs.Opacity - opacity) > .01)
+                    throw new InvalidOperationException("Saut lors de l’inversion");
             }
-            if (interrupted && offset.X < 0 && (offset.X < -6.001 || tabs.Opacity < .819))
-                throw new InvalidOperationException("Reprise trop brusque après changement de direction");
+            if (interrupted && offset.X < -.01)
+                throw new InvalidOperationException("Dépassement du point de repos");
             if (timeout.ElapsedMilliseconds > 3000 ||
                 (host.CacheMode == null && host.Opacity == 1 && shift.Y == 0 && tab.Opacity == 1 &&
                  tabs.CacheMode == null && tabs.Opacity == 1 && offset.X == 0 && marker.Y == 54)) frame.Continue = false;

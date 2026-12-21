@@ -4,6 +4,9 @@
     <Grid x:Name="Stage" Background="#10121A">
         <Border x:Name="Atmosphere" Background="{DynamicResource HeroGradient}"/>
         <Image x:Name="Scene" Stretch="UniformToFill" Opacity=".86" IsHitTestVisible="False"/>
+        <Grid x:Name="Outgoing" IsHitTestVisible="False" Visibility="Collapsed">
+            <Image x:Name="LastScene" Stretch="UniformToFill" Opacity=".86"/>
+        </Grid>
         <Border>
             <Border.Background>
                 <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
@@ -16,7 +19,12 @@
         </Border>
         <Border x:Name="Poster" Width="108" Height="162" CornerRadius="10" BorderThickness="1" BorderBrush="#50FFFFFF"
                 HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,40,0" RenderTransformOrigin=".5,.5">
-            <Border.RenderTransform><RotateTransform Angle="4"/></Border.RenderTransform>
+            <Border.RenderTransform>
+                <TransformGroup>
+                    <RotateTransform Angle="4"/>
+                    <TranslateTransform x:Name="PosterShift"/>
+                </TransformGroup>
+            </Border.RenderTransform>
         </Border>
         <StackPanel Margin="28,0,185,0" VerticalAlignment="Center">
             <StackPanel Orientation="Horizontal">

@@ -11,6 +11,8 @@ Développement sur `codex/experience-v230`, issu du commit 2.29 `2adf158`. La 2.
 
 ## Chantiers choisis
 
+Priorité actuelle à l’interface WPF. Le correctif Labo de Claude `bd85bce` est intégré avec des contrôles supplémentaires pour les fichiers verrouillés et le retour du réglage. Vérifier l’abandon avec `AstraHub.WindowsChecks --labo-abandon` dans un processus dédié. L’activation automatique des mods et les essais communautaires sont reportés à la suite de la 2.30.
+
 - [03 • Bibliothèque immersive](2.30/03-immersion/README.md)
 - [07 • Diagnostic réseau en jeu](2.30/07-reseau/README.md)
 - [09 • Mods 2.0](2.30/09-mods/README.md)

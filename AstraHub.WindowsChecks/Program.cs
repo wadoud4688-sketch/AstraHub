@@ -118,6 +118,7 @@ internal static class Program
             TransitionChecks.Run(args[0] != "--transitions", args[0] == "--transitions-visible");
             return;
         }
+        if (args is ["--labo-abandon"]) { LaboChecks.VerifyAbandon(); return; }
         LaboChecks.Verify();
         if (args is ["--labo-trials"]) return;
         PanoramaChecks.Verify();

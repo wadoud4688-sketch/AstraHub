@@ -281,9 +281,11 @@ public partial class LibraryView : UserControl
         Item("\uED1A", g.Hidden ? "Réafficher dans la bibliothèque" : "Masquer de la bibliothèque", () => ToggleHidden(g));
     }
 
+    private void CardRoot_Leave(object sender, System.Windows.Input.MouseEventArgs e) => Spotlight.CancelHover();
+
     private void CardRoot_Enter(object sender, System.Windows.Input.MouseEventArgs e)
     {
-        if (ImmerseMode.IsChecked == true && GameOf(sender) is Game g) Spotlight.Select(g);
+        if (ImmerseMode.IsChecked == true && GameOf(sender) is Game g) _ = Spotlight.HoverAsync(g);
         if (sender is not StackPanel root || root.FindName("CoverSlot") is not Border
             { IsVisible: true, Child: null } slot) return;
         var cover = new Controls.TiltCover { CornerRadius = 12, MaxAngle = 12, ShadeOnHover = true, HoverTarget = root };

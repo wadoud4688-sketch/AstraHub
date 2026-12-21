@@ -15,6 +15,9 @@ public partial class GameSpotlight : UserControl
     internal Func<Game, string>? Counter;
     internal Game? Selected { get; private set; }
     private int _version;
+    private int _hoverVersion;
+    private readonly PlayedText _played = new();
+    private bool _hasDecor;
     private (string Cover, string Scene, bool Colors) _input;
 
     public GameSpotlight()
@@ -43,9 +46,14 @@ public partial class GameSpotlight : UserControl
     internal void Clear()
     {
         _version++;
+        _hoverVersion++;
+        _hasDecor = false;
+        Atmosphere.SetResourceReference(Border.BackgroundProperty, "HeroGradient");
+        Dot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "Accent2");
+        DropOutgoing();
+        PosterShift.BeginAnimation(TranslateTransform.XProperty, null);
         Selected = null;
         Play.DataContext = null;
-        Scene.BeginAnimation(OpacityProperty, null);
         Scene.Source = null;
         Poster.Background = null;
         Visibility = Visibility.Collapsed;
@@ -53,12 +61,55 @@ public partial class GameSpotlight : UserControl
 
     internal void Select(Game game) => _ = SelectAsync(game);
 
+    // Un passage rapide sur plusieurs cartes ne doit changer ni le texte ni le décor.
+    internal async Task HoverAsync(Game game)
+    {
+        int hover = ++_hoverVersion;
+        if (game == Selected) return;
+        await Task.Delay(65);
+        if (hover == _hoverVersion && IsVisible) await SelectAsync(game);
+    }
+
+    internal void CancelHover() => _hoverVersion++;
+
+    private void DropOutgoing()
+    {
+        Outgoing.BeginAnimation(OpacityProperty, null);
+        Outgoing.Visibility = Visibility.Collapsed;
+        LastScene.Source = null;
+        Outgoing.Background = null;
+    }
+
+    private void PrepareTransition(bool move)
+    {
+        DropOutgoing();
+        PosterShift.BeginAnimation(TranslateTransform.XProperty, null);
+        if (!move) return;
+        int hz = PageTransition.AnimationRate(this);
+        var duration = TimeSpan.FromMilliseconds(165);
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        if (_hasDecor)
+        {
+            Outgoing.Background = Atmosphere.Background;
+            LastScene.Source = Scene.Source;
+            Outgoing.Visibility = Visibility.Visible;
+            var fade = new DoubleAnimation(1, 0, duration) { EasingFunction = ease };
+            if (hz > 60) Timeline.SetDesiredFrameRate(fade, hz);
+            fade.Completed += (_, _) => DropOutgoing();
+            Outgoing.BeginAnimation(OpacityProperty, fade);
+        }
+        var slide = new DoubleAnimation(9, 0, duration) { EasingFunction = ease, FillBehavior = FillBehavior.Stop };
+        if (hz > 60) Timeline.SetDesiredFrameRate(slide, hz);
+        PosterShift.BeginAnimation(TranslateTransform.XProperty, slide);
+    }
+
     internal async Task SelectAsync(Game game)
     {
+        _hoverVersion++;
         string cover = game.CoverIsIcon ? "" : game.CoverPath;
         string panorama = game.Panorama;
         bool colors = App.Settings.Couch.GameColors && !SystemParameters.HighContrast;
-        Played.Text = new PlayedText().Convert(game, typeof(string), null!, System.Globalization.CultureInfo.CurrentCulture)?.ToString();
+        Played.Text = _played.Convert(game, typeof(string), null!, System.Globalization.CultureInfo.CurrentCulture)?.ToString();
         Title.Text = game.Name;
         Title.ToolTip = game.Name;
         Position.Text = Counter?.Invoke(game) ?? "";
@@ -69,14 +120,8 @@ public partial class GameSpotlight : UserControl
         _input = (cover, panorama, colors);
         Visibility = Visibility.Visible;
         int version = ++_version;
-        Scene.Source = null;
         Poster.Background = null;
         Poster.Visibility = Visibility.Collapsed;
-        Atmosphere.SetResourceReference(Border.BackgroundProperty, "HeroGradient");
-        Dot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "Accent2");
-        // Traverser rapidement une rangée ne doit pas décoder chaque panorama.
-        await Task.Delay(95);
-        if (version != _version) return;
         try
         {
             bool steam = game.Source == GameSource.Steam;
@@ -95,6 +140,10 @@ public partial class GameSpotlight : UserControl
                 return (art, wide, tone);
             });
             if (version != _version) return;
+            PrepareTransition(PopupMotion.Enabled && IsVisible);
+            _hasDecor = true;
+            Atmosphere.SetResourceReference(Border.BackgroundProperty, "HeroGradient");
+            Dot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "Accent2");
             if (tint is { } palette)
             {
                 Atmosphere.Background = new LinearGradientBrush(palette.Second, palette.Main, 16);
@@ -106,9 +155,17 @@ public partial class GameSpotlight : UserControl
                 Poster.Visibility = Visibility.Visible;
             }
             Scene.Source = scene;
-            Scene.BeginAnimation(OpacityProperty, scene != null && PopupMotion.Enabled && IsVisible
-                ? new DoubleAnimation(0, .86, TimeSpan.FromMilliseconds(200)) { FillBehavior = FillBehavior.Stop } : null);
         }
-        catch (Exception ex) { Core.Log.Error("Décor de la bibliothèque", ex); }
+        catch (Exception ex)
+        {
+            if (version == _version)
+            {
+                DropOutgoing();
+                Scene.Source = null;
+                Atmosphere.SetResourceReference(Border.BackgroundProperty, "HeroGradient");
+                Dot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "Accent2");
+            }
+            Core.Log.Error("Décor de la bibliothèque", ex);
+        }
     }
 }

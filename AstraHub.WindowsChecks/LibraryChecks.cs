@@ -150,6 +150,27 @@ internal static class LibraryChecks
             last.IsRunning = false;
             Flush();
             if (!library.Spotlight.Play.IsEnabled) throw new Exception("Bouton de lancement bloqué");
+            void Pump(System.Threading.Tasks.Task task)
+            {
+                var frame = new DispatcherFrame();
+                task.WaitAsync(TimeSpan.FromSeconds(4)).GetAwaiter().OnCompleted(() => frame.Continue = false);
+                Dispatcher.PushFrame(frame);
+                if (!task.IsCompleted) throw new TimeoutException("Attente du bandeau");
+                task.GetAwaiter().GetResult();
+            }
+            var skipped = library.Spotlight.HoverAsync(games[4]);
+            library.Spotlight.CancelHover();
+            Pump(skipped);
+            if (library.Spotlight.Selected != last) throw new Exception("Survol abandonné encore actif");
+            var firstHover = library.Spotlight.HoverAsync(games[4]);
+            var finalHover = library.Spotlight.HoverAsync(games[5]);
+            if (library.Spotlight.Selected != last) throw new Exception("Clignotement pendant le survol");
+            Pump(System.Threading.Tasks.Task.WhenAll(firstHover, finalHover));
+            if (library.Spotlight.Selected != games[5]) throw new Exception("Mauvaise carte au survol");
+            Pump(System.Threading.Tasks.Task.Delay(350));
+            if (library.Spotlight.Outgoing.IsVisible || library.Spotlight.Outgoing.Background != null ||
+                library.Spotlight.LastScene.Source != null || library.Spotlight.PosterShift.X != 0)
+                throw new Exception("Décor précédent retenu après transition");
             library.OpenGame(games[2]);
             Flush();
             if (library.Spotlight.Selected != null) throw new Exception("Bandeau retenu derrière la fiche");

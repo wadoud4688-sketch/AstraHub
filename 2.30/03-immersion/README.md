@@ -18,4 +18,6 @@ Tests Windows `--panorama` et `--experience-images` sur images synthétiques. Le
 
 Le bandeau affiche le rang du jeu dans la sélection filtrée. Les flèches gauche et droite fonctionnent quand le bandeau a le focus. Jouer appelle le lanceur existant et se désactive pendant le lancement et quand le jeu est en cours. Les contrôles couvrent le compteur, le changement de sélection et les états du bouton, sans lancer un jeu depuis le profil personnel.
 
+Le survol attend 65 ms sur la même carte. Quitter la carte annule la sélection en attente. La navigation directe démarre le chargement immédiatement. Le décor reste visible pendant le chargement puis disparaît en fondu sur 165 ms. Le mode statique conserve le remplacement sans animation. Voir [les mesures et les limites](../../PERFORMANCE.md).
+
 Il reste à juger la fluidité au survol en utilisation prolongée. Ne pas modifier le Liquid Glass dans ce lot.

@@ -603,8 +603,21 @@ public static class Labo
     /// </summary>
     internal static bool Unreachable(LaboTrial t)
     {
-        if (!t.PendingRestore || Current(t) != null) return false;
-        try { return t.Place.StartsWith("HKCU\\") || !File.Exists(Real(t.Place)) || GameProfiles.Open(t.Place) != null; }
+        if (!t.PendingRestore || string.IsNullOrWhiteSpace(t.Place)) return false;
+        try
+        {
+            string path = Real(t.Place);
+            if (path.StartsWith("HKCU\\", StringComparison.OrdinalIgnoreCase))
+            {
+                using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(path[5..], false);
+                return key == null || !key.GetValueNames().Contains(t.Key, StringComparer.OrdinalIgnoreCase);
+            }
+            // File.Exists renvoie aussi faux en cas de refus d’accès. Seule une absence confirmée autorise l’abandon.
+            try { _ = File.GetAttributes(path); }
+            catch (FileNotFoundException) { return true; }
+            catch (DirectoryNotFoundException) { return true; }
+            return GameProfiles.Open(t.Place) is { } doc && doc.Get(t.Section, t.Key) == null;
+        }
         catch { return false; }
     }
 
