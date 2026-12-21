@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Windows;
@@ -8,15 +9,23 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using AstraHub.Core;
 using AstraHub.Services;
 using AstraHub.Views;
 
-/// <summary>Mode canapé, hors écran et sans jeu réel : les jaquettes de chaque menu de console répondent à la souris.</summary>
+/// <summary>Mode canapé, hors écran, sans jeu réel et sans son : jaquettes cliquables, horloge de la PS2, sons des consoles.</summary>
 internal static class CouchChecks
 {
     private const BindingFlags Any = BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static;
 
     public static void Verify()
+    {
+        VerifyCovers();
+        VerifyClock();
+        VerifySounds();
+    }
+
+    private static void VerifyCovers()
     {
         var type = typeof(CouchWindow);
         var cover = BitmapSource.Create(4, 6, 96, 96, PixelFormats.Bgra32, null, Enumerable.Repeat((byte)255, 96).ToArray(), 16);
@@ -36,10 +45,11 @@ internal static class CouchChecks
         type.GetField("_emu", Any)!.SetValue(couch, games);
         Call("BuildShelves");
         var shelves = (IList)type.GetField("_shelves", Any)!.GetValue(couch)!;
-        var strip = (Canvas)couch.FindName("Strip");
-        ((Panel)VisualTreeHelper.GetParent(strip)).Children.Remove(strip);
+        // Rangée habituelle et rangée de la Switch.
+        Canvas usual = (Canvas)couch.FindName("Strip"), home = (Canvas)couch.FindName("HomeStrip");
+        foreach (var row in new[] { usual, home }) ((Panel)VisualTreeHelper.GetParent(row)).Children.Remove(row);
         // Hors d'une fenêtre, WPF tient tout pour invisible et aucun clic n'est recherché.
-        var host = new Window { ShowInTaskbar = false, ShowActivated = false, WindowStyle = WindowStyle.None, Left = -30000, Top = -30000, Width = 1900, Height = 340, Content = strip };
+        var host = new Window { ShowInTaskbar = false, ShowActivated = false, WindowStyle = WindowStyle.None, Left = -30000, Top = -30000, Width = 1900, Height = 720, Content = new Grid { Children = { usual, home } } };
         host.Show();
         int seen = 0;
         for (int shelf = 0; shelf < shelves.Count; shelf++)
@@ -48,6 +58,7 @@ internal static class CouchChecks
             Call("GoTo", shelf, 0, true);
             Pump(350);
             host.UpdateLayout();
+            var strip = console.Id == "switch" ? home : usual;
             var covers = strip.Children.OfType<Grid>().Where(g => g.Tag != null).ToList();
             if (covers.Count != 2) throw new InvalidOperationException($"{console.Id} : {covers.Count} jaquettes au lieu de 2");
             foreach (var item in covers)
@@ -61,6 +72,82 @@ internal static class CouchChecks
         host.Close();
         (type.GetField("_scene", Any)!.GetValue(couch) as IDisposable)?.Dispose();
         Console.WriteLine($"Mode canapé : jaquettes cliquables dans {seen} menus de console.");
+    }
+
+    /// <summary>Horloge de la PS2 : prisme de l'heure, sphères regroupées comme sur la console, aucun prisme sans longueur.</summary>
+    private static unsafe void VerifyClock()
+    {
+        var values = new float[Ps2Clock.Floats];
+        (string Time, int Hour, float Left, int Groups)[] moments =
+            [("15:00:00", 3, 1, 1), ("15:20:30", 3, 0.66f, 2), ("23:45:20", 11, 0.24f, 3), ("12:30:15", 0, 0.5f, 4), ("00:59:12", 0, 0.01f, 5), ("09:10:10", 9, 0.83f, 6), ("06:00:45", 6, 0.99f, 4)];
+        try
+        {
+            foreach (var m in moments)
+            {
+                Ps2Clock.Override = DateTime.Today + TimeSpan.Parse(m.Time);
+                fixed (float* to = values) Ps2Clock.Fill(to, 1);
+                var rods = Enumerable.Range(0, Ps2Clock.Rods).Select(i => values.AsSpan(i * 8, 8).ToArray()).ToList();
+                var lit = rods.Single(r => r[5] == 1);
+                if (lit[7] != m.Hour || Math.Abs(lit[6] - m.Left) > 0.02) throw new InvalidOperationException($"{m.Time} : prisme {lit[7]}, reste {lit[6]:0.00}");
+                if (rods.Any(r => Math.Sqrt(Math.Pow(r[2] - r[0], 2) + Math.Pow(r[3] - r[1], 2)) < 1.9)) throw new InvalidOperationException($"{m.Time} : prisme sans longueur, il couvrirait l'écran");
+                var heads = Enumerable.Range(0, Ps2Clock.Orbs).Select(j => values.AsSpan(Ps2Clock.Rods * 8 + j * Ps2Clock.TrailPoints * 4, 2).ToArray()).ToList();
+                var groups = new List<float[]>();
+                foreach (var h in heads) if (!groups.Any(g => Math.Abs(g[0] - h[0]) + Math.Abs(g[1] - h[1]) < 90)) groups.Add(h);
+                if (groups.Count != m.Groups) throw new InvalidOperationException($"{m.Time} : {groups.Count} groupes de sphères au lieu de {m.Groups}");
+            }
+        }
+        finally { Ps2Clock.Override = null; }
+        Console.WriteLine($"Horloge PS2 : {moments.Length} heures vérifiées.");
+    }
+
+    /// <summary>Sons de chaque console, puis ceux que l'utilisateur met à la place (fichiers de test, dans un dossier temporaire).</summary>
+    private static unsafe void VerifySounds()
+    {
+        foreach (string console in new[] { "ps2", "ps3", "switch", "vita" })
+            foreach (var kind in new[] { UiSounds.Kind.Move, UiSounds.Kind.Shelf, UiSounds.Kind.Select, UiSounds.Kind.Back, UiSounds.Kind.Launch })
+            {
+                var sound = ConsoleVoices.Make(console, kind) ?? throw new InvalidOperationException($"{console} : pas de son {kind}");
+                int peak = sound.Max(v => Math.Abs((int)v));
+                if (peak is < 2000 or > 16000 || Math.Abs((int)sound[^1]) > 60) throw new InvalidOperationException($"{console} {kind} : niveau {peak}, fin {sound[^1]}");
+            }
+        if (!System.Runtime.InteropServices.NativeLibrary.TryLoad("mfreadwrite.dll", out _)) { Console.WriteLine("Sons des consoles vérifiés ; Media Foundation absent, fichiers personnels non vérifiés."); return; }
+        string folder = Directory.CreateTempSubdirectory("astrahub-sons-").FullName;
+        OwnSounds.FolderOverride = folder;
+        try
+        {
+            OwnSounds.Prepare();
+            if (!File.Exists(Path.Combine(folder, "LISEZ-MOI.txt")) || !Directory.Exists(Path.Combine(folder, "PS Vita"))) throw new InvalidOperationException("Dossier des sons incomplet");
+            string before = OwnSounds.Stamp("switch");
+            if (OwnSounds.Load("switch", UiSounds.Kind.Move) != null || OwnSounds.LoadMusic("switch") != null) throw new InvalidOperationException("Son personnel inventé");
+            Wav(Path.Combine(folder, "Switch", "deplacement.wav"), 48000, 0.25, 1000);
+            Wav(Path.Combine(folder, "Switch", "musique.wav"), 22050, 2, 440);
+            File.WriteAllText(Path.Combine(folder, "Switch", "retour.mp3"), "pas un son");
+            if (OwnSounds.Stamp("switch") == before) throw new InvalidOperationException("Nouveau son non remarqué");
+            var own = OwnSounds.Load("switch", UiSounds.Kind.Move)!;
+            int turns = 0;
+            for (int i = 1; i < own.Length; i++) if (own[i - 1] < 0 && own[i] >= 0) turns++;
+            if (Math.Abs(own.Length - OwnSounds.Rate / 4) > 60 || Math.Abs(turns - 250) > 3) throw new InvalidOperationException($"Son personnel déformé : {own.Length} échantillons, {turns} périodes");
+            if (OwnSounds.Load("switch", UiSounds.Kind.Back) != null) throw new InvalidOperationException("Fichier illisible accepté");
+            using var music = OwnSounds.LoadMusic("switch")!;
+            int loud = 0;
+            for (int i = 0; i < music.Frames * 2; i++) loud = Math.Max(loud, Math.Abs((int)music.Data[i]));
+            if (Math.Abs(music.Frames - OwnSounds.Rate * 2) > 60 || loud > 10000) throw new InvalidOperationException($"Musique personnelle : {music.Frames} échantillons, niveau {loud}");
+        }
+        finally
+        {
+            OwnSounds.FolderOverride = null;
+            Directory.Delete(folder, true);
+        }
+        Console.WriteLine("Sons des consoles : 20 sons et fichiers personnels vérifiés.");
+
+        static void Wav(string file, int rate, double seconds, double hz)
+        {
+            int frames = (int)(rate * seconds);
+            using var w = new BinaryWriter(File.Create(file));
+            w.Write("RIFF"u8); w.Write(36 + frames * 4); w.Write("WAVEfmt "u8); w.Write(16); w.Write((short)1); w.Write((short)2);
+            w.Write(rate); w.Write(rate * 4); w.Write((short)4); w.Write((short)16); w.Write("data"u8); w.Write(frames * 4);
+            for (int i = 0; i < frames; i++) { short v = (short)(28000 * Math.Sin(2 * Math.PI * hz * i / rate)); w.Write(v); w.Write(v); }
+        }
     }
 
     private static void Pump(int ms)

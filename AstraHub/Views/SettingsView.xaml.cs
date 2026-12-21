@@ -197,6 +197,13 @@ public partial class SettingsView : UserControl
         if (App.Settings.NavigationSounds) UiSounds.Navigate(false);
     }
 
+    /// <summary>Dossier où l'utilisateur met ses propres sons, console par console : créé au premier clic, avec son mode d'emploi.</summary>
+    private void ConsoleSounds_Click(object sender, RoutedEventArgs e)
+    {
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Admin.Explorer, $"\"{OwnSounds.Prepare()}\"") { UseShellExecute = true })?.Dispose(); }
+        catch (Exception ex) { Log.Error("Dossier des sons de console", ex); }
+    }
+
     private void SoftwareToggle_Changed(object sender, RoutedEventArgs e)
     {
         bool enabled = SoftwareToggle.IsChecked == true;

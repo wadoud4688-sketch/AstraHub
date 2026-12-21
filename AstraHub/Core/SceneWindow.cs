@@ -138,6 +138,8 @@ internal sealed unsafe class SceneWindow : IDisposable
     // ───────────── Rendu ─────────────
     private IntPtr _factory, _device, _context, _vertex, _constants;
     private readonly Dictionary<string, IntPtr> _pixels = new();
+    /// <summary>Valeurs données aux scènes : temps, arrivée, passage de la fenêtre à la scène (commun.hlsl), puis l'horloge de la PS2.</summary>
+    private const int Constants = 8 + Ps2Clock.Floats;
 
     private void Run()
     {
@@ -210,7 +212,7 @@ internal sealed unsafe class SceneWindow : IDisposable
         }
         fixed (byte* code = Asset("plein")) Check(((delegate* unmanaged<IntPtr, void*, nint, IntPtr, IntPtr*, int>)Method(_device, 12))(_device, code, Asset("plein").Length, IntPtr.Zero, &made));
         _vertex = made;
-        var buffer = new BufferDesc { Bytes = 32, Bind = 4 /*CONSTANT*/ };
+        var buffer = new BufferDesc { Bytes = Constants * 4, Bind = 4 /*CONSTANT*/ };
         Check(((delegate* unmanaged<IntPtr, BufferDesc*, void*, IntPtr*, int>)Method(_device, 3))(_device, &buffer, null, &made));
         _constants = made;
     }
@@ -260,7 +262,8 @@ internal sealed unsafe class SceneWindow : IDisposable
         ((delegate* unmanaged<IntPtr, uint, uint, IntPtr*, void>)Method(_context, 16))(_context, 0, 1, &constants);
         // Même règle que les Viewbox du mode canapé : scène 1920 x 1080 centrée, à la plus grande échelle qui tient.
         double scale = Math.Min(width / 1920.0, height / 1080.0);
-        float* values = stackalloc float[8];
+        float* values = stackalloc float[Constants];
+        if (scene == "ps2") Ps2Clock.Fill(values + 8, arrival);
         float* viewport = stackalloc float[6];
         Guid texture = new("6f15aaf2-d208-4e89-9ab4-489535d34f9c");
         foreach (var part in _parts)
