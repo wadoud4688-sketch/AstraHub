@@ -141,6 +141,15 @@ internal static class LibraryChecks
             library.Spotlight.Step!(-1);
             if (library.Spotlight.Selected != library.GameList.Items[library.GameList.Items.Count - 1])
                 throw new Exception("Retour au dernier jeu incorrect");
+            var last = library.Spotlight.Selected!;
+            if (library.Spotlight.Position.Text != $"{library.GameList.Items.Count}  /  {library.GameList.Items.Count}")
+                throw new Exception("Compteur de la sélection incorrect");
+            last.IsRunning = true;
+            Flush();
+            if (library.Spotlight.Play.IsEnabled) throw new Exception("Double lancement possible");
+            last.IsRunning = false;
+            Flush();
+            if (!library.Spotlight.Play.IsEnabled) throw new Exception("Bouton de lancement bloqué");
             library.OpenGame(games[2]);
             Flush();
             if (library.Spotlight.Selected != null) throw new Exception("Bandeau retenu derrière la fiche");

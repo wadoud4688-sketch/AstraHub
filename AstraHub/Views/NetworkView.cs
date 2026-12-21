@@ -131,6 +131,10 @@ public sealed class NetworkView : UserControl
         var session = NetworkSession.Current;
         var title = Label("Stabilité en jeu");
         var graph = new NetworkGraph();
+        var all = new RadioButton { Content = "Session complète", Style = Res<Style>("Chip"), IsChecked = true };
+        var recent = new RadioButton { Content = "Dernière minute", Style = Res<Style>("Chip") };
+        var range = new WrapPanel { Margin = new Thickness(0,8,0,0), Children = { all, recent } };
+        var percentiles = Dim("");
         var status = Dim("");
         var metrics = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0,10,0,6), LineHeight = 20 };
         var toggle = Button("\uE9D9", "Démarrer le suivi", "GhostButton", async () =>
@@ -155,12 +159,20 @@ public sealed class NetworkView : UserControl
         void Update()
         {
             caption.Text = session.Running ? "Arrêter le suivi" : "Démarrer le suivi";
-            graph.Update(session.History);
+            var points = recent.IsChecked == true ? session.LastMinute() : session.History;
+            graph.Update(points);
+            range.Visibility = percentiles.Visibility = points.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+            static string P95(IEnumerable<long?> series) => NetworkSession.P95(series) is long ms
+                ? NetworkSession.Duration(ms) : "20 réponses requises";
+            percentiles.Text = $"P95 du graphique   ·   Box {P95(points.Select(s => s.Box))}   ·   Internet {P95(points.Select(s => s.Remote))}";
+            percentiles.ToolTip = "95 % des réponses sont à cette valeur ou en dessous. Les sondes sans réponse sont exclues.";
             status.Text = session.Status + (session.Game.Length > 0 ? "   ·   " + session.Game : "") +
                 (session.PeakTime is DateTime time ? $"   ·   pic Internet à {time:HH:mm:ss}" : "");
             metrics.Visibility = session.Local.Sent == 0 ? Visibility.Collapsed : Visibility.Visible;
-            metrics.Text = Line("Box", session.Local) + "\n" + Line("Internet", session.Internet);
+            metrics.Text = (recent.IsChecked == true ? "Session complète\n" : "") + Line("Box", session.Local) + "\n" + Line("Internet", session.Internet);
         }
+        recent.Checked += (_, _) => Update();
+        all.Checked += (_, _) => Update();
         IsVisibleChanged += (_, _) =>
         {
             session.Changed -= Update;
@@ -168,7 +180,7 @@ public sealed class NetworkView : UserControl
         };
         Update();
         return new Border { Style = Res<Style>("CardBorder"), Margin = new Thickness(0,0,0,14),
-            Child = new StackPanel { Children = { heading, graph, metrics,
+            Child = new StackPanel { Children = { heading, range, graph, percentiles, metrics,
                 Dim("Sondes vers la box et 1.1.1.1 toutes les 2 s pendant 30 min maximum. Le suivi repart à zéro au début du jeu détecté et s’arrête à sa fermeture. Ces sondes ne mesurent pas le serveur du jeu.") } } };
     }
 

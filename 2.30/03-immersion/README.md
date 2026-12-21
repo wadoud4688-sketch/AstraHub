@@ -16,4 +16,6 @@ Le troisième bouton de présentation active la vue immersive. La sélection sui
 
 Tests Windows `--panorama` et `--experience-images` sur images synthétiques. Le contrôle `--live-library <library.json>` lit le profil sans le sauvegarder et compare son empreinte avant et après. Sur une bibliothèque réelle de 17 entrées, les rendus WPF à 820 et 1140 px ont chargé 15 jaquettes et 12 panoramas. Les deux autres entrées utilisent des icônes. Les couleurs peu saturées sont reprises avec un dégradé discret après essai du panorama. 14 jaquettes donnent une teinte et une conserve le thème. Le gris neutre reste neutre.
 
+Le bandeau affiche le rang du jeu dans la sélection filtrée. Les flèches gauche et droite fonctionnent quand le bandeau a le focus. Jouer appelle le lanceur existant et se désactive pendant le lancement et quand le jeu est en cours. Les contrôles couvrent le compteur, le changement de sélection et les états du bouton, sans lancer un jeu depuis le profil personnel.
+
 Il reste à juger la fluidité au survol en utilisation prolongée. Ne pas modifier le Liquid Glass dans ce lot.

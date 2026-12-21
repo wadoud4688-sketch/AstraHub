@@ -76,7 +76,9 @@ internal static class Program
             new System.Windows.Threading.DispatcherSynchronizationContext(app.Dispatcher));
         if (args is ["--live-library", var libraryPath]) { FieldChecks.Library(libraryPath); return; }
         if (args is ["--live-network", var pid]) { FieldChecks.Network(int.Parse(pid)); return; }
+        if (args is ["--live-network-long", var gamePid]) { FieldChecks.Network(int.Parse(gamePid), 90); return; }
         if (args is ["--mods-copy", var source, var asset]) { FieldChecks.Mods(source, asset); return; }
+        if (args is ["--rimworld-copy", var installation]) { RimWorldChecks.Verify(installation); return; }
         if (args is ["--experience-images", var outputFolder]) { ExperienceScreens.Verify(outputFolder); return; }
         if (args is ["--panorama"]) { PanoramaChecks.Verify(); return; }
         if (args is ["--popup-checks", var images]) { PopupChecks.Verify(images); return; }

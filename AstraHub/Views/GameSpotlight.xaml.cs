@@ -12,6 +12,7 @@ public partial class GameSpotlight : UserControl
 {
     internal Action<Game>? Open;
     internal Action<int>? Step;
+    internal Func<Game, string>? Counter;
     internal Game? Selected { get; private set; }
     private int _version;
     private (string Cover, string Scene, bool Colors) _input;
@@ -22,6 +23,20 @@ public partial class GameSpotlight : UserControl
         Stage.SizeChanged += (_, _) => GameView.ClipRounded(Stage, 18);
         Prev.Click += (_, _) => Step?.Invoke(-1);
         Next.Click += (_, _) => Step?.Invoke(1);
+        Play.Click += async (_, _) =>
+        {
+            if (Selected is not { IsRunning: false } game) return;
+            Play.IsEnabled = false;
+            try { await App.Launcher.LaunchAsync(game); }
+            finally { Play.ClearValue(IsEnabledProperty); }
+        };
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key is not (System.Windows.Input.Key.Left or System.Windows.Input.Key.Right) ||
+                System.Windows.Input.Keyboard.Modifiers != System.Windows.Input.ModifierKeys.None) return;
+            Step?.Invoke(e.Key == System.Windows.Input.Key.Left ? -1 : 1);
+            e.Handled = true;
+        };
         Details.Click += (_, _) => { if (Selected != null) Open?.Invoke(Selected); };
     }
 
@@ -29,6 +44,7 @@ public partial class GameSpotlight : UserControl
     {
         _version++;
         Selected = null;
+        Play.DataContext = null;
         Scene.BeginAnimation(OpacityProperty, null);
         Scene.Source = null;
         Poster.Background = null;
@@ -44,6 +60,9 @@ public partial class GameSpotlight : UserControl
         bool colors = App.Settings.Couch.GameColors && !SystemParameters.HighContrast;
         Played.Text = new PlayedText().Convert(game, typeof(string), null!, System.Globalization.CultureInfo.CurrentCulture)?.ToString();
         Title.Text = game.Name;
+        Title.ToolTip = game.Name;
+        Position.Text = Counter?.Invoke(game) ?? "";
+        Play.DataContext = game;
         Platform.Text = game.SourceLabel.ToUpperInvariant();
         if (game == Selected && _input == (cover, panorama, colors)) return;
         Selected = game;

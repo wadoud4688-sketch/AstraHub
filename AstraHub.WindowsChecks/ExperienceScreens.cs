@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -59,6 +60,20 @@ internal static class ExperienceScreens
             host.Measure(new Size(width, 740));
             host.Arrange(new Rect(0,0,width,740));
             host.UpdateLayout();
+            if (page is NetworkView)
+            {
+                var options = Descendants(host).OfType<RadioButton>().ToList();
+                var minute = options.Single(b => b.Content as string == "Dernière minute");
+                var whole = options.Single(b => b.Content as string == "Session complète");
+                var p95 = Descendants(host).OfType<TextBlock>().Single(t => t.Text.StartsWith("P95 du graphique"));
+                string summary = p95.Text;
+                minute.IsChecked = true;
+                host.UpdateLayout();
+                if (!p95.Text.Contains("Internet 28 ms") || whole.IsChecked == true) throw new Exception("Zoom incorrect");
+                whole.IsChecked = true;
+                host.UpdateLayout();
+                if (p95.Text != summary || minute.IsChecked == true) throw new Exception("Retour session incorrect");
+            }
             var bmp = new RenderTargetBitmap(width,740,96,96,PixelFormats.Pbgra32);
             bmp.Render(host);
             var pixels = new int[width*740];
@@ -73,5 +88,15 @@ internal static class ExperienceScreens
         library.Spotlight.Clear();
         if (library.Spotlight.Poster.Background != null) throw new Exception("Jaquette retenue.");
         Console.WriteLine($"2.30 : {screens.Length} écrans rendus à 820 et 1140 pixels.");
+    }
+
+    private static System.Collections.Generic.IEnumerable<DependencyObject> Descendants(DependencyObject root)
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root,i);
+            yield return child;
+            foreach (var nested in Descendants(child)) yield return nested;
+        }
     }
 }

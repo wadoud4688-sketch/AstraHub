@@ -76,7 +76,7 @@ internal static class FieldChecks
         Console.WriteLine($"{page.GameList.Items.Count} entrées visibles, {posters} jaquettes, {colors} teintes, {scenes} panoramas, {clipped} titres longs à 820 px. Bibliothèque inchangée.");
     }
 
-    internal static void Network(int pid)
+    internal static void Network(int pid, int count = 30)
     {
         using var process = pid == 0 ? null : Process.GetProcessById(pid);
         string name = process?.ProcessName ?? "";
@@ -84,13 +84,14 @@ internal static class FieldChecks
         ThemeService.Apply("sombre", ThemeService.DefaultId);
         var graph = new NetworkGraph();
         var session = NetworkSession.Current;
-        int frames = 0;
+        int frames = 0, foreground = 0;
         session.Changed += () =>
         {
             if (!session.Running || session.History.Count == 0) return;
             graph.Update(session.History);
             Render(graph,760,162);
-            if (++frames >= 30) session.Stop();
+            if (pid != 0 && AstraHub.Core.ProcessUtil.ForegroundPid() == pid) foreground++;
+            if (++frames >= count) session.Stop();
         };
         Pump(session.Run(IPAddress.Parse(link.Gateway), () => process?.HasExited == true ? "" : name, NetworkSession.Probe));
         var page = new NetworkView();
@@ -101,7 +102,10 @@ internal static class FieldChecks
             Console.WriteLine($"{label} : {s.Sent} sondes, {s.Missing} absentes, moyenne {s.MeanLabel}, pic {NetworkSession.Duration(s.Peak)}, gigue {s.Jitter:0.00} ms");
         Print("Box",session.Local);
         Print("Internet",session.Internet);
-        if (frames != 30 || session.History.Count != frames || process?.HasExited == true) throw new Exception("Session incomplète");
+        graph.Update(session.LastMinute());
+        Render(graph,760,162);
+        Console.WriteLine($"Premier plan {foreground}/{frames}, zoom {session.LastMinute().Count}, P95 Internet {NetworkSession.Duration(NetworkSession.P95(session.History.Select(x => x.Remote)))}");
+        if (frames != count || session.History.Count != frames || process?.HasExited == true) throw new Exception("Session incomplète");
     }
 
     internal static void Mods(string source, string asset)

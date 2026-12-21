@@ -36,6 +36,11 @@ public partial class LibraryView : UserControl
         SortBox.SelectedItem = SortBox.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == App.Settings.LibrarySort) ?? SortBox.Items[0];
         (App.Settings.LibraryImmersive ? ImmerseMode : App.Settings.LibraryList ? ListMode : GridMode).IsChecked = true;
         Spotlight.Open = OpenGame;
+        Spotlight.Counter = game =>
+        {
+            int index = _view.IndexOf(game);
+            return index >= 0 ? $"{index + 1}  /  {_view.Count}" : "";
+        };
         ListPane.IsVisibleChanged += (_, _) => RefreshSpotlight();
         Spotlight.Step = delta =>
         {

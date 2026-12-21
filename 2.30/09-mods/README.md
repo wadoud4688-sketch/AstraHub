@@ -18,4 +18,10 @@ Les modifications externes bloquent aussi les redéploiements individuels, la su
 
 Le contrôle Windows `--mods-copy <dossier-jeu> <chemin-relatif>` duplique les fichiers ordinaires dans un dossier temporaire, sans lancer le jeu. Choisir un fichier texte existant et prévoir la place pour la copie. Deux mods de test remplacent ce fichier. Le contrôle vérifie la priorité, l’historique rouvert, la protection contre une modification externe et la restauration. Les 183 fichiers de la copie et de l’installation source correspondent aux empreintes SHA-256 initiales.
 
-Restent à vérifier les interruptions pendant la copie, le chargement de véritables mods par le jeu et le coût des comparaisons pour de très grands packs. Les conflits concernent les chemins de fichiers, sans analyse de compatibilité des scripts.
+## Chargement dans RimWorld 1.6
+
+Le banc Windows facultatif `--rimworld-copy <installation>` exécute une copie temporaire d’une installation de confiance sans mods locaux. Prévoir la taille du jeu en espace libre. Le profil de test est séparé avec [le paramètre de test de RimWorld](https://rimworldwiki.com/wiki/Modding_Tutorials/Testing_mods). Le banc configure lui-même la liste active du jeu, ce que le gestionnaire générique d’AstraHub ne fait pas.
+
+Deux mods XML locaux modifient la masse de l’acier et du bois. Un troisième module de contrôle compilé dans le dossier temporaire lit les définitions du moteur puis demande la fermeture de la copie. Le premier démarrage a donné 0,25 et 0,2. Après retour au profil de base, le second a donné 0,5 et 0,4. Les empreintes des 2 096 fichiers initiaux ont été vérifiées. Garder le rendu actif en mode batch car l’option sans rendu provoquait des exceptions Unity.
+
+Restent à vérifier les interruptions pendant la copie, les extensions tierces et le coût des comparaisons pour de très grands packs. Les conflits concernent les chemins de fichiers, sans analyse de compatibilité des scripts.

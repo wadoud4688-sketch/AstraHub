@@ -22,11 +22,25 @@
             <StackPanel Orientation="Horizontal">
                 <Ellipse x:Name="Dot" Width="9" Height="9" Margin="0,0,9,0"/>
                 <TextBlock x:Name="Platform" FontSize="11" Foreground="#E8FFFFFF" FontWeight="SemiBold"/>
+                <TextBlock x:Name="Position" FontSize="11" Margin="14,0,0,0" Foreground="#BDFFFFFF"/>
             </StackPanel>
             <TextBlock x:Name="Title" Foreground="White" TextTrimming="CharacterEllipsis" FontWeight="Bold" FontSize="30" Margin="0,5,0,0"/>
             <TextBlock x:Name="Played" Foreground="#E8FFFFFF" FontSize="13" Margin="0,3,0,19"/>
             <StackPanel Orientation="Horizontal">
-                <Button x:Name="Details" Content="Ouvrir la fiche" Padding="17,8" Style="{StaticResource PrimaryButton}" Background="White" Foreground="#101218"/>
+                <Button x:Name="Play" Padding="17,8" Background="White" Foreground="#101218" Margin="0,0,8,0">
+                    <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource PrimaryButton}">
+                            <Setter Property="Content" Value="▶   Jouer"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsRunning}" Value="True">
+                                    <Setter Property="Content" Value="En cours"/>
+                                    <Setter Property="IsEnabled" Value="False"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                </Button>
+                <Button x:Name="Details" Content="Fiche du jeu" Padding="14,8" Style="{StaticResource GhostButton}" Background="#38000000" Foreground="White"/>
                 <Button x:Name="Prev" Style="{StaticResource IconButton}" Margin="12,0,6,0" Content="&#xE76B;" ToolTip="Jeu précédent" AutomationProperties.Name="Jeu précédent"/>
                 <Button x:Name="Next" Style="{StaticResource IconButton}" Content="&#xE76C;" ToolTip="Jeu suivant" AutomationProperties.Name="Jeu suivant"/>
             </StackPanel>

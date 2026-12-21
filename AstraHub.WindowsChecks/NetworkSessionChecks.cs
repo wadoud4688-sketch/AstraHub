@@ -18,6 +18,13 @@ internal static class NetworkSessionChecks
         if (series.Mean != 37.5 || series.Jitter != 15 || series.Missing != 2 || series.Peak != 80)
             throw new Exception("Gigue calculée à travers une coupure");
         var session = new NetworkSession();
+        var zoom = new NetworkSession();
+        var start = DateTime.Today;
+        for (int i = 0; i < 40; i++) zoom.Record(start.AddSeconds(2*i), 0, i < 20 ? null : i);
+        if (zoom.LastMinute().Count != 31 || zoom.LastMinute()[0].Time != start.AddSeconds(18) ||
+            NetworkSession.P95(System.Linq.Enumerable.Select(zoom.LastMinute(), p => p.Remote)) != 38 ||
+            NetworkSession.P95([0, null, 1]) != null)
+            throw new Exception("Zoom ou P95 incorrect");
         string game = "";
         int round = 0;
         session.Changed += () =>

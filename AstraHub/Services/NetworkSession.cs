@@ -52,6 +52,19 @@ internal sealed class NetworkSession
     private readonly List<Sample> _history = new();
     internal IReadOnlyList<Sample> History => _history;
 
+    internal static long? P95(IEnumerable<long?> values)
+    {
+        var sorted = values.OfType<long>().Order().ToArray();
+        return sorted.Length < 20 ? null : sorted[(sorted.Length * 95 - 1) / 100];
+    }
+
+    internal IReadOnlyList<Sample> LastMinute()
+    {
+        if (_history.Count == 0) return _history;
+        var start = _history[^1].Time.AddMinutes(-1);
+        return _history.Where(p => p.Time >= start).ToArray();
+    }
+
     internal void Record(DateTime time, long? box, long? remote)
     {
         if (_history.Count >= 901) _history.RemoveAt(0);
