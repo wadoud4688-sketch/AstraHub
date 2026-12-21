@@ -71,7 +71,8 @@ internal sealed class NetworkGraph : FrameworkElement
                 var value = local ? _points[i].Box : _points[i].Remote;
                 if (value == null)
                 {
-                    dc.DrawEllipse(missing, null, new Point(X(i), local ? 130 : 136), 2, 2);
+                    // Rouge : vraie coupure. Gris : la sonde est restée sans réponse mais la connexion passait.
+                    dc.DrawEllipse(_points[i].Online ? dim : missing, null, new Point(X(i), local ? 130 : 136), 2, 2);
                     last = null;
                     continue;
                 }
@@ -82,6 +83,9 @@ internal sealed class NetworkGraph : FrameworkElement
                 last = point;
             }
         }
+        var change = new Pen(dim, 1) { DashStyle = DashStyles.Dash };
+        for (int i = 0; i < _points.Count; i++)
+            if (_points[i].Switched) dc.DrawLine(change, new Point(X(i), 25), new Point(X(i), 138));
         Plot(false, net);
         Plot(true, box);
         Label(_points[0].Time.ToString("HH:mm:ss"), dim, Left, 141);
@@ -90,13 +94,15 @@ internal sealed class NetworkGraph : FrameworkElement
         {
             var p = _points[_hover];
             dc.DrawLine(new Pen(dim, 1), new Point(X(_hover), 25), new Point(X(_hover), 138));
-            Label($"{p.Time:HH:mm:ss}    Box {NetworkSession.Duration(p.Box)}    Internet {NetworkSession.Duration(p.Remote)}", Color("Text"), 0, 0);
+            Label($"{p.Time:HH:mm:ss}    Box {NetworkSession.Duration(p.Box)}    Internet {(p.Open ? "sonde ignorée, connexion OK" : NetworkSession.Duration(p.Remote))}{(p.Switched ? "    Réseau changé" : "")}", Color("Text"), 0, 0);
         }
         else
         {
             Label("●  Box", box.Brush, 0, 0);
             Label("●  Internet", net.Brush, 65, 0);
-            Label("●  Sans réponse", missing, 158, 0);
+            Label("●  Coupure", missing, 158, 0);
+            Label("●  Sonde ignorée", dim, 243, 0);
+            if (_points.Any(p => p.Switched)) Label("┆  Changement de réseau", dim, 358, 0);
         }
     }
 }

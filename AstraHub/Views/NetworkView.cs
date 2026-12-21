@@ -136,17 +136,19 @@ public sealed class NetworkView : UserControl
         var range = new WrapPanel { Margin = new Thickness(0,8,0,0), Children = { all, recent } };
         var percentiles = Dim("");
         var status = Dim("");
+        var verdict = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 0), FontWeight = FontWeights.SemiBold };
         var metrics = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0,10,0,6), LineHeight = 20 };
         var toggle = Button("\uE9D9", "Démarrer le suivi", "GhostButton", async () =>
         {
             if (session.Running) { session.Stop(); return; }
             var link = await Task.Run(NetworkService.Active);
-            if (!System.Net.IPAddress.TryParse(link?.Gateway, out var gateway))
+            if (NetworkSession.Route.From(link) is not { } route)
             {
                 App.Toast("Passerelle réseau introuvable.", true);
                 return;
             }
-            await session.Run(gateway, () => App.Play.Current, NetworkSession.Probe);
+            await session.Run(route, () => App.Play.Current, NetworkSession.Probe, NetworkSession.Reach,
+                () => Task.Run(() => NetworkSession.Route.From(NetworkService.Active())));
         }, out var caption);
         DockPanel.SetDock(toggle, Dock.Right);
         var heading = new DockPanel { Children = { toggle, new StackPanel { Children = { title, status } } } };
@@ -167,7 +169,10 @@ public sealed class NetworkView : UserControl
             percentiles.Text = $"P95 du graphique   ·   Box {P95(points.Select(s => s.Box))}   ·   Internet {P95(points.Select(s => s.Remote))}";
             percentiles.ToolTip = "95 % des réponses sont à cette valeur ou en dessous. Les sondes sans réponse sont exclues.";
             status.Text = session.Status + (session.Game.Length > 0 ? "   ·   " + session.Game : "") +
-                (session.PeakTime is DateTime time ? $"   ·   pic Internet à {time:HH:mm:ss}" : "");
+                (session.PeakTime is DateTime time ? $"   ·   pic Internet à {time:HH:mm:ss}" : "") +
+                (session.Event.Length > 0 ? "   ·   " + session.Event : "");
+            verdict.Text = session.Diagnosis();
+            verdict.Visibility = verdict.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             metrics.Visibility = session.Local.Sent == 0 ? Visibility.Collapsed : Visibility.Visible;
             metrics.Text = (recent.IsChecked == true ? "Session complète\n" : "") + Line("Box", session.Local) + "\n" + Line("Internet", session.Internet);
         }
@@ -180,8 +185,8 @@ public sealed class NetworkView : UserControl
         };
         Update();
         return new Border { Style = Res<Style>("CardBorder"), Margin = new Thickness(0,0,0,14),
-            Child = new StackPanel { Children = { heading, range, graph, percentiles, metrics,
-                Dim("Sondes vers la box et 1.1.1.1 toutes les 2 s pendant 30 min maximum. Le suivi repart à zéro au début du jeu détecté et s’arrête à sa fermeture. Ces sondes ne mesurent pas le serveur du jeu.") } } };
+            Child = new StackPanel { Children = { heading, verdict, range, graph, percentiles, metrics,
+                Dim("Sondes vers la box et 1.1.1.1 toutes les 2 s pendant 30 min maximum. Le suivi repart à zéro au début du jeu détecté et s’arrête à sa fermeture. Quand Internet ne répond pas à la sonde, une connexion classique est essayée avant de parler de coupure. Ces sondes ne mesurent pas le serveur du jeu.") } } };
     }
 
     // ───────────── Schéma ─────────────
