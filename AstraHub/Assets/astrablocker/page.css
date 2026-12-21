@@ -38,3 +38,5 @@ ytd-movie-offer-module-renderer,
 .ytp-suggested-action {
   display: none !important;
 }
+
+/* Les styles vidéo restent sous le contrôle du lecteur. Voir repareAffichage dans page.js. */

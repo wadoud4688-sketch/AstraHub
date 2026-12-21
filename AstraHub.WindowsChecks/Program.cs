@@ -33,6 +33,7 @@ internal static class Program
     [STAThread]
     static void Main(string[] args)
     {
+        if (args is ["--labo-abandon"]) { LaboChecks.VerifyAbandon(); return; }
         if (args is ["--participant-child"]) { Console.ReadLine(); return; }
         if (args is ["--boost-participants"]) { BoostParticipantChecks.Verify(); return; }
         if (args is ["--adaptive-cyberpunk"])

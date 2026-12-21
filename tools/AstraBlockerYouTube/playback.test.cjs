@@ -1,0 +1,254 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+const fs = require('node:fs');
+const path = require('node:path');
+const read = file => fs.readFileSync(path.join(__dirname, '../../AstraHub/Assets/astrablocker', file), 'utf8');
+const web = 'https://a.googlevideo.com/videoplayback?id=one';
+const mobile = 'https://b.googlevideo.com/videoplayback?id=two';
+const request = { method: 'POST', body: new Uint8Array() };
+function setup(fetch) {
+  const store = new Map();
+  const c = {
+    fetch, Response: class extends Response {}, URL, ReadableStream, AbortController,
+    TextDecoder, TextEncoder, Uint8Array, ArrayBuffer, atob, setTimeout, clearTimeout,
+    sessionStorage: { getItem: k => store.get(k), setItem: (k,v) => store.set(k,v), removeItem: k => store.delete(k) },
+    location: { href: 'https://www.youtube.com/watch?v=A', reload: () => c.reloads++ },
+    navigator: {}, listeners:{}, document: { addEventListener:(k,cb)=>c.listeners[k]=cb, querySelector: () => null }, reloads: 0,
+    ytcfg: { get: () => ({client:{}}) }, now: 100, Date: {now: () => c.now}
+  };
+  c.window = c;
+  vm.createContext(c);
+  vm.runInContext(read('reglages-youtube.js'), c);
+  vm.runInContext(read('page.js').replace('setInterval(surveille, R.pollMs);',
+    'Object.assign(window, {repareAffichage, counted, intervenu, sante, clean, signale, actif, classement, bilan, repriseLocale, nettoieFil, surveille, note, sentinelle, recharge, recover, jouable, bloque, prepareRelay, state:()=>relay, limite});'), c);
+  return c;
+}
+const player = id => ({playabilityStatus:{status:'OK'}, videoDetails:{videoId:id},
+  streamingData:{serverAbrStreamingUrl:mobile, expiresInSeconds:1, formats:[{width:1280,url:mobile}]},
+  playerConfig:{mediaCommonConfig:{mediaUstreamerRequestConfig:{videoPlaybackUstreamerConfig:'YQ=='}}}});
+test('statut OK sans vidéo exploitable ou pour un autre titre', () => {
+  const c = setup();
+  assert.ok(c.jouable(player('A'),'A'));
+  assert.ok(!c.jouable(player('B'),'A'));
+  const r = player('A');
+  r.streamingData.formats = [{mimeType:'audio/mp4',url:mobile}];
+  assert.ok(!c.jouable(r,'A'));
+  c.document.querySelector = () => ({getPlayerResponse(){throw Error()}});
+  assert.ok(c.bloque());
+});
+test('changement de résolution avec décodage temporairement suspendu', () => {
+  const c = setup();
+  const v = {currentTime:1,videoWidth:640,webkitDecodedFrameCount:10,readyState:4};
+  let quality = 'medium';
+  const mp = {classList:{contains:()=>false},getPlaybackQuality:()=>quality};
+  c.note('relais','A');
+  c.sentinelle(mp,v);
+  quality = 'hd2160';
+  for(let i=0;i<8;i++){
+    c.now+=1000; v.currentTime++; c.sentinelle(mp,v);
+  }
+  assert.equal(c.reloads,0);
+  assert.equal(c.sante.stats.incidents,0);
+  v.videoWidth=3840; v.webkitDecodedFrameCount++;
+  c.now+=1000; v.currentTime++; c.sentinelle(mp,v);
+  assert.equal(c.sante.relais.ok,1);
+});
+test('oscillations de qualité sans images, délai borné', () => {
+  const c = setup();
+  const v = {currentTime:1,videoWidth:640,webkitDecodedFrameCount:10,readyState:2};
+  let quality = 'medium';
+  const mp = {classList:{contains:()=>false},getPlaybackQuality:()=>quality};
+  c.note('relais','A');
+  for(let i=0;i<17;i++){
+    quality = i%2 ? 'hd2160' : 'medium';
+    c.now+=1000; v.currentTime++; c.sentinelle(mp,v);
+  }
+  assert.equal(c.reloads,1);
+});
+test('aucun style forcé sur une vidéo normale ou sur une transition brève', () => {
+  const c = setup();
+  const writes = [];
+  let opacity = '0';
+  c.getComputedStyle = () => ({opacity,visibility:'visible'});
+  const mp = {contains:()=>true,querySelector:()=>null,getBoundingClientRect:()=>({width:800})};
+  const v = {videoWidth:800,readyState:4,currentTime:1,style:{setProperty:(...args)=>writes.push(args)}};
+  const tick = () => { v.currentTime++; c.repareAffichage(mp,v); };
+  tick(); tick();
+  c.note('relais','A'); tick(); tick();
+  c.note('recup','A'); tick(); opacity='1'; tick();
+  opacity='0'; tick();
+  assert.equal(writes.length,0);
+  tick();
+  assert.deepEqual(writes,[['opacity','1']]);
+});
+test('longue navigation, collections bornées et aucune préparation spéculative hors page', () => {
+  const c = setup();
+  for(let i=0;i<2000;i++){
+    const id = 'video'+i;
+    c.clean({...player(id),adSlots:[{}]});
+    c.note('relais',id);
+  }
+  assert.equal(c.counted.size,96);
+  assert.equal(c.intervenu.size,96);
+  assert.equal(c.state().vid,undefined);
+  assert.equal(c.sante.stats.filtres,2000);
+});
+test('reprise interrompue par un changement de page', () => {
+  const c = setup();
+  const jobs = [];
+  c.setTimeout = cb => jobs.push(cb);
+  c.document.querySelector = () => ({loadVideoById(){}});
+  assert.ok(c.repriseLocale('A',{currentTime:12,duration:50}));
+  c.location.href = 'https://www.youtube.com/watch?v=B';
+  jobs.shift()();
+  assert.equal(jobs.length,0);
+  assert.equal(c.reloads,0);
+});
+test('no_ads et listes vides ne déclenchent ni compteur ni préparation', () => {
+  const c = setup(() => assert.fail());
+  const r = {...player('A'), no_ads:true, adSlots:[]};
+  c.clean(r);
+  assert.equal(c.sante.stats.filtres,0);
+  assert.equal(c.state().vid,undefined);
+  assert.equal(r.no_ads,true);
+});
+test('pause limitée et réactivation après une lecture avec images', () => {
+  const c = setup();
+  for(let i=0;i<3;i++) c.signale('relais',false);
+  assert.equal(c.actif('relais','A'),false);
+  c.now+=300001;
+  assert.ok(c.actif('relais','A'));
+  c.note('relais','A');
+  const mp = {classList:{contains:()=>false}};
+  const v = {videoWidth:100,currentTime:0,webkitDecodedFrameCount:0};
+  c.sentinelle(mp,v);
+  assert.equal(c.sante.relais.ok,0);
+  v.currentTime++;v.webkitDecodedFrameCount++;
+  c.sentinelle(mp,v);
+  assert.equal(c.sante.relais.ok,1);
+  assert.equal(c.sante.relais.suite,0);
+});
+test('la récupération classe les clients et suspend le moins fiable', async () => {
+  const calls = [];
+  const c = setup((url,o) => {
+    const body = JSON.parse(o.body);
+    const name = body.context.client.clientName;
+    calls.push(name);
+    return Response.json(name === 'IOS' ? {} : player(body.videoId));
+  });
+  await c.recover('A'); await c.recover('B');
+  assert.deepEqual(calls,['IOS','ANDROID','ANDROID']);
+  c.bilan('IOS',false);
+  assert.equal(c.classement().length,1);
+  c.now+=300001;
+  assert.equal(c.classement().length,2);
+});
+test('reprise locale à la même seconde et sans actualiser', () => {
+  const c = setup();
+  const v = {currentTime:42,duration:90,videoWidth:720,webkitDecodedFrameCount:1};
+  const calls = [];
+  const mp = {loadVideoById:(...args)=>calls.push(args), classList:{contains:()=>false}, querySelector:()=>v};
+  c.document.querySelector = () => mp;
+  const jobs = [];
+  c.setTimeout = cb => jobs.push(cb);
+  assert.ok(c.repriseLocale('A',v));
+  jobs.shift()();
+  v.currentTime++; v.webkitDecodedFrameCount++;
+  jobs.shift()();
+  assert.equal(c.sante.stats.reprises,1);
+  assert.equal(c.reloads,0);
+  assert.deepEqual(calls,[['A',42]]);
+  assert.ok(!c.repriseLocale('A',v));
+});
+test('règles locales, refus de code et retour aux valeurs initiales', () => {
+  const c = setup();
+  const update = cles => c.listeners['astra-regles-yt']({detail:JSON.stringify({badges:[],cles})});
+  const fil = () => c.nettoieFil([{nouveauPubRenderer:{}},{videoRenderer:{}}]);
+  assert.equal(fil().length,2);
+  update(['nouveauPubRenderer']);
+  assert.equal(fil().length,1);
+  update(['.*']);
+  assert.equal(fil().length,1);
+  update([]);
+  assert.equal(fil().length,2);
+});
+test('coupure simulée en milieu de vidéo, le son déjà coupé le reste', () => {
+  const c = setup();
+  let ad = true;
+  const v = {currentTime:5,duration:20,muted:true};
+  const mp = {classList:{contains:()=>ad},querySelector:()=>v};
+  c.document.querySelector = sel => sel.startsWith('#movie_player') ? mp : null;
+  c.location.pathname = '/watch';
+  c.surveille(); c.surveille();
+  assert.equal(v.currentTime,20);
+  assert.equal(c.sante.stats.pubs,1);
+  ad=false; v.duration=3600; v.currentTime=530; c.surveille();
+  assert.equal(v.currentTime,530);
+  assert.equal(v.muted,true);
+});
+test('requêtes simultanées partagées puis expiration réelle', async () => {
+  let n = 0;
+  const c = setup(() => {n++; return Response.json(player('A'));});
+  const p = c.recover('A');
+  assert.equal(p,c.recover('A'));
+  assert.ok(await p);
+  await c.recover('A');
+  assert.equal(n,1);
+  c.now += 1000;
+  await c.recover('A');
+  assert.equal(n,2);
+});
+test('pas de rechargement sur une autre page, sans stockage ou en boucle', () => {
+  const c = setup();
+  c.recharge('B');
+  c.sessionStorage.setItem = () => {throw Error()};
+  c.recharge('A');
+  assert.equal(c.reloads,0);
+  const d = setup();
+  d.recharge('A'); d.recharge('A');
+  assert.equal(d.reloads,1);
+});
+test('image figée malgré le son, pause et arrière-plan exclus', () => {
+  const c = setup();
+  const v = {currentTime:0, videoWidth:1280, webkitDecodedFrameCount:1};
+  const tick = () => {c.now += 6000; v.currentTime++; c.sentinelle({classList:{contains:()=>false}},v);};
+  c.note('relais','A');
+  tick(); v.webkitDecodedFrameCount++; tick(); tick();
+  c.document.hidden=true; tick(); tick();
+  c.document.hidden=false; v.paused=true; tick(); tick();
+  v.paused=false; tick(); tick();
+  assert.equal(c.reloads,0);
+  tick(); assert.equal(c.reloads,1);
+});
+test('nouvelle lecture du même titre, réponse précédente tardive ignorée', async () => {
+  const pending = [];
+  const c = setup(() => new Promise(resolve => pending.push(resolve)));
+  c.prepareRelay('A',web);
+  const old = c.state();
+  c.prepareRelay('A',web+'2');
+  pending[0](Response.json(player('A')));
+  await old.pending;
+  assert.equal(c.state().url,undefined);
+  pending[1](Response.json(player('A')));
+  await c.state().pending;
+  assert.equal(c.state().url,mobile);
+});
+for (const bytes of [[],[20,5,1],[57,2,8,5]]) test('retour web sur relais invalide ' + bytes, async () => {
+  const calls = [];
+  const c = setup(url => {calls.push(url);return new Response(url === web ? 'original' : Uint8Array.from(bytes));});
+  Object.assign(c.state(),{webId:'one',webBase:web,url:mobile,vid:'A',until:999});
+  assert.equal(await (await c.fetch(web,request)).text(),'original');
+  assert.deepEqual(calls,[mobile,web]);
+  assert.ok(c.state().broken);
+});
+test('annulation du lecteur respectée, sans relance', async () => {
+  const c = setup(() => assert.fail());
+  Object.assign(c.state(),{webId:'one',webBase:web,url:mobile,vid:'A',until:999});
+  await assert.rejects(c.fetch(web,{...request,signal:AbortSignal.abort()}),{name:'AbortError'});
+  assert.ok(!c.state().broken);
+});
+test('délai dépassé, requête interrompue', async () => {
+  const c = setup();
+  await assert.rejects(c.limite(10,null,s=>new Promise((_,reject)=>s.onabort=()=>reject(s.reason))),{name:'AbortError'});
+});

@@ -525,7 +525,7 @@ public sealed class SecurityView : UserControl
         var (prepared, home) = await Task.Run(() => (AstraBlocker.IsInstalled, AstraBlocker.Home));
         var found = await Task.Run(() => AstraBlocker.Browsers().Select(b => (Browser: b, State: prepared ? AstraBlocker.StateIn(b) : AstraBlocker.State.Absent)).ToList());
 
-        _ytStep1.Text = prepared ? $"Prête (version {AstraBlocker.Version}) dans {home}" : "AstraHub écrit l'extension dans son dossier de données. Rien n'est téléchargé.";
+        _ytStep1.Text = prepared ? $"Prête (version {ExtensionVersion.ReadIn(home) ?? AstraBlocker.Version}) dans {home}" : "AstraHub écrit l'extension dans son dossier de données. Rien n'est téléchargé.";
         _ytStep1.SetResourceReference(TextBlock.ForegroundProperty, prepared ? "Good" : "TextDim");
         _ytPrepare.Visibility = prepared ? Visibility.Collapsed : Visibility.Visible;
         _ytFolder.Visibility = prepared ? Visibility.Visible : Visibility.Collapsed;

@@ -27,6 +27,25 @@ const fmt = (n) => Number(n || 0).toLocaleString('fr-FR');
     const wall = typeof s.mur === 'boolean' && !s.off;
     $('murRow').hidden = !wall;
     $('murNote').hidden = !wall;
+    // YouTube : couches mises à l'écart (voir page.js, « Santé des couches »).
+    const yt = s.yt;
+    $('youtube').hidden = !yt || s.off || !/(^|\.)youtube(?:-nocookie)?\.com$/.test(site);
+    if (yt) {
+      const noms = { relais: 'relais iPhone', recup: 'récupération des vidéos bloquées' };
+      const off = Object.keys(noms).filter((k) => yt[k] && yt[k].coupe);
+      $('yt').textContent = off.length
+        ? `YouTube : protection réduite (${off.map((k) => `${noms[k]} mis à l'écart, ${yt[k].raison || 'échecs répétés'}`).join(' ; ')}). `
+          + 'Nouvel essai après cinq minutes.'
+        : 'Protection active · session de cet onglet';
+      const t = yt.stats || {};
+      $('mesures').textContent = [
+        fmt(t.filtres) + ' éléments filtrés · ' + fmt(t.pubs) + ' pubs détectées en lecture',
+        fmt(yt.relais.ok) + ' lectures avec relais iOS · ' + fmt(yt.recup.ok) + ' avec récupération',
+        fmt(yt.relais.echec + yt.recup.echec) + ' échecs · ' + fmt(t.incidents) + ' blocages',
+        fmt(t.reprises) + ' reprises sans actualiser · ' + fmt(t.retours) + ' rechargements'
+      ].join('\n');
+      $('yt').classList.toggle('warn', off.length > 0);
+    }
     $('mur').checked = !!s.mur;
     $('murLabel').textContent = s.mur ? 'Mur de pubs : ouvert au clic' : 'Mur de pubs : bloqué';
     $('murNote').textContent = s.mur
@@ -35,6 +54,26 @@ const fmt = (n) => Number(n || 0).toLocaleString('fr-FR');
   };
   const state = (await chrome.runtime.sendMessage({ etat: tab.id, site }).catch(() => null)) || { pub: 0, popup: 0, total: { pub: 0, popup: 0 }, off: false, appris: 0, ici: 0, caches: 0 };
   show(state);
+  const defaut = { badges: [], cles: [] };
+  const affichage = v => { $('regles').value = JSON.stringify(v || defaut); };
+  affichage((await chrome.storage.local.get('reglesYT')).reglesYT);
+  $('appliquer').onclick = async () => {
+    try {
+      const data = JSON.parse($('regles').value);
+      const { badges, cles } = data;
+      if (Object.keys(data).length !== 2 || !Array.isArray(badges) || !Array.isArray(cles) ||
+          badges.length + cles.length > 64 ||
+          !badges.every(b => typeof b === 'string' && b.length <= 24 && b.trim()) ||
+          !cles.every(k => typeof k === 'string' && /^[a-zA-Z][a-zA-Z0-9]{1,60}Renderer$/.test(k))) throw Error();
+      await chrome.storage.local.set({ reglesYT: { badges, cles } });
+      $('resultat').textContent = 'Règles enregistrées pour les prochains contenus.';
+    } catch { $('resultat').textContent = 'Impossible d’appliquer ces règles. Anciennes règles conservées.'; }
+  };
+  $('origine').onclick = async () => {
+    await chrome.storage.local.remove('reglesYT');
+    affichage(defaut);
+    $('resultat').textContent = 'Règles par défaut rétablies. Actualisez le fil.';
+  };
 
   // Liste des régies apprises : chacune peut être retirée (débloquée partout, plus jamais apprise).
   const fill = async () => {

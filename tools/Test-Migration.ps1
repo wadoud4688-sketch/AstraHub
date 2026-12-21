@@ -69,8 +69,8 @@ New-Item -ItemType Directory -Path $data | Out-Null
     Journal=$false; ScanSteam=$false; ScanStores=$false
     Updates=@{Check=$false}; Emu=@{AutoManage=$false}
 } | ConvertTo-Json | Set-Content "$data\settings.json" -Encoding utf8
-Test-Install before '2.28'
-Test-Install candidate '2.28.1'
+Test-Install before '2.28.1'
+Test-Install candidate '2.29'
 Invoke-Setup "$dir\unins000.exe"
 if ((Test-Path $key) -or (Test-Path "$dir\AstraHub.exe") -or (Test-Path "$dir\*.dll")) { throw 'Désinstallation incomplète' }
 Confirm-Profile

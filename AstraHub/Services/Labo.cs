@@ -596,6 +596,48 @@ public static class Labo
         return "";
     }
 
+    /// <summary>
+    /// Restauration en attente alors que le réglage est introuvable : fichier du jeu supprimé, ou clé retirée d'un fichier
+    /// lisible. Le Labo continue de réessayer (la clé peut revenir avec la valeur de l'essai) ; l'utilisateur peut alors
+    /// terminer l'essai lui-même. Un fichier en lecture seule n'en fait pas partie : il suffit de le rendre modifiable.
+    /// </summary>
+    internal static bool Unreachable(LaboTrial t)
+    {
+        if (!t.PendingRestore || string.IsNullOrWhiteSpace(t.Place)) return false;
+        try
+        {
+            string path = Real(t.Place);
+            if (path.StartsWith("HKCU\\", StringComparison.OrdinalIgnoreCase))
+            {
+                using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(path[5..], false);
+                return key == null || !key.GetValueNames().Contains(t.Key, StringComparer.OrdinalIgnoreCase);
+            }
+            // File.Exists renvoie aussi faux en cas de refus d’accès. Seule une absence confirmée autorise l’abandon.
+            try { _ = File.GetAttributes(path); }
+            catch (FileNotFoundException) { return true; }
+            catch (DirectoryNotFoundException) { return true; }
+            return GameProfiles.Open(t.Place) is { } doc && doc.Get(t.Section, t.Key) == null;
+        }
+        catch { return false; }
+    }
+
+    /// <summary>Termine, à la demande de l'utilisateur, un essai dont le réglage a disparu. Rien n'est écrit dans le jeu.</summary>
+    public static string Abandon(Game g)
+    {
+        if (g.IsRunning) return "Fermez le jeu pour terminer l'essai.";
+        lock (Gate)
+        {
+            if (!States.TryGetValue(g.Id, out var st) || st.Trial is not { } t) return "";
+            if (!Unreachable(t)) return "Le réglage est de nouveau accessible : utilisez « Réessayer la restauration ».";
+            string note = (t.RestoreReason is { Length: > 0 } reason ? reason + " · " : "") + "Abandonné à la main : réglage introuvable, rien n'a été modifié.";
+            End(st, t, "annulé", t.PendingFpsGain, t.PendingLowGain, note);
+            Save();
+        }
+        Changed?.Invoke(g.Id);
+        Log.Info($"Labo : {g.Name} · essai abandonné, réglage introuvable dans les fichiers du jeu.");
+        return "";
+    }
+
     internal static string? CancelOrRetry(LaboGame st, LaboTrial t, string why)
     {
         if (!t.PendingRestore)

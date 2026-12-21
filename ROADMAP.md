@@ -7,7 +7,7 @@
 | 2.27 | Optimisation des performances internes | [Publiée](https://github.com/wadoud4688-sketch/AstraHub/releases/tag/v2.27) |
 | 2.28 | Diagnostic matériel approfondi | [Publiée](https://github.com/wadoud4688-sketch/AstraHub/releases/tag/v2.28) |
 | 2.28.1 | Navigation, interactions et diagnostic des saccades | [Correctif Windows](https://github.com/wadoud4688-sketch/AstraHub/releases/tag/v2.28.1) |
-| 2.29 | Refonte et amélioration du Labo | En cours |
+| 2.29 | Interactions, thèmes et fiabilité des essais | Contrôles de sortie effectués |
 | 2.30 | Prochain chantier à choisir | Idées à discuter |
 | 3.0 | Optimisation adaptative et expérience utilisateur premium | Objectif final |
 
@@ -62,7 +62,7 @@ Le Labo compare les essais, signale les gains insuffisants et restaure le régla
 
 - [x] Conserver les mesures et la raison du verdict lors d’une restauration différée. Permettre une nouvelle tentative depuis la fiche du jeu.
 - [x] Dater les exclusions à la minute, ignorer les doublons et conserver les 12 dernières raisons par essai.
-- [ ] Vérifier le parcours complet sur une vraie partie avant la publication.
+- [ ] Reprendre le parcours complet sur une vraie partie avec le chantier Labo de la 3.0.
 
 ### À voir
 
@@ -74,13 +74,13 @@ Le Labo compare les essais, signale les gains insuffisants et restaure le régla
 - [x] Intégrer le correctif de Claude pour les applications fermées pendant Super Boost adaptatif. Vérifier les identifiants réutilisés et le départ du dernier participant.
 - [ ] Poursuivre la vérification des interactions page par page, y compris les interrupteurs.
 - [x] Prototyper un survol inspiré du Liquid Glass sur les boutons, onglets, interrupteurs, menu latéral, lignes de bibliothèque et cartes sans jaquette. Conserver le reflet existant des jaquettes 3D.
-- [ ] Vérifier la lisibilité dans chaque thème, conserver un focus visible au clavier et prévoir un rendu statique quand les animations Windows sont désactivées.
+- [x] Vérifier les contrastes de base, les repères de focus et le rendu statique des interactions sur les 21 combinaisons de thèmes.
 - [x] Comparer les présentations du survol à 280 Hz et vérifier l’arrêt au repos sur le banc WPF. Voir [les mesures](PERFORMANCE.md).
-- [ ] Confirmer le coût GPU par un autre compteur. Le compteur Windows du moteur 3D reste à zéro dans les deux scénarios.
+- [x] Comparer avec le compteur AMD ADLX. La charge globale est mesurable, le coût GPU du processus reste indéterminé.
 
 ## 3.0 • Optimisation adaptative et expérience premium
 
-Reprendre et finaliser le Labo, notamment les recommandations personnalisées par jeu et par configuration. La validation des fonctions déjà intégrées en 2.29 reste prévue avant sa publication.
+Reprendre et finaliser le Labo, notamment les recommandations personnalisées par jeu et par configuration et leur validation en partie.
 
 Réserver Latency intelligent V13 à la 3.0. Comparer aux V11 et V12 dans les mêmes scènes et en combat, vérifier les pertes de FPS sur 5 et 30 secondes (plafond de 3 %), la compatibilité des pilotes et la restauration après interruption avant toute intégration.
 

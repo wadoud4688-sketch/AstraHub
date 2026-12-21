@@ -6,6 +6,7 @@
   { "id": 5, "priority": 1, "action": { "type": "block" }, "condition": { "urlFilter": "||youtube.com/pagead/", "excludedResourceTypes": ["main_frame"] } },
   { "id": 6, "priority": 1, "action": { "type": "block" }, "condition": { "urlFilter": "||youtube.com/get_midroll_", "excludedResourceTypes": ["main_frame"] } },
   { "id": 7, "priority": 1, "action": { "type": "block" }, "condition": { "urlFilter": "||youtube.com/ptracking", "excludedResourceTypes": ["main_frame"] } },
+  { "id": 9, "priority": 1, "action": { "type": "block" }, "condition": { "urlFilter": "||google.*/pagead/1p-", "excludedResourceTypes": ["main_frame"] } },
   { "id": 8, "priority": 1, "action": { "type": "block" }, "condition": { "excludedResourceTypes": ["main_frame"], "requestDomains": [
     "popads.net", "popcash.net", "propellerads.com", "propellerclick.com", "adsterra.com", "exoclick.com", "exosrv.com",
     "juicyads.com", "trafficjunky.net", "trafficjunky.com", "hilltopads.net", "hilltopads.com", "clickadu.com", "adcash.com",

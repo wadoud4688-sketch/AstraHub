@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       installer:
-        description: Tester la migration Windows 2.28 vers 2.28.1
+        description: Tester la migration Windows 2.28.1 vers 2.29
         type: boolean
         default: false
 permissions:
@@ -22,7 +22,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: f37ba3f765eb085613223ea63076910bca0fbc09
+          ref: d960f4a216785b8f910d7a8255fd4ce6bcef3179
           path: before
           persist-credentials: false
       - uses: actions/checkout@v4
@@ -40,13 +40,13 @@ jobs:
       - name: Préparer les fichiers de la candidate vérifiée
         run: |
           New-Item -ItemType Directory -Path validated | Out-Null
-          Copy-Item candidate/installer/Output/AstraHub-Setup-2.28.1.exe validated/
-          Compress-Archive -Path candidate/publish-setup/AstraHub.exe, candidate/publish-setup/*.dll, candidate/README.md -DestinationPath validated/AstraHub-2.28.1-portable.zip
+          Copy-Item candidate/installer/Output/AstraHub-Setup-2.29.exe validated/
+          Compress-Archive -Path candidate/publish-setup/AstraHub.exe, candidate/publish-setup/*.dll, candidate/README.md -DestinationPath validated/AstraHub-2.29-portable.zip
           Get-FileHash validated/* | ForEach-Object { "$($_.Hash)  $(Split-Path $_.Path -Leaf)" } | Set-Content SHA256.txt
           Copy-Item SHA256.txt validated/
       - uses: actions/upload-artifact@v4
         with:
-          name: AstraHub-candidate-2.28.1
+          name: AstraHub-candidate-2.29
           path: validated/
           if-no-files-found: error
   checks:

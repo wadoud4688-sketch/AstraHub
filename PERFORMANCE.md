@@ -1,6 +1,16 @@
 # AstraHub Windows • performances
 
-## 2.29 en développement • Survols Liquid Glass
+## 2.29 • Contrôle final à 280 Hz
+
+Sur le parcours Accueil et Jeux avec 2 000 entrées fictives, les 24 transitions ont une première présentation D3D au 95e centile de 6,23 ms, aucune au-dessus de 16 ms. Sur les 905 intervalles D3D, un dépassement à 17,99 ms. Ce passage court ne mesure pas une session de jeu.
+
+Survol isolé, deux passages par variante. Le verre donne 3 intervalles au-dessus de 16 ms sur 1 768 présentations et un 95e centile à 3,84 ms. La référence donne 19 dépassements sur 1 361 présentations. Aucune présentation pendant 1,2 s au repos.
+
+ADLX en lecture seule sur la carte entière donne 26,50 et 18,25 % avec verre, 19,00 et 26,08 % pour la référence, 35 % au repos du banc. Le compteur Windows 3D du processus reste à zéro. La variation de la charge globale ne permet pas de chiffrer le coût GPU propre à AstraHub.
+
+Les 21 combinaisons de palette et de mode ont passé les tests du rendu statique, du retrait du reflet, des repères de focus et du contraste des textes principaux et secondaires sur fond et carte (minimum 4,5 pour 1). Les appuis et changements rapides d’interrupteur utilisent désormais la cible finale même si la précédente animation tourne encore.
+
+## 2.29 • Survols Liquid Glass
 
 ### Relief et retour d’appui
 
@@ -25,7 +35,7 @@ Les deux périodes de repos de 1,2 seconde comptent zéro présentation. Le nouv
 
 `--glass-preview` ouvre un aperçu interactif isolé. `--glass-images <dossier>` contrôle sept accents dans trois modes et exporte trois rendus avec des reflets simulés. Le contrôle automatique vérifie le changement de pixels, le retour au repos en mode statique et les positions des interrupteurs. Il ne garantit pas la lisibilité de chaque combinaison.
 
-## 2.29 en développement • Comparaison du Labo
+## 2.29 • Comparaison du Labo
 
 Le Labo conserve les 12 dernières exclusions horodatées et ignore les rapports déjà traités, y compris après rechargement. Si le fichier est verrouillé au moment de remettre un réglage, les écarts de FPS et de 1 % low et la raison du verdict restent associés à l’essai. Le bouton « Réessayer la restauration » reprend ce verdict. Une clé manquante maintient la restauration en attente et une valeur externe est préservée.
 

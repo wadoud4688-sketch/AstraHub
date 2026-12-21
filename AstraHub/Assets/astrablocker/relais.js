@@ -103,6 +103,21 @@
     if (!timer) timer = setTimeout(flush, 400);
   };
   document.addEventListener('astrablocker', (e) => add(String(e.detail)));
+  // État des couches YouTube (page.js), page principale seulement : affiché dans le panneau de l'extension.
+  if (top) {
+    if (/(^|\.)youtube(?:-nocookie)?\.com$/.test(location.hostname)) {
+      const envoyer = regles => document.dispatchEvent(new CustomEvent('astra-regles-yt', {
+        detail: JSON.stringify(regles || { badges: [], cles: [] })
+      }));
+      chrome.storage.local.get('reglesYT').then(r => envoyer(r.reglesYT)).catch(() => {});
+      chrome.storage.onChanged.addListener((changes, zone) => {
+        if (zone === 'local' && changes.reglesYT) envoyer(changes.reglesYT.newValue);
+      });
+    }
+    document.addEventListener('astrablocker-sante', (e) => {
+      try { chrome.runtime.sendMessage({ sante: JSON.parse(String(e.detail)) }).catch(() => {}); } catch (_) { /* extension rechargée */ }
+    });
+  }
 
   // ───────── Cadres et images de pub bloqués ─────────
   chrome.runtime.onMessage.addListener((m, _s, reply) => {

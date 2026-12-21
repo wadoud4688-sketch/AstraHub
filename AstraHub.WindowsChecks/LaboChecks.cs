@@ -57,6 +57,34 @@ internal static class LaboChecks
         if (!ok) throw new InvalidOperationException(detail);
     }
 
+    // Processus dédié pour ne jamais charger ni sauvegarder les essais personnels.
+    internal static void VerifyAbandon()
+    {
+        var folder = Directory.CreateTempSubdirectory("astra-labo-abandon-");
+        try
+        {
+            Labo.FileOverride = Path.Combine(folder.FullName,"labo.json");
+            AstraHub.Core.Log.Redirect = Path.Combine(folder.FullName,"test.log");
+            string ini = Path.Combine(folder.FullName,"options.ini");
+            var game = new Game { Id = "demo", Name = "Essai" };
+            var state = new LaboGame { Trial = new LaboTrial { Place = ini, Section = "Video", Key = "Quality",
+                Written = "2", Original = "3", PendingRestore = true, RestoreReason = "retour manuel", Baseline = new() } };
+            File.WriteAllText(Labo.FileOverride,JsonSerializer.Serialize(new { demo = state }));
+            game.IsRunning = true;
+            Check(Labo.Abandon(game).Length > 0, "Abandon pendant le jeu");
+            game.IsRunning = false;
+            File.WriteAllText(ini,"[Video]\nQuality=2");
+            Check(Labo.Abandon(game).Length > 0 && Labo.StateOf(game).Trial != null, "Abandon après retour de la clé");
+            File.WriteAllText(ini,"[Video]\nOther=42");
+            Check(Labo.Abandon(game) == "" && File.ReadAllText(ini) == "[Video]\nOther=42", "Abandon non isolé");
+            var saved = AstraHub.Core.Store.Load<System.Collections.Generic.Dictionary<string,LaboGame>>(Labo.FileOverride)[game.Id];
+            Check(saved.Trial == null && saved.History.Single().Verdict == "annulé" &&
+                saved.History.Single().Note.Contains("retour manuel"), "Historique d’abandon non enregistré");
+            Console.WriteLine("Labo : abandon manuel vérifié sur profil isolé.");
+        }
+        finally { folder.Delete(true); }
+    }
+
     internal static void Verify()
     {
         var folder = Directory.CreateTempSubdirectory("astra-labo-");
@@ -135,7 +163,17 @@ internal static class LaboChecks
             File.WriteAllText(file, "[Video]\nOther=42\n");
             Feed(st, Session(3, 110, 75));
             Check(st.Trial?.PendingRestore == true, "Clé manquante prise pour une restauration");
+            Check(Labo.Unreachable(st.Trial!), "Clé manquante sans sortie pour l'utilisateur");
+            using (File.Open(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                Check(!Labo.Unreachable(st.Trial!), "Fichier verrouillé pris pour un réglage disparu");
+            File.Delete(file);
+            Check(Labo.CancelOrRetry(st, st.Trial!, "annulé à la main") == null && Labo.Unreachable(st.Trial!), "Fichier supprimé sans sortie pour l'utilisateur");
+            File.WriteAllText(file, "[Video]\nOther=42\n");
+            File.SetAttributes(file, FileAttributes.ReadOnly);
+            Check(!Labo.Unreachable(st.Trial!), "Fichier en lecture seule pris pour un réglage disparu");
+            File.SetAttributes(file, FileAttributes.Normal);
             File.WriteAllText(file, "[Video]\nQuality=2\nOther=42\n");
+            Check(!Labo.Unreachable(st.Trial!), "Réglage revenu encore proposé à l’abandon");
             Labo.CancelOrRetry(st, st.Trial!, "annulé à la main");
             Outcome(st, "remis", "3");
             Check(st.History.Single() is { FpsGain: -5, LowGain: -25, Sessions: 2 } result &&
