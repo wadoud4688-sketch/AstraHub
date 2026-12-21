@@ -42,6 +42,7 @@ internal sealed record ModConflict(string Path, List<ModEntry> Owners)
 public class ModState
 {
     public List<ModProfile> Profiles { get; set; } = new();
+    public List<ModProfile> History { get; set; } = new();
     public List<ModEntry> Mods { get; set; } = new();
     public List<DeployedFile> Deployed { get; set; } = new();
     public List<string> CreatedDirs { get; set; } = new();
@@ -209,10 +210,12 @@ public class ModManager
     }
 
     // Vérification en lecture seule avant de modifier la liste active ou le journal.
-    private void CheckProfileSwitch()
+    private void CheckDeployment(bool restoring = false)
     {
         var deployed = State.Deployed.ToDictionary(d => d.RelPath, StringComparer.OrdinalIgnoreCase);
-        foreach (var mod in State.Mods.Where(m => m.Enabled))
+        if (deployed.Count == 0) return;
+        // Après un retrait interrompu, un propriétaire peut déjà être désactivé.
+        foreach (var mod in State.Mods.Where(m => restoring || m.Enabled))
         {
             string directory = StoreDir(mod);
             if (!Directory.Exists(directory)) continue;
@@ -221,35 +224,67 @@ public class ModManager
                 string path = Path.Combine(mod.TargetSubDir, Path.GetRelativePath(directory, source));
                 if (!deployed.TryGetValue(path, out var item) || item.ModId != mod.Id) continue;
                 string target = Path.Combine(GameDir, path);
-                if (item.HadOriginal && !File.Exists(Path.Combine(BackupDir, path)))
-                    throw new IOException($"Sauvegarde originale introuvable pour « {path} ». Profil inchangé.");
+                string backup = Path.Combine(BackupDir, path);
+                if (item.HadOriginal && !File.Exists(backup))
+                    throw new IOException($"Sauvegarde originale introuvable pour « {path} ». Aucun changement.");
+                if (restoring && !File.Exists(target) && !Directory.Exists(target))
+                {
+                    deployed.Remove(path);
+                    continue;
+                }
                 using var original = File.OpenRead(source);
                 using var installed = File.OpenRead(target);
                 if (original.Length != installed.Length ||
                     !System.Security.Cryptography.SHA256.HashData(original).AsSpan().SequenceEqual(System.Security.Cryptography.SHA256.HashData(installed)))
-                    throw new IOException($"« {path} » a été modifié dans le jeu. Conservez votre copie et rétablissez le fichier du mod avant de changer de profil.");
+                {
+                    if (!restoring || !item.HadOriginal || !SameAsBackup(installed, backup))
+                        throw new IOException($"« {path} » a été modifié dans le jeu. Conservez votre copie et rétablissez le fichier du mod avant de poursuivre.");
+                }
                 deployed.Remove(path);
             }
         }
-        if (deployed.Count > 0) throw new IOException("Certains fichiers déployés sont introuvables dans les mods actifs. Profil inchangé.");
+        if (deployed.Count > 0) throw new IOException("Certains fichiers déployés sont introuvables dans les mods. Aucun changement.");
+        static bool SameAsBackup(Stream installed, string backup)
+        {
+            installed.Position = 0;
+            using var saved = File.OpenRead(backup);
+            return installed.Length == saved.Length &&
+                System.Security.Cryptography.SHA256.HashData(saved).AsSpan().SequenceEqual(System.Security.Cryptography.SHA256.HashData(installed));
+        }
+    }
+
+    private void Remember(string action)
+    {
+        var ids = State.Mods.Where(m => m.Enabled).Select(m => m.Id).ToList();
+        var snapshot = new ModProfile($"{DateTime.Now:dd/MM HH:mm:ss} · Avant {action}", ids);
+        State.History = State.History.Prepend(snapshot).Take(20).ToList();
     }
 
     internal string ApplyProfile(ModProfile profile)
     {
         EnsureGameDir();
         var active = Resolve(profile);
-        if (active.Any(m => !Directory.Exists(StoreDir(m)) || ListFiles(m).Count != m.FileCount))
+        return Change(active.Concat(State.Mods.Except(active)).ToList(), active, "chargement du profil");
+    }
+
+    private string Change(List<ModEntry> order, List<ModEntry> active, string action)
+    {
+        EnsureGameDir();
+        if (active.Distinct().Count() != active.Count || active.Any(m => !Directory.Exists(StoreDir(m)) || ListFiles(m).Count != m.FileCount))
             throw new IOException("Un mod du profil est incomplet. Aucun changement appliqué.");
-        CheckProfileSwitch();
+        CheckDeployment();
         var previous = State.Mods;
+        var history = State.History;
         var enabled = previous.Where(m => m.Enabled).ToHashSet();
-        State.Mods = active.Concat(previous.Except(active)).ToList();
+        if (!previous.Where(m => m.Enabled).SequenceEqual(active)) Remember(action);
+        State.Mods = order;
         var wanted = active.ToHashSet();
         foreach (var mod in previous) mod.Enabled = wanted.Contains(mod);
         try { return Redeploy(); }
         catch
         {
             State.Mods = previous;
+            State.History = history;
             foreach (var mod in previous) mod.Enabled = enabled.Contains(mod);
             try { Redeploy(); } catch (Exception ex) { Log.Error("Rétablissement du profil de mods", ex); }
             throw;
@@ -259,32 +294,37 @@ public class ModManager
     // ───────────── Actions ─────────────
     public string SetEnabled(ModEntry mod, bool enabled)
     {
-        bool previous = mod.Enabled;
-        mod.Enabled = enabled;
-        try { return Redeploy(); }
-        catch
-        {
-            mod.Enabled = previous;
-            try { Redeploy(); } catch (Exception e) { Log.Error("Retour arrière des mods", e); }
-            throw;
-        }
+        if (!State.Mods.Contains(mod) || mod.Enabled == enabled) return "";
+        var active = State.Mods.Where(m => m == mod ? enabled : m.Enabled).ToList();
+        return Change(State.Mods, active, (enabled ? "activation de " : "désactivation de ") + mod.Name);
     }
 
     public string Move(ModEntry mod, int delta)
     {
         int i = State.Mods.IndexOf(mod), j = i + delta;
         if (i < 0 || j < 0 || j >= State.Mods.Count) return "";
-        State.Mods.RemoveAt(i);
-        State.Mods.Insert(j, mod);
-        SaveState();
-        return mod.Enabled ? Redeploy() : "";
+        var order = State.Mods.ToList();
+        order.RemoveAt(i);
+        order.Insert(j, mod);
+        var active = order.Where(m => m.Enabled).ToList();
+        if (!active.SequenceEqual(State.Mods.Where(m => m.Enabled)))
+            return Change(order, active, "changement de priorité");
+        var previous = State.Mods;
+        State.Mods = order;
+        try { SaveState(); }
+        catch { State.Mods = previous; throw; }
+        return "";
     }
 
     public void Remove(ModEntry mod)
     {
-        if (mod.Enabled) { mod.Enabled = false; Redeploy(); }
-        State.Mods.Remove(mod);
-        SaveState();
+        if (!State.Mods.Contains(mod)) return;
+        if (mod.Enabled) SetEnabled(mod, false);
+        if (State.Deployed.Any(d => d.ModId == mod.Id)) throw new IOException("Terminez d’abord la restauration.");
+        int index = State.Mods.IndexOf(mod);
+        State.Mods.RemoveAt(index);
+        try { SaveState(); }
+        catch { State.Mods.Insert(index, mod); throw; }
         TryDeleteDir(StoreDir(mod));
     }
 
@@ -292,8 +332,10 @@ public class ModManager
     public string RestoreOriginal()
     {
         EnsureGameDir();
-        foreach (var m in State.Mods) m.Enabled = false;
+        CheckDeployment(restoring: true);
+        if (State.Mods.Any(m => m.Enabled)) Remember("restauration du jeu");
         int restored = Undeploy();
+        foreach (var m in State.Mods) m.Enabled = false;
         SaveState();
         return $"État d'origine restauré ({restored} fichier(s) d'origine remis en place).";
     }

@@ -82,9 +82,9 @@ Le Labo compare les essais, signale les gains insuffisants et restaure le régla
 
 Le [guide de reprise](COLLABORATION.md) relie les trois dossiers de suivi. Chaque dossier distingue le travail vérifié des prochaines étapes.
 
-- [x] [Immersion](2.30/03-immersion/README.md) • Décor personnel par jeu avec retour au décor automatique.
-- [x] [Réseau](2.30/07-reseau/README.md) • Suivi volontaire des temps de réponse pendant une partie.
-- [x] [Mods 2.0](2.30/09-mods/README.md) • Profils ordonnés et prévisualisation des conflits de fichiers.
+- [x] [Immersion](2.30/03-immersion/README.md) • Décor par jeu et bandeau interactif aux couleurs de la jaquette.
+- [x] [Réseau](2.30/07-reseau/README.md) • Suivi volontaire avec courbes box et Internet et repères des réponses manquantes.
+- [x] [Mods 2.0](2.30/09-mods/README.md) • Profils ordonnés, aperçu des conflits, historique et protection des fichiers modifiés.
 - [ ] Valider les trois parcours sur de vraies sessions et étendre les fonctions selon les retours.
 
 ## 3.0 • Optimisation adaptative et expérience premium

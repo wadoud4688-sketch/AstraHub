@@ -130,6 +130,24 @@ internal static class LibraryChecks
             library.CloseGame();
             Flush();
             if (library.GameList.Items.Count != 34) throw new InvalidOperationException("Bibliothèque périmée après veille");
+            library.ImmerseMode.IsChecked = true;
+            library.SearchBox.Text = "inexistant-12345";
+            Flush();
+            if (library.Spotlight.IsVisible) throw new Exception("Bandeau sans résultat");
+            library.SearchBox.Text = "";
+            Flush();
+            if (!library.Spotlight.IsVisible || library.Spotlight.Selected != library.GameList.Items[0])
+                throw new Exception("Bandeau absent après filtrage");
+            library.Spotlight.Step!(-1);
+            if (library.Spotlight.Selected != library.GameList.Items[library.GameList.Items.Count - 1])
+                throw new Exception("Retour au dernier jeu incorrect");
+            library.OpenGame(games[2]);
+            Flush();
+            if (library.Spotlight.Selected != null) throw new Exception("Bandeau retenu derrière la fiche");
+            library.CloseGame();
+            Flush();
+            if (!library.Spotlight.IsVisible) throw new Exception("Bandeau absent au retour");
+            Console.WriteLine("Immersion : filtre, déplacement, ouverture et retour vérifiés.");
             CheckLargeLibrary(window, Flush);
             Console.WriteLine("Bibliothèque après veille : recherche, défilement, fiche et actualisation vérifiés");
         }

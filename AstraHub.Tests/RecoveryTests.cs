@@ -280,9 +280,20 @@ public sealed class RecoveryTests : IDisposable
         Assert.Equal("one", File.ReadAllText(dest));
         m = new ModManager(new Game("test", game), root);
         var duo = m.State.Profiles[1];
+        Assert.Equal(duo.Active, m.State.History[0].Active);
+        m.ApplyProfile(m.State.History[0]);
+        Assert.Equal("two", File.ReadAllText(dest));
+        m.ApplyProfile(m.State.History[0]);
+        Assert.Equal("one", File.ReadAllText(dest));
         m.ApplyProfile(duo);
         Assert.Equal("two", File.ReadAllText(dest));
         File.WriteAllText(dest, "new");
+        var history = m.State.History.ToArray();
+        Assert.Throws<IOException>(() => m.Move(m.State.Mods[1], -1));
+        Assert.Throws<IOException>(() => m.Remove(m.State.Mods[1]));
+        Assert.Throws<IOException>(() => m.SetEnabled(m.State.Mods[1], false));
+        Assert.Throws<IOException>(() => m.RestoreOriginal());
+        Assert.Equal(history, m.State.History);
         Assert.Throws<IOException>(() => m.ApplyProfile(m.State.Profiles[0]));
         Assert.Equal("new", File.ReadAllText(dest));
         Assert.All(m.State.Mods, mod => Assert.True(mod.Enabled));
@@ -295,6 +306,26 @@ public sealed class RecoveryTests : IDisposable
         Assert.Equal("original", File.ReadAllText(dest));
         m.DeleteProfile(duo);
         Assert.Single(m.State.Profiles);
+    }
+
+    [Fact]
+    public void ModHistoryIsBoundedAndRefusesMissingMods()
+    {
+        string game = Directory.CreateDirectory(Path.Combine(root, "game")).FullName;
+        string folder = Directory.CreateDirectory(Path.Combine(root, "src")).FullName;
+        File.WriteAllText(Path.Combine(folder, "file.txt"), "test");
+        var m = new ModManager(new Game("test", game), root);
+        var mod = m.AddFromFolder(folder, "mod", "");
+        for (int i = 0; i < 21; i++) m.SetEnabled(mod, !mod.Enabled);
+        m.RestoreOriginal();
+        m = new ModManager(new Game("test", game), root);
+        Assert.Equal(20, m.State.History.Count);
+        var snapshot = m.State.History[0];
+        m.ApplyProfile(snapshot);
+        Assert.Equal("test", File.ReadAllText(Path.Combine(game, "file.txt")));
+        m.Remove(m.State.Mods.Single());
+        Assert.Throws<InvalidOperationException>(() => m.ApplyProfile(snapshot));
+        Assert.Empty(Directory.GetFiles(game));
     }
 
     [Fact]

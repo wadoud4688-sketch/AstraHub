@@ -126,8 +126,9 @@ public sealed class ModsView : UserControl
         var steps = new StackPanel();
         var profiles = Button("\uE8B7", "Mes profils", "GhostButton", Profiles, out _);
         var conflicts = Button("\uE946", "Voir les conflits", "GhostButton", () => ReviewConflicts(), out _);
-        profiles.Margin = conflicts.Margin = new Thickness(0,8,6,0);
-        modsHeader.Children.Add(new WrapPanel { Children = { profiles, conflicts } });
+        var history = Button("\uE81C", "Historique", "GhostButton", History, out _);
+        profiles.Margin = conflicts.Margin = history.Margin = new Thickness(0,8,6,0);
+        modsHeader.Children.Add(new WrapPanel { Children = { profiles, conflicts, history } });
         AddStep(steps, 1, "Le mod est gardé à part", "dans AstraHub : rien ne touche le jeu à l'ajout");
         AddStep(steps, 2, "À l'activation, ses fichiers sont copiés", "dans le sous-dossier du jeu choisi à l'ajout");
         AddStep(steps, 3, "Un fichier du jeu remplacé est sauvegardé", "et remis en place à la désactivation");
@@ -471,6 +472,14 @@ public sealed class ModsView : UserControl
         System.Windows.Automation.AutomationProperties.SetName(b, tip);
         b.Click += (_, _) => click();
         return b;
+    }
+
+    private void History()
+    {
+        if (_mgr is not { } mgr || _busy) return;
+        if (mgr.State.History.Count == 0) { App.Toast("Aucune configuration précédente pour ce jeu."); return; }
+        var item = Dialogs.Pick("Historique des mods", "Choisis une configuration à prévisualiser. Les mods supprimés ne sont pas conservés.", mgr.State.History);
+        if (item != null && mgr == _mgr) ReviewConflicts(profile: item);
     }
 
     private async void Profiles()
