@@ -5,23 +5,67 @@
 //    serveur du client iOS de YouTube, qui sert le début des mêmes fichiers sans pub ; ensuite tout repasse par le
 //    serveur web, comme d'habitude. En cas d'échec, rien n'est forcé : le lecteur attend comme avant.
 // 3. Filet de sécurité : si une pub passe malgré tout, son coupé, pub sautée et bouton « Passer » cliqué.
+// 4. Récupération : sur un compte connecté et « repéré », YouTube renvoie une erreur de lecture à la place de la
+//    vidéo (playabilityStatus ERROR + errorScreen). L'erreur est propre au client web ; la réponse du lecteur est
+//    redemandée à un client qui ne l'applique pas (Android, iOS — réglages YouTube), nettoyée, puis rendue à la page.
+// Tout ce qui est propre à YouTube (sélecteurs, motifs d'URL, clés, clients, champs protobuf) est regroupé dans
+// reglages-youtube.js ; les valeurs ci-dessous ne sont qu'un secours si ce fichier est absent ou incomplet.
 // Rien n'est envoyé ailleurs qu'à YouTube.
 (() => {
   'use strict';
   if (window.__astrahubYt) return;
   window.__astrahubYt = true;
 
-  // ───────── Réponse du lecteur : retrait des pubs ─────────
-  const AD_KEYS = ['adPlacements', 'adSlots', 'playerAds', 'adBreakHeartbeatParams', 'adBreakParams', 'no_ads'];
-  const AD_TEXT = /adPlacements|adSlots|playerAds|adBreak|bkaEnforcement|no_ads/;
+  // ───────── Réglages YouTube (reglages-youtube.js), avec secours embarqué ─────────
+  const SECOURS = {
+    adKeys: ['adPlacements', 'adSlots', 'playerAds', 'adBreakHeartbeatParams', 'adBreakParams', 'no_ads'],
+    adText: 'adPlacements|adSlots|playerAds|adBreak|bkaEnforcement|no_ads',
+    urls: { playback: '/videoplayback', player: '/youtubei/v1/player?prettyPrint=false', playerPath: '\\/youtubei\\/v1\\/(player|next|reel)' },
+    selectors: {
+      player: '#movie_player, .html5-video-player',
+      skip: '.ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-ad-skip-button-slot button',
+      enforcement: 'ytd-enforcement-message-view-model',
+      dialog: 'tp-yt-paper-dialog',
+      backdrop: 'tp-yt-iron-overlay-backdrop',
+      shortsInner: '#shorts-inner-container',
+      shortsReel: 'ytd-reel-video-renderer',
+      shortsAd: '#ads-overlay ytd-ad-slot-renderer, reels-ad-metadata-view-model',
+      shortsVideo: 'ytd-shorts video',
+      shortsUp: '#navigation-button-up button',
+      shortsDown: '#navigation-button-down button',
+    },
+    adClasses: ['ad-showing', 'ad-interrupting'],
+    clients: [
+      { clientName: 'IOS', clientVersion: '20.10.4', deviceMake: 'Apple', deviceModel: 'iPhone16,2', osName: 'iPhone', osVersion: '18.3.2.22D82' },
+      { clientName: 'ANDROID', clientVersion: '19.44.38', androidSdkVersion: 30, osName: 'Android', osVersion: '11' },
+    ],
+    relay: { clientName: 'IOS', clientVersion: '20.10.4', deviceMake: 'Apple', deviceModel: 'iPhone16,2', osName: 'iPhone', osVersion: '18.3.2.22D82' },
+    relayName: 5,
+    relayProto: { ustreamer: 5, context: 19, clientCtx: 1, clientName: 16, version: 17, osName: 18, osVersion: 19 },
+    sabr: { media: [20, 21], gate: [57, 8, 5], wait: 35, waitField: 4, waitStrip: 7, redirect: 43, redirectField: 1, sabrErr: 44, strip: [57, 58] },
+    pollMs: 250,
+    skipWindowMs: 800,
+    peekMax: 65536,
+  };
+  const fusion = (base, sur) => {
+    const out = Array.isArray(base) ? base.slice() : { ...base };
+    for (const [k, v] of Object.entries(sur || {})) {
+      const b = base ? base[k] : undefined;
+      out[k] = v && typeof v === 'object' && !Array.isArray(v) && b && typeof b === 'object' && !Array.isArray(b) ? fusion(b, v) : v;
+    }
+    return out;
+  };
+  const R = fusion(SECOURS, window.__astraYtReglages || {});
+  const AD_TEXT = new RegExp(R.adText);
+  const PLAYER_PATH = new RegExp(R.urls.playerPath);
 
   // Compteur du panneau d'AstraBlocker (relayé par relais.js, rien ne sort du navigateur).
   const tell = (k) => { try { document.dispatchEvent(new CustomEvent('astrablocker', { detail: k })); } catch (_) { /* rien */ } };
   const counted = new Set();
 
   const prune = (o) => {
-    const had = AD_KEYS.some((k) => k in o);
-    for (const k of AD_KEYS) if (k in o) delete o[k];
+    const had = R.adKeys.some((k) => k in o);
+    for (const k of R.adKeys) if (k in o) delete o[k];
     const vid = had && o.videoDetails && o.videoDetails.videoId;
     if (vid && !counted.has(vid)) { counted.add(vid); tell('pub'); }
     // Le message « les bloqueurs de pub ne sont pas autorisés » reste dans la réponse : la page de YouTube vérifie
@@ -72,7 +116,7 @@
       const st = i;
       let t, n;
       try { [t, i] = uvar(b, i); [n, i] = uvar(b, i); } catch (_) { return { list, media, rest: b.subarray(st) }; }
-      if (t === 20 || t === 21) media = true;
+      if (R.sabr.media.includes(t)) media = true;
       if (i + n > b.length || isNaN(n)) return { list, media, rest: b.subarray(st) };
       list.push({ t, p: b.subarray(i, i + n) });
       i += n;
@@ -120,8 +164,6 @@
   };
 
   // ───────── Relais iOS pendant l'attente imposée par le serveur web ─────────
-  const IOS = { clientName: 'IOS', clientVersion: '20.10.4', deviceMake: 'Apple', deviceModel: 'iPhone16,2', osName: 'iPhone', osVersion: '18.3.2.22D82' };
-  const IOS_NAME = 5;
   const realFetch = window.fetch;
   const origJson = Response.prototype.json;
   const relay = { vid: null, webId: null, webBase: null, url: null, cfg: null, pending: null, until: 0, broken: false };
@@ -136,8 +178,8 @@
         const cfg = window.ytcfg;
         if (!cfg || !cfg.get) return;
         const ctx = JSON.parse(JSON.stringify(cfg.get('INNERTUBE_CONTEXT')));
-        Object.assign(ctx.client, IOS);
-        const r = await realFetch('/youtubei/v1/player?prettyPrint=false', {
+        Object.assign(ctx.client, R.relay);
+        const r = await realFetch(R.urls.player, {
           method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ context: ctx, videoId: vid, contentCheckOk: true, racyCheckOk: true,
             playbackContext: { contentPlaybackContext: { html5Preference: 'HTML5_PREF_WANTS', signatureTimestamp: cfg.get('STS') } } }),
@@ -153,19 +195,20 @@
 
   // Corps de requête du lecteur web, adapté au serveur iOS : sa configuration, son identité, sans les jetons du web.
   const iosBody = (body) => {
+    const P = R.relayProto;
     const out = [];
     for (const x of fields(body)) {
-      if (x.f === 5 && x.t === 2) { out.push(field(5, b64(relay.cfg))); continue; }
-      if (x.f === 19 && x.t === 2) {
+      if (x.f === P.ustreamer && x.t === 2) { out.push(field(P.ustreamer, b64(relay.cfg))); continue; }
+      if (x.f === P.context && x.t === 2) {
         const ctx = [];
         for (const y of fields(x.d)) {
-          if (y.f === 1 && y.t === 2) {
-            const ci = fields(y.d).map((z) => z.f === 16 ? field(16, IOS_NAME) : z.f === 17 ? field(17, IOS.clientVersion)
-              : z.f === 18 ? field(18, IOS.osName) : z.f === 19 ? field(19, IOS.osVersion) : z.raw);
-            ctx.push(field(1, cat(ci)));
-          } else if (!(y.f === 5 && y.t === 2)) ctx.push(y.raw);
+          if (y.f === P.clientCtx && y.t === 2) {
+            const ci = fields(y.d).map((z) => z.f === P.clientName ? field(P.clientName, R.relayName) : z.f === P.version ? field(P.version, R.relay.clientVersion)
+              : z.f === P.osName ? field(P.osName, R.relay.osName) : z.f === P.osVersion ? field(P.osVersion, R.relay.osVersion) : z.raw);
+            ctx.push(field(P.clientCtx, cat(ci)));
+          } else if (!(y.f === P.ustreamer && y.t === 2)) ctx.push(y.raw);
         }
-        out.push(field(19, cat(ctx)));
+        out.push(field(P.context, cat(ctx)));
         continue;
       }
       out.push(x.raw);
@@ -186,16 +229,16 @@
       r = await realFetch(target.toString(), { method: 'POST', body, credentials: 'include', mode: 'cors', headers });
       if (!r.ok) throw new Error('HTTP ' + r.status);
       ({ list } = parts(new Uint8Array(await r.arrayBuffer())));
-      if (list.some((x) => x.t === 44)) throw new Error('SABR');
+      if (list.some((x) => x.t === R.sabr.sabrErr)) throw new Error('SABR');
       // Redirection vers un autre serveur iOS : suivie ici, une fois ; le lecteur web ne doit jamais la voir.
-      const redirect = list.find((x) => x.t === 43);
+      const redirect = list.find((x) => x.t === R.sabr.redirect);
       if (!redirect) break;
-      const to = fields(redirect.p).find((f) => f.f === 1 && f.t === 2);
+      const to = fields(redirect.p).find((f) => f.f === R.sabr.redirectField && f.t === 2);
       if (!to || tries > 0) throw new Error('redirection');
       relay.url = new TextDecoder().decode(to.d);
     }
     // Les jetons et l'état de protection propres à iOS ne doivent pas se mêler à ceux du web.
-    const kept = list.filter((x) => x.t !== 57 && x.t !== 58).map((x) => (x.t === 35 ? { t: 35, p: without(x.p, [7]) } : x));
+    const kept = list.filter((x) => !R.sabr.strip.includes(x.t)).map((x) => (x.t === R.sabr.wait ? { t: R.sabr.wait, p: without(x.p, [R.sabr.waitStrip]) } : x));
     const out = new Response(join(kept), { status: 200, headers: r.headers });
     Object.defineProperty(out, 'url', { value: url });
     return out;
@@ -211,7 +254,7 @@
         const { value, done } = await rd.read();
         if (done) return buf;
         buf = cat([buf, value]);
-        if (parts(buf).media || buf.length > 65536) { rd.cancel().catch(() => {}); return null; }
+        if (parts(buf).media || buf.length > R.peekMax) { rd.cancel().catch(() => {}); return null; }
       }
     } catch (_) { return null; }
   };
@@ -219,7 +262,7 @@
   window.fetch = async function (input, init) {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : (input && input.url) || '';
     const method = ((init && init.method) || (input && input.method) || 'GET').toUpperCase();
-    if (method !== 'POST' || url.indexOf('/videoplayback') === -1) return realFetch.apply(this, arguments);
+    if (method !== 'POST' || url.indexOf(R.urls.playback) === -1) return realFetch.apply(this, arguments);
     const reqId = idOf(url);
     let sameVideo = reqId !== null && reqId === relay.webId;
 
@@ -233,11 +276,11 @@
     if (!head) return res;
     const { list, rest } = parts(head);
     if (rest) return res;
-    const gate = list.some((x) => x.t === 57 && x.p[0] === 8 && x.p[1] === 5);
+    const gate = list.some((x) => x.t === R.sabr.gate[0] && x.p[0] === R.sabr.gate[1] && x.p[1] === R.sabr.gate[2]);
     if (!gate) return res;
     // Attente imposée sans pub annoncée dans la réponse du lecteur : le relais est préparé maintenant.
     if (!sameVideo) {
-      const mp = document.querySelector('#movie_player');
+      const mp = document.querySelector(R.selectors.player);
       const pr = mp && mp.getPlayerResponse && mp.getPlayerResponse();
       const abr = pr && pr.streamingData && pr.streamingData.serverAbrStreamingUrl;
       if (!abr || !pr.videoDetails || idOf(abr) !== reqId) return res;
@@ -248,17 +291,156 @@
     if (!relay.url) return res;
     let wait = 0;
     const edited = list.map((x) => {
-      if (x.t !== 35) return x;
-      const w = fields(x.p).find((f) => f.f === 4 && f.t === 0);
+      if (x.t !== R.sabr.wait) return x;
+      const w = fields(x.p).find((f) => f.f === R.sabr.waitField && f.t === 0);
       if (!w || !w.v) return x;
       wait = w.v;
-      return { t: 35, p: without(x.p, [4]) };
+      return { t: R.sabr.wait, p: without(x.p, [R.sabr.waitField]) };
     });
     if (!wait) return res;
     relay.until = Date.now() + wait;
     const out = new Response(join(edited), { status: res.status, headers: res.headers });
     Object.defineProperty(out, 'url', { value: res.url });
     return out;
+  };
+
+  // Champs propres à l'application mobile (iOS/Android) que le lecteur web n'attend pas dans une réponse de
+  // lecteur : les retirer évite qu'il essaie de les interpréter (superpositions, flux de consentement, commandes
+  // d'application) et qu'il rende la vidéo dans un calque plutôt que dans le lecteur principal.
+  const APP_FIELDS = ['onResponseReceivedActions', 'onResponseReceivedEndpoints', 'overlay', 'playerOverlayLayerRenderers', 'attestation'];
+  // Rend une réponse récupérée (client iOS/Android) la plus proche possible d'une réponse web :
+  // - retire les champs d'application ci-dessus ;
+  // - retire l'URL SABR : le lecteur web utilise alors les formats « adaptatifs » classiques (URLs simples, déjà
+  //   vérifiés lisibles), ce qui évite le relais SABR et tout flux binaire mal interprété (symptôme : son qui joue
+  //   mais image noire, vidéo rendue dans un calque).
+  const webifier = (r) => {
+    if (!r || typeof r !== 'object') return r;
+    try {
+      for (const k of APP_FIELDS) delete r[k];
+      const sd = r.streamingData;
+      if (sd) {
+        delete sd.serverAbrStreamingUrl;
+        // Sans SABR, le lecteur a besoin de formats exploitorables : on garde les formats adaptatifs classiques.
+        if ((!sd.formats || !sd.formats.length) && (!sd.adaptiveFormats || !sd.adaptiveFormats.length)) delete r.streamingData;
+      }
+    } catch (_) { /* une structure inattendue ne doit jamais casser la page */ }
+    return r;
+  };
+
+  // ───────── Récupération : erreur « bloqueur détecté » (compte repéré) ─────────
+  // YouTube peut renvoyer une erreur de lecture à la place de la vidéo : playabilityStatus.status = "ERROR" avec
+  // errorScreen (enforcementMessageViewModel). Cette erreur est propre au client web ; les clients Android et iOS
+  // ne l'appliquent pas. La réponse du lecteur est redemandée à l'un deux (reglages-youtube.js), nettoyée, puis
+  // rendue à la page à la place de l'erreur. Le résultat est gardé pour la session (sessionStorage) : à la prochaine
+  // ouverture de la même vidéo, la bonne réponse est utilisée directement, sans attente ni rechargement.
+  // Les clés portent un numéro de version : quand la forme de la réponse récupérée change (ex. « webifier »), on
+  // incrémente le numéro pour qu'une réponse mise en cache par une ancienne version ne soit pas réutilisée.
+  const CACHE = 'astraYt2:';
+  const RELOADED = 'astraYtRelu2:';
+  const cacheGet = (vid) => { try { const s = sessionStorage.getItem(CACHE + vid); return s ? JSON.parse(s) : null; } catch (_) { return null; } };
+  const cacheSet = (vid, r) => { try { sessionStorage.setItem(CACHE + vid, JSON.stringify(r)); } catch (_) { /* quota dépassé */ } };
+  const dejaRelu = (vid) => { try { return sessionStorage.getItem(RELOADED + vid) === '1'; } catch (_) { return false; } };
+  const marquerRelu = (vid) => { try { sessionStorage.setItem(RELOADED + vid, '1'); } catch (_) { /* rien */ } };
+
+  // Une réponse de lecteur non jouable : la récupération peut s'essayer. Erreur d'application (« ERROR »),
+  // « UNPLAYABLE » (« rechargez la page »), ou réponse sans aucun flux exploitable.
+  const enErreur = (r) => {
+    const ps = r && r.playabilityStatus;
+    if (!ps) return false;
+    if (ps.status === 'ERROR' || ps.status === 'UNPLAYABLE') return true;
+    const sd = r && r.streamingData;
+    return !!(r.videoDetails && (!sd || (!sd.formats && !sd.adaptiveFormats && !sd.serverAbrStreamingUrl)));
+  };
+  // Jouable : statut « OK » et une vidéo identifiée. (« !== ERROR » ne suffit pas : « UNPLAYABLE » ne l'est pas.)
+  const jouable = (r) => !!(r && r.playabilityStatus && r.playabilityStatus.status === 'OK' && r.videoDetails && r.videoDetails.videoId);
+
+  // Redemande la réponse du lecteur à un client donné (Android, iOS…), sans les jetons du web.
+  const playerFor = async (vid, client) => {
+    const cfg = window.ytcfg;
+    if (!cfg || !cfg.get) return null;
+    const ctx = JSON.parse(JSON.stringify(cfg.get('INNERTUBE_CONTEXT')));
+    Object.assign(ctx.client, client);
+    const r = await realFetch(R.urls.player, {
+      method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ context: ctx, videoId: vid, contentCheckOk: true, racyCheckOk: true,
+        playbackContext: { contentPlaybackContext: { html5Preference: 'HTML5_PREF_WANTS', signatureTimestamp: cfg.get('STS') } } }),
+    });
+    if (!r.ok) return null;
+    return await origJson.call(r);
+  };
+
+  const recovering = new Map(); // vid -> promesse de réponse récupérée
+  const recover = (vid) => {
+    if (!vid) return null;
+    if (recovering.has(vid)) return recovering.get(vid);
+    const p = (async () => {
+      for (const c of R.clients) {
+        try {
+          const r = webifier(clean(await playerFor(vid, c)));
+          if (!jouable(r)) continue;
+          // Premier client qui renvoie une réponse jouable : c'est elle qui est rendue à la page (iOS en premier,
+          // voir reglages-youtube.js). La réponse a été nettoyée des pubs (clean) puis « webifiée » (webifier).
+          if (!counted.has(vid)) { counted.add(vid); tell('pub'); }
+          return r;
+        } catch (_) { /* client suivant */ }
+      }
+      return null;
+    })();
+    recovering.set(vid, p);
+    // Un échec n'est pas gardé : la récupération sera retentée plus tard (ytcfg peut ne pas être prêt au premier
+    // essai, le setter tournant pendant le parsing de la page ; la boucle de surveillance réessaiera).
+    const oublier = () => { if (recovering.get(vid) === p) recovering.delete(vid); };
+    p.then((r) => { if (!r) oublier(); }, oublier);
+    return p;
+  };
+
+  // Identifiant de la vidéo en cours de lecture (réponse du lecteur, puis adresse de la page).
+  const videoId = () => {
+    try {
+      const mp = document.querySelector(R.selectors.player);
+      const pr = mp && mp.getPlayerResponse && mp.getPlayerResponse();
+      const vid = pr && pr.videoDetails && pr.videoDetails.videoId;
+      if (vid) return vid;
+    } catch (_) { /* rien */ }
+    try { return new URL(location.href).searchParams.get('v'); } catch (_) { return null; }
+  };
+
+  // Demande au lecteur de charger de nouveau la vidéo et de la lancer. Un essai : si le lecteur s'est déjà installé
+  // avec la réponse en erreur, c'est le rechargement de la page (une fois par vidéo et par session) qui reprend la
+  // main, plus fiable — voir le contrôle après récupération.
+  const rejouer = (vid) => {
+    try {
+      const mp = document.querySelector(R.selectors.player);
+      if (!mp) return false;
+      if (typeof mp.loadVideoById === 'function') { mp.loadVideoById(vid); return true; }
+      if (typeof mp.cueVideoById === 'function') { mp.cueVideoById(vid); if (typeof mp.playVideo === 'function') mp.playVideo(); return true; }
+    } catch (_) { /* rien */ }
+    return false;
+  };
+
+  // ───────── Sécurité d'affichage ─────────
+  // Symptôme constaté sur un compte repéré : le son joue et l'image apparaît dans un calque détaché du lecteur,
+  // mais le lecteur principal reste noir. La vidéo est donc jouée, mais pas rendue là où on la regarde. Deux causes
+  // possibles, traitées ici : la vidéo se trouve hors du lecteur principal (on la ramène dans son conteneur, sans la
+  // recréer), ou elle y est mais un style du lecteur la masque (on la rend visible). Rien d'autre n'est touché : ni
+  // la réponse du lecteur, ni les contrôles, ni le reste de la page.
+  const repareAffichage = () => {
+    try {
+      if (location.pathname.indexOf('/shorts') === 0) return; // les Shorts ont leur propre lecteur.
+      const player = document.querySelector(R.selectors.player);
+      if (!player || !player.getBoundingClientRect().width) return; // lecteur absent ou replié : rien à réparer.
+      let v = player.querySelector('video');
+      if (!v) {
+        // La vidéo joue hors du lecteur : on la ramène dans son conteneur. L'élément conserve son état (lecture,
+        // décodage) ; seul son emplacement dans le DOM change.
+        v = [...document.querySelectorAll('video')].find((x) => x.readyState >= 2 || x.currentTime > 0 || !x.paused);
+        if (!v) return;
+        (player.querySelector('.html5-video-container') || player).appendChild(v);
+      }
+      // La vidéo ne doit jamais rester masquée par un style du lecteur (opacité ou visibilité).
+      if (v.style.opacity !== '1') v.style.setProperty('opacity', '1', 'important');
+      if (v.style.visibility !== 'visible') v.style.setProperty('visibility', 'visible', 'important');
+    } catch (_) { /* un lecteur absent ou inattendu ne doit jamais casser la page */ }
   };
 
   // ───────── Branchements sur les réponses du lecteur ─────────
@@ -270,8 +452,20 @@
   };
 
   // Réponses lues avec fetch(...).json() (lecteur, /youtubei/v1/player, /next et Shorts).
+  // Si la réponse du lecteur est une erreur d'application, elle est remplacée par la réponse récupérée.
   Response.prototype.json = function () {
-    return origJson.call(this).then((r) => (/\/youtubei\/v1\/(player|next|reel)/.test(this.url || '') ? clean(r) : r));
+    return origJson.call(this).then((r) => {
+      if (!PLAYER_PATH.test(this.url || '')) return r;
+      clean(r);
+      const vid = r && r.videoDetails && r.videoDetails.videoId;
+      if (vid && enErreur(r)) {
+        return recover(vid).then((fixed) => {
+          if (fixed) { cacheSet(vid, fixed); return fixed; }
+          return r;
+        });
+      }
+      return r;
+    });
   };
 
   // Réponse intégrée à la page au premier chargement (ytInitialPlayerResponse).
@@ -280,61 +474,103 @@
     Object.defineProperty(window, 'ytInitialPlayerResponse', {
       configurable: true,
       get: () => value,
-      set: (v) => { value = clean(v); },
+      set: (v) => {
+        value = clean(v);
+        const vid = value && value.videoDetails && value.videoDetails.videoId;
+        if (vid && enErreur(value)) {
+          // Une réponse récupérée déjà en cache pour cette vidéo : utilisée directement, la page ne voit jamais l'erreur.
+          const cached = cacheGet(vid);
+          if (jouable(cached)) { value = cached; return; }
+          recover(vid).then((fixed) => {
+            if (!fixed) return;
+            cacheSet(vid, fixed);
+            // Si la page n'a pas encore lu la réponse en erreur, elle lira la bonne directement.
+            if (value && value.videoDetails && value.videoDetails.videoId === vid && enErreur(value)) {
+              value = fixed;
+              rejouer(vid);
+              // Le lecteur a pu s'installer avec la réponse en erreur avant la récupération (il ne relit pas la
+              // réponse : cueVideoById ne la redemande pas). On vérifie qu'il joue ; sinon la page est rechargée
+              // une fois par vidéo et par session — la réponse en cache sera alors utilisée directement.
+              setTimeout(() => {
+                const mp = document.querySelector(R.selectors.player);
+                const pr = mp && mp.getPlayerResponse && mp.getPlayerResponse();
+                const bloque = !mp || !pr || pr.playabilityStatus.status !== 'OK' || !mp.querySelector('video');
+                if (bloque && !dejaRelu(vid)) { marquerRelu(vid); location.reload(); }
+              }, 1500);
+            }
+          });
+        }
+      },
     });
   } catch (_) { /* déjà défini : le filet de sécurité prend le relais */ }
 
   // ───────── Filet de sécurité ─────────
-  const SKIP = '.ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-ad-skip-button-slot button';
   let muted = false;
   let shortPos = NaN, shortDir = 1, shortSkipAt = 0, shortMuted = false;
   // Shorts : un Short publicitaire est passé aussitôt, dans le sens où l'on défile, son coupé le temps du passage.
-  const skipShortAd = () => {
-    const inner = document.querySelector('#shorts-inner-container');
+  const sauteShortPub = () => {
+    const inner = document.querySelector(R.selectors.shortsInner);
     if (!inner) return;
-    const reel = inner.querySelector('ytd-reel-video-renderer');
-    const host = reel && reel.closest('#shorts-inner-container > div');
+    const reel = inner.querySelector(R.selectors.shortsReel);
+    const host = reel && reel.closest(R.selectors.shortsInner + ' > div');
     const pos = host ? parseInt(host.id, 10) : NaN;
     if (isNaN(pos)) return;
     // Sens du défilement retenu dès que le Short change : l'étiquette de pub n'arrive qu'un instant après.
     if (pos !== shortPos) { if (!isNaN(shortPos)) shortDir = pos > shortPos ? 1 : -1; shortPos = pos; }
-    const sv = reel.querySelector('video') || document.querySelector('ytd-shorts video');
-    if (host.querySelector('#ads-overlay ytd-ad-slot-renderer, reels-ad-metadata-view-model')) {
+    const sv = reel.querySelector('video') || document.querySelector(R.selectors.shortsVideo);
+    if (host.querySelector(R.selectors.shortsAd)) {
       if (sv && !sv.muted) { sv.muted = true; shortMuted = true; }
-      if (Date.now() - shortSkipAt < 800) return;
+      if (Date.now() - shortSkipAt < R.skipWindowMs) return;
       shortSkipAt = Date.now();
       const btn = (sel) => { const b = document.querySelector(sel); return b && !b.disabled ? b : null; };
-      const up = btn('#navigation-button-up button'), down = btn('#navigation-button-down button');
+      const up = btn(R.selectors.shortsUp), down = btn(R.selectors.shortsDown);
       const go = shortDir < 0 ? (up || down) : (down || up);
       if (go) { go.click(); if (!counted.has('short' + pos)) { counted.add('short' + pos); tell('pub'); } }
       return;
     }
     if (shortMuted) { if (sv) sv.muted = false; shortMuted = false; }
   };
-  const watch = () => {
-    skipShortAd();
-    const player = document.querySelector('#movie_player, .html5-video-player');
+  const surveille = () => {
+    sauteShortPub();
+    repareAffichage();
+    const player = document.querySelector(R.selectors.player);
     const video = player && player.querySelector('video');
     if (!video) return;
-    if (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting')) {
+    if (R.adClasses.some((c) => player.classList.contains(c))) {
       if (!video.muted) { video.muted = true; muted = true; tell('pub'); }
       if (isFinite(video.duration) && video.duration > 0 && video.currentTime < video.duration - 0.1) {
         try { video.currentTime = video.duration; } catch (_) { /* rien */ }
       }
-      const skip = document.querySelector(SKIP);
+      const skip = document.querySelector(R.selectors.skip);
       if (skip) skip.click();
     } else if (muted) {
       video.muted = false;
       muted = false;
     }
-    // Message anti-bloqueur affiché malgré tout : fermé, et la vidéo reprend.
-    const enforcement = document.querySelector('ytd-enforcement-message-view-model');
+    // Message anti-bloqueur affiché malgré tout : récupération de la réponse, puis fenêtre fermée et vidéo relancée.
+    const enforcement = document.querySelector(R.selectors.enforcement);
     if (enforcement) {
-      const dialog = enforcement.closest('tp-yt-paper-dialog');
+      const dialog = enforcement.closest(R.selectors.dialog);
       (dialog || enforcement).remove();
-      document.querySelectorAll('tp-yt-iron-overlay-backdrop').forEach((b) => b.remove());
+      document.querySelectorAll(R.selectors.backdrop).forEach((b) => b.remove());
+      const vid = videoId();
+      if (vid) {
+        recover(vid).then((fixed) => {
+          if (!fixed) return;
+          cacheSet(vid, fixed);
+          rejouer(vid);
+          // Si le lecteur reste bloqué un instant plus tard, la page est rechargée une fois : la réponse en cache
+          // sera alors utilisée directement, sans erreur.
+          setTimeout(() => {
+            const mp = document.querySelector(R.selectors.player);
+            const pr = mp && mp.getPlayerResponse && mp.getPlayerResponse();
+            const bloque = !mp || !pr || pr.playabilityStatus.status !== 'OK' || !mp.querySelector('video');
+            if (bloque && !dejaRelu(vid)) { marquerRelu(vid); location.reload(); }
+          }, 1500);
+        });
+      }
       if (video.paused) video.play().catch(() => {});
     }
   };
-  setInterval(watch, 250);
+  setInterval(surveille, R.pollMs);
 })();
