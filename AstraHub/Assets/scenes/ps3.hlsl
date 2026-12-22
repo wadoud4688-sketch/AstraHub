@@ -1,28 +1,36 @@
-// PlayStation 3 : rubans de lumière et poussières scintillantes sur un dégradé bleu.
-static float t;
-float Ruban(float x, float k) { return 610 + 58 * sin(x * .0021 + t * .23 + k) + 34 * sin(x * .0043 - t * .31 + k * 2.1) + 20 * sin(x * .0075 + t * .19 + k * .7); }
+// PlayStation 3 : la couleur du mois, la vague et ses poussières (dessinées par Core/Ps3Stage.cs), assombries sous les textes.
+cbuffer Vague : register(b1) { float4 Inutile[2], Contraste; }
+Texture2D Lumiere : register(t0);
+Texture2D Couleur : register(t1);
+SamplerState Lisse : register(s0);
+
+// Agrandissement doux (courbes, et non droites) : la couleur du mois ne fait que 64 x 32 points.
+float3 Douce(float2 u)
+{
+    float2 t = float2(64, 32), p = u * t - .5, f = frac(p), i = p - f + .5;
+    float2 g = 1 - f, a = g * g * g / 6, b = 2.0 / 3 - f * f * (2 - f) / 2, c = 2.0 / 3 - g * g * (2 - g) / 2, d = f * f * f / 6;
+    float2 ab = a + b, cd = c + d, s = (i - 1 + b / ab) / t, e = (i + 1 + d / cd) / t;
+    return (Couleur.SampleLevel(Lisse, s, 0).rgb * ab.x + Couleur.SampleLevel(Lisse, float2(e.x, s.y), 0).rgb * cd.x) * ab.y
+         + (Couleur.SampleLevel(Lisse, float2(s.x, e.y), 0).rgb * ab.x + Couleur.SampleLevel(Lisse, e, 0).rgb * cd.x) * cd.y;
+}
+
+// Contraste de la console, réglé selon l'heure.
+float3 Ton(float3 c) { c = Contraste.x * max(0, c - .0625); return .806 * c * (1 + Contraste.y * c) / (1 + c); }
+
+float Clair(float3 c) { return dot(pow(saturate(c), 2.2), float3(.2126, .7152, .0722)); }
 
 float4 main(float4 pixel : SV_Position) : SV_Target
 {
-    t = Etat.x;
-    float e = 1 - pow(1 - Etat.y, 3);
-    float2 p = pixel.xy * Cadre.xy + Cadre.zw, u = p / float2(1920, 1080);
-    float3 c = lerp(float3(.010, .045, .15), float3(.055, .24, .52), smoothstep(0, 1.05, u.y * .8 + u.x * .25));
-    c += float3(.10, .30, .52) * exp(-length((u - float2(.62, .62)) * float2(1.2, 2)) * 2.6) * .55;
-    [loop] for (int i = 0; i < 5; i++)
-    {
-        float k = i * .36, d = p.y - Ruban(p.x, k) - (i - 2) * 20 * sin(p.x * .0016 + t * .13), th = .55 + .45 * sin(p.x * .003 - t * .27 + k * 3);
-        c += float3(.62, .84, 1) * (exp(-abs(d) / 1.8) * .34 * th + (d > 0 ? exp(-d / (95 + 40 * th)) * .105 : exp(d / 26) * .06)) * e;
-    }
-    float pres = exp(-abs(p.y - Ruban(p.x, .7)) / 150);
-    [loop] for (int l = 0; l < 2; l++)
-    {
-        float s = l == 0 ? 54 : 86;
-        float2 g = p / s + float2(-t * (.10 + .05 * l), sin(t * .1) * .4), id = floor(g), q = frac(g);
-        float r = h(id + l * 71);
-        float2 o = float2(h(id + 3.1), h(id + 7.7)) * .7 + .15;
-        c += float3(.8, .93, 1) * exp(-dot(q - o, q - o) * s * s / (3 + 5 * r)) * pow(.5 + .5 * sin(t * (1.2 + 2 * r) + r * 40), 3) * step(.52, r) * pres * .95 * e;
-    }
-    c = Voile(c * smoothstep(0, .5, Etat.y), p) + (h(p + frac(t)) - .5) * .01;
-    return float4(saturate(c), 1);
+    float2 au = pixel.xy + float2(0, Etat.z), taille;
+    Lumiere.GetDimensions(taille.x, taille.y);
+    float2 p = pixel.xy * Cadre.xy + Cadre.zw, u = au / taille;
+    float3 lueur = 0;
+    [unroll] for (int l = 2; l < 7; l++) lueur += Lumiere.SampleLevel(Lisse, u, l).rgb;
+    // Les textes blancs restent lisibles les mois clairs : la couleur garde sa teinte, mais pas toute sa clarté, sauf en douceur derrière la boîte.
+    float textes = 1 - smoothstep(520, 1700, p.x) * smoothstep(0, 460, p.y) * (1 - smoothstep(520, 1000, p.y));
+    float3 fond = Douce(u), nu = Ton(fond), c = Voile(saturate(nu), p);
+    c *= min(1, pow(abs(lerp(.36, .14, textes) / max(Clair(c), 1e-4)), 1 / 2.2));
+    c += Voile(Ton(fond + Lumiere.Load(int3(au, 0)).rgb + lueur * .01) - nu, p) * (1 - pow(1 - Etat.y, 3)) * lerp(1, .6, textes);
+    c *= min(1, pow(abs(lerp(1.2, .3, textes) * lerp(1, .58, smoothstep(920, 1000, p.y)) / max(Clair(c), 1e-4)), 1 / 2.2));
+    return float4(saturate(c * smoothstep(0, .35, Etat.y) + (h(p + frac(Etat.x)) - .5) * .008), 1);
 }

@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.IO;
+using System.Numerics;
 using System.Runtime.InteropServices;
+using static AstraHub.Core.Com;
 
 namespace AstraHub.Core;
 
@@ -137,9 +139,12 @@ internal sealed unsafe class SceneWindow : IDisposable
 
     // ───────────── Rendu ─────────────
     private IntPtr _factory, _device, _context, _vertex, _constants;
-    private readonly Dictionary<string, IntPtr> _pixels = new();
-    /// <summary>Valeurs données aux scènes : temps, arrivée, passage de la fenêtre à la scène (commun.hlsl), puis l'horloge de la PS2.</summary>
-    private const int Constants = 8 + Ps2Clock.Floats;
+    private readonly Dictionary<string, IntPtr> _pixels = new(), _vertices = new();
+    /// <summary>Scène en 3D en cours : elle prépare les images que la passe finale assemble.</summary>
+    private Stage? _stage;
+    private string? _staged;
+    /// <summary>Valeurs données aux scènes : temps, arrivée, passage de la fenêtre à la scène (commun.hlsl).</summary>
+    private const int Constants = 8;
 
     private void Run()
     {
@@ -210,8 +215,7 @@ internal sealed unsafe class SceneWindow : IDisposable
             part.Chain = made;
             ((delegate* unmanaged<IntPtr, IntPtr, uint, int>)Method(_factory, 8))(_factory, part.Window, 3);   // DXGI ne touche ni à Alt+Entrée ni aux fenêtres
         }
-        fixed (byte* code = Asset("plein")) Check(((delegate* unmanaged<IntPtr, void*, nint, IntPtr, IntPtr*, int>)Method(_device, 12))(_device, code, Asset("plein").Length, IntPtr.Zero, &made));
-        _vertex = made;
+        _vertex = Vertex("plein");
         var buffer = new BufferDesc { Bytes = Constants * 4, Bind = 4 /*CONSTANT*/ };
         Check(((delegate* unmanaged<IntPtr, BufferDesc*, void*, IntPtr*, int>)Method(_device, 3))(_device, &buffer, null, &made));
         _constants = made;
@@ -235,13 +239,16 @@ internal sealed unsafe class SceneWindow : IDisposable
         return IntPtr.Zero;
     }
 
-    private IntPtr Pixel(string scene)
+    private IntPtr Pixel(string name) => Shader(_pixels, 15, name);
+    private IntPtr Vertex(string name) => Shader(_vertices, 12, name);
+
+    private IntPtr Shader(Dictionary<string, IntPtr> known, int method, string name)
     {
-        if (_pixels.TryGetValue(scene, out var shader)) return shader;
-        byte[] code = Asset(scene);
+        if (known.TryGetValue(name, out var shader)) return shader;
+        byte[] code = Asset(name);
         IntPtr made;
-        fixed (byte* p = code) Check(((delegate* unmanaged<IntPtr, void*, nint, IntPtr, IntPtr*, int>)Method(_device, 15))(_device, p, code.Length, IntPtr.Zero, &made));
-        return _pixels[scene] = made;
+        fixed (byte* p = code) Check(((delegate* unmanaged<IntPtr, void*, nint, IntPtr, IntPtr*, int>)Method(_device, method))(_device, p, code.Length, IntPtr.Zero, &made));
+        return known[name] = made;
     }
 
     private void Resize(Part part, bool half)
@@ -255,15 +262,23 @@ internal sealed unsafe class SceneWindow : IDisposable
 
     private void Draw(string scene, double time, double arrival, int width, int height, bool half)
     {
+        // Même règle que les Viewbox du mode canapé : scène 1920 x 1080 centrée, à la plus grande échelle qui tient.
+        double scale = Math.Min(width / 1920.0, height / 1080.0), left = -(width / scale - 1920) / 2, top = -(height / scale - 1080) / 2;
+        if (scene != _staged)
+        {
+            _stage?.Dispose();
+            _stage = null;
+            _stage = scene switch { "ps2" => new Ps2Stage(_device, _context, Vertex, Pixel), "ps3" => new Ps3Stage(_device, _context, Vertex, Pixel), _ => null };
+            _staged = scene;
+        }
+        int wide = _parts[0].DrawnWidth, high = _parts[0].DrawnHeight + _parts[1].DrawnHeight;
+        _stage?.Draw(wide, high, new((float)(width / scale / wide), (float)(height / scale / high), (float)left, (float)top));
         IntPtr pixel = Pixel(scene), constants = _constants;
         ((delegate* unmanaged<IntPtr, int, void>)Method(_context, 24))(_context, 4 /*TRIANGLELIST*/);
         ((delegate* unmanaged<IntPtr, IntPtr, IntPtr*, uint, void>)Method(_context, 11))(_context, _vertex, null, 0);
         ((delegate* unmanaged<IntPtr, IntPtr, IntPtr*, uint, void>)Method(_context, 9))(_context, pixel, null, 0);
         ((delegate* unmanaged<IntPtr, uint, uint, IntPtr*, void>)Method(_context, 16))(_context, 0, 1, &constants);
-        // Même règle que les Viewbox du mode canapé : scène 1920 x 1080 centrée, à la plus grande échelle qui tient.
-        double scale = Math.Min(width / 1920.0, height / 1080.0);
         float* values = stackalloc float[Constants];
-        if (scene == "ps2") Ps2Clock.Fill(values + 8, arrival);
         float* viewport = stackalloc float[6];
         Guid texture = new("6f15aaf2-d208-4e89-9ab4-489535d34f9c");
         foreach (var part in _parts)
@@ -279,11 +294,12 @@ internal sealed unsafe class SceneWindow : IDisposable
             }
             values[0] = (float)time;
             values[1] = (float)arrival;
-            values[2] = values[3] = 0;
+            values[2] = part == _parts[0] ? 0 : _parts[0].DrawnHeight;   // première ligne de cette fenêtre dans l'image entière
+            values[3] = 0;
             values[4] = (float)(part.Width / scale / part.DrawnWidth);
             values[5] = (float)(part.Height / scale / part.DrawnHeight);
-            values[6] = (float)(-(width / scale - 1920) / 2);
-            values[7] = (float)(part.Y / scale - (height / scale - 1080) / 2);
+            values[6] = (float)left;
+            values[7] = (float)(part.Y / scale + top);
             ((delegate* unmanaged<IntPtr, IntPtr, uint, void*, void*, uint, uint, void>)Method(_context, 48))(_context, constants, 0, null, values, 0, 0);
             (viewport[0], viewport[1], viewport[2], viewport[3], viewport[4], viewport[5]) = (0, 0, part.DrawnWidth, part.DrawnHeight, 0, 1);
             IntPtr target = part.Target;
@@ -291,6 +307,7 @@ internal sealed unsafe class SceneWindow : IDisposable
             ((delegate* unmanaged<IntPtr, uint, float*, void>)Method(_context, 44))(_context, 1, viewport);
             ((delegate* unmanaged<IntPtr, uint, uint, void>)Method(_context, 13))(_context, 3, 0);
         }
+        _stage?.Done();
     }
 
     private static int Present(IntPtr chain, uint interval) => ((delegate* unmanaged<IntPtr, uint, uint, int>)Method(chain, 8))(chain, interval, 0);
@@ -298,11 +315,13 @@ internal sealed unsafe class SceneWindow : IDisposable
     private void Close()
     {
         if (_context != IntPtr.Zero) ((delegate* unmanaged<IntPtr, void>)Method(_context, 110))(_context);   // ClearState
+        _stage?.Dispose();
+        _stage = null;
         foreach (var part in _parts) { Release(ref part.Target); Release(ref part.Chain); }
-        foreach (var shader in _pixels.Values) { var p = shader; Release(ref p); }
+        foreach (var shader in _pixels.Values.Concat(_vertices.Values)) { var p = shader; Release(ref p); }
         _pixels.Clear();
+        _vertices.Clear();
         Release(ref _constants);
-        Release(ref _vertex);
         Release(ref _context);
         Release(ref _device);
         Release(ref _factory);
@@ -322,18 +341,6 @@ internal sealed unsafe class SceneWindow : IDisposable
             return Assets[name] = copy.ToArray();
         }
     }
-
-    /// <summary>Méthode d'un objet COM, par son rang dans sa table.</summary>
-    private static void* Method(IntPtr instance, int rank) => (*(void***)instance)[rank];
-
-    private static void Release(ref IntPtr instance)
-    {
-        if (instance == IntPtr.Zero) return;
-        ((delegate* unmanaged<IntPtr, uint>)Method(instance, 2))(instance);
-        instance = IntPtr.Zero;
-    }
-
-    private static void Check(int hr) { if (hr < 0) Marshal.ThrowExceptionForHR(hr); }
 
     [StructLayout(LayoutKind.Sequential)] private struct WndClass { public uint Style; public IntPtr Procedure; public int ClassExtra, WindowExtra; public IntPtr Instance, Icon, Cursor, Background; public char* Menu, Name; }
     [StructLayout(LayoutKind.Sequential)] private struct BlurBehind { public uint Flags; public int Enable; public IntPtr Region; public int Maximized; }

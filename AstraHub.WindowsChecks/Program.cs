@@ -33,6 +33,8 @@ internal static class Program
     [STAThread]
     static void Main(string[] args)
     {
+        // Les essais ont leur propre journal : celui de l'utilisateur ne doit jamais recevoir leurs lignes.
+        AstraHub.Core.Log.Redirect = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"astrahub-controles-{Environment.ProcessId}.log");
         if (args is ["--network-loopback"])
         {
             long? rtt = AstraHub.Services.NetworkSession.Probe(System.Net.IPAddress.Loopback).GetAwaiter().GetResult();

@@ -37,7 +37,7 @@ internal static unsafe class OwnSounds
                 + "  deplacement   changer de jeu\r\n  valider       ouvrir un menu\r\n  retour        fermer un menu\r\n  arrivee       entrer dans le menu de la console\r\n"
                 + "  lancement     lancer un jeu\r\n  limite        bout de la rangée (Switch)\r\n  musique       musique de fond, en boucle (4 minutes au plus)\r\n\r\n"
                 + "Formats : WAV, MP3, M4A, WMA, FLAC. Exemple : Switch\\deplacement.wav\r\n"
-                + "Un son absent garde celui d'AstraHub. Les changements sont pris en compte à la prochaine ouverture du mode canapé.\r\n", new System.Text.UTF8Encoding(true));
+                + "Un son absent garde celui de la console quand AstraHub peut le lire (BIOS de PCSX2, firmware de RPCS3), sinon celui d'AstraHub. Les changements sont pris en compte à la prochaine ouverture du mode canapé.\r\n", new System.Text.UTF8Encoding(true));
         return Folder;
     }
 
@@ -51,16 +51,20 @@ internal static unsafe class OwnSounds
     /// <summary>Change dès qu'un fichier de cette console est ajouté, remplacé ou retiré.</summary>
     public static string Stamp(string console) => string.Join("|", Names.Values.Select(n => Find(console, n) is { } f ? f + File.GetLastWriteTimeUtc(f).Ticks : ""));
 
-    /// <summary>Son mono de l'utilisateur pour ce geste, ou null.</summary>
-    public static short[]? Load(string console, UiSounds.Kind kind)
+    /// <summary>L'utilisateur a mis son propre fichier pour ce geste.</summary>
+    public static bool Has(string console, UiSounds.Kind kind) => Names.TryGetValue(kind, out var name) && Find(console, name) != null;
+
+    /// <summary>Son de l'utilisateur pour ce geste, ou null.</summary>
+    public static Clip? Load(string console, UiSounds.Kind kind)
     {
         if (!Names.TryGetValue(kind, out var name) || Find(console, name) is not { } file) return null;
         try
         {
             using var sound = Decode(file, SoundSeconds);
-            var mono = new short[sound.Frames];
-            for (int i = 0; i < mono.Length; i++) mono[i] = (short)((sound.Data[i * 2] + sound.Data[i * 2 + 1]) / 2);
-            return mono.Length > 0 ? mono : null;
+            if (sound.Frames == 0) return null;
+            var clip = new Clip(sound.Frames, 2, Rate, false);
+            new Span<short>(sound.Data, 2 * sound.Frames).CopyTo(clip.Samples);
+            return clip;
         }
         catch (Exception ex) { Log.Error("Son personnel illisible : " + file, ex); return null; }
     }

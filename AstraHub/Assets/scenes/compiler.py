@@ -6,12 +6,12 @@ def blob(p):
     vt = c.cast(c.cast(p, c.POINTER(c.c_void_p))[0], c.POINTER(c.c_void_p))
     at = c.WINFUNCTYPE(c.c_void_p, c.c_void_p)(vt[3])(p); size = c.WINFUNCTYPE(c.c_size_t, c.c_void_p)(vt[4])(p)
     return c.string_at(at, size)
-common = (here / "commun.hlsl").read_text(encoding="utf-8")
+common, clock, wave = ((here / f).read_text(encoding="utf-8") for f in ("commun.hlsl", "ps2-commun.hlsl", "ps3-commun.hlsl"))
 for f in sorted(here.glob("*.hlsl")):
-    if f.stem == "commun": continue
-    src = (common + "\n#line 1\n" + f.read_text(encoding="utf-8")).encode("utf-8")
+    if f.stem.endswith("commun"): continue
+    src = ((clock if f.stem.startswith("ps2-") else wave if f.stem.startswith("ps3-") else common) + "\n#line 1\n" + f.read_text(encoding="utf-8")).encode("utf-8")
     code, err = c.c_void_p(), c.c_void_p()
-    hr = dll.D3DCompile(src, c.c_size_t(len(src)), f.name.encode(), None, None, b"main", b"vs_4_0" if f.stem == "plein" else b"ps_4_0", 1 << 15, 0, c.byref(code), c.byref(err))   # optimisation maximale
+    hr = dll.D3DCompile(src, c.c_size_t(len(src)), f.name.encode(), None, None, b"main", b"vs_4_0" if f.stem == "plein" or f.stem.endswith("-vs") else b"ps_4_0", 1 << 15, 0, c.byref(code), c.byref(err))   # optimisation maximale
     if err: print(blob(err).decode(errors="replace").strip())
     if hr: sys.exit(f"{f.name} : échec {hr & 0xffffffff:08x}")
     data = blob(code); (here / (f.stem + ".cso")).write_bytes(data)

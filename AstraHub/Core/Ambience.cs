@@ -3,15 +3,16 @@ using System.Runtime.InteropServices;
 namespace AstraHub.Core;
 
 /// <summary>
-/// Fond sonore des menus de console du mode canapé, composé et synthétisé par AstraHub (aucun son de console) : des vagues qui
-/// se brisent et des grondements sourds pour la PlayStation 2, une nappe claire pour la PS Vita. La PS3 et la Switch n'en ont
-/// pas, comme les vraies. Une musique mise par l'utilisateur (<see cref="OwnSounds"/>) prend la place. Joué sur sa propre sortie :
-/// les sons de navigation passent par-dessus. Montée et descente en douceur ; éteint, il ne coûte rien (ni fil, ni sortie audio).
+/// Fond sonore des menus de console du mode canapé. PlayStation 2 : la musique d'origine de son menu, jouée en direct à partir du
+/// BIOS de l'utilisateur (<see cref="ConsoleSounds"/>) ; sans BIOS, des vagues et des grondements composés par AstraHub. PS Vita :
+/// une nappe claire composée par AstraHub. La PS3 et la Switch n'en ont pas, comme les vraies. Une musique mise par l'utilisateur
+/// (<see cref="OwnSounds"/>) prend la place. Joué sur sa propre sortie : les sons de navigation passent par-dessus. Montée et
+/// descente en douceur ; éteint, il ne coûte rien (ni fil, ni sortie audio).
 /// </summary>
 public static unsafe class Ambience
 {
     public const int Rate = 44100, Seconds = 32, Length = Rate * Seconds;
-    private const int Block = Rate / 25, Blocks = 4;   // 4 tampons de 40 ms
+    private const int Blocks = 4;   // 4 tampons de 40 ms
     private const double FadeSeconds = 1.4;
 
     [StructLayout(LayoutKind.Sequential, Pack = 2)]
@@ -44,11 +45,49 @@ public static unsafe class Ambience
     /// <summary>Un fond sonore joue, ou finit de s'éteindre.</summary>
     public static bool Running { get { lock (Gate) return _running; } }
 
+    /// <summary>Ce qui joue : rend la suite du son, en stéréo entrelacée.</summary>
+    private abstract class Source(int rate) : IDisposable
+    {
+        public int Rate { get; } = rate;
+        public abstract void Fill(Span<short> to);
+        public virtual void Dispose() { }
+    }
+
+    /// <summary>Boucle gardée en mémoire, hors du ramasse-miettes : pas de pause pendant l'affichage.</summary>
+    private sealed class Loop(OwnSounds.Sound sound) : Source(OwnSounds.Rate)
+    {
+        private int _position;
+        public override void Fill(Span<short> to)
+        {
+            for (int i = 0; i < to.Length; i += 2)
+            {
+                (to[i], to[i + 1]) = (sound.Data[_position * 2L], sound.Data[_position * 2L + 1]);
+                if (++_position == sound.Frames) _position = 0;
+            }
+        }
+        public override void Dispose() => sound.Dispose();
+    }
+
+    /// <summary>Musique du menu PlayStation 2, calculée au fur et à mesure (moins de 2 % d'un cœur) : cinq minutes, puis elle reprend où la console la reprend.</summary>
+    private sealed class Ps2Music(Ps2Synth.Bank bank) : Source(Ps2Synth.Rate)
+    {
+        private readonly Ps2Synth _synth = new(bank);
+        private readonly float[] _block = new float[2 * Ps2Synth.Rate / 25];
+        private bool _started;
+        public override void Fill(Span<short> to)
+        {
+            if (!_started && UiSounds.SinceBoot("ps2") is < ConsoleSounds.Ps2MusicAfterBoot) { to.Clear(); return; }   // la console finit de s'allumer
+            if (!_started) { _started = true; _synth.Play(bank.Score("SNDCLOKS")); }
+            var block = _block.AsSpan(0, to.Length);
+            _synth.Render(block);
+            for (int i = 0; i < to.Length; i++) to[i] = ConsoleSounds.Pcm(block[i] * ConsoleSounds.Ps2Level);
+        }
+    }
+
     private static void Run()
     {
         string? playing = null;
-        OwnSounds.Sound? loop = null;   // hors du ramasse-miettes : pas de pause pendant l'affichage
-        int position = 0;
+        Source? source = null;
         double gain = 0;
         try
         {
@@ -57,16 +96,16 @@ public static unsafe class Ambience
                 string? next = _wanted;
                 if (next != null && next != playing)
                 {
-                    loop?.Dispose();
-                    loop = null;
-                    (loop, playing, position) = (Load(next), next, 0);
+                    source?.Dispose();
+                    source = null;
+                    (source, playing) = (Load(next), next);
                 }
-                if (next == null || loop == null)
+                if (next == null || source == null)
                 {
                     lock (Gate) if (_wanted == next) { _running = false; return; }   // éteint, ou console silencieuse
                     continue;
                 }
-                if (!Play(loop, next, ref position, ref gain)) Thread.Sleep(2000);   // sortie perdue (casque débranché) : nouvel essai
+                if (!Play(source, next, ref gain)) Thread.Sleep(2000);   // sortie perdue (casque débranché) : nouvel essai
             }
         }
         catch (Exception ex)
@@ -74,37 +113,38 @@ public static unsafe class Ambience
             Log.Error("Ambiance du mode canapé", ex);
             lock (Gate) _running = false;
         }
-        finally { loop?.Dispose(); }
+        finally { source?.Dispose(); }
     }
 
-    private static OwnSounds.Sound? Load(string console)
+    private static Source? Load(string console)
     {
-        if (OwnSounds.LoadMusic(console) is { } own) return own;
+        if (OwnSounds.LoadMusic(console) is { } own) return new Loop(own);
+        if (console == "ps2" && ConsoleSounds.Ps2() is { } bank) return new Ps2Music(bank);
         if (console is not ("ps2" or "vita")) return null;
         var loop = new OwnSounds.Sound(Length);
         Compose(console, loop.Data);
-        return loop;
+        return new Loop(loop);
     }
 
     /// <summary>Joue jusqu'à l'extinction. Faux si la sortie audio a été perdue ou n'a pas pu s'ouvrir.</summary>
-    private static bool Play(OwnSounds.Sound loop, string console, ref int position, ref double gain)
+    private static bool Play(Source source, string console, ref double gain)
     {
         using var done = new AutoResetEvent(false);
-        var format = new WaveFormat { Tag = 1, Channels = 2, SamplesPerSec = Rate, AvgBytesPerSec = Rate * 4, BlockAlign = 4, BitsPerSample = 16 };
+        var format = new WaveFormat { Tag = 1, Channels = 2, SamplesPerSec = (uint)source.Rate, AvgBytesPerSec = (uint)source.Rate * 4, BlockAlign = 4, BitsPerSample = 16 };
         if (waveOutOpen(out var h, 0xFFFFFFFF, ref format, done.SafeWaitHandle.DangerousGetHandle(), IntPtr.Zero, 0x00050000 /*CALLBACK_EVENT*/) != 0) return _wanted != console;
-        int size = sizeof(WaveHdr);
+        int size = sizeof(WaveHdr), length = source.Rate / 25;
         var headers = (WaveHdr*)NativeMemory.AllocZeroed(Blocks, (nuint)size);
-        var data = (short*)NativeMemory.Alloc(Block * Blocks * 2, sizeof(short));
+        var data = (short*)NativeMemory.Alloc((nuint)(length * Blocks * 2), sizeof(short));
         try
         {
             for (int i = 0; i < Blocks; i++)
             {
-                headers[i].Data = (IntPtr)(data + i * Block * 2);
-                headers[i].BufferLength = Block * 4;
+                headers[i].Data = (IntPtr)(data + i * length * 2);
+                headers[i].BufferLength = (uint)length * 4;
                 if (waveOutPrepareHeader(h, headers + i, size) != 0) return false;
                 headers[i].Flags |= 1;   // WHDR_DONE : à remplir
             }
-            const double step = 1 / (FadeSeconds * Rate);
+            double step = 1 / (FadeSeconds * source.Rate);
             while (true)
             {
                 for (int i = 0; i < Blocks; i++)
@@ -113,13 +153,13 @@ public static unsafe class Ambience
                     bool on = _wanted == console;
                     if (!on && gain <= 0) return true;
                     var to = (short*)headers[i].Data;
-                    for (int k = 0; k < Block; k++)
+                    source.Fill(new Span<short>(to, length * 2));
+                    for (int k = 0; k < length; k++)
                     {
                         gain = Math.Clamp(gain + (on ? step : -step), 0, 1);
                         double soft = gain * gain * (3 - 2 * gain);
-                        to[k * 2] = (short)(loop.Data[position * 2] * soft);
-                        to[k * 2 + 1] = (short)(loop.Data[position * 2 + 1] * soft);
-                        if (++position == loop.Frames) position = 0;
+                        to[k * 2] = (short)(to[k * 2] * soft);
+                        to[k * 2 + 1] = (short)(to[k * 2 + 1] * soft);
                     }
                     headers[i].Flags &= ~1u;
                     if (waveOutWrite(h, headers + i, size) != 0) return false;
