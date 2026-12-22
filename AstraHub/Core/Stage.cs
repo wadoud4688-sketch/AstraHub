@@ -126,6 +126,7 @@ internal abstract unsafe class Stage : IDisposable
     protected void Mix(IntPtr blend) => ((delegate* unmanaged<IntPtr, IntPtr, float*, uint, void>)Method(_context, 35))(_context, blend, null, 0xFFFFFFFF);
     protected void Topology(int kind) => ((delegate* unmanaged<IntPtr, int, void>)Method(_context, 24))(_context, kind);
     protected void Paint(int vertices) { if (vertices > 0) ((delegate* unmanaged<IntPtr, uint, uint, void>)Method(_context, 13))(_context, (uint)vertices, 0); }
+    protected void Paint(int vertices, int times) => ((delegate* unmanaged<IntPtr, uint, uint, uint, uint, void>)Method(_context, 21))(_context, (uint)vertices, (uint)times, 0, 0);
 
     protected void Start(uint x, uint y = 0)
     {
