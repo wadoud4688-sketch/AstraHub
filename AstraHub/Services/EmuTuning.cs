@@ -201,6 +201,7 @@ public static class EmuTuning
             new("EmuCore/GS", "Renderer", "14", "Rendu Vulkan"),
             new("EmuCore/GS", "upscale_multiplier", pc.Ps2Scale.ToString(), $"Résolution ×{pc.Ps2Scale}"),
             new("EmuCore/GS", "texture_preloading", "2", "Textures préchargées"),
+            new("EmuCore", "SaveStateOnShutdown", "true", "Partie enregistrée en fermant la fenêtre, pour la reprendre"),
         };
         if (pc.Tier >= 2) list.Add(new("EmuCore/GS", "MaxAnisotropy", "16", "Filtrage anisotrope ×16"));
         if (pc.Cores >= 4) list.Add(new("EmuCore/Speedhacks", "vuThread", "true", "VU1 sur un cœur séparé (MTVU)"));

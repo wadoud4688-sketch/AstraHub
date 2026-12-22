@@ -382,6 +382,8 @@ public partial class EmulatorsView : UserControl
         var best = game.PlayCopy();
         var item = Item("\uE768", "Jouer" + (best != null ? " avec " + best.Emulator.Name : ""), () => _ = PlayAsync(game, null), best != null);
         if (best != null && App.Settings.Emu.AutoBest) item.Header = $"Jouer avec {best.Emulator.Name}  \u00B7  meilleur choix : {game.Best().Reason}";
+        if (best != null && Ps2Resume.Find(best.Emulator, game.Key) is { } left)
+            Item("\uE81C", $"Reprendre la partie laissée {Ps2Resume.When(left.When)}", () => _ = PlayAsync(game, best, left.Path)).ToolTip = "Repart de l'instant enregistré par PCSX2. Si vous avez sauvegardé dans le jeu depuis, lancez-le plutôt normalement.";
         // Les autres façons de lancer ce jeu : autre émulateur, ou autre fichier (.nsp / .xci…).
         bool severalFiles = game.Copies.Select(c => c.Rom.Path).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1;
         var others = game.Copies.Where(c => c != best).ToList();
@@ -511,7 +513,7 @@ public partial class EmulatorsView : UserControl
         App.Toast(game.HasArt ? $"Jaquette trouvée pour {game.Title}." : $"Aucune jaquette officielle trouvée pour {game.Title}.");
     }
 
-    private async Task PlayAsync(EmuGame game, GameCopy? copy)
+    private async Task PlayAsync(EmuGame game, GameCopy? copy, string? state = null)
     {
         copy ??= game.PlayCopy();
         if (copy == null) return;
@@ -519,7 +521,7 @@ public partial class EmulatorsView : UserControl
         // Fin de partie : le résultat sert à choisir le meilleur émulateur la prochaine fois.
         void Finished(bool started, TimeSpan duration) =>
             Dispatcher.BeginInvoke(() => { EmuLibrary.RecordResult(game, chosen, started, duration); game.RefreshPlayed(); if (game == _hero) ShowHero(game, HeroLabel.Text); });
-        if (await LaunchAsync(copy.Emulator, copy.Rom, game.Title, Finished))
+        if (await LaunchAsync(copy.Emulator, copy.Rom, game.Title, Finished, state))
         {
             EmuLibrary.RecordPlay(game, copy);
             ShowHero(game, "REPRENDRE");
@@ -1066,7 +1068,7 @@ public partial class EmulatorsView : UserControl
         return d as T;
     }
 
-    internal static async Task<bool> LaunchAsync(Emulator emu, RomEntry? rom, string? title = null, Action<bool, TimeSpan>? finished = null)
+    internal static async Task<bool> LaunchAsync(Emulator emu, RomEntry? rom, string? title = null, Action<bool, TimeSpan>? finished = null, string? state = null)
     {
         // Réglages optimisés : écrits dans les réglages propres au jeu juste avant son lancement.
         if (rom != null && App.Settings.Emu.Optimize && EmuTuning.Supports(emu))
@@ -1082,7 +1084,7 @@ public partial class EmulatorsView : UserControl
             var pad = await Task.Run(() => EmuPads.Ensure(emu));
             if (pad.Changed || pad.Message.Contains("jamais été liée")) App.Toast(pad.Message);
         }
-        try { return await EmulatorService.LaunchAsync(emu, rom, finished); }
+        try { return await EmulatorService.LaunchAsync(emu, rom, finished, state); }
         catch (Exception ex)
         {
             Log.Error("Lancement de " + emu.Name, ex);

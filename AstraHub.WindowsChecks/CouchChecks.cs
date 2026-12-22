@@ -28,6 +28,7 @@ internal static class CouchChecks
         VerifyOpenings();
         VerifyTrophies();
         VerifyPadButton();
+        VerifyPs2Resume();
     }
 
     /// <summary>Allumage de la PS2 et de la PS3 : rien sans les fichiers de l'utilisateur, et les tours de la PS2 suivent les règles de la console.</summary>
@@ -52,6 +53,42 @@ internal static class CouchChecks
         var many = Enumerable.Range(0, 30).Select(i => ($"ps2:{i}", 1, day.AddDays(i))).ToList();
         if (Ps2History.Slots(many).Count(s => s.Launches > 0) != 21 || !Ps2History.Slots(many).SequenceEqual(Ps2History.Slots(many))) throw new InvalidOperationException("Emplacements des tours");
         Console.WriteLine("Allumage PS2 et PS3 : rien sans leurs fichiers, tours conformes aux règles de la console.");
+    }
+
+    /// <summary>Reprise PS2 : la dernière partie entière de ce jeu, dans le dossier réglé dans PCSX2, passée avant « -- ».</summary>
+    private static void VerifyPs2Resume()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "astrahub-reprise-" + Environment.ProcessId), states = Path.Combine(root, "etats");
+        void State(string name, int minutes, bool whole = true)
+        {
+            string file = Path.Combine(states, name);
+            if (!whole) File.WriteAllText(file, "PK");
+            else using (var zip = System.IO.Compression.ZipFile.Open(file, System.IO.Compression.ZipArchiveMode.Create))
+                foreach (string entry in new[] { "PCSX2 Savestate Version.id", "PCSX2 Internal Structures.dat" }) zip.CreateEntry(entry);
+            File.SetLastWriteTime(file, new DateTime(2026, 1, 1).AddMinutes(minutes));
+        }
+        try
+        {
+            Directory.CreateDirectory(states);
+            Directory.CreateDirectory(Path.Combine(root, "inis"));
+            string exe = Path.Combine(root, "pcsx2-qt.exe");
+            File.WriteAllText(Path.Combine(root, "portable.ini"), "");
+            File.WriteAllText(Path.Combine(root, "inis", "PCSX2.ini"), "[UI]\nSavestates = ailleurs\n[Folders]\nSavestates = etats\n");
+            var emulator = new AstraHub.Models.Emulator { Family = "pcsx2", ExePath = exe, Args = EmulatorService.Pcsx2Args };
+            if (Ps2Resume.Find(emulator, "ps2:SLES-00001") != null) throw new InvalidOperationException("Reprise sans partie enregistrée");
+            State("SLES-00001 (0123ABCD).resume.p2s", 10);
+            State("SLES-00001 (0123ABCD).01.p2s", 20);
+            State("SLES-00001 (0123ABCD).02.p2s", 30, whole: false);
+            State("SLES-00001 (0123ABCD).01.p2s.backup", 40);
+            State("SLES-00002 (0123ABCD).resume.p2s", 50);
+            var found = Ps2Resume.Find(emulator, "ps2:SLES-00001");
+            if (Path.GetFileName(found?.Path) != "SLES-00001 (0123ABCD).01.p2s") throw new InvalidOperationException("Mauvaise partie à reprendre : " + found?.Path);
+            if (Ps2Resume.Find(emulator, "ps2:un jeu sans numéro") != null) throw new InvalidOperationException("Reprise d'un jeu inconnu");
+            string args = Ps2Resume.Args(EmulatorService.BuildArgs(emulator, @"D:\Jeux\Un jeu.iso"), found!.Path);
+            if (args != $"-statefile \"{found.Path}\" -batch -fullscreen -- \"D:\\Jeux\\Un jeu.iso\"") throw new InvalidOperationException("Arguments de reprise : " + args);
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+        Console.WriteLine("Reprise PS2 : dernière partie entière du bon jeu, donnée à PCSX2.");
     }
 
     /// <summary>Bouton PS / Xbox : seul un appui court ouvre le mode canapé, et la manette n'est pas lue pendant une partie.</summary>

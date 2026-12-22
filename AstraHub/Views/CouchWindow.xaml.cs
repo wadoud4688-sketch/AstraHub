@@ -1030,7 +1030,7 @@ public partial class CouchWindow : Window
         grid.Tag = mark;
         grid.MouseLeftButtonDown += (_, e) =>
         {
-            if (index == _index) { if (e.ClickCount >= 2) _ = PlayAsync(null); }
+            if (index == _index) { if (e.ClickCount >= 2) Play(); }
             else { UiSounds.Play(UiSounds.Kind.Move); GoTo(_shelf, index, false); }
         };
         if (_theme == null) Still(grid, 1.13);   // taille de la jaquette choisie
@@ -1777,7 +1777,7 @@ public partial class CouchWindow : Window
             {
                 case Pad.B or Pad.Back: CloseSheet(); break;
                 case Pad.X: Flip(); break;
-                case Pad.A: CloseSheet(); _ = PlayAsync(null); break;
+                case Pad.A: CloseSheet(); Play(); break;
                 case Pad.Left: Box.SpinTo(Box.Spin - 90); break;
                 case Pad.Right: Box.SpinTo(Box.Spin + 90); break;
             }
@@ -1798,7 +1798,7 @@ public partial class CouchWindow : Window
             case Pad.RB: SwitchMain(1); break;
             case Pad.LT: SwitchConsole(-1); break;
             case Pad.RT: SwitchConsole(1); break;
-            case Pad.A: _ = PlayAsync(null); break;
+            case Pad.A: Play(); break;
             case Pad.Y: OpenGameMenu(); break;
             case Pad.B or Pad.Back: OpenExitMenu(); break;
         }
@@ -1961,7 +1961,7 @@ public partial class CouchWindow : Window
     private void OpenGameMenu()
     {
         if (Current is not { } item) return;
-        var items = new List<(string, string, Action)> { ("\uE768", item.Last == default ? "Jouer" : "Reprendre", () => { CloseMenu(); _ = PlayAsync(null); }) };
+        var items = new List<(string, string, Action)> { ("\uE768", item.Last == default ? "Jouer" : "Reprendre", () => { CloseMenu(); Play(); }) };
         if (item.Emu is { } emu)
         {
             var copies = emu.Copies.Where(c => c.Emulator.Exists).GroupBy(c => c.Emulator.Id).Select(g => g.First()).ToList();
@@ -2164,7 +2164,24 @@ public partial class CouchWindow : Window
     private bool _started;
     private string _playing = "";
 
-    private async Task PlayAsync(GameCopy? copy)
+    /// <summary>Lance le jeu choisi. Jeu PS2 laissé en cours : on demande d'abord s'il faut le reprendre.</summary>
+    private void Play()
+    {
+        if (_launching || Current is not { } item) return;
+        if (LeftAt(item) is not var (copy, state)) { _ = PlayAsync(null); return; }
+        // Partie relancée depuis, sans l'enregistrer : la carte mémoire du jeu est peut-être plus avancée.
+        bool older = item.Last > state.When;
+        var resume = ("\uE81C", $"Reprendre la partie laissée {Ps2Resume.When(state.When)}", (Action)(() => { CloseMenu(); _ = PlayAsync(copy, state.Path); }));
+        var normal = ("\uE768", "Démarrer normalement", (Action)(() => { CloseMenu(); _ = PlayAsync(copy); }));
+        OpenMenu(item.Name, older ? "Vous avez rejoué depuis cette partie enregistrée. Si vous avez sauvegardé dans le jeu, démarrez normalement pour ne rien perdre."
+            : "Reprendre repart de l'instant exact où vous avez quitté le jeu.", null, older ? [normal, resume] : [resume, normal]);
+    }
+
+    /// <summary>Partie PS2 enregistrée par PCSX2 pour ce jeu, avec l'émulateur qui la lira.</summary>
+    private static (GameCopy Copy, Ps2State State)? LeftAt(Item item) =>
+        item.Emu is { Console.Id: "ps2" } emu && emu.PlayCopy() is { } copy && Ps2Resume.Find(copy.Emulator, emu.Key) is { } state ? (copy, state) : null;
+
+    private async Task PlayAsync(GameCopy? copy, string? state = null)
     {
         if (_launching || Current is not { } item) return;
         _launching = true;
@@ -2193,7 +2210,7 @@ public partial class CouchWindow : Window
                 {
                     var chosen = copy;
                     ok = await EmulatorsView.LaunchAsync(chosen.Emulator, chosen.Rom, emu.Title, (started, duration) =>
-                        Dispatcher.BeginInvoke(() => { EmuLibrary.RecordResult(emu, chosen, started, duration); emu.RefreshPlayed(); }));
+                        Dispatcher.BeginInvoke(() => { EmuLibrary.RecordResult(emu, chosen, started, duration); emu.RefreshPlayed(); }), state);
                     if (ok) EmuLibrary.RecordPlay(emu, chosen);
                 }
             }
@@ -2227,7 +2244,7 @@ public partial class CouchWindow : Window
         else Note($"{_playing} n'a pas démarré.");
     });
 
-    private void Play_Click(object sender, RoutedEventArgs e) => _ = PlayAsync(null);
+    private void Play_Click(object sender, RoutedEventArgs e) => Play();
 
     /// <summary>Batterie de la manette à côté de son icône : pourcentage (ou niveau), en rouge quand elle est faible.</summary>
     private void ShowPadPower()

@@ -390,9 +390,9 @@ public class EmulatorService
     /// Lance l'émulateur, seul (rom null) ou avec un jeu. <paramref name="finished"/> reçoit, à la fermeture,
     /// si l'émulateur a bien démarré et combien de temps il a tourné.
     /// </summary>
-    public static async Task<bool> LaunchAsync(Emulator e, RomEntry? rom, Action<bool, TimeSpan>? finished = null)
+    public static async Task<bool> LaunchAsync(Emulator e, RomEntry? rom, Action<bool, TimeSpan>? finished = null, string? state = null)
     {
-        var game = LaunchGame(e, rom);
+        var game = LaunchGame(e, rom, state);
         Action<Game, bool, TimeSpan>? handler = null;
         if (finished != null)
         {
@@ -409,8 +409,9 @@ public class EmulatorService
         return ok;
     }
 
-    private static Game LaunchGame(Emulator e, RomEntry? rom)
+    private static Game LaunchGame(Emulator e, RomEntry? rom, string? state)
     {
+        string args = BuildArgs(e, rom?.Path);
         var game = new Game
         {
             Id = "emu_" + e.Id,
@@ -419,7 +420,7 @@ public class EmulatorService
             InstallDir = Path.GetDirectoryName(e.ExePath) ?? "",
             ExePath = e.ExePath,
             RomPath = rom?.Path ?? "",
-            Settings = new GameSettings { LaunchArgs = BuildArgs(e, rom?.Path), BoostOnLaunch = e.BoostOnLaunch }
+            Settings = new GameSettings { LaunchArgs = state == null ? args : Ps2Resume.Args(args, state), BoostOnLaunch = e.BoostOnLaunch }
         };
         return game;
     }

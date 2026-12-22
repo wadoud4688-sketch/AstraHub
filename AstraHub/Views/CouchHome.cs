@@ -90,7 +90,7 @@ public partial class CouchWindow
         tile.MouseLeftButtonDown += (_, _) =>
         {
             // Comme au doigt sur la console : une fois pour choisir, une fois de plus pour lancer.
-            if (index == _index && _homeAt < 0) _ = PlayAsync(null);
+            if (index == _index && _homeAt < 0) Play();
             else if (index == _index) FocusTiles();
             else { UiSounds.Play(UiSounds.Kind.Move); FocusTiles(quiet: true); GoTo(_shelf, index, false); }
         };
