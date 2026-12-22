@@ -11,6 +11,9 @@ using AstraHub.Models;
 
 namespace AstraHub.Services;
 
+/// <summary>Ce qu'une analyse a changé : jeux apparus et jeux désinstallés.</summary>
+public sealed record LibraryChange(IReadOnlyList<Game> Added, IReadOnlyList<Game> Removed);
+
 /// <summary>Bibliothèque : fusion des jeux Steam, des dossiers analysés et des ajouts manuels.</summary>
 public class LibraryService
 {
@@ -109,46 +112,92 @@ public class LibraryService
         @"^(.+?\\(?:steamapps\\common|Epic Games|XboxGames|GOG Games|GOG Galaxy\\Games|EA Games|Ubisoft Game Launcher\\games)\\[^\\]+)\\",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-    public async Task RescanAsync(AppSettings settings)
+    /// <summary>Où chercher les jeux : copie des réglages, lue hors du fil d'interface.</summary>
+    internal sealed record Sources(bool Steam, string SteamPath, bool Stores, IReadOnlyList<string> Folders)
     {
-        if (IsScanning) return;
+        public static Sources Of(AppSettings s) => new(s.ScanSteam, s.SteamPath, s.ScanStores, s.GameFolders.ToList());
+    }
+
+    /// <summary>Jeux présents sur ce PC, sans toucher à la bibliothèque. Lecture de fichiers : à appeler hors du fil d'interface.</summary>
+    private static (List<Game> Found, string SteamPath) Find(Sources from)
+    {
+        string path = from.Steam ? SteamScanner.FindSteamPath(from.SteamPath) : "";
+        var list = new List<Game>();
+        if (path.Length > 0) list.AddRange(SteamScanner.Scan(path));
+        if (from.Stores) list.AddRange(StoreScanner.Scan());
+        // Un jeu de Steam ou d'un autre lanceur n'est pas compté une seconde fois par l'analyse des dossiers.
+        var launcherDirs = list.Select(g => g.InstallDir).ToList();
+        foreach (string folder in from.Folders)
+        {
+            try { list.AddRange(ScanFolder(folder).Where(g => !launcherDirs.Any(d => SameOrNested(d, g.InstallDir)))); }
+            catch (Exception e) { Log.Error("Analyse de " + folder, e); }
+        }
+        return (list.GroupBy(g => g.Id).Select(g => g.First()).ToList(), path);
+    }
+
+    /// <summary>Un jeu a été installé ou désinstallé depuis la dernière analyse. Compare seulement, ne change rien.</summary>
+    public async Task<bool> DiffersAsync(AppSettings settings)
+    {
+        var from = Sources.Of(settings);
+        var known = Snapshot();
+        return await Task.Run(() =>
+        {
+            var (found, steamPath) = Find(from);
+            var ids = known.Select(g => g.Id).ToHashSet();
+            return found.Any(g => !ids.Contains(g.Id)) || Uninstalled(known, found, from, steamPath.Length > 0).Count > 0;
+        });
+    }
+
+    /// <summary>
+    /// Jeux de la bibliothèque qui ne sont plus sur ce PC. Un jeu ajouté à la main n'est retiré que si son dossier entier a
+    /// disparu, et aucun jeu ne l'est tant que son disque est débranché : il n'est pas désinstallé, ses réglages l'attendent.
+    /// </summary>
+    internal static List<Game> Uninstalled(IEnumerable<Game> known, IEnumerable<Game> found, Sources from, bool steamScanned)
+    {
+        var ids = found.Select(g => g.Id).ToHashSet();
+        return known.Where(g => !ids.Contains(g.Id)).Where(g => g.Source == GameSource.Manuel
+            ? Path.IsPathFullyQualified(g.ExePath) && !File.Exists(g.ExePath) && !Directory.Exists(g.InstallDir) && !DriveAway(g.ExePath)
+            : !KeepMissing(g, steamScanned, from.Stores) && !(Followed(g, from) && DriveAway(g.InstallDir))).ToList();
+    }
+
+    /// <summary>Les réglages demandent toujours de chercher ce jeu là où il était.</summary>
+    private static bool Followed(Game g, Sources from) => g.Source switch
+    {
+        GameSource.Steam => from.Steam,
+        GameSource.Dossier => from.Folders.Any(f => ProcessUtil.IsUnder(g.InstallDir, f) || SameOrNested(f, g.InstallDir)),
+        _ => from.Stores,
+    };
+
+    private static bool DriveAway(string path) => Path.IsPathFullyQualified(path) && Path.GetPathRoot(path) is { Length: > 0 } root && !Directory.Exists(root);
+
+    /// <summary>Nouvelle analyse, fusionnée avec la bibliothèque. Renvoie les jeux ajoutés et retirés, ou null si une analyse est déjà en cours.</summary>
+    public async Task<LibraryChange?> RescanAsync(AppSettings settings)
+    {
+        if (IsScanning) return null;
         IsScanning = true;
         Changed?.Invoke();
         try
         {
-            bool scanSteam = settings.ScanSteam;
-            string configuredPath = settings.SteamPath;
-            bool stores = settings.ScanStores;
-            var folders = settings.GameFolders.ToList();
-            var (found, steamPath) = await Task.Run(() =>
+            var from = Sources.Of(settings);
+            var known = Snapshot();
+            var (found, steamPath, gone) = await Task.Run(() =>
             {
-                string path = scanSteam ? SteamScanner.FindSteamPath(configuredPath) : "";
-                var list = new List<Game>();
-                if (path.Length > 0) list.AddRange(SteamScanner.Scan(path));
-                if (stores) list.AddRange(StoreScanner.Scan());
-                // Un jeu de Steam ou d'un autre lanceur n'est pas compté une seconde fois par l'analyse des dossiers.
-                var launcherDirs = list.Select(g => g.InstallDir).ToList();
-                foreach (string folder in folders)
-                {
-                    try { list.AddRange(ScanFolder(folder).Where(g => !launcherDirs.Any(d => SameOrNested(d, g.InstallDir)))); }
-                    catch (Exception e) { Log.Error("Analyse de " + folder, e); }
-                }
-                list = list.GroupBy(g => g.Id).Select(g => g.First()).ToList();
+                var (list, path) = Find(from);
                 // Exécutables de chaque jeu : sert au lancement et à la préférence GPU du boost.
                 foreach (var g in list)
                 {
                     g.Executables = RankExes(g.InstallDir, g.Name).Where(e => !NotAGame.IsMatch(Path.GetFileNameWithoutExtension(e))).ToList();
                     if (g.ExePath.Length == 0) g.ExePath = g.Executables.FirstOrDefault() ?? "";
                 }
-                return (list, path);
+                return (list, path, Uninstalled(known, list, from, path.Length > 0).Select(g => g.Id).ToHashSet());
             });
 
             // Fusion sur le fil d'interface : on conserve les réglages propres à chaque jeu.
             var byId = Games.ToDictionary(g => g.Id);
             var foundIds = new HashSet<string>(found.Select(g => g.Id));
-            var removed = Games.Where(g => g.Source != GameSource.Manuel && !foundIds.Contains(g.Id) && !KeepMissing(g, steamPath.Length > 0, stores)).ToList();
-            int kept = Games.Count(g => g.Source != GameSource.Manuel && !foundIds.Contains(g.Id)) - removed.Count;
-            if (kept > 0) Log.Info($"Analyse : {kept} jeu(x) non relu(s) mais toujours installé(s), gardé(s) avec leurs réglages.");
+            var removed = Games.Where(g => gone.Contains(g.Id)).ToList();
+            int kept = Games.Count(g => g.Source != GameSource.Manuel && !foundIds.Contains(g.Id) && !gone.Contains(g.Id));
+            if (kept > 0) Log.Info($"Analyse : {kept} jeu(x) non relu(s) mais toujours installé(s) ou sur un disque débranché, gardé(s) avec leurs réglages.");
             // Jeu désinstallé : gardé pour « À finir » (accueil) avec son temps de jeu, avant qu'il quitte la bibliothèque.
             foreach (var old in removed) UnfinishedGames.Remember(old);
             var added = new List<Game>();
@@ -188,6 +237,7 @@ public class LibraryService
             Save();
             Log.Info($"Analyse : {found.Count} jeux détectés ({found.Count(g => g.Source == GameSource.Steam)} Steam, {found.Count(g => g.IsStore)} autres lanceurs).");
             if (await ResolveCoversAsync(steamPath, settings.DownloadCovers)) Save();
+            return new LibraryChange(added, removed);
         }
         finally
         {

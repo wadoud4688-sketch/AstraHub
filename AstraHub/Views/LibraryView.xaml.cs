@@ -57,7 +57,12 @@ public partial class LibraryView : UserControl
         this.BindVisible<Action>(h => App.Play.Changed += h, h => App.Play.Changed -= h, () => Dispatcher.BeginInvoke(() => { PlayedText.Reset(); if (IsVisible) { ApplySort(); } }));
         this.BindVisible<System.Collections.Specialized.NotifyCollectionChangedEventHandler>(
             h => App.Library.Games.CollectionChanged += h, h => App.Library.Games.CollectionChanged -= h,
-            (_, _) => Dispatcher.BeginInvoke(() => { if (IsVisible) UpdateCount(); }));
+            (_, _) => Dispatcher.BeginInvoke(() =>
+            {
+                // Jeu désinstallé pendant que sa page est ouverte : retour à la liste.
+                if (GamePane.Content is GameView { Game: var shown } && !App.Library.Games.Contains(shown)) CloseGame();
+                if (IsVisible) UpdateCount();
+            }));
         IsVisibleChanged += (_, _) =>
         {
             if (!IsVisible) { Spotlight.Clear(); return; }

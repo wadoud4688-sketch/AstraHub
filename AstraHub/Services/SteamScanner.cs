@@ -146,6 +146,8 @@ public static class SteamScanner
                     if (state == null) continue;
                     string id = state.Str("appid"), name = state.Str("name"), dir = state.Str("installdir");
                     if (id.Length == 0 || name.Length == 0 || Ignored(id, name)) continue;
+                    // Premier téléchargement en cours : pas encore un jeu installé (4 = « entièrement installé »).
+                    if (int.TryParse(state.Str("StateFlags"), out int flags) && (flags & 4) == 0) continue;
                     string installDir = Path.Combine(apps, "common", dir);
                     if (!Directory.Exists(installDir)) continue; // manifeste présent mais jeu non installé
                     var g = new Game

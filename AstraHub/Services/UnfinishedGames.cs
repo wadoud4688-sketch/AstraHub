@@ -44,6 +44,8 @@ public static class UnfinishedGames
 {
     /// <summary>Temps minimal d'un jeu Steam pour qu'il soit proposé (un essai de quelques minutes n'est pas un jeu commencé).</summary>
     public const double SteamMinMinutes = 60;
+    /// <summary>Pareil pour un jeu d'un dossier ou d'un autre lanceur : essayé moins de dix minutes puis désinstallé, il n'est pas « à finir ».</summary>
+    public const double MinMinutes = 10;
     private static readonly HashSet<int> Endless = new() { 20, 36, 37, 47, 49 };   // MMO, JcJ en ligne, JcJ écran partagé, JcJ en réseau local, JcJ
     /// <summary>Applications Steam à part qui ne sont pas un jeu à finir : serveur de test, version d'essai, mode multijoueur séparé.</summary>
     private static readonly System.Text.RegularExpressions.Regex NotAStory = new(@"test server|public test|playtest|dedicated server|benchmark|\s-\s*multiplayer$",
@@ -164,6 +166,7 @@ public static class UnfinishedGames
         // Jeux retirés de la bibliothèque par AstraHub (dossiers, autres lanceurs, et Steam si son historique ne l'a pas).
         foreach (var p in data.Past)
         {
+            if (p.Minutes is > 0 and < MinMinutes) continue;
             if (installedIds.Contains(p.Id) || (p.SteamAppId.Length > 0 && installedSteam.Contains(p.SteamAppId)) || Installed(p.Name)) continue;
             string key = p.SteamAppId.Length > 0 ? "steam:" + p.SteamAppId : "pc:" + p.Id;
             DateTime? last = p.LastPlayed == default ? null : p.LastPlayed;

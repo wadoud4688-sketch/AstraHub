@@ -42,12 +42,15 @@ internal sealed class BackgroundEngine : IDisposable
         App.EmuWatch.Changed += WatchTrophies;
         WatchTrophies();
         _ = ScanLibraryAsync(background);
+        // Jeux installés ou désinstallés ensuite : la bibliothèque suit d'elle-même.
+        try { _installs.Start(); } catch (Exception ex) { Log.Error("Surveillance des installations", ex); }
         App.Updates.Start();
         _driverTimer = new Timer(_ => _ = App.RunDriverAutoUpdateAsync(), null,
             TimeSpan.FromSeconds(20), TimeSpan.FromHours(6));
     }
 
     private readonly TrophyWatcher _trophies = new();
+    private readonly InstallWatcher _installs = new();
 
     private void WatchTrophies() => Task.Run(() =>
     {
@@ -73,6 +76,7 @@ internal sealed class BackgroundEngine : IDisposable
         _driverTimer?.Dispose();
         App.EmuWatch.Changed -= WatchTrophies;
         _trophies.Dispose();
+        _installs.Dispose();
         App.Play.Ended -= OnGameEnded;
     }
 }
