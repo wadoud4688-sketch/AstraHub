@@ -212,6 +212,64 @@
     if (act && act.el === el && now() - act.t < 800) { act.t = now(); return; }
     act = { t: now(), el, hit: interactiveIn(path), cover: el ? overlay(el) : null, opens: 0 };
   };
+
+  // ───────── Caches invisibles posés sur les boutons ─────────
+  // Certaines régies posent un bloc vide et transparent, tout au premier plan, exactement sur chaque bouton, lien et
+  // champ : le clic part dans la pub, le menu ne s'ouvre pas et le champ ne reçoit rien. Reconnus à leur forme (vide,
+  // sans couleur, premier plan extrême, calqué sur un élément cliquable), ils sont rendus traversables dès que la souris
+  // arrive dessus : le clic suivant touche le vrai bouton.
+  const perces = new WeakSet();
+  const caches = (e) => {
+    if (perces.has(e)) return true;
+    if (!(e instanceof HTMLElement) || !/^(DIV|SPAN|INS|SECTION)$/.test(e.tagName) || e.childNodes.length || e.shadowRoot) return false;
+    if (e.matches('[role],[tabindex],[title],[aria-label],[draggable="true"],[contenteditable]')) return false;
+    const cs = getComputedStyle(e);
+    if (!/^(fixed|absolute)$/.test(cs.position) || !(parseInt(cs.zIndex, 10) >= 1000000)) return false;
+    return (parseFloat(cs.opacity) < 0.05 || (/^(transparent|rgba\(.*, 0(\.0\d*)?\))$/.test(cs.backgroundColor) && cs.backgroundImage === 'none'))
+      && cs.boxShadow === 'none' && !(parseFloat(cs.borderTopWidth) > 0) && cs.backdropFilter === 'none';
+  };
+  const cliquable = (e) => e.matches(INTERACTIVE) || getComputedStyle(e).cursor === 'pointer';
+  // Ce qui se trouve dessous : le vrai élément, si le cache a bien été calqué sur un élément cliquable.
+  const dessous = (cache, x, y) => {
+    const c = cache.getBoundingClientRect();
+    const pile = document.elementsFromPoint(x, y).filter((e) => e !== cache && !caches(e));
+    const ok = pile.slice(0, 6).some((e) => {
+      const r = e.getBoundingClientRect();
+      const commun = Math.max(0, Math.min(c.right, r.right) - Math.max(c.left, r.left)) * Math.max(0, Math.min(c.bottom, r.bottom) - Math.max(c.top, r.top));
+      return commun > 0.7 * Math.max(c.width * c.height, r.width * r.height) && cliquable(e);
+    });
+    return ok ? pile[0] : null;
+  };
+  let perce = false;
+  const percer = (e) => {
+    const el = e.isTrusted && e.target;
+    if (!el || !caches(el)) return null;
+    const vrai = dessous(el, e.clientX, e.clientY);
+    if (!vrai && !perces.has(el)) return null;
+    perces.add(el);
+    el.style.setProperty('pointer-events', 'none', 'important');
+    if (!perce) { perce = true; tell('popup'); }
+    return vrai;
+  };
+  for (const type of ['pointerover', 'pointermove']) window.addEventListener(type, percer, { capture: true, passive: true, signal: ecoute.signal });
+  // Appui sans survol avant (écran tactile, cache apparu à l'instant) : l'appui est retiré à la pub et rendu au vrai élément.
+  let rendu = null;
+  const appui = (e) => {
+    if (!e.isTrusted) return;
+    if (e.type === 'pointerdown') { const vrai = percer(e); rendu = vrai ? { t: now(), vrai } : null; }
+    if (!rendu || now() - rendu.t > 1500) { rendu = null; return; }
+    const { vrai } = rendu;
+    if (e.type === 'click' && e.composedPath().includes(vrai)) { rendu = null; return; }
+    if (e.cancelable && !/^(pointer|touch)/.test(e.type)) e.preventDefault();
+    e.stopImmediatePropagation();
+    if (e.type !== 'click') return;
+    rendu = null;
+    act = { t: now(), el: vrai, hit: vrai.closest(INTERACTIVE), cover: null, opens: 0 };
+    if (champ(vrai)) vrai.focus();
+    if (vrai.click) vrai.click(); else vrai.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true, view: window }));
+  };
+  for (const type of ['pointerdown', 'mousedown', 'touchstart', 'pointerup', 'mouseup', 'touchend', 'click']) window.addEventListener(type, appui, { capture: true, signal: ecoute.signal });
+
   for (const type of ['pointerdown', 'mousedown', 'mouseup', 'click', 'auxclick', 'touchend', 'keydown']) window.addEventListener(type, gesture, { capture: true, signal: ecoute.signal });
 
   // Écouteurs de clic posés sur toute la page (les scripts de pop-under s'y accrochent) : on sait quand l'un d'eux s'exécute.
