@@ -125,6 +125,7 @@ internal static class Program
         if (args is ["--couch"]) { CouchChecks.Verify(); return; }
         if (args is ["--classic"]) { ClassicChecks.Verify(); return; }
         if (args is ["--ambiances"]) { MoodChecks.Verify(); return; }
+        if (args is ["--en-jeu"]) { InGameChecks.Verify(); return; }
         LaboChecks.Verify();
         if (args is ["--labo-trials"]) return;
         PanoramaChecks.Verify();
@@ -217,5 +218,6 @@ internal static class Program
         }
         host.Close();
         PopupChecks.Verify();
+        InGameChecks.Verify();
     }
 }

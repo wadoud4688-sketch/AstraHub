@@ -67,6 +67,7 @@ public partial class SettingsView : UserControl
         SoftwareToggle.IsChecked = s.SoftwareRendering;
         NavigationSoundsToggle.IsChecked = s.NavigationSounds;
         LaunchScreenToggle.IsChecked = s.LaunchScreen;
+        HideInGameToggle.IsChecked = s.HideInGame;
         StartAnimationToggle.IsChecked = s.StartAnimation;
         StartSoundToggle.IsChecked = s.StartSound;
         StartSoundToggle.IsEnabled = s.StartAnimation;
@@ -200,6 +201,12 @@ public partial class SettingsView : UserControl
         App.Settings.GameMoods = GameMoodsToggle.IsChecked == true;
         App.SaveSettings();
         App.Shell?.Backdrop.RefreshMood();
+    }
+
+    private void HideInGame_Click(object sender, RoutedEventArgs e)
+    {
+        App.Settings.HideInGame = HideInGameToggle.IsChecked == true;
+        App.SaveSettings();
     }
 
     private void LaunchScreen_Click(object sender, RoutedEventArgs e)

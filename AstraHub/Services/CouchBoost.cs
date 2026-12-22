@@ -21,6 +21,36 @@ public static class CouchBoost
     private static ProcessPriorityClass _cpuBefore;
     private static int _gpuBefore = GpuNormal, _gpuSet;
 
+    // ───────────── AstraHub caché ou derrière un jeu ─────────────
+    private static bool _rest;
+
+    /// <summary>
+    /// AstraHub cède la place : mode efficacité de Windows. Le minuteur précis demandé par Latency reste honoré, alors que
+    /// Windows 11 l'ignore d'ordinaire pour une fenêtre réduite. Ni la priorité du processeur ni celle de la mémoire ne
+    /// changent : un jeu ou un setup lancé par AstraHub en hériterait (vérifié), pas du mode efficacité.
+    /// </summary>
+    public static void Rest(bool on)
+    {
+        if (on == _rest) return;
+        _rest = on;
+        try
+        {
+            using var me = Process.GetCurrentProcess();
+            if (!_on) Power(me, false);
+        }
+        catch (Exception ex) { Log.Error("Mode discret", ex); }
+    }
+
+    /// <param name="full">Mode canapé devant : aucune économie. Sinon, mode efficacité si AstraHub se fait discret, ou décision rendue à Windows.</param>
+    private static void Power(Process me, bool full)
+    {
+        const uint speed = Native.PROCESS_POWER_THROTTLING_EXECUTION_SPEED, timer = Native.PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION;
+        var state = new Native.PROCESS_POWER_THROTTLING_STATE { Version = 1, ControlMask = full ? speed : _rest ? speed | timer : 0, StateMask = !full && _rest ? speed : 0 };
+        if (Native.SetProcessInformation(me.Handle, Native.ProcessPowerThrottling, ref state, Marshal.SizeOf(state)) || (state.ControlMask & timer) == 0) return;
+        state.ControlMask = speed;   // Windows 10 ne connaît pas l'option du minuteur, et ne l'ignore jamais
+        Native.SetProcessInformation(me.Handle, Native.ProcessPowerThrottling, ref state, Marshal.SizeOf(state));
+    }
+
     public static void Set(bool on)
     {
         if (on == _on) return;
@@ -28,12 +58,11 @@ public static class CouchBoost
         try
         {
             using var me = Process.GetCurrentProcess();
-            var power = new Native.PROCESS_POWER_THROTTLING_STATE { Version = 1, ControlMask = on ? Native.PROCESS_POWER_THROTTLING_EXECUTION_SPEED : 0, StateMask = 0 };
             if (on)
             {
                 _cpuBefore = me.PriorityClass;
                 if (_cpuBefore is ProcessPriorityClass.Normal or ProcessPriorityClass.BelowNormal) me.PriorityClass = ProcessPriorityClass.AboveNormal;
-                Native.SetProcessInformation(me.Handle, Native.ProcessPowerThrottling, ref power, Marshal.SizeOf(power));   // aucune économie d'énergie
+                Power(me, true);   // aucune économie d'énergie
                 if (D3DKMTGetProcessSchedulingPriorityClass(me.Handle, out int gpu) == 0) _gpuBefore = gpu;
                 // Priorité haute de la carte graphique (réservée aux administrateurs), sinon au-dessus de la normale.
                 _gpuSet = _gpuBefore >= GpuHigh ? 0 : D3DKMTSetProcessSchedulingPriorityClass(me.Handle, GpuHigh) == 0 ? GpuHigh
@@ -47,7 +76,7 @@ public static class CouchBoost
             else
             {
                 if (me.PriorityClass == ProcessPriorityClass.AboveNormal && _cpuBefore != ProcessPriorityClass.AboveNormal) me.PriorityClass = _cpuBefore;
-                Native.SetProcessInformation(me.Handle, Native.ProcessPowerThrottling, ref power, Marshal.SizeOf(power));   // décision rendue à Windows
+                Power(me, false);
                 if (_gpuSet != 0) D3DKMTSetProcessSchedulingPriorityClass(me.Handle, _gpuBefore);
                 _gpuSet = 0;
             }

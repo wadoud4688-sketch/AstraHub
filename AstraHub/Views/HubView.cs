@@ -105,6 +105,18 @@ public sealed class HubView : UserControl
     internal LibraryView? CachedLibrary => _views.GetValueOrDefault("bibliotheque") as LibraryView;
     internal bool CanParkLibrary => _host.Content is LibraryView library && library.GamePane.Content == null;
 
+    /// <summary>AstraHub caché : les pages pleines d'images sont rendues. La bibliothèque garde sa recherche et ses filtres ; une partie ouverte reste.</summary>
+    internal void Park()
+    {
+        foreach (var (key, view) in _views.Where(v => v.Value is AchievementsHall or PerformanceView or JournalView { SessionOpen: false }).ToList())
+        {
+            if (_host.Content == view) _host.Content = null;
+            _views.Remove(key);
+        }
+    }
+
+    internal void Unpark() { if (_host.Content == null) Show(Current); }
+
     /// <summary>Affiche une page de la famille et la rend (pour agir dessus, par exemple choisir un jeu dans Mods).</summary>
     public UserControl Open(string key)
     {
