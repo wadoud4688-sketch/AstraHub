@@ -37,6 +37,46 @@ test('statut OK sans vidéo exploitable ou pour un autre titre', () => {
   c.document.querySelector = () => ({getPlayerResponse(){throw Error()}});
   assert.ok(c.bloque());
 });
+// Lecteur qui dit « pub en cours » et ramène la vidéo où elle était à chaque saut, comme YouTube quand la pub est dans la vidéo.
+const colle = (c, duration, lengthSeconds) => {
+  let t = 7;
+  const v = {tagName:'VIDEO',sauts:0,duration,currentSrc:'blob:1',videoWidth:640,readyState:4,get currentTime(){return t},set currentTime(x){this.sauts++;c.listeners.seeking({target:v});}};
+  const mp = {classList:{contains:k=>k==='ad-showing'&&!v.fini},querySelector:s=>s==='video'?v:null,querySelectorAll:()=>[],getPlayerResponse:()=>({videoDetails:{videoId:'A',lengthSeconds}})};
+  c.location.pathname = '/watch';
+  c.document.querySelector = s => s.includes('#movie_player') ? mp : null;
+  return {v, tour(n){ for(let i=0;i<n;i++){ c.now+=250; t+=.05; c.surveille(); } }};
+};
+test('pub refusant le saut : un seul essai, jamais de boucle', () => {
+  const c = setup(), {v,tour} = colle(c, 15, '213');
+  tour(40);
+  assert.equal(v.sauts,1);
+  assert.ok(v.muted);
+  v.currentSrc = 'blob:2'; tour(10);
+  assert.equal(v.sauts,2);
+  v.fini = true; tour(1);
+  assert.equal(v.muted,false);
+});
+test('pub collée dans la vidéo : la vidéo n’est jamais déplacée', () => {
+  const c = setup(), {v,tour} = colle(c, 213.06, '213');
+  tour(40);
+  assert.equal(v.sauts,0);
+});
+test('vidéo ou Short qui bégaie : AstraBlocker se retire, sauf si l’utilisateur la déplace', () => {
+  for (const pathname of ['/watch','/shorts/A']) {
+    const c = setup(), v = {tagName:'VIDEO',currentTime:3};
+    c.location.pathname = pathname;
+    c.note('relais','A');
+    for(let i=0;i<20;i++){ c.now+=1000; c.listeners.seeking({target:v}); }
+    assert.equal(c.sante.stats.boucles,0);
+    for(let i=0;i<20;i++){ c.now+=200; c.listeners.keydown(); c.listeners.seeking({target:v}); }
+    assert.equal(c.sante.stats.boucles,0);
+    c.now+=5000;
+    for(let i=0;i<20;i++){ c.now+=200; c.listeners.seeking({target:v}); }
+    assert.equal(c.sante.stats.boucles,1);
+    assert.ok(!c.actif('relais','A'));
+    assert.ok(c.actif('relais','B'));
+  }
+});
 test('changement de résolution avec décodage temporairement suspendu', () => {
   const c = setup();
   const v = {currentTime:1,videoWidth:640,webkitDecodedFrameCount:10,readyState:4};

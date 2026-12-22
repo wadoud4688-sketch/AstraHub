@@ -41,7 +41,7 @@ const fmt = (n) => Number(n || 0).toLocaleString('fr-FR');
       $('mesures').textContent = [
         fmt(t.filtres) + ' éléments filtrés · ' + fmt(t.pubs) + ' pubs détectées en lecture',
         fmt(yt.relais.ok) + ' lectures avec relais iOS · ' + fmt(yt.recup.ok) + ' avec récupération',
-        fmt(yt.relais.echec + yt.recup.echec) + ' échecs · ' + fmt(t.incidents) + ' blocages',
+        fmt(yt.relais.echec + yt.recup.echec) + ' échecs · ' + fmt(t.incidents) + ' blocages · ' + fmt(t.boucles) + ' boucles arrêtées',
         fmt(t.reprises) + ' reprises sans actualiser · ' + fmt(t.retours) + ' rechargements'
       ].join('\n');
       $('yt').classList.toggle('warn', off.length > 0 && !yt.sansIphone);
@@ -70,7 +70,7 @@ const fmt = (n) => Number(n || 0).toLocaleString('fr-FR');
       `Méthodes iPhone : ${$('iphone').checked ? 'actives' : 'coupées'}`,
       couche('Relais', yt.relais),
       couche('Récupération', yt.recup),
-      `Filtrés ${t.filtres || 0} · pubs en lecture ${t.pubs || 0} · blocages ${t.incidents || 0} · reprises ${t.reprises || 0} · rechargements ${t.retours || 0}`
+      `Filtrés ${t.filtres || 0} · pubs en lecture ${t.pubs || 0} · blocages ${t.incidents || 0} · boucles ${t.boucles || 0} · reprises ${t.reprises || 0} · rechargements ${t.retours || 0}`
     ].filter(Boolean).join('\n');
     const fait = await navigator.clipboard.writeText(texte).then(() => true, () => false);
     $('diagnostic').textContent = fait ? 'Diagnostic copié' : 'Copie refusée par le navigateur';
