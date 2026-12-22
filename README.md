@@ -190,7 +190,7 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
-### Version 2.30 — Mode canapé, bibliothèque immersive, réseau et mods
+### Version 2.30 — AstraHub en plein écran, menus de consoles et discrétion en jeu
 
 - **Accueil en plein écran.** L’image du dernier jeu remplit la fenêtre, avec son logo, « Jouer », vos jeux récents et les raccourcis Super Boost, Latency, Image et Son. Arrêtez-vous sur une jaquette pour voir ce jeu en grand ; un clic ouvre sa page. L’état du PC reste en bas ; un clic sur une valeur mène à son détail.
 - **Ambiances des jeux.** Braises, pluie, neige, cendres, brume, étoiles, lucioles, bulles… chaque jeu a la sienne derrière l’accueil, sa page et l’écran de lancement. AstraHub la choisit seul, sans internet, d’après les étiquettes que Steam garde sur ce PC et les couleurs de l’image ; un jeu d’une autre boutique est jugé sur son image. Le décor suit doucement la souris. Tout s’arrête quand AstraHub n’est plus devant et pendant vos parties. L’option se coupe dans les réglages.
