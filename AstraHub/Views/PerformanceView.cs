@@ -16,7 +16,7 @@ using static AstraHub.Views.PerfParts;
 namespace AstraHub.Views;
 
 /// <summary>
-/// Mes performances : un jeu en pleine page et la courbe de toutes ses parties mesurées, dans la couleur du jeu, avec ce qui
+/// Mes performances : un jeu en pleine page et la courbe de toutes ses parties mesurées, aux couleurs d'AstraHub, avec ce qui
 /// a changé entre deux parties (génération d'images, réglages), le record et le détail de la partie choisie. Les autres jeux
 /// mesurés sont à droite. Tout vient du journal.
 /// </summary>
@@ -246,7 +246,6 @@ internal sealed class PerformanceView : UserControl
             }
             _art = art;
             _shade = BackdropShade.Performance(art);
-            _curve.Paint(art);
             _kicker.Foreground = new SolidColorBrush(art.Light);
             ShowHead();
             ShowBackdrop();
@@ -596,20 +595,21 @@ internal sealed class PerformanceView : UserControl
 }
 
 /// <summary>
-/// Les deux courbes et leurs surfaces, dans la couleur du jeu, sur toute la largeur de la fenêtre et jusqu'au bord du bas.
+/// Les deux courbes et leurs surfaces, aux couleurs d'AstraHub, sur toute la largeur de la fenêtre et jusqu'au bord du bas.
 /// </summary>
 internal sealed class PerformanceCurve : Grid
 {
-    private readonly Path _area = new(), _low = new(), _lowLine = new() { StrokeThickness = 2, Stroke = new SolidColorBrush(Color.FromArgb(0xCC, 0xFF, 0xF1, 0xEC)) }, _line = new() { StrokeThickness = 4 };
+    private readonly Path _area = new(), _low = new(), _lowLine = new() { StrokeThickness = 3, Stroke = Brushes.White }, _line = new() { StrokeThickness = 4 };
 
     public PerformanceCurve()
     {
         IsHitTestVisible = false;
         ClipToBounds = true;
         foreach (var p in new[] { _area, _low, _lowLine, _line }) Children.Add(p);
+        Paint();
     }
 
-    /// <summary>Teinte du jeu, vive : c'est elle qui éclaire le bas de la page.</summary>
+    /// <summary>Teinte du jeu, vive : celle de la courbe d'une partie (SessionPage).</summary>
     internal static Color Vivid(Color tone)
     {
         double most = Math.Max(1.0, Math.Max(tone.R, Math.Max(tone.G, tone.B)));
@@ -617,7 +617,6 @@ internal sealed class PerformanceCurve : Grid
         return Color.FromRgb(Up(tone.R), Up(tone.G), Up(tone.B));
     }
 
-    private static Color Mix(Color a, Color b, double t) => Color.FromRgb((byte)(a.R + (b.R - a.R) * t), (byte)(a.G + (b.G - a.G) * t), (byte)(a.B + (b.B - a.B) * t));
     private static Brush Fall(Color top, double a, Color bottom, double b)
     {
         var g = new LinearGradientBrush(Color.FromArgb((byte)(a * 255), top.R, top.G, top.B), Color.FromArgb((byte)(b * 255), bottom.R, bottom.G, bottom.B), 90);
@@ -625,17 +624,19 @@ internal sealed class PerformanceCurve : Grid
         return g;
     }
 
-    public void Paint(BackdropArt art)
+    /// <summary>
+    /// Bleu vers violet, les couleurs d'AstraHub, pour tous les jeux : dans la teinte du jeu, la courbe se fondait dans son
+    /// image (rouge sur rouge). La surface est assez dense pour rester franche, l'image se devine encore dessous.
+    /// </summary>
+    private void Paint()
     {
-        Color main = Vivid(art.Tone);
-        // Image claire : surface plus profonde, les chiffres blancs restent lisibles.
-        double light = Math.Clamp((art.Bright - .25) * 2, 0, 1), calm = 1 - light * .3;
-        main = Mix(main, Backdrop.Deep(art.Tone, .92), light);
-        Color deep = Mix(main, Colors.Black, .22);
-        _area.Fill = Fall(Mix(main, Colors.White, .12), .58 * calm, deep, .36 * calm);
-        _low.Fill = Fall(Mix(main, Colors.White, .26), .52 * calm, main, .20 * calm);
-        _line.Stroke = new SolidColorBrush(Mix(Colors.White, main, .07));
-        _line.Effect = new DropShadowEffect { Color = Mix(main, Colors.White, .2), ShadowDepth = 0, BlurRadius = 26, Opacity = 1 };
+        Color cyan = Color.FromRgb(0x4F, 0xE3, 0xFF), blue = Color.FromRgb(0x2F, 0x7B, 0xFF), violet = Color.FromRgb(0x5B, 0x3D, 0xF5);
+        var line = new LinearGradientBrush(cyan, Color.FromRgb(0x9F, 0x8B, 0xFF), 0);
+        line.Freeze();
+        _line.Stroke = line;
+        _line.Effect = new DropShadowEffect { Color = cyan, ShadowDepth = 0, BlurRadius = 24, Opacity = .9 };
+        _area.Fill = Fall(blue, .74, violet, .60);
+        _low.Fill = Fall(Color.FromRgb(0x7F, 0xD4, 0xFF), .32, violet, .10);
     }
 
     /// <summary>Points des deux courbes, dans la fenêtre. La seconde ne va jusqu'aux bords que si elle y est mesurée ; sa surface n'a de sens que sous la première.</summary>
