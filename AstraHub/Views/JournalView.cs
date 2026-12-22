@@ -36,6 +36,7 @@ public sealed class JournalView : UserControl
     private string _shown = "", _artFrom = "";
     private bool _night;
     private HubView? _hub;
+    private SessionPage? _session;   // une partie ouverte en pleine page
     private readonly TextBlock _status = new() { FontSize = 12.5, Margin = new Thickness(0, 3, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly CheckBox _enabled = new();
 
@@ -48,7 +49,7 @@ public sealed class JournalView : UserControl
     private readonly RadioButton _range30, _range365, _rangeAll;
     private readonly StackPanel _sessions = new();
     private readonly TextBlock _sessionsEmpty = Dim("Vos prochaines parties apparaîtront ici, lancées depuis AstraHub ou non. Elles sont notées à partir d'une minute.", 12);
-    private readonly TextBlock _sessionsHint = Dim("Clic droit sur une partie : page du jeu, retirer du journal.", 11);
+    private readonly TextBlock _sessionsHint = Dim("Clic sur une partie : ses mesures en grand. Clic droit : page du jeu, retirer du journal.", 11);
 
     public JournalView()
     {
@@ -112,7 +113,7 @@ public sealed class JournalView : UserControl
         Content = _scroll = new ScrollViewer { Content = page, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false };
         _scroll.SizeChanged += (_, e) => { if (e.HeightChanged) _recapHost.MinHeight = e.NewSize.Height; };
         _scroll.ScrollChanged += (_, e) => { if (e.VerticalChange != 0) App.Shell?.Backdrop.Scroll(this, e.VerticalOffset); };
-        Unloaded += (_, _) => { _hub?.Night(false); App.Shell?.Backdrop.Leave(this); };
+        Unloaded += (_, _) => { CloseSession(); _hub?.Night(false); App.Shell?.Backdrop.Leave(this); };
         Loaded += (_, _) => ShowBackdrop();
 
         this.Bind<Action>(h => App.Play.Changed += h, h => App.Play.Changed -= h, () => Dispatcher.BeginInvoke(Refresh));
@@ -133,6 +134,33 @@ public sealed class JournalView : UserControl
     internal static Game? GameOf(string key) => key.StartsWith("pc:") ? App.Library.Games.FirstOrDefault(g => g.Id == key[3..]) : null;
 
     private static void OpenGame(Game g) => (Application.Current.MainWindow as MainWindow)?.Navigate("bibliotheque", g);
+
+    /// <summary>Image large, logo et teinte du jeu d'une partie, lus hors du fil d'interface.</summary>
+    internal static Task<BackdropArt> ArtAsync(string key, int width = 1920, int logo = 760, bool tint = true)
+    {
+        var game = GameOf(key);
+        string cover = IsIcon(key) ? "" : CoverOf(key), app = game?.SteamAppId ?? "", panorama = game?.Panorama ?? "";
+        bool steam = game?.Source == GameSource.Steam;
+        return Task.Run(() => Backdrop.Load(steam, app, cover, panorama, width, logo, tint));
+    }
+
+    // ───────────── Une partie en pleine page ─────────────
+    /// <summary>Ouvre une partie mesurée en pleine page. <paramref name="back"/> : où revenir ; sinon, au Journal.</summary>
+    internal void OpenSession(PlaySession session, Action? back = null)
+    {
+        _session = new SessionPage(session, App.Play.Sessions, () => { CloseSession(); back?.Invoke(); });
+        _hub?.Night(false);
+        Content = _session;
+        PopupMotion.Enter(_session);
+    }
+
+    private void CloseSession()
+    {
+        if (_session == null) return;
+        _session = null;
+        Content = _scroll;
+        ShowBackdrop();
+    }
 
     private static string CoverOf(string key)
     {
@@ -331,6 +359,7 @@ public sealed class JournalView : UserControl
     /// <summary>L'image du jeu du mois derrière la fenêtre, avec la palette de nuit ; sans image, les couleurs du thème.</summary>
     private void ShowBackdrop()
     {
+        if (_session != null) return;   // la partie ouverte a son propre fond
         bool night = _month != null && _art is { HasImage: true };
         if (night != _night)
         {
@@ -443,6 +472,7 @@ public sealed class JournalView : UserControl
             };
             menu.Items.Add(remove);
             row.ContextMenu = menu;
+            if (s.Perf is { Fps: > 0 }) { row.Cursor = Cursors.Hand; row.MouseLeftButtonUp += (_, _) => OpenSession(session); }
             _sessions.Children.Add(row);
         }
         _sessionsEmpty.Visibility = sessions.Count == 0 ? Visibility.Visible : Visibility.Collapsed;

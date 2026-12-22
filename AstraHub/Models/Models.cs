@@ -484,6 +484,8 @@ public class AppSettings
     public List<string> GameFolders { get; set; } = new();
     public bool AutoElevate { get; set; } = true;
     public bool DownloadCovers { get; set; } = true;
+    /// <summary>Écran de lancement : l'image du jeu remplit la fenêtre pendant qu'il s'ouvre.</summary>
+    public bool LaunchScreen { get; set; } = true;
     public bool DeepClean { get; set; }
     public List<string> RamExclusions { get; set; } = new();
     public BoostOptions Boost { get; set; } = new();

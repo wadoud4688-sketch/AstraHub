@@ -252,7 +252,8 @@ public static class UnfinishedGames
 }
 
 /// <summary>
-/// Cache des fiches de jeux de Steam (appcache\appinfo.vdf, formats 27 à 29), lu seulement : nom, type, catégories de
+/// Cache des fiches de jeux de Steam, lu seulement : le dossier appcache\appinfo (256 fichiers, depuis décembre 2026), ou
+/// l'ancien fichier appcache\appinfo.vdf (formats 27 à 29). Nom, type, catégories de
 /// la boutique (solo, JcJ, MMO…) et présence d'un jeu parent (serveur de test, mode séparé).
 /// </summary>
 public static class SteamAppInfo
@@ -260,37 +261,99 @@ public static class SteamAppInfo
     public sealed record Entry(string Name, string Type, HashSet<int> Categories, bool Parent);
 
     private static Dictionary<uint, Entry> _cache = new();
-    private static DateTime _stamp;
+    private static string _stamp = "";
     private static readonly object Gate = new();
 
     public static Dictionary<uint, Entry> Read(string steamPath)
     {
-        string file = Path.Combine(steamPath, "appcache", "appinfo.vdf");
         lock (Gate)
         {
             try
             {
-                if (!File.Exists(file)) return new();
-                var stamp = File.GetLastWriteTimeUtc(file);
+                // L'ancien fichier d'abord : s'il reste à côté du dossier, les fiches du dossier sont les plus récentes.
+                var files = new List<FileInfo>();
+                var single = new FileInfo(Path.Combine(steamPath, "appcache", "appinfo.vdf"));
+                if (single.Exists) files.Add(single);
+                var folder = new DirectoryInfo(Path.Combine(steamPath, "appcache", "appinfo"));
+                if (folder.Exists) files.AddRange(folder.EnumerateFiles("appinfo_*.vdf").OrderBy(f => f.Name, StringComparer.Ordinal));
+                if (files.Count == 0) return new();
+                string stamp = $"{steamPath}|{files.Count}|{files.Max(f => f.LastWriteTimeUtc).Ticks}|{files.Sum(f => f.Length)}";
                 if (stamp == _stamp) return _cache;
-                byte[] b;
-                using (var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-                {
-                    b = new byte[fs.Length];
-                    fs.ReadExactly(b);
-                }
-                _cache = Parse(b);
-                _stamp = stamp;
+                var read = new Dictionary<uint, Entry>();
+                bool whole = true;
+                foreach (var file in files)
+                    try
+                    {
+                        byte[] b;
+                        using (var fs = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                        {
+                            b = new byte[fs.Length];
+                            fs.ReadExactly(b);
+                        }
+                        foreach (var (id, entry) in Parse(b)) read[id] = entry;
+                    }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException or IndexOutOfRangeException)
+                    {
+                        whole = false;   // Steam est en train d'écrire ce fichier : relu à la prochaine demande
+                        Log.Error("Fiches des jeux Steam, " + file.Name, e);
+                    }
+                _cache = read;
+                _stamp = whole ? stamp : "";
             }
             catch (Exception e) { Log.Error("Fiches des jeux Steam", e); }
             return _cache;
         }
     }
 
+    private static void Add(Dictionary<uint, Entry> result, uint id, Dictionary<string, object> root)
+    {
+        if (!root.TryGetValue("appinfo", out var ai) || ai is not Dictionary<string, object> appinfo
+            || !appinfo.TryGetValue("common", out var co) || co is not Dictionary<string, object> common) return;
+        var cats = new HashSet<int>();
+        if (common.TryGetValue("category", out var c) && c is Dictionary<string, object> category)
+            foreach (string k in category.Keys)
+                if (k.StartsWith("category_") && int.TryParse(k[9..], out int n)) cats.Add(n);
+        result[id] = new Entry(common.TryGetValue("name", out var name) ? name as string ?? "" : "",
+            (common.TryGetValue("type", out var type) ? type as string ?? "" : "").ToLowerInvariant(), cats, common.ContainsKey("parent"));
+    }
+
+    /// <summary>
+    /// Un des 256 fichiers du dossier (0x0756442A) : en-tête de 44 octets, index (numéro du jeu, place et taille de sa fiche),
+    /// table des noms de clés, puis les fiches, chacune précédée de son empreinte de 20 octets.
+    /// </summary>
+    private static Dictionary<uint, Entry> ParsePart(byte[] b)
+    {
+        const int header = 44, print = 20;
+        var result = new Dictionary<uint, Entry>();
+        if (b.Length < header) throw new InvalidDataException("Fiches Steam : en-tête coupé.");
+        uint count = BitConverter.ToUInt32(b, 16), index = BitConverter.ToUInt32(b, 20), keys = BitConverter.ToUInt32(b, 24), table = BitConverter.ToUInt32(b, 28), data = BitConverter.ToUInt32(b, 32);
+        if ((ulong)header + index + table + data != (ulong)b.Length || (ulong)count * 16 > index || keys > table) throw new InvalidDataException("Fiches Steam : tailles incohérentes.");
+        var strings = new string[keys];
+        int at = header + (int)index;
+        for (int i = 0; i < strings.Length; i++) strings[i] = Text(b, ref at);
+        int start = header + (int)index + (int)table;
+        at = header;
+        for (int i = 0; i < count; i++)
+        {
+            uint id = BitConverter.ToUInt32(b, at), place = BitConverter.ToUInt32(b, at + 4), extra = BitConverter.ToUInt32(b, at + 12);
+            if (extra > index) throw new InvalidDataException("Fiches Steam : index incohérent.");
+            at += 16 + (int)extra;
+            if (place + print >= data) continue;
+            try
+            {
+                int from = start + (int)place + print;
+                Add(result, id, Node(b, ref from, strings));
+            }
+            catch { /* fiche illisible : ignorée */ }
+        }
+        return result;
+    }
+
     public static Dictionary<uint, Entry> Parse(byte[] b)
     {
         var result = new Dictionary<uint, Entry>();
         uint magic = BitConverter.ToUInt32(b, 0);
+        if (magic == 0x0756442A) return ParsePart(b);
         int version = magic switch { 0x07564427 => 27, 0x07564428 => 28, 0x07564429 => 29, _ => 0 };
         if (version == 0) return result;
         string[]? strings = null;
@@ -319,17 +382,7 @@ public static class SteamAppInfo
             try
             {
                 int at = pos + 8 + head;
-                var root = Node(b, ref at, strings);
-                if (root.TryGetValue("appinfo", out var ai) && ai is Dictionary<string, object> appinfo
-                    && appinfo.TryGetValue("common", out var co) && co is Dictionary<string, object> common)
-                {
-                    var cats = new HashSet<int>();
-                    if (common.TryGetValue("category", out var c) && c is Dictionary<string, object> category)
-                        foreach (string k in category.Keys)
-                            if (k.StartsWith("category_") && int.TryParse(k[9..], out int n)) cats.Add(n);
-                    result[id] = new Entry(common.TryGetValue("name", out var name) ? name as string ?? "" : "",
-                        (common.TryGetValue("type", out var type) ? type as string ?? "" : "").ToLowerInvariant(), cats, common.ContainsKey("parent"));
-                }
+                Add(result, id, Node(b, ref at, strings));
             }
             catch { /* fiche illisible : ignorée */ }
             if (size <= 0 || next <= pos) break;

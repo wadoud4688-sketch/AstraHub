@@ -13,6 +13,15 @@ namespace AstraHub.Views;
 /// <summary>Image large, logo et couleur de fond d'un jeu. <see cref="Tone"/> : teinte sombre tirée de l'image.</summary>
 internal sealed record BackdropArt(BitmapSource? Image, BitmapSource? Logo, Color Tone, bool DarkLogo = false)
 {
+    /// <summary>Où se trouve le sujet de l'image dans sa largeur (0 à gauche, 1 à droite).</summary>
+    public double Focus { get; init; } = .5;
+
+    /// <summary>La partie gauche de l'image est claire : un logo sombre s'y lit sans halo.</summary>
+    public bool BrightLeft { get; init; }
+
+    /// <summary>Clarté moyenne de l'image, de 0 (noire) à 1 (blanche).</summary>
+    public double Bright { get; init; }
+
     /// <summary>Le jeu a une image à lui (large, ou sa jaquette) : il peut occuper le fond.</summary>
     public bool HasImage => Image != null;
 
@@ -33,9 +42,30 @@ internal sealed record BackdropArt(BitmapSource? Image, BitmapSource? Logo, Colo
 /// <summary>Ombres posées sur l'image : à gauche, au milieu et à droite, puis en haut et à mi-hauteur ; part de la fenêtre occupée par l'image.</summary>
 internal sealed record BackdropShade(double Left, double Middle, double MiddleAt, double Right, double Top, double Half, double HalfAt, double Height)
 {
+    /// <summary>Place du sujet dans la largeur de la fenêtre ; null : image centrée.</summary>
+    public double? Subject { get; init; }
+
+    /// <summary>Ombre au bas de l'image : 1, elle se fond dans la nuit ; moins, elle continue jusqu'au bord.</summary>
+    public double Bottom { get; init; } = 1;
+
+    /// <summary>Couleur des ombres ; null : la nuit d'AstraHub, à peine teintée.</summary>
+    public Color? Veil { get; init; }
+
     public static readonly BackdropShade Home = new(.86, .35, .45, .25, .15, .55, .656, .667);
     public static readonly BackdropShade Game = new(.80, .20, .50, .10, .20, .45, .625, .667);
     public static readonly BackdropShade Recap = new(.82, .30, .55, .25, .10, .60, .629, .729);
+    public static readonly BackdropShade Session = new(.85, .25, .48, .15, 0, .5, .54, .833) { Subject = .615 };
+    public static readonly BackdropShade Achievements = new(.80, .50, .60, .55, .10, .72, .434, .79);
+
+    /// <summary>
+    /// Mes performances : l'image reste entière jusqu'en bas. Une image claire est voilée d'une teinte profonde du jeu, juste
+    /// assez pour lire les chiffres : du noir la salirait (un jaune deviendrait kaki).
+    /// </summary>
+    public static BackdropShade Performance(BackdropArt art)
+    {
+        double more = Math.Clamp((art.Bright - .25) * 1.5, 0, .55);
+        return new(Math.Min(.86, .72 + more * .25), .10 + more * .3, .46, .30 + more * .1, 0, more * .3, .5, 1) { Bottom = more * .9, Subject = .57, Veil = more > 0 ? Backdrop.Deep(art.Tone, .30) : null };
+    }
 }
 
 /// <summary>
@@ -48,6 +78,7 @@ internal sealed class Backdrop : Grid
     private readonly Image _image = NewImage(), _last = NewImage();
     private readonly Border _base = new(), _side = new(), _down = new(), _veil = new() { Background = new SolidColorBrush(Night), Opacity = 0 };
     private readonly Grid _picture = new() { VerticalAlignment = VerticalAlignment.Top, ClipToBounds = true };
+    private readonly Grid _decor = new();
     private readonly DispatcherTimer _leave = new() { Interval = TimeSpan.FromMilliseconds(120) };
     private object? _owner;
     private BackdropArt? _art;
@@ -68,6 +99,7 @@ internal sealed class Backdrop : Grid
         Children.Add(_base);
         Children.Add(_picture);
         Children.Add(_veil);
+        Children.Add(_decor);
         SizeChanged += (_, _) => Fit();
         _leave.Tick += (_, _) => { _leave.Stop(); if (_owner == null) Hide(); };
     }
@@ -79,25 +111,55 @@ internal sealed class Backdrop : Grid
         return image;
     }
 
-    private void Fit() => _picture.Height = Math.Max(640, ActualHeight * _shade.Height);
+    private void Fit()
+    {
+        _picture.Height = Math.Max(640, ActualHeight * _shade.Height);
+        Place(_image, _art, _shade.Subject, new Size(ActualWidth, _picture.Height));
+    }
 
-    /// <summary>Affiche l'image d'un jeu. <paramref name="still"/> : sans fondu, pour une image enregistrée.</summary>
-    public void Show(object owner, BackdropArt art, BackdropShade shade, bool still = false)
+    /// <summary>Remplit la zone avec l'image ; <paramref name="subject"/> : place du sujet dans la largeur, sans jamais découvrir un bord.</summary>
+    internal static void Place(Image image, BackdropArt? art, double? subject, Size area)
+    {
+        if (subject is not { } at || art?.Image is not { } source || area.Width <= 0 || area.Height <= 0)
+        {
+            image.Stretch = Stretch.UniformToFill;
+            image.HorizontalAlignment = HorizontalAlignment.Center;
+            image.Width = image.Height = double.NaN;
+            image.Margin = new Thickness(0);
+            return;
+        }
+        double scale = Math.Max(area.Width / source.PixelWidth, area.Height / source.PixelHeight), width = source.PixelWidth * scale;
+        image.Stretch = Stretch.Fill;
+        image.HorizontalAlignment = HorizontalAlignment.Left;
+        image.Width = width;
+        image.Height = source.PixelHeight * scale;
+        double left = Math.Clamp(at * area.Width - art.Focus * width, area.Width - width, 0);
+        image.Margin = new Thickness(left, 0, area.Width - width - left, area.Height - image.Height);
+    }
+
+    /// <summary>Affiche l'image d'un jeu. <paramref name="decor"/> : dessin posé sur toute la largeur de la fenêtre ; <paramref name="still"/> : sans fondu, pour une image enregistrée.</summary>
+    public void Show(object owner, BackdropArt art, BackdropShade shade, bool still = false, FrameworkElement? decor = null)
     {
         _leave.Stop();
+        if (_decor.Children.Count == 0 ? decor != null : !ReferenceEquals(_decor.Children[0], decor))
+        {
+            _decor.Children.Clear();
+            if (decor != null) _decor.Children.Add(decor);
+        }
         bool same = ReferenceEquals(_art, art) && IsOn && ReferenceEquals(_shade, shade);
         _owner = owner;
         if (same) return;
         bool animate = PopupMotion.Enabled && IsVisible && IsOn;
         _last.BeginAnimation(OpacityProperty, null);
         _last.Source = animate ? _image.Source : null;
+        (_last.Stretch, _last.HorizontalAlignment, _last.Width, _last.Height, _last.Margin) = (_image.Stretch, _image.HorizontalAlignment, _image.Width, _image.Height, _image.Margin);
         _last.Opacity = animate ? 1 : 0;
         _art = art;
         _shade = shade;
-        Color low = Mix(Night, art.Tone, .10), edge = Mix(Color.FromRgb(0x08, 0x08, 0x0C), art.Tone, .05);
+        Color low = shade.Veil ?? Mix(Night, art.Tone, .10), edge = shade.Veil is { } veil ? Mix(veil, Night, .72) : Mix(Color.FromRgb(0x08, 0x08, 0x0C), art.Tone, .05);
         _base.Background = Gradient(new Point(0, 0), new Point(0, 1), (low, 0), (low, shade.Height), (Night, 1));
         _side.Background = Gradient(new Point(0, 0), new Point(1, 0), (Alpha(edge, shade.Left), 0), (Alpha(edge, shade.Middle), shade.MiddleAt), (Alpha(edge, shade.Right), 1));
-        _down.Background = Gradient(new Point(0, 0), new Point(0, 1), (Alpha(Night, shade.Top), 0), (Alpha(low, shade.Half), shade.HalfAt), (low, 1));
+        _down.Background = Gradient(new Point(0, 0), new Point(0, 1), (Alpha(Night, shade.Top), 0), (Alpha(low, shade.Half), shade.HalfAt), (Alpha(low, shade.Bottom), 1));
         _image.Source = SystemParameters.HighContrast ? null : art.Image;
         _veil.Opacity = 0;
         Fit();
@@ -135,6 +197,7 @@ internal sealed class Backdrop : Grid
     private void Hide()
     {
         Visibility = Visibility.Collapsed;
+        _decor.Children.Clear();
         _image.BeginAnimation(OpacityProperty, null);
         _image.Source = _last.Source = null;
         _art = null;
@@ -142,19 +205,97 @@ internal sealed class Backdrop : Grid
         Changed?.Invoke(false);
     }
 
+    /// <summary>
+    /// Dessiné une fois puis gardé par la carte graphique : une ombre ou un halo n'est plus recalculé à chaque image d'une
+    /// animation ou d'un défilement. Sans effet hors d'une fenêtre (image à enregistrer), où le tracé reste net à toute taille.
+    /// </summary>
+    internal static T Still<T>(T element) where T : FrameworkElement
+    {
+        element.Loaded += (_, _) =>
+        {
+            double scale = VisualTreeHelper.GetDpi(element).DpiScaleX;
+            if (element.CacheMode is not BitmapCache known || known.RenderAtScale != scale) element.CacheMode = new BitmapCache(scale) { SnapsToDevicePixels = true };
+        };
+        return element;
+    }
+
+    /// <summary>La teinte du jeu, profonde et saturée. Un jaune foncé glisse vers l'ambre, comme à l'œil, au lieu du kaki.</summary>
+    internal static Color Deep(Color tone, double value)
+    {
+        double r = tone.R / 255.0, g = tone.G / 255.0, b = tone.B / 255.0, max = Math.Max(r, Math.Max(g, b)), min = Math.Min(r, Math.Min(g, b)), span = max - min;
+        double hue = span < 1e-6 ? 0 : max == r ? 60 * (((g - b) / span + 6) % 6) : max == g ? 60 * ((b - r) / span + 2) : 60 * ((r - g) / span + 4);
+        double saturation = max < 1e-6 ? 0 : Math.Min(1, span / max * 1.1);
+        if (hue is > 35 and < 80) hue = 35 + (hue - 35) * .2;
+        double Part(double n) { double k = (n + hue / 60) % 6; return value * (1 - saturation * Math.Clamp(Math.Min(k, 4 - k), 0, 1)); }
+        return Color.FromRgb((byte)(Part(5) * 255), (byte)(Part(3) * 255), (byte)(Part(1) * 255));
+    }
+
     // ───────────── Image d'un jeu ─────────────
     /// <summary>Image large du jeu (décor choisi, cache de Steam), sinon sa jaquette floutée ; logo et teinte. À appeler hors du fil d'interface.</summary>
-    internal static BackdropArt Load(bool isSteam, string appId, string cover, string? panorama)
+    internal static BackdropArt Load(bool isSteam, string appId, string cover, string? panorama, int width = 1920, int logoWidth = 760, bool tint = true)
     {
         string steam = "";
         if (isSteam) try { steam = SteamScanner.FindSteamPath(App.Settings.SteamPath) ?? ""; } catch { }
         var image = GameView.PanoramaImage(panorama);
-        if (image == null && isSteam && SteamScanner.FindLocalArt(steam, appId, "library_hero") is string wide) image = GameView.Load(wide, 1920);
-        var small = image == null && cover.Length > 0 && File.Exists(cover) ? GameView.Load(cover, 96) : null;
-        if (small != null) image = Soft(small);
-        var (logo, dark) = isSteam && SteamScanner.FindLocalArt(steam, appId, "logo") is string file && GameView.Load(file, 760) is { } raw ? Trim(raw) : (null, false);
-        var tint = image == null || !App.Settings.Couch.GameColors ? null : CoverArt.TintOf(image) ?? CoverArt.TintOf(image, allowMuted: true);
-        return new(image, logo, tint?.Main ?? Color.FromRgb(0x7C, 0x5C, 0xFF), dark);
+        if (image == null && isSteam && SteamScanner.FindLocalArt(steam, appId, "library_hero") is string wide) image = GameView.Load(wide, width);
+        var small = image == null && cover.Length > 0 && File.Exists(cover) ? GameView.Load(cover, tint ? 96 : width / 2) : null;
+        if (small != null) image = tint ? Soft(small) : small;
+        var (logo, dark) = isSteam && SteamScanner.FindLocalArt(steam, appId, "logo") is string file && GameView.Load(file, logoWidth) is { } raw ? Trim(raw) : (null, false);
+        var hue = image == null || !tint || !App.Settings.Couch.GameColors ? null : CoverArt.TintOf(image) ?? CoverArt.TintOf(image, allowMuted: true);
+        var (focus, left, light) = image == null ? (.5, false, 0) : Look(image);
+        return new(image, logo, hue?.Main ?? Color.FromRgb(0x7C, 0x5C, 0xFF), dark) { Focus = small != null ? .5 : focus, BrightLeft = left, Bright = light };
+    }
+
+    /// <summary>
+    /// Place du sujet dans une image large : la bande la plus détaillée (personnage, véhicule), un décor uni n'ayant presque
+    /// pas de contours. Dit aussi si la gauche de l'image, où se pose le logo, est claire, et la clarté de l'ensemble.
+    /// </summary>
+    internal static (double Focus, bool BrightLeft, double Light) Look(BitmapSource image)
+    {
+        const int w = 96;
+        double scale = (double)w / image.PixelWidth;
+        var small = new FormatConvertedBitmap(new TransformedBitmap(image, new ScaleTransform(scale, scale)), PixelFormats.Bgra32, null, 0);
+        int width = small.PixelWidth, h = small.PixelHeight, stride = width * 4;
+        const int reach = 12;
+        if (h < 4 || width < reach * 3) return (.5, false, 0);
+        var px = new byte[stride * h];
+        small.CopyPixels(px, stride, 0);
+        int Step(int a, int b) => Math.Abs(px[a] - px[b]) + Math.Abs(px[a + 1] - px[b + 1]) + Math.Abs(px[a + 2] - px[b + 2]);
+        var detail = new double[width];
+        for (int x = 1; x < width - 1; x++)
+            for (int y = 1; y < h - 1; y++)
+            {
+                int i = y * stride + x * 4;
+                detail[x] += Step(i + 4, i - 4) + Step(i + stride, i - stride);
+            }
+        double Luma(int i) => .114 * px[i] + .587 * px[i + 1] + .299 * px[i + 2];
+        double whole = 0;
+        for (int i = 0; i < px.Length; i += 4) whole += Luma(i);
+        whole /= 255.0 * width * h;
+        double light = 0;
+        int count = 0;
+        for (int y = h / 4; y < h * 3 / 5; y++)
+            for (int x = width / 10; x < width * 2 / 5; x++, count++)
+                light += Luma(y * stride + x * 4);
+        bool bright = count > 0 && light / count / 255 > .45;
+        var band = new double[width];
+        double most = 0, least = double.MaxValue;
+        int peak = width / 2;
+        for (int x = reach; x < width - reach; x++)
+        {
+            for (int k = -reach; k <= reach; k++) band[x] += detail[x + k];
+            if (band[x] > most) { most = band[x]; peak = x; }
+            least = Math.Min(least, band[x]);
+        }
+        if (most - least < most * .05) return (.5, bright, whole);   // image unie ou régulière : rien ne se détache
+        double sum = 0, weight = 0;
+        for (int x = Math.Max(reach, peak - 16); x <= Math.Min(width - reach - 1, peak + 16); x++)
+        {
+            double k = Math.Max(0, (band[x] - least) / (most - least) - .6);
+            sum += x * k;
+            weight += k;
+        }
+        return (weight > 0 ? sum / weight / (width - 1) : .5, bright, whole);
     }
 
     /// <summary>Retire les bords transparents d'un logo (très larges chez certains jeux) et dit s'il est sombre.</summary>

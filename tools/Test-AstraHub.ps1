@@ -107,7 +107,7 @@ function Test-DesktopLaunch([switch]$Relaunch, [switch]$Tray, [switch]$Software,
             if ($app.HasExited -or $clock.Elapsed.TotalSeconds -gt 40) { throw 'Main window not ready' }
         } until ($app.MainWindowHandle -ne [IntPtr]::Zero)
         $window = [Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
-        $null = Wait-ForElement 'Greeting'
+        $null = Wait-ForElement 'HomeState'
         Write-Host "Startup to accessible dashboard: $($clock.ElapsedMilliseconds) ms"
         $pattern = $window.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern)
         if ($Tray) {
@@ -123,7 +123,7 @@ function Test-DesktopLaunch([switch]$Relaunch, [switch]$Tray, [switch]$Software,
                 Send-InstanceRequest '--no-elevate'
                 Wait-ForWindowState $true
                 $window = [Windows.Automation.AutomationElement]::FromHandle($app.MainWindowHandle)
-                $null = Wait-ForElement 'Greeting'
+                $null = Wait-ForElement 'HomeState'
                 $pattern = $window.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern)
             }
             Send-InstanceRequest '--quitter'
@@ -142,7 +142,7 @@ function Test-DesktopLaunch([switch]$Relaunch, [switch]$Tray, [switch]$Software,
         }
         $times = @()
         foreach ($round in 1..8) {
-            foreach ($route in @('NavGames:Tab-bibliotheque','NavPerf:Tab-boost','NavHome:Greeting')) {
+            foreach ($route in @('NavGames:Tab-bibliotheque','NavPerf:Tab-boost','NavHome:HomeState')) {
                 $id, $target = $route.Split(':')
                 $button = Wait-ForElement $id
                 $selection = $button.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern)
@@ -172,7 +172,7 @@ function Test-DesktopLaunch([switch]$Relaunch, [switch]$Tray, [switch]$Software,
             Write-Host ("Minimized: {0:N2}% CPU, resident {1:N1} MiB, private {2:N1} MiB, sample {3}" -f (100*($app.TotalProcessorTime-$cpu).TotalMilliseconds/$clock.ElapsedMilliseconds/[Environment]::ProcessorCount),($app.WorkingSet64/1MB),($app.PrivateMemorySize64/1MB),$sample)
         }
         $pattern.SetWindowVisualState([Windows.Automation.WindowVisualState]::Normal)
-        $null = Wait-ForElement 'Greeting'
+        $null = Wait-ForElement 'HomeState'
         $pattern.Close()
         Confirm-CleanExit
         Write-Host 'AstraHub.exe desktop smoke test passed'

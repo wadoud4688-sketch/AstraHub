@@ -424,6 +424,7 @@ public partial class DashboardView : UserControl
         if (!_recentStale && RecentList.ItemsSource is List<Game> cur && cur.SequenceEqual(shown)) return;
         _recentStale = false;
         RecentList.ItemsSource = shown;
+        RecentHead.Visibility = shown.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     // Au repos la face est plane. Conserver la scène 3D dès le premier survol pour animer aussi le retour.

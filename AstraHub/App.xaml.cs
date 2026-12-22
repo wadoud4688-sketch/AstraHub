@@ -414,6 +414,7 @@ public partial class App : Application
     {
         _commands = new InstanceSignal.Listener(ShowMain, Quit, AstraHub.Views.StatsOverlay.Toggle);
         Launcher.Status += (_, message) => Toast(message);
+        Play.Finished += AstraHub.Views.PerfReportCard.OnFinished;
         Play.Reported += AstraHub.Views.PerfReportCard.OnReport;
         Engine.Start();
 

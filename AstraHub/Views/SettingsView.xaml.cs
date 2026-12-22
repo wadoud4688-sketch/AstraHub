@@ -66,6 +66,7 @@ public partial class SettingsView : UserControl
         TrayToggle.IsChecked = s.CloseToTray;
         SoftwareToggle.IsChecked = s.SoftwareRendering;
         NavigationSoundsToggle.IsChecked = s.NavigationSounds;
+        LaunchScreenToggle.IsChecked = s.LaunchScreen;
         TrayHintToggle.IsChecked = s.TrayHint;
         DeepToggle.IsChecked = s.DeepClean;
         ExclusionsBox.Text = string.Join(", ", s.RamExclusions);
@@ -170,6 +171,12 @@ public partial class SettingsView : UserControl
     }
 
     private async void Rescan_Click(object sender, RoutedEventArgs e) => await RescanAsync();
+
+    private void LaunchScreen_Click(object sender, RoutedEventArgs e)
+    {
+        App.Settings.LaunchScreen = LaunchScreenToggle.IsChecked == true;
+        App.SaveSettings();
+    }
 
     private void CoversToggle_Click(object sender, RoutedEventArgs e)
     {

@@ -99,6 +99,9 @@ public sealed class HubView : UserControl
 
     public bool Has(string key) => _tabs.ContainsKey(key);
 
+    /// <summary>Page affichée de la famille.</summary>
+    internal string Current => _defs[_activeTab].Key;
+
     internal LibraryView? CachedLibrary => _views.GetValueOrDefault("bibliotheque") as LibraryView;
     internal bool CanParkLibrary => _host.Content is LibraryView library && library.GamePane.Content == null;
 

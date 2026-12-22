@@ -72,6 +72,7 @@ public sealed class GameView : UserControl
         _back = back;
         Focusable = false;
         Resources.MergedDictionaries.Add(ThemeService.Night());
+        Backdrop.Still(_logo);
         Margin = new Thickness(0, 0, -18, 0);   // la barre de défilement va dans la marge : les cartes gardent toute la largeur
         SetResourceReference(ForegroundProperty, "Text");
 
@@ -173,6 +174,16 @@ public sealed class GameView : UserControl
         b.Template = GlassTemplate();
         b.Click += (_, _) => click();
         return Glass(b, new Thickness(8, 0, 0, 0)).Tweak(g => g.Padding = new Thickness(0));
+    }
+
+    /// <summary>Bouton « verre » avec une icône et un texte.</summary>
+    internal static Border GlassAction(string glyph, string text, string tip, Action click)
+    {
+        var b = new Button { Template = GlassTemplate(), Cursor = System.Windows.Input.Cursors.Hand, Height = 44, Padding = new Thickness(18, 0, 18, 0), FocusVisualStyle = Res<Style>("GlassKeyboardFocus"), Foreground = Brushes.White, ToolTip = tip,
+            Content = Row(Glyph(glyph, 13).Tweak(g => g.Margin = new Thickness(0, 0, 9, 0)), new TextBlock { Text = text, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center }) };
+        System.Windows.Automation.AutomationProperties.SetName(b, text);
+        b.Click += (_, _) => click();
+        return Glass(b, new Thickness(0)).Tweak(g => { g.Padding = new Thickness(0); g.CornerRadius = new CornerRadius(13); });
     }
 
     internal static ControlTemplate GlassTemplate(HorizontalAlignment align = HorizontalAlignment.Center)

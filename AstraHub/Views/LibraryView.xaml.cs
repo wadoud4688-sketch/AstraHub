@@ -332,6 +332,9 @@ public partial class LibraryView : UserControl
         if (GameOf(sender) is Game g) OpenGame(g);
     }
 
+    /// <summary>Jeu dont la page est ouverte, ou null.</summary>
+    internal Game? OpenedGame => (GamePane.Content as GameView)?.Game;
+
     /// <summary>Affiche la page d'un jeu à la place de la liste.</summary>
     public void OpenGame(Game g)
     {

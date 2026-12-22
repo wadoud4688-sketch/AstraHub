@@ -95,8 +95,16 @@ public class TiltCover : FrameworkElement
     private double _tx, _ty, _cx, _cy, _hoverTarget, _hover;   // cibles et valeurs courantes (inclinaison, survol)
     private bool _animating, _hovered;
     private long _lastFrame;
-    /// <summary>Ombre portée de la boîte (effet recalculé à chaque image : à couper sur une très grande boîte qui a sa propre ombre).</summary>
-    public bool CastShadow { get => _viewport.Effect != null; set => _viewport.Effect = value ? _shadow : null; }
+    /// <summary>Ombre portée de la boîte au survol (à couper sur une très grande boîte qui a sa propre ombre).</summary>
+    public bool CastShadow { get; set; } = true;
+
+    /// <summary>L'effet n'est posé que lorsqu'il se voit : même transparent, il est recalculé à chaque image d'un défilement.</summary>
+    private void Cast(double hover)
+    {
+        _shadow.Opacity = 0.5 * hover;
+        var effect = CastShadow && hover > .001 ? _shadow : null;
+        if (!ReferenceEquals(_viewport.Effect, effect)) _viewport.Effect = effect;
+    }
     private readonly DateTime _born = DateTime.Now;
 
     public TiltCover()
@@ -174,7 +182,6 @@ public class TiltCover : FrameworkElement
         group.Children.Add(box);
         _viewport.Camera = _camera;
         _viewport.Children.Add(new ModelVisual3D { Content = group });
-        _viewport.Effect = _shadow;
         AddVisualChild(_viewport);
         Action onPause = UpdateIdle;
         Unloaded += (_, _) => { Track(null); StopAnimation(); StopShine(); PausedChanged -= onPause; };
@@ -663,7 +670,7 @@ public class TiltCover : FrameworkElement
         _lift.OffsetZ = Lift * _hover;
         _glare.Opacity = _hover;
         _shade.Opacity = ShadeOnHover ? _hover : 0;
-        _shadow.Opacity = 0.5 * _hover;
+        Cast(_hover);
         if (!idle && Math.Abs(_tx - _cx) < 0.02 && Math.Abs(_ty - _cy) < 0.02 && Math.Abs(_hoverTarget - _hover) < 0.005
             && Math.Abs(_spinTarget - _spin) < 0.05 && Math.Abs(_pitchTarget - _pitch) < 0.05)
         {
@@ -675,7 +682,7 @@ public class TiltCover : FrameworkElement
             _lift.OffsetZ = Lift * _hover;
             _glare.Opacity = _hover;
             _shade.Opacity = ShadeOnHover ? _hover : 0;
-            _shadow.Opacity = 0.5 * _hover;
+            Cast(_hover);
             StopAnimation(); // un nouveau mouvement ou MouseLeave relance le rendu
         }
     }
@@ -701,7 +708,7 @@ public class TiltCover : FrameworkElement
         _lift.OffsetZ = Lift * hover;
         _glare.Opacity = hover;
         _shade.Opacity = ShadeOnHover ? hover : 0;
-        _shadow.Opacity = 0.5 * hover;
+        Cast(hover);
         _glareBrush.Center = _glareBrush.GradientOrigin = new Point(nx + 0.5, ny + 0.5);
     }
 }

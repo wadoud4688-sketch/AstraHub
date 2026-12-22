@@ -14,12 +14,25 @@ namespace AstraHub.Views;
 /// </summary>
 public static class PerfReportCard
 {
+    private static PlaySession? _paged;   // partie déjà montrée en pleine page
+
+    /// <summary>Fin d'une partie mesurée : si AstraHub est à l'écran, elle s'ouvre en pleine page.</summary>
+    internal static void OnFinished(PlaySession s)
+    {
+        if (!App.Settings.Stats.Enabled || !App.Settings.Stats.Report || s.Perf is not { Minutes: >= 5, Fps: > 0 }) return;
+        Application.Current?.Dispatcher.BeginInvoke(() =>
+        {
+            try { if (App.Shell?.OfferSession(s) == true) _paged = s; }
+            catch (Exception e) { Core.Log.Error("Fin de partie", e); }
+        });
+    }
+
     public static void OnReport(PlaySession s)
     {
         // Un plantage est toujours signalé ; le bilan de performances suit les réglages des mesures.
         bool perf = App.Settings.Stats.Enabled && App.Settings.Stats.Report && s.Perf != null;
         if (!perf && s.Crash == null) return;
-        Application.Current?.Dispatcher.BeginInvoke(() => { try { App.EnsureVisualResources(); Show(s); } catch (Exception e) { Core.Log.Error("Rapport de partie", e); } });
+        Application.Current?.Dispatcher.BeginInvoke(() => { try { if (ReferenceEquals(_paged, s) && App.Shell is { IsActive: true }) return; App.EnsureVisualResources(); Show(s); } catch (Exception e) { Core.Log.Error("Rapport de partie", e); } });
     }
 
     private static Brush Res(string key) => (Brush)Application.Current.FindResource(key);
@@ -194,7 +207,7 @@ public static class PerfReportCard
             WindowStyle = WindowStyle.None, AllowsTransparency = true, Background = Brushes.Transparent, Topmost = true,
             ShowInTaskbar = false, ShowActivated = false, ResizeMode = ResizeMode.NoResize, SizeToContent = SizeToContent.WidthAndHeight,
             FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI"), UseLayoutRounding = true, Cursor = System.Windows.Input.Cursors.Hand,
-            ToolTip = "Cliquer pour ouvrir le Journal",
+            ToolTip = s.Perf is { Fps: > 0 } ? "Cliquer pour voir la partie en grand" : "Cliquer pour ouvrir le Journal",
             Content = Build(s, App.Play.Sessions),
         };
         win.Loaded += (_, _) =>
@@ -213,7 +226,7 @@ public static class PerfReportCard
             timer.Stop();
             PopupMotion.Exit((FrameworkElement)win.Content, () => { if (win.IsVisible) win.Close(); });
         }
-        win.MouseLeftButtonUp += (_, _) => { Close(); App.ShowMain(); (Application.Current.MainWindow as MainWindow)?.Navigate("journal"); };
+        win.MouseLeftButtonUp += (_, _) => { Close(); App.ShowMain(); if (s.Perf is { Fps: > 0 }) App.Shell?.ShowSession(s); else App.Shell?.Navigate("journal"); };
         win.Closed += (_, _) => timer.Stop();
         timer.Tick += (_, _) => { if (!win.IsMouseOver) Close(); };
         timer.Start();

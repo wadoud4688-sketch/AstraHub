@@ -22,7 +22,7 @@
 
                 <!-- Jeux récents : un clic montre le jeu en grand, un second ouvre sa page -->
                 <StackPanel x:Name="RecentHost" Grid.Row="1" Margin="0,54,0,0">
-                <DockPanel Margin="0,0,0,8">
+                <DockPanel x:Name="RecentHead" Margin="0,0,0,8">
                     <Button x:Name="AllGames" DockPanel.Dock="Right" Margin="0,0,-10,0" Click="OpenLibrary_Click" Cursor="Hand" FocusVisualStyle="{StaticResource GlassKeyboardFocus}" AutomationProperties.Name="Toute la bibliothèque">
                         <Button.Template>
                             <ControlTemplate TargetType="Button">
@@ -56,7 +56,9 @@
                                     <StackPanel x:Name="Root" Background="Transparent" Width="132">
                                         <Grid x:Name="Artwork" Height="198">
                                             <!-- Jeu affiché en grand : lueur de sa couleur et contour blanc -->
-                                            <Border x:Name="Halo" CornerRadius="14" Background="#0A0C12" Effect="{DynamicResource HeroGlow}" Visibility="Collapsed"/>
+                                            <Border x:Name="Halo" CornerRadius="14" Background="#0A0C12" Effect="{DynamicResource HeroGlow}" Visibility="Collapsed">
+                                                <Border.CacheMode><BitmapCache/></Border.CacheMode>
+                                            </Border>
                                             <Border CornerRadius="14" Background="{DynamicResource CardAlt}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1"
                                                     Visibility="{Binding CoverIsIcon, Converter={StaticResource BoolVis}}"/>
                                             <c:GlassSurface Radius="14" Visibility="{Binding CoverIsIcon, Converter={StaticResource BoolVis}}"/>

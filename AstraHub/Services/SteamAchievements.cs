@@ -13,6 +13,13 @@ internal sealed record SteamAchievement(string Name, string Text, bool Hidden, b
     public string Shown => Unlocked || GrayIcon.Length == 0 ? Icon : GrayIcon;
 }
 
+/// <summary>Un jeu du compte Steam avec les succès déjà débloqués, du plus récent au plus ancien.</summary>
+internal sealed record SteamGameAchievements(string AppId, string Name, int Total, List<SteamAchievement> Won)
+{
+    public int Left => Total - Won.Count;
+    public DateTime? Last => Won.Count > 0 ? Won[0].When : null;
+}
+
 /// <summary>
 /// Succès Steam d'un jeu, lus dans les fichiers que Steam garde sur ce PC (« appcache\stats ») : la liste du jeu et ce que
 /// le joueur a débloqué, avec l'heure. Aucun compte ni clé demandés, rien n'est écrit chez Steam. Si Steam n'a pas la liste
@@ -73,6 +80,54 @@ internal static class SteamAchievements
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException) { }
         return 0;
+    }
+
+    private static readonly Dictionary<string, (DateTime Schema, DateTime User, SteamGameAchievements? Game)> Hall = new();
+
+    /// <summary>
+    /// Tous les jeux du compte connecté où au moins un succès est débloqué. Seuls les fichiers modifiés sont relus ; les succès
+    /// restant à gagner ne sont que comptés. À appeler hors du fil d'interface.
+    /// </summary>
+    public static List<SteamGameAchievements> All(string steamPath)
+    {
+        var games = new List<SteamGameAchievements>();
+        try
+        {
+            string folder = FolderOverride ?? Path.Combine(steamPath, "appcache", "stats");
+            if ((FolderOverride == null && steamPath.Length == 0) || !Directory.Exists(folder)) return games;
+            var files = new DirectoryInfo(folder).EnumerateFiles("UserGameStats_*_*.bin").Select(f => (File: f, Parts: Path.GetFileNameWithoutExtension(f.Name).Split('_'))).Where(f => f.Parts.Length == 3).ToList();
+            string account = Account(steamPath).ToString();
+            if (files.All(f => f.Parts[1] != account)) account = files.OrderByDescending(f => f.File.LastWriteTimeUtc).Select(f => f.Parts[1]).FirstOrDefault() ?? "";
+            Dictionary<uint, SteamAppInfo.Entry>? names = null;
+            lock (Hall)
+                foreach (var (user, parts) in files.Where(f => f.Parts[1] == account))
+                {
+                    string app = parts[2];
+                    var schema = new FileInfo(Path.Combine(folder, $"UserGameStatsSchema_{app}.bin"));
+                    if (!schema.Exists || app.Length > 10 || !app.All(char.IsAsciiDigit)) continue;
+                    if (!Hall.TryGetValue(user.FullName, out var known) || known.Schema != schema.LastWriteTimeUtc || known.User != user.LastWriteTimeUtc)
+                    {
+                        known = (schema.LastWriteTimeUtc, user.LastWriteTimeUtc, null);
+                        try
+                        {
+                            var list = Parse(Bytes(schema), Bytes(user));
+                            var won = list.Where(a => a.Unlocked).OrderByDescending(a => a.When ?? DateTime.MinValue).ToList();
+                            if (won.Count > 0)
+                            {
+                                names ??= SteamAppInfo.Read(steamPath);
+                                string name = names.TryGetValue(uint.Parse(app), out var entry) && entry.Name.Length > 0 ? entry.Name : "Jeu Steam " + app;
+                                if (entry == null) known.Schema = default;   // fiche pas encore écrite par Steam : le nom sera redemandé
+                                known.Game = new(app, name, list.Count, won);
+                            }
+                        }
+                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException) { Log.Error("Succès Steam " + app, ex); continue; }
+                        Hall[user.FullName] = known;
+                    }
+                    if (known.Game != null) games.Add(known.Game);
+                }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Error("Succès Steam du compte", ex); }
+        return games;
     }
 
     private static byte[] Bytes(FileInfo file)

@@ -5,6 +5,27 @@ using AstraHub.Models;
 
 namespace AstraHub.Services;
 
+/// <summary>Étape d'un lancement, annoncée au moment où elle a lieu.</summary>
+internal enum LaunchStep
+{
+    /// <summary>Le lancement commence.</summary>
+    Started,
+    /// <summary>Super Boost ou libération de la RAM terminés.</summary>
+    Boost,
+    /// <summary>Profil appliqué ; le détail est vide sans profil.</summary>
+    Profile,
+    /// <summary>Le jeu a été demandé à Windows ou à son lanceur.</summary>
+    Opening,
+    /// <summary>Son premier programme tourne.</summary>
+    Running,
+    /// <summary>Priorité réglée ; le détail dit pourquoi elle ne l'est pas.</summary>
+    Priority,
+    /// <summary>Le jeu n'a pas démarré.</summary>
+    Failed,
+    /// <summary>Plus rien à suivre.</summary>
+    Ended,
+}
+
 /// <summary>
 /// Lanceur : démarre le jeu (Steam ou exécutable), applique priorité et affinité CPU à ses processus,
 /// surveille sa fermeture et restaure le boost si c'est le lancement qui l'a activé.
@@ -19,6 +40,13 @@ public class GameLauncher
     public event Action<Game>? GameExited;
     /// <summary>Fin du suivi : le jeu a-t-il démarré, et combien de temps a-t-il tourné.</summary>
     public event Action<Game, bool, TimeSpan>? Finished;
+    /// <summary>Étapes du lancement en cours, sur le fil qui les exécute.</summary>
+    internal event Action<Game, LaunchStep, string>? Step;
+
+    private void Announce(Game game, LaunchStep step, string detail = "")
+    {
+        try { Step?.Invoke(game, step, detail); } catch (Exception e) { Log.Error("Étape du lancement", e); }
+    }
 
     public async Task<bool> LaunchAsync(Game game)
     {
@@ -34,6 +62,7 @@ public class GameLauncher
             return false;
         }
 
+        Announce(game, LaunchStep.Started);
         // 1) Préparation : boost et/ou RAM
         bool boostedByLaunch = false;
         if (s.BoostOnLaunch && !App.Boost.NeedsRestore)
@@ -47,15 +76,19 @@ public class GameLauncher
             Status?.Invoke(game, "Libération de la RAM…");
             await Task.Run(() => App.CleanRam());
         }
+        Announce(game, LaunchStep.Boost);
 
         // Profil de lancement (jeux PC) : réglages du jeu, puis du pilote pour la durée de la partie.
         bool tracked = isSteam || store != null || Path.GetExtension(game.ExePath).Equals(".exe", StringComparison.OrdinalIgnoreCase);
+        string prepared = "";
         try
         {
-            string prepared = await Task.Run(() => GameProfiles.Prepare(game, tracked));
+            prepared = await Task.Run(() => GameProfiles.Prepare(game, tracked));
             if (prepared.Length > 0) Status?.Invoke(game, prepared);
         }
         catch (Exception e) { Log.Error("Profil de lancement de " + game.Name, e); }
+
+        Announce(game, LaunchStep.Profile, prepared);
 
         // Image fidèle : HDR pour un jeu HDR, SDR pour les autres, avant que le jeu lise le mode de l'écran.
         if (tracked)
@@ -91,6 +124,7 @@ public class GameLauncher
         if (!ok)
         {
             Status?.Invoke(game, $"Impossible de lancer {game.Name}.");
+            Announce(game, LaunchStep.Failed, "Windows a refusé de le lancer");
             await Task.Run(() => GameProfiles.After(game));
             try { await Task.Run(() => App.Picture.AfterGame(game)); } catch (Exception e) { Log.Error("Auto IA pour " + game.Name, e); }
             if (boostedByLaunch) await Task.Run(() => App.Boost.Restore());
@@ -103,11 +137,13 @@ public class GameLauncher
             // Raccourci ou script : impossible de savoir quel processus est le jeu.
             Status?.Invoke(game, $"{game.Name} lancé. Suivi, priorité et affinité indisponibles pour un raccourci ou un script"
                 + (boostedByLaunch ? " — pensez à désactiver le Super Boost après la partie." : "."));
+            Announce(game, LaunchStep.Ended);
             App.Library.Save();
             return true;
         }
         game.IsRunning = true;
         Status?.Invoke(game, $"Lancement de {game.Name}…");
+        Announce(game, LaunchStep.Opening);
         _ = MonitorAsync(game, boostedByLaunch);
         return true;
     }
@@ -117,6 +153,7 @@ public class GameLauncher
         var tuned = new HashSet<int>();
         var known = new Dictionary<int, bool>();   // processus déjà examinés : appartient au jeu ou non
         bool seen = false; int misses = 0;
+        string? priority = null;   // vide : réglée ; sinon la raison du refus
         var started = DateTime.UtcNow;
         var firstSeen = DateTime.UtcNow;
         var lastSeen = DateTime.UtcNow;
@@ -129,7 +166,9 @@ public class GameLauncher
                 foreach (int pid in pids)
                 {
                     RunningPids[pid] = game.Id;
-                    if (tuned.Add(pid)) { Tune(pid, game); CrashDiag.Watch(pid); }
+                    if (!tuned.Add(pid)) continue;
+                    if (Tune(pid, game) is { } refused) priority = refused;
+                    CrashDiag.Watch(pid);
                 }
                 foreach (var gone in RunningPids.Where(kv => kv.Value == game.Id && !pids.Contains(kv.Key)).ToList())
                     RunningPids.TryRemove(gone.Key, out _);
@@ -142,8 +181,10 @@ public class GameLauncher
                         seen = true;
                         firstSeen = lastSeen;   // même instant : une durée jamais négative (« -0,0 min » au journal)
                         Status?.Invoke(game, $"{game.Name} est en cours — réglages appliqués.");
+                        Announce(game, LaunchStep.Running);
                         try { GameStarted?.Invoke(game); } catch (Exception e) { Log.Error("GameStarted", e); }
                     }
+                    if (priority != null) { Announce(game, LaunchStep.Priority, priority); priority = null; }
                     misses = 0;
                 }
                 else if (seen) { if (++misses >= 3) break; }                        // jeu fermé
@@ -157,6 +198,8 @@ public class GameLauncher
             game.IsRunning = false;
             try { await Task.Run(() => GameProfiles.After(game)); } catch (Exception e) { Log.Error("Fin du profil de " + game.Name, e); }
             try { await Task.Run(() => App.Picture.AfterGame(game)); } catch (Exception e) { Log.Error("Auto IA pour " + game.Name, e); }
+            if (!seen) Announce(game, LaunchStep.Failed, "aucun programme du jeu détecté");
+            else Announce(game, LaunchStep.Ended);
             if (seen) { try { GameExited?.Invoke(game); } catch (Exception e) { Log.Error("GameExited", e); } }
             try { Finished?.Invoke(game, seen, seen ? lastSeen - firstSeen : TimeSpan.Zero); } catch (Exception e) { Log.Error("Finished", e); }
             if (boostedByLaunch && App.Boost.IsActive)
@@ -204,7 +247,8 @@ public class GameLauncher
         return result;
     }
 
-    private void Tune(int pid, Game game)
+    /// <summary>Priorité et cœurs d'un programme du jeu. Vide : réglés ; texte : refusés ; null : rien à dire (programme déjà fermé).</summary>
+    private static string? Tune(int pid, Game game)
     {
         try
         {
@@ -218,12 +262,14 @@ public class GameLauncher
                 ulong mask = s.AffinityMask & all;
                 if (mask != 0 && mask != all) p.ProcessorAffinity = (IntPtr)(long)mask;
             }
+            return "";
         }
-        catch (ArgumentException) { }   // processus déjà terminé (lanceur intermédiaire, jeu fermé aussitôt) : rien à régler
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException) { return null; }   // processus déjà terminé (lanceur intermédiaire, jeu fermé aussitôt) : rien à régler
         catch (Exception e)
         {
             // Typiquement : jeu protégé par un anti-triche, ou jeu élevé alors qu'AstraHub ne l'est pas.
             Log.Info($"Réglages non appliqués au PID {pid} ({game.Name}) : {e.Message}");
+            return "refusée par le jeu";
         }
     }
 }

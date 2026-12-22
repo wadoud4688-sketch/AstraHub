@@ -21,8 +21,10 @@ public partial class MainWindow : Window
     internal Backdrop Backdrop { get; } = new();
 
     /// <summary>Sur l'image d'un jeu, le dock et la barre du haut prennent la palette de nuit, même en mode Clair.</summary>
+    private static readonly Brush RingBase = new SolidColorBrush(Color.FromArgb(0xE6, 0x0C, 0x0C, 0x14));
     private void OnBackdrop(bool on)
     {
+        foreach (var ring in new[] { SideCpu, SideGpu, SideRam }) ring.Base = on ? RingBase : null;
         foreach (var part in new FrameworkElement[] { SideDock, ModeIcons, WindowButtons })
         {
             part.Resources.MergedDictionaries.Clear();
@@ -90,6 +92,11 @@ public partial class MainWindow : Window
         BackdropHost.Children.Add(Backdrop);
         Backdrop.Changed += OnBackdrop;
         ThemeService.Changed += () => OnBackdrop(Backdrop.IsOn);
+        App.Launcher.Step += OnLaunchStep;
+        Closed += (_, _) => App.Launcher.Step -= OnLaunchStep;
+        Activated += (_, _) => { _activatedAt = Environment.TickCount64; _launch?.Front(true); };
+        Deactivated += (_, _) => _launch?.Front(false);
+        PreviewMouseDown += (_, _) => _touchedAt = Environment.TickCount64;
         foreach (var button in new[] { NavHome, NavGames, NavPerf, NavMedia, NavCare })
             button.PreviewMouseLeftButtonDown += PageTransition.OnPress;
 
@@ -152,6 +159,64 @@ public partial class MainWindow : Window
         };
     }
 
+    // ───────────── Écran de lancement et fin de partie ─────────────
+    private LaunchScreen? _launch;
+    private long _activatedAt, _touchedAt;
+
+    private void OnLaunchStep(Game game, LaunchStep step, string detail) => Dispatcher.BeginInvoke(() =>
+    {
+        try
+        {
+            if (step != LaunchStep.Started) { if (_launch?.Game == game) _launch.OnStep(step, detail); return; }
+            _launch?.Close();
+            // Un émulateur ouvert sans jeu montre sa propre bibliothèque : pas d'écran de lancement.
+            bool wanted = App.Settings.LaunchScreen && IsActive && WindowState != WindowState.Minimized && (!game.Id.StartsWith("emu_") || game.RomPath.Length > 0);
+            if (wanted) ShowLaunch(game);
+        }
+        catch (Exception e) { Log.Error("Écran de lancement", e); }
+    });
+
+    internal LaunchScreen ShowLaunch(Game game)
+    {
+        var screen = new LaunchScreen(game, App.Play.Sessions);
+        Grid.SetColumnSpan(screen, 2);
+        Panel.SetZIndex(screen, 50);
+        screen.Closed += () => { if (_launch == screen) _launch = null; };
+        _launch = screen;
+        ((Grid)Frame.Child).Children.Add(screen);
+        return screen;
+    }
+
+    /// <summary>
+    /// Une partie vient de finir : elle s'ouvre en pleine page si AstraHub est à l'écran, sauf si l'utilisateur est déjà en
+    /// train de s'en servir. Rend false si rien n'a changé à l'écran.
+    /// </summary>
+    internal bool OfferSession(PlaySession session)
+    {
+        if (!IsVisible || WindowState == WindowState.Minimized || CouchWindow.Instance != null || _launch != null || ComponentDispatcher.IsThreadModal) return false;
+        if (IsActive && _touchedAt > _activatedAt) return false;
+        ShowSession(session, Origin());
+        return true;
+    }
+
+    /// <summary>Ouvre une partie mesurée en pleine page ; elle se referme sur <paramref name="back"/>, sinon sur le Journal.</summary>
+    internal void ShowSession(PlaySession session, Action? back = null)
+    {
+        Navigate("journal");
+        if (_pages.GetValueOrDefault("games") is HubView games && games.Open("journal") is JournalView journal) journal.OpenSession(session, back);
+    }
+
+    /// <summary>La page affichée, pour y revenir.</summary>
+    private Action? Origin()
+    {
+        if (_current == "settings" || _current.Length == 0) return null;
+        if (_pages.GetValueOrDefault(_current) is not HubView hub) { string page = _current; return () => Navigate(page); }
+        string tab = hub.Current;
+        if (tab == "journal") return null;
+        var game = tab == "bibliotheque" ? hub.CachedLibrary?.OpenedGame : null;
+        return () => Navigate(tab == "bibliotheque" ? "library" : tab, game);
+    }
+
     // ───────────── Navigation ─────────────
     private void Nav_Checked(object sender, RoutedEventArgs e)
     {
@@ -161,8 +226,8 @@ public partial class MainWindow : Window
     /// <summary>Famille de chaque page (anciens onglets) : jeux, performances, image et son, entretien.</summary>
     private static string HubOf(string page) => page switch
     {
-        "library" or "emulators" or "mods" or "sauvegardes" or "journal" => "games",
-        "boost" or "latency" or "smartlatency" => "perf",
+        "library" or "emulators" or "mods" or "sauvegardes" or "journal" or "succes" => "games",
+        "boost" or "latency" or "smartlatency" or "mesures" => "perf",
         "picture" or "audio" => "media",
         "dyson" or "reseau" or "drivers" or "security" => "care",
         _ => page,
@@ -197,11 +262,13 @@ public partial class MainWindow : Window
                     new HubTab("emulators", "\uE990", "Émulateurs", () => new EmulatorsView()),
                     new HubTab("mods", "\uEA86", "Mods", () => new ModsView()),
                     new HubTab("sauvegardes", "\uE74E", "Sauvegardes", () => new SavesView()),
+                    new HubTab("succes", "\uE734", "Succès", () => new AchievementsHall()),
                     new HubTab("journal", "\uE823", "Journal", () => new JournalView())),
                 "perf" => Hub("perf",
                     new HubTab("boost", "\uE945", "Super Boost", () => new BoostView()),
                     new HubTab("latency", "\uEC4A", "Latency", () => new LatencyView()),
-                    new HubTab("smartlatency", "\uE945", "Latency intelligent", () => new SmartLatencyView())),
+                    new HubTab("smartlatency", "\uE945", "Latency intelligent", () => new SmartLatencyView()),
+                    new HubTab("mesures", "\uE9D9", "Mes performances", () => new PerformanceView())),
                 "media" => Hub("media",
                     new HubTab("picture", "\uE7F4", "Dolby Vision", () => new PictureView()),
                     new HubTab("audio", "\uE767", "Dolby Atmos", () => new AudioView())),
@@ -565,6 +632,7 @@ public partial class MainWindow : Window
 
     protected override void OnPreviewKeyDown(System.Windows.Input.KeyEventArgs e)
     {
+        _touchedAt = Environment.TickCount64;
         if (e.Key == System.Windows.Input.Key.F11) { CouchWindow.Open(); e.Handled = true; }
         base.OnPreviewKeyDown(e);
     }

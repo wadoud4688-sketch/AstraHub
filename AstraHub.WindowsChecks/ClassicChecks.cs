@@ -21,6 +21,8 @@ internal static class ClassicChecks
             Achievements(Path.Combine(root, "stats"));
             Month();
             Installs(root);
+            SteamNames(Path.Combine(root, "Fiches"));
+            Performance();
         }
         finally
         {
@@ -28,7 +30,7 @@ internal static class ClassicChecks
             SteamAchievements.AccountOverride = null;
             Directory.Delete(root, true);
         }
-        Console.WriteLine("Succès Steam, bilan du mois et jeux désinstallés vérifiés");
+        Console.WriteLine("Succès Steam, fiches des jeux, bilan du mois, performances et jeux désinstallés vérifiés");
     }
 
     // ───────────── Succès Steam : fichiers au format binaire de Steam, entièrement inventés ─────────────
@@ -71,6 +73,103 @@ internal static class ClassicChecks
         SteamAchievements.AccountOverride = 7;
         File.WriteAllBytes(Path.Combine(folder, "UserGameStats_7_42.bin"), User(1, ("0", evening))[..20]);
         Must(SteamAchievements.Read("", "42").Count == 0 && SteamAchievements.Read("", "43").Count == 0 && SteamAchievements.Read("", @"..\42").Count == 0, "Fichier de succès abîmé mal géré.");
+    }
+
+    // ───────────── Fiches des jeux : le dossier de Steam (256 fichiers) et l'ancien fichier unique ─────────────
+    private static readonly string[] Keys = ["appinfo", "common", "name", "type", "category", "category_2", "parent"];
+    private static byte[] Key(byte type, string key) => [type, .. BitConverter.GetBytes(Array.IndexOf(Keys, key))];
+    private static byte[] Text(string key, string value) => [.. Key(1, key), .. Encoding.UTF8.GetBytes(value), 0];
+    private static byte[] Section(string key, params byte[][] inside) => [.. Key(0, key), .. inside.SelectMany(b => b), 8];
+    private static byte[] Sheet(string name, string type) =>
+        [.. Section("appinfo", Section("common", Text("name", name), Text("type", type), Section("category", [.. Key(2, "category_2"), 1, 0, 0, 0]))), 8];
+    private static byte[] Table() => Keys.SelectMany(k => Encoding.UTF8.GetBytes(k).Append((byte)0)).ToArray();
+
+    /// <summary>Un fichier du dossier. L'index d'une fiche peut porter quelques octets de plus que d'habitude, comme chez Steam.</summary>
+    private static byte[] Part(params (uint Id, string Name, string Type, int Extra)[] apps)
+    {
+        var index = new List<byte>();
+        var data = new List<byte>();
+        foreach (var (id, name, type, extra) in apps)
+        {
+            byte[] sheet = [.. new byte[20], .. Sheet(name, type)];
+            foreach (uint v in new[] { id, (uint)data.Count, (uint)sheet.Length, (uint)(64 + extra) }) index.AddRange(BitConverter.GetBytes(v));
+            index.AddRange(new byte[64 + extra]);
+            data.AddRange(sheet);
+        }
+        byte[] table = Table();
+        uint[] head = [0x0756442A, 1, 0, 256, (uint)apps.Length, (uint)index.Count, (uint)Keys.Length, (uint)table.Length, (uint)data.Count, 0, 0];
+        return [.. head.SelectMany(BitConverter.GetBytes), .. index, .. table, .. data];
+    }
+
+    private static byte[] Single(uint id, string name)
+    {
+        byte[] sheet = Sheet(name, "Game"), entry = [.. BitConverter.GetBytes(id), .. BitConverter.GetBytes(60 + sheet.Length), .. new byte[60], .. sheet, 0, 0, 0, 0];
+        return [.. BitConverter.GetBytes(0x07564429u), 1, 0, 0, 0, .. BitConverter.GetBytes(16L + entry.Length), .. entry, .. BitConverter.GetBytes(Keys.Length), .. Table()];
+    }
+
+    private static void SteamNames(string steam)
+    {
+        string cache = Path.Combine(steam, "appcache"), folder = Path.Combine(cache, "appinfo"), stats = Path.Combine(cache, "stats");
+        Directory.CreateDirectory(cache);
+        Must(SteamAppInfo.Read(steam).Count == 0, "Sans fiche, aucun jeu.");
+        File.WriteAllBytes(Path.Combine(cache, "appinfo.vdf"), Single(42, "Ancien nom"));
+        Must(SteamAppInfo.Read(steam) is { Count: 1 } old && old[42].Name == "Ancien nom", "Ancien fichier de Steam mal lu.");
+
+        Directory.CreateDirectory(folder);
+        byte[] second = Part((7, "Outil", "Tool", 0));
+        File.WriteAllBytes(Path.Combine(folder, "appinfo_00.vdf"), Part((42, "Garry’s Mod", "game", 4), (43, "Deuxième", "Game", 0)));
+        File.WriteAllBytes(Path.Combine(folder, "appinfo_01.vdf"), Part());
+        File.WriteAllBytes(Path.Combine(folder, "appinfo_02.vdf"), second[..^9]);   // Steam est en train de l'écrire
+        var read = SteamAppInfo.Read(steam);
+        Must(read.Count == 2 && read[42] is { Name: "Garry’s Mod", Type: "game", Parent: false } mod && mod.Categories.SetEquals([2]) && read[43].Name == "Deuxième", "Dossier de fiches mal lu.");
+        File.WriteAllBytes(Path.Combine(folder, "appinfo_02.vdf"), second);
+        Must(SteamAppInfo.Read(steam) is { Count: 3 } all && all[7].Type == "tool", "Un fichier complété doit être relu.");
+
+        // Salle des succès : le bon compte, les vrais noms, les jeux sans succès débloqué laissés de côté.
+        Directory.CreateDirectory(stats);
+        var evening = new DateTime(2026, 12, 5, 21, 0, 0);
+        void Game(int app, uint bits, params (string, DateTime)[] times)
+        {
+            File.WriteAllBytes(Path.Combine(stats, $"UserGameStatsSchema_{app}.bin"), Schema());
+            File.WriteAllBytes(Path.Combine(stats, $"UserGameStats_7_{app}.bin"), User(bits, times));
+        }
+        Game(42, 0b011, ("0", evening), ("1", evening.AddDays(-20)));
+        Game(43, 0);
+        Game(99, 0b100, ("2", evening));
+        File.WriteAllBytes(Path.Combine(stats, "UserGameStats_8_42.bin"), User(0b100, ("2", evening)));
+        SteamAchievements.FolderOverride = null;
+        SteamAchievements.AccountOverride = 7;
+        var hall = SteamAchievements.All(steam).OrderBy(g => g.AppId).ToList();
+        Must(hall.Count == 2 && hall[0] is { AppId: "42", Name: "Garry’s Mod", Total: 3, Left: 1 } game && game.Last == evening && hall[1].Name == "Jeu Steam 99", "Salle des succès incorrecte.");
+        File.WriteAllBytes(Path.Combine(folder, "appinfo_01.vdf"), Part((99, "Arrivé après", "Game", 0)));
+        Must(SteamAchievements.All(steam).Single(g => g.AppId == "99").Name == "Arrivé après", "Le nom d'un jeu doit être redemandé tant que Steam ne l'a pas écrit.");
+    }
+
+    // ───────────── Mes performances ─────────────
+    internal static List<PlaySession> Sessions()
+    {
+        PlaySession Party(int day, double fps, double minutes, string? generated, bool changed = false) => new()
+        {
+            Key = "pc:a", Name = "Alpha", Start = new DateTime(2026, 12, day, 20, 0, 0), Minutes = minutes,
+            Perf = new PerfReport { Fps = fps, Low1 = fps * .7, LatencyMs = 1000 / fps, Minutes = minutes, FrameGenOn = generated, SettingsChanged = changed, Stutters = day, GpuTempMax = 50 + day,
+                FtAvg = Enumerable.Range(0, 60).Select(i => (float)(1000 / fps * (1 + .1 * Math.Sin(i)))).ToArray() },
+        };
+        return [Party(1, 60, 30, ""), Party(2, 70, 10, ""), Party(3, 140, 20, "FSR 4 x2"), Party(4, 100, 60, "FSR 4 x2"), Party(5, 200, 20, "FSR 4 x2")];
+    }
+
+    private static void Performance()
+    {
+        var all = Sessions();
+        var (now, before) = PerformanceView.Setups(all);
+        Must(now.Count == 3 && before.Count == 2 && PerformanceView.Change(all[1].Perf!, all[2].Perf!) == "Génération d'images activée" && PerformanceView.Change(all[2].Perf!, all[3].Perf!) == null,
+            "Changement de réglages mal repéré.");
+        // Moyenne selon la durée : 20 min à 140, 60 min à 100, 20 min à 200.
+        Must(Math.Abs(PerformanceView.Mean(now, p => p.Fps)!.Value - 128) < .01 && PerformanceView.Mean(now, _ => null) == null, "Moyenne des parties incorrecte.");
+        all[3].Perf!.SettingsChanged = true;   // réglages changés pendant la partie : on ne remonte pas au-delà
+        Must(PerformanceView.Setups(all).Now.Count == 2 && PerformanceView.Setups([]) is { Now.Count: 0, Before.Count: 0 }, "Réglages changés en jeu mal pris en compte.");
+        Must(SessionPage.Stutters(new() { Minutes = 10 }) == "Aucune saccade" && SessionPage.Stutters(new() { Minutes = 10, Stutters = 1 }) == "1 saccade" &&
+            SessionPage.Stutters(new() { Minutes = 10, Stutters = 20 }) == "20 saccades, soit 2 par minute" &&
+            SessionPage.Stutters(new() { Minutes = 10, Stutters = 20, StutterCauses = new() { ["gpu|vram"] = 12 } }) == "20 saccades, la plupart quand la carte graphique était à fond", "Phrase des saccades incorrecte.");
     }
 
     // ───────────── Bilan du mois ─────────────

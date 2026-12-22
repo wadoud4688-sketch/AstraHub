@@ -44,6 +44,8 @@ public sealed class HomeTop : UserControl
     public HomeTop()
     {
         Focusable = false;
+        System.Windows.Automation.AutomationProperties.SetAutomationId(_meta, "HomeState");   // toujours affiché, avec ou sans jeu
+        Backdrop.Still(_logo);
 
         // ── Reprendre ──
         _play = new Button { Style = Res<Style>("PrimaryButton"), Padding = new Thickness(26, 0, 26, 0), Height = 46, Tag = 13 };

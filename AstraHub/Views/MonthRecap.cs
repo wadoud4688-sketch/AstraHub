@@ -216,10 +216,16 @@ internal sealed class MonthRecap : UserControl
     /// <summary>Dessine le bilan hors écran, en 2400 × 1440, et l'écrit en PNG. À appeler sur le fil d'interface.</summary>
     public static void Save(MonthSummary month, BackdropArt? art, (int Count, string Detail)? won, string file)
     {
-        const int width = 1600, height = 960;
-        const double scale = 1.5;
         var recap = new MonthRecap(month, art, null, null) { Margin = new Thickness(80, 64, 80, 60) };
         recap.ShowThird(won);
+        SaveSheet(recap, art ?? new BackdropArt(null, null, Color.FromRgb(0x7C, 0x5C, 0xFF)), BackdropShade.Recap, null, file);
+    }
+
+    /// <summary>Dessine une page sur l'image du jeu, hors écran, et l'écrit en PNG.</summary>
+    internal static void SaveSheet(FrameworkElement page, BackdropArt art, BackdropShade shade, FrameworkElement? decor, string file)
+    {
+        const int width = 1600, height = 960;
+        const double scale = 1.5;
         var sheet = new Grid { Width = width, Height = height, UseLayoutRounding = true };
         sheet.Resources.MergedDictionaries.Add(ThemeService.Night());
         sheet.SetResourceReference(TextElement.ForegroundProperty, "Text");
@@ -227,8 +233,8 @@ internal sealed class MonthRecap : UserControl
         TextElement.SetFontSize(sheet, 13);
         var back = new Backdrop();
         sheet.Children.Add(back);
-        sheet.Children.Add(recap);
-        back.Show(recap, art ?? new BackdropArt(null, null, Color.FromRgb(0x7C, 0x5C, 0xFF)), BackdropShade.Recap, still: true);
+        sheet.Children.Add(page);
+        back.Show(page, art, shade, still: true, decor: decor);
         for (int pass = 0; pass < 2; pass++)   // la seconde passe place les éléments qui dépendent de la largeur
         {
             sheet.Measure(new Size(width, height));

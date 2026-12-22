@@ -115,7 +115,7 @@ internal sealed class AchievementsPanel : Border
         return new DockPanel { Margin = new Thickness(0, 0, 0, 16), Children = { note, Text(title, 14, FontWeights.Bold, "Text") } };
     }
 
-    private static readonly System.Windows.Media.Effects.DropShadowEffect Shine = NewShine();
+    internal static readonly System.Windows.Media.Effects.DropShadowEffect Shine = NewShine();
     private static System.Windows.Media.Effects.DropShadowEffect NewShine()
     {
         var e = new System.Windows.Media.Effects.DropShadowEffect { Color = Color.FromRgb(0xFB, 0xBF, 0x24), ShadowDepth = 0, BlurRadius = 16, Opacity = .34 };
@@ -141,22 +141,29 @@ internal sealed class AchievementsPanel : Border
     }
 
     /// <summary>Case d'un succès : son image, chargée hors du fil d'interface.</summary>
-    private Border Tile(SteamAchievement a, double size, double radius)
+    private Border Tile(SteamAchievement a, double size, double radius) => Tile(_appId, a, size, radius);
+
+    internal static Border Tile(string appId, SteamAchievement a, double size, double radius)
     {
         var tile = new Border { Width = size, Height = size, CornerRadius = new CornerRadius(radius), Opacity = a.Unlocked ? 1 : .38,
             ToolTip = NameOf(a) + (TextOf(a).Length > 0 ? "\n" + TextOf(a) : "") + (a.When is DateTime w ? $"\nDébloqué le {w:d MMMM yyyy à HH:mm}" : a.Unlocked ? "\nDébloqué" : "") };
         System.Windows.Automation.AutomationProperties.SetName(tile, NameOf(a));
         tile.SetResourceReference(BackgroundProperty, "Raise3");
-        Load(tile, a.Shown, (int)size * 2);
+        Load(appId, tile, a.Shown, (int)size * 2);
         return tile;
     }
 
-    private async void Load(Border tile, string name, int pixels)
+    private static async void Load(string appId, Border tile, string name, int pixels)
     {
         try
         {
-            var image = await Task.Run(async () => await SteamAchievements.IconAsync(_appId, name) is string file ? GameView.Load(file, pixels) : null);
-            if (image == null) return;
+            var image = await Task.Run(async () => await SteamAchievements.IconAsync(appId, name) is string file ? GameView.Load(file, pixels) : null);
+            if (image == null)
+            {
+                // Image retirée du serveur de Steam, ou hors ligne.
+                tile.Child = PerfParts.Glyph("\uE734", tile.Width * .38).Tweak(g => { g.HorizontalAlignment = HorizontalAlignment.Center; g.Foreground = Brushes.White; g.Opacity = .55; });
+                return;
+            }
             var brush = new ImageBrush(image) { Stretch = Stretch.UniformToFill };
             RenderOptions.SetBitmapScalingMode(brush, BitmapScalingMode.HighQuality);
             brush.Freeze();
@@ -183,6 +190,9 @@ internal sealed class AchievementRing : FrameworkElement
 {
     public double Share { get; init; }
     public string Value { get; init; } = "";
+    public double Thickness { get; init; } = 11;
+    /// <summary>Taille du texte ; 0 : selon sa longueur.</summary>
+    public double TextSize { get; init; }
     internal static readonly Brush Gold = Frozen(new SolidColorBrush(Color.FromRgb(0xFB, 0xBF, 0x24)));
     private static readonly Brush Arc = Frozen(new LinearGradientBrush(Color.FromRgb(0xFB, 0xBF, 0x24), Color.FromRgb(0xF9, 0x73, 0x16), 90));
     private static readonly Brush Track = Frozen(new SolidColorBrush(Color.FromArgb(0x1F, 0xFF, 0xFF, 0xFF)));
@@ -190,7 +200,7 @@ internal sealed class AchievementRing : FrameworkElement
 
     protected override void OnRender(DrawingContext dc)
     {
-        const double thickness = 11;
+        double thickness = Thickness;
         double r = (Math.Min(ActualWidth, ActualHeight) - thickness) / 2;
         var center = new Point(ActualWidth / 2, ActualHeight / 2);
         dc.DrawEllipse(null, new Pen(Track, thickness), center, r, r);
@@ -210,7 +220,7 @@ internal sealed class AchievementRing : FrameworkElement
             dc.DrawGeometry(null, pen, path);
         }
         var text = new FormattedText(Value, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
-            new Typeface(new FontFamily("Segoe UI Variable Display, Segoe UI"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal), Value.Length > 3 ? 30 : 40, Brushes.White, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+            new Typeface(new FontFamily("Segoe UI Variable Display, Segoe UI"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal), TextSize > 0 ? TextSize : Value.Length > 3 ? 30 : 40, Brushes.White, VisualTreeHelper.GetDpi(this).PixelsPerDip);
         dc.DrawText(text, new Point(center.X - text.Width / 2, center.Y - text.Height / 2));
     }
 }

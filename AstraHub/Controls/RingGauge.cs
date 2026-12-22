@@ -18,6 +18,11 @@ public class RingGauge : FrameworkElement
     public static readonly DependencyProperty TextProperty = DependencyProperty.Register(nameof(Text), typeof(Brush), typeof(RingGauge),
         new FrameworkPropertyMetadata(Brushes.Gray, FrameworkPropertyMetadataOptions.AffectsRender));
 
+    /// <summary>Fond du disque : posé quand l'anneau est au-dessus d'une image de jeu, pour rester lisible.</summary>
+    public static readonly DependencyProperty BaseProperty = DependencyProperty.Register(nameof(Base), typeof(Brush), typeof(RingGauge),
+        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    public Brush? Base { get => (Brush?)GetValue(BaseProperty); set => SetValue(BaseProperty, value); }
     public double Value { get => (double)GetValue(ValueProperty); set => SetValue(ValueProperty, value); }
     public string Label { get => (string)GetValue(LabelProperty); set => SetValue(LabelProperty, value); }
     public Brush Fill { get => (Brush)GetValue(FillProperty); set => SetValue(FillProperty, value); }
@@ -39,6 +44,7 @@ public class RingGauge : FrameworkElement
         if (size <= thickness * 2) return;
         double r = (size - thickness) / 2;
         var c = new Point(ActualWidth / 2, ActualHeight / 2);
+        if (Base != null) dc.DrawEllipse(Base, null, c, r, r);
         dc.DrawEllipse(null, new Pen(Track, thickness), c, r, r);
         double v = Math.Clamp(Value, 0, 100);
         if (v > 0.5)

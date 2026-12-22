@@ -57,6 +57,8 @@ public sealed class PlayTracker : IDisposable
     internal event Action? SessionStarted;
     /// <summary>Une partie vient de se terminer (clé, nom).</summary>
     public event Action<string, string>? Ended;
+    /// <summary>Une partie notée vient de se terminer, avec ses mesures.</summary>
+    internal event Action<PlaySession>? Finished;
 
     public static string? FileOverride { get; set; }
     private static string DataFile => FileOverride ?? Path.Combine(AppPaths.Root, "journal.json");
@@ -94,7 +96,7 @@ public sealed class PlayTracker : IDisposable
     public string Current { get { lock (_gate) return _active.FirstOrDefault()?.Session.Name ?? ""; } }
 
     // ───────────── Suivi ─────────────
-    private static PlaySession SessionFor(Game g)
+    internal static PlaySession SessionFor(Game g)
     {
         if (!g.Id.StartsWith("emu_")) return new() { Key = "pc:" + g.Id, Name = g.Name, Where = g.StoreName, Start = DateTime.Now };
         if (g.RomPath.Length > 0 && EmuLibrary.KnownRoms.TryGetValue(g.RomPath, out var rom))
@@ -230,7 +232,7 @@ public sealed class PlayTracker : IDisposable
         }
         if (listed) Log.Info($"Journal : {a.Session.Name}, {a.Session.Minutes:0} min.");
         Ended?.Invoke(a.Session.Key, a.Session.Name);
-        if (listed) Changed?.Invoke();
+        if (listed) { Changed?.Invoke(); Finished?.Invoke(a.Session); }
         var (dirs, exes) = Targets(a);
         _ = Task.Run(async () =>
         {
