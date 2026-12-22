@@ -12,6 +12,7 @@ using System.Windows.Threading;
 using AstraHub.Core;
 using AstraHub.Services;
 using AstraHub.Views;
+using static AstraHub.Core.Com;
 
 /// <summary>Mode canapé, hors écran, sans jeu réel et sans son : jaquettes cliquables, horloge de la PS2, sons des consoles.</summary>
 internal static class CouchChecks
@@ -21,7 +22,7 @@ internal static class CouchChecks
     public static void Verify()
     {
         VerifyCovers();
-        VerifyClock();
+        VerifyScenes();
         VerifySounds();
     }
 
@@ -74,31 +75,53 @@ internal static class CouchChecks
         Console.WriteLine($"Mode canapé : jaquettes cliquables dans {seen} menus de console.");
     }
 
-    /// <summary>Horloge de la PS2 : prisme de l'heure, sphères regroupées comme sur la console, aucun prisme sans longueur.</summary>
-    private static unsafe void VerifyClock()
+    /// <summary>Scènes de la PS2 et de la PS3, dessinées hors écran par le processeur graphique logiciel de Windows : une image lisible et vivante, sans BIOS ni firmware.</summary>
+    private static unsafe void VerifyScenes()
     {
-        var values = new float[Ps2Clock.Floats];
-        (string Time, int Hour, float Left, int Groups)[] moments =
-            [("15:00:00", 3, 1, 1), ("15:20:30", 3, 0.66f, 2), ("23:45:20", 11, 0.24f, 3), ("12:30:15", 0, 0.5f, 4), ("00:59:12", 0, 0.01f, 5), ("09:10:10", 9, 0.83f, 6), ("06:00:45", 6, 0.99f, 4)];
+        ConsoleFiles.BiosOverride = ConsoleFiles.FirmwareOverride = "";
+        int* levels = stackalloc int[] { 0xb000, 0xa100, 0xa000 };
+        if (D3D11CreateDevice(IntPtr.Zero, 5 /*WARP*/, IntPtr.Zero, 0, levels, 3, 7, out var device, out _, out var context) < 0) { Console.WriteLine("Scènes des consoles non vérifiées : Direct3D absent."); return; }
         try
         {
-            foreach (var m in moments)
+            var known = new Dictionary<(int, string), IntPtr>();
+            var asset = typeof(SceneWindow).GetMethod("Asset", BindingFlags.Static | BindingFlags.NonPublic)!;
+            IntPtr Shader(int method, string name)
             {
-                Ps2Clock.Override = DateTime.Today + TimeSpan.Parse(m.Time);
-                fixed (float* to = values) Ps2Clock.Fill(to, 1);
-                var rods = Enumerable.Range(0, Ps2Clock.Rods).Select(i => values.AsSpan(i * 8, 8).ToArray()).ToList();
-                var lit = rods.Single(r => r[5] == 1);
-                if (lit[7] != m.Hour || Math.Abs(lit[6] - m.Left) > 0.02) throw new InvalidOperationException($"{m.Time} : prisme {lit[7]}, reste {lit[6]:0.00}");
-                if (rods.Any(r => Math.Sqrt(Math.Pow(r[2] - r[0], 2) + Math.Pow(r[3] - r[1], 2)) < 1.9)) throw new InvalidOperationException($"{m.Time} : prisme sans longueur, il couvrirait l'écran");
-                var heads = Enumerable.Range(0, Ps2Clock.Orbs).Select(j => values.AsSpan(Ps2Clock.Rods * 8 + j * Ps2Clock.TrailPoints * 4, 2).ToArray()).ToList();
-                var groups = new List<float[]>();
-                foreach (var h in heads) if (!groups.Any(g => Math.Abs(g[0] - h[0]) + Math.Abs(g[1] - h[1]) < 90)) groups.Add(h);
-                if (groups.Count != m.Groups) throw new InvalidOperationException($"{m.Time} : {groups.Count} groupes de sphères au lieu de {m.Groups}");
+                if (known.TryGetValue((method, name), out var shader)) return shader;
+                var code = (byte[])asset.Invoke(null, [name])!;
+                IntPtr made;
+                fixed (byte* p = code) Check(((delegate* unmanaged<IntPtr, void*, nint, IntPtr, IntPtr*, int>)Method(device, method))(device, p, code.Length, IntPtr.Zero, &made));
+                return known[(method, name)] = made;
             }
+            // Heures où l'horloge change de forme : heure pleine, midi, minuit, fin d'heure ; mois et moments de la vague.
+            DateTime[] moments = [new(2026, 1, 1, 0, 0, 0), new(2026, 8, 10, 15, 20, 30), new(2026, 12, 31, 23, 45, 20), new(2027, 2, 28, 12, 30, 15), new(2026, 6, 15, 19, 10, 10)];
+            foreach (string scene in new[] { "ps2", "ps3" })
+            {
+                using Stage stage = scene == "ps2" ? new Ps2Stage(device, context, n => Shader(12, n), n => Shader(15, n)) : new Ps3Stage(device, context, n => Shader(12, n), n => Shader(15, n));
+                foreach (var moment in moments)
+                {
+                    Ps2Stage.Override = Ps3Stage.Override = moment;
+                    stage.Draw(320, 180, new(6, 6, 0, 0));
+                    stage.Done();
+                }
+                stage.Draw(200, 200, new(9.6f, 9.6f, 0, -420));   // changement d'écran
+                stage.Done();
+            }
+            int lost = ((delegate* unmanaged<IntPtr, int>)Method(device, 39))(device);   // GetDeviceRemovedReason
+            if (lost < 0) throw new InvalidOperationException($"Scènes des consoles : la carte graphique a abandonné ({lost:x8})");
+            foreach (var shader in known.Values) { var p = shader; Release(ref p); }
+            Console.WriteLine($"Scènes PS2 et PS3 dessinées à {moments.Length} moments.");
         }
-        finally { Ps2Clock.Override = null; }
-        Console.WriteLine($"Horloge PS2 : {moments.Length} heures vérifiées.");
+        finally
+        {
+            Ps2Stage.Override = Ps3Stage.Override = null;
+            ConsoleFiles.BiosOverride = ConsoleFiles.FirmwareOverride = null;
+            Release(ref context);
+            Release(ref device);
+        }
     }
+
+    [System.Runtime.InteropServices.DllImport("d3d11.dll")] private static extern unsafe int D3D11CreateDevice(IntPtr adapter, int driver, IntPtr software, uint flags, int* levels, uint count, uint sdk, out IntPtr device, out int level, out IntPtr context);
 
     /// <summary>Sons de chaque console, puis ceux que l'utilisateur met à la place (fichiers de test, dans un dossier temporaire).</summary>
     private static unsafe void VerifySounds()
@@ -123,7 +146,9 @@ internal static class CouchChecks
             Wav(Path.Combine(folder, "Switch", "musique.wav"), 22050, 2, 440);
             File.WriteAllText(Path.Combine(folder, "Switch", "retour.mp3"), "pas un son");
             if (OwnSounds.Stamp("switch") == before) throw new InvalidOperationException("Nouveau son non remarqué");
-            var own = OwnSounds.Load("switch", UiSounds.Kind.Move)!;
+            using var clip = OwnSounds.Load("switch", UiSounds.Kind.Move)!;
+            var own = new short[clip.Frames];
+            for (int i = 0; i < own.Length; i++) own[i] = clip.Samples[2 * i];   // canal gauche
             int turns = 0;
             for (int i = 1; i < own.Length; i++) if (own[i - 1] < 0 && own[i] >= 0) turns++;
             if (Math.Abs(own.Length - OwnSounds.Rate / 4) > 60 || Math.Abs(turns - 250) > 3) throw new InvalidOperationException($"Son personnel déformé : {own.Length} échantillons, {turns} périodes");

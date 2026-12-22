@@ -14,7 +14,8 @@ internal enum CoverStyle { Case, Square, Bubble }
 
 /// <summary>
 /// Menu d'une console dans le mode canapé : son fond, ses couleurs et la forme de ses jaquettes rappellent son propre menu
-/// système. Tout est dessiné et composé par AstraHub : aucun BIOS, aucune image ni aucun son de console n'est utilisé.
+/// système. Le dessin est fait par AstraHub ; les textures, couleurs et sons d'origine de la PS2 et de la PS3 sont lus en mémoire
+/// dans le BIOS et le firmware que l'utilisateur a déjà donnés à ses émulateurs (<see cref="ConsoleFiles"/>), jamais fournis.
 /// </summary>
 /// <param name="Shader">Fond animé (Assets/scenes, affiché par <see cref="SceneWindow"/>), ou null pour un fond uni.</param>
 /// <param name="Top">Haut du dégradé de secours, affiché si la carte graphique ne gère pas le fond animé (ou fond uni).</param>

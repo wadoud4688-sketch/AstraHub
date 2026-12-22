@@ -140,7 +140,9 @@ internal sealed unsafe class SceneWindow : IDisposable
     // ───────────── Rendu ─────────────
     private IntPtr _factory, _device, _context, _vertex, _constants;
     private readonly Dictionary<string, IntPtr> _pixels = new(), _vertices = new();
-    private Ps2Stage? _ps2;
+    /// <summary>Scène en 3D en cours : elle prépare les images que la passe finale assemble.</summary>
+    private Stage? _stage;
+    private string? _staged;
     /// <summary>Valeurs données aux scènes : temps, arrivée, passage de la fenêtre à la scène (commun.hlsl).</summary>
     private const int Constants = 8;
 
@@ -262,13 +264,15 @@ internal sealed unsafe class SceneWindow : IDisposable
     {
         // Même règle que les Viewbox du mode canapé : scène 1920 x 1080 centrée, à la plus grande échelle qui tient.
         double scale = Math.Min(width / 1920.0, height / 1080.0), left = -(width / scale - 1920) / 2, top = -(height / scale - 1080) / 2;
-        if (scene == "ps2")
+        if (scene != _staged)
         {
-            int wide = _parts[0].DrawnWidth, high = _parts[0].DrawnHeight + _parts[1].DrawnHeight;
-            _ps2 ??= new Ps2Stage(_device, _context, Vertex, Pixel);
-            _ps2.Draw(wide, high, new((float)(width / scale / wide), (float)(height / scale / high), (float)left, (float)top));
+            _stage?.Dispose();
+            _stage = null;
+            _stage = scene switch { "ps2" => new Ps2Stage(_device, _context, Vertex, Pixel), "ps3" => new Ps3Stage(_device, _context, Vertex, Pixel), _ => null };
+            _staged = scene;
         }
-        else { _ps2?.Dispose(); _ps2 = null; }
+        int wide = _parts[0].DrawnWidth, high = _parts[0].DrawnHeight + _parts[1].DrawnHeight;
+        _stage?.Draw(wide, high, new((float)(width / scale / wide), (float)(height / scale / high), (float)left, (float)top));
         IntPtr pixel = Pixel(scene), constants = _constants;
         ((delegate* unmanaged<IntPtr, int, void>)Method(_context, 24))(_context, 4 /*TRIANGLELIST*/);
         ((delegate* unmanaged<IntPtr, IntPtr, IntPtr*, uint, void>)Method(_context, 11))(_context, _vertex, null, 0);
@@ -303,7 +307,7 @@ internal sealed unsafe class SceneWindow : IDisposable
             ((delegate* unmanaged<IntPtr, uint, float*, void>)Method(_context, 44))(_context, 1, viewport);
             ((delegate* unmanaged<IntPtr, uint, uint, void>)Method(_context, 13))(_context, 3, 0);
         }
-        _ps2?.Done();
+        _stage?.Done();
     }
 
     private static int Present(IntPtr chain, uint interval) => ((delegate* unmanaged<IntPtr, uint, uint, int>)Method(chain, 8))(chain, interval, 0);
@@ -311,8 +315,8 @@ internal sealed unsafe class SceneWindow : IDisposable
     private void Close()
     {
         if (_context != IntPtr.Zero) ((delegate* unmanaged<IntPtr, void>)Method(_context, 110))(_context);   // ClearState
-        _ps2?.Dispose();
-        _ps2 = null;
+        _stage?.Dispose();
+        _stage = null;
         foreach (var part in _parts) { Release(ref part.Target); Release(ref part.Chain); }
         foreach (var shader in _pixels.Values.Concat(_vertices.Values)) { var p = shader; Release(ref p); }
         _pixels.Clear();

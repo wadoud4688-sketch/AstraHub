@@ -145,7 +145,7 @@
                         <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="Ouvrir le dossier" VerticalAlignment="Center" Click="ConsoleSounds_Click"/>
                         <StackPanel Margin="0,0,16,0">
                             <TextBlock Text="Vos sons dans les menus de console" FontWeight="SemiBold"/>
-                            <TextBlock Style="{StaticResource Dim}" TextWrapping="Wrap" Text="Mode canapé : déposez vos fichiers (déplacement, validation, musique…) dans le dossier de la PS2, de la PS3, de la Switch ou de la PS Vita. Ils remplacent les sons d’AstraHub ; le fichier LISEZ-MOI donne les noms à utiliser."/>
+                            <TextBlock Style="{StaticResource Dim}" TextWrapping="Wrap" Text="Mode canapé : déposez vos fichiers (déplacement, validation, musique…) dans le dossier de la PS2, de la PS3, de la Switch ou de la PS Vita. Ils passent avant les sons d’origine de la PS2 et de la PS3 (lus dans le BIOS de PCSX2 et le firmware de RPCS3) et avant ceux d’AstraHub. Le fichier LISEZ-MOI donne les noms à utiliser."/>
                         </StackPanel>
                     </DockPanel>
                     <DockPanel Margin="0,16,0,0">

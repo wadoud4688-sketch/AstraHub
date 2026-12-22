@@ -5,8 +5,8 @@ using System.Text;
 namespace AstraHub.Core;
 
 /// <summary>
-/// Lit, dans le firmware PlayStation 3 que l'utilisateur a installé dans RPCS3, les sons du menu de la console (« system_plugin.rco »)
-/// et celui de son allumage. Lecture seule, en mémoire.
+/// Lit, dans le firmware PlayStation 3 que l'utilisateur a installé dans RPCS3, les sons du menu de la console (« system_plugin.rco »),
+/// celui de son allumage et les couleurs de son fond. Lecture seule, en mémoire.
 /// </summary>
 internal static class Ps3Firmware
 {
@@ -66,6 +66,57 @@ internal static class Ps3Firmware
             return File.Exists(file) ? Ac3.Decode(File.ReadAllBytes(file)) : null;
         }
         catch (Exception ex) { Log.Error("Son d'allumage de la PlayStation 3", ex); return null; }
+    }
+
+    /// <summary>
+    /// Couleurs du fond : janvier à décembre le jour, puis la nuit, chacune en 64 x 32 pixels (bleu, vert, rouge, alpha), tirées de « qgl\\lines.qrc ».
+    /// Null si le fichier manque ou n'a pas la forme attendue.
+    /// </summary>
+    public static byte[][]? Colours(string folder)
+    {
+        try
+        {
+            string path = Path.Combine(folder, "qgl", "lines.qrc");
+            if (!File.Exists(path)) return null;
+            var raw = File.ReadAllBytes(path);
+            if (raw.AsSpan(0, 4).SequenceEqual("QRCC"u8))
+            {
+                using var plain = new MemoryStream();
+                using (var packed = new ZLibStream(new MemoryStream(raw, 8, raw.Length - 8), CompressionMode.Decompress)) packed.CopyTo(plain);
+                raw = plain.ToArray();
+            }
+            if (!raw.AsSpan(0, 4).SequenceEqual("QRCF"u8)) return null;
+            int tree = Big(raw, 8), ids = Big(raw, 16), names = Big(raw, 24), data = Big(raw, 48);
+            var found = new byte[24][];
+            string Text(int at) => Encoding.ASCII.GetString(raw, at, Array.IndexOf(raw, (byte)0, at) - at);
+            // Arbre d'éléments : nom, nombre d'attributs, parent, précédent, suivant, premier enfant, dernier enfant, puis les attributs.
+            void Walk(int at)
+            {
+                for (; at != -1; at = Big(raw, tree + at + 16))
+                {
+                    int id = -1, from = -1, size = 0;
+                    for (int i = Big(raw, tree + at + 4) - 1; i >= 0; i--)
+                    {
+                        int attribute = tree + at + 28 + 16 * i;
+                        string name = Text(names + Big(raw, attribute));
+                        if (name == "id") id = Big(raw, attribute + 8);
+                        else if (name == "src") (from, size) = (Big(raw, attribute + 8), Big(raw, attribute + 12));
+                    }
+                    if (id >= 0 && from >= 0)
+                    {
+                        string file = Text(ids + id + 4);
+                        bool night = file.StartsWith("textures/month_bg/night/", StringComparison.Ordinal);
+                        if ((night || file.StartsWith("textures/month_bg/rgb/", StringComparison.Ordinal)) && int.TryParse(Path.GetFileNameWithoutExtension(file), out int month) && month is >= 1 and <= 12
+                            && size >= 128 + 64 * 32 * 4 && BitConverter.ToInt32(raw, data + from + 12) == 32 && BitConverter.ToInt32(raw, data + from + 16) == 64)
+                            found[month - 1 + (night ? 12 : 0)] = raw.AsSpan(data + from + 128, 64 * 32 * 4).ToArray();
+                    }
+                    if (Big(raw, tree + at + 20) is var first and not -1) Walk(first);
+                }
+            }
+            Walk(0);
+            return found.All(f => f != null) ? found : null;
+        }
+        catch (Exception ex) { Log.Error("Couleurs du firmware PlayStation 3", ex); return null; }
     }
 
     private static int Big(byte[] from, int at) => BinaryPrimitives.ReadInt32BigEndian(from.AsSpan(at));
