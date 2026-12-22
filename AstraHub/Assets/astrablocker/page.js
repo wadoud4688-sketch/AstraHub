@@ -112,6 +112,7 @@
   };
   const sansIci = (vid) => { try { return (sessionStorage.getItem(SANS + vid) || '').split(',').filter(Boolean); } catch (_) { return []; } };
   const actif = (couche, vid) => {
+    if (sante.sansIphone) return false; // coupées par l'utilisateur dans le panneau
     const c = sante[couche];
     if (c.coupe && Date.now() >= c.essai) {
       c.coupe = false;
@@ -129,6 +130,13 @@
     }
     annonce();
   };
+  // Choix de l'utilisateur, donné par relais.js : ni relais ni récupération. Le filtrage et le passage des pubs restent.
+  document.addEventListener?.('astra-iphone-yt', e => {
+    const coupe = e.detail === 'non';
+    if (!!sante.sansIphone === coupe) return;
+    sante.sansIphone = coupe;
+    annonce();
+  });
   // La couche a cassé la lecture de cette vidéo : elle n'y intervient plus jusqu'à la fin de la session de l'onglet.
   const ecarte = (couche, vid, raison) => {
     try { const l = sansIci(vid); if (!l.includes(couche)) sessionStorage.setItem(SANS + vid, l.concat(couche).join(',')); } catch (_) { /* rien */ }
@@ -777,14 +785,33 @@
     }
     return null;
   };
+  const estEtiquette = (b) => {
+    const t = (b.textContent || '').trim();
+    return !!t && t.length <= 24 && BADGES.has(t.toLowerCase()) && !b.closest(R.noItem);
+  };
+  // YouTube réutilise ses cases d'une page à l'autre : une case masquée pour une pub peut recevoir ensuite une vraie
+  // vidéo. Elle est rendue dès qu'elle mène ailleurs et n'a plus d'étiquette. Même lien : rien ne change, sinon une pub
+  // dont l'étiquette tarde à revenir clignoterait.
+  const masquees = new Map();
+  const lien = (c) => c.querySelector('a[href]')?.getAttribute('href') || '';
+  const rendCases = () => {
+    for (const [c, avant] of masquees) {
+      if (!c.isConnected) { masquees.delete(c); continue; }
+      const maintenant = lien(c);
+      if (!maintenant || maintenant === avant || [...c.querySelectorAll(R.badgeSel)].some(estEtiquette)) continue;
+      masquees.delete(c);
+      delete c.dataset.astraPub;
+      c.style.removeProperty('display');
+    }
+  };
   const masqueSponsorises = () => {
+    rendCases();
     for (const b of document.querySelectorAll(R.badgeSel)) {
-      const t = (b.textContent || '').trim();
-      if (!t || t.length > 24 || !BADGES.has(t.toLowerCase())) continue;
-      if (b.closest(R.noItem)) continue;
+      if (!estEtiquette(b)) continue;
       const c = caseDuFil(b);
       if (!c || c.dataset.astraPub) continue;
       c.dataset.astraPub = '1';
+      borne(masquees, c, 400).set(c, lien(c));
       compte('filtres');
       c.style.setProperty('display', 'none', 'important');
       tell('pub');

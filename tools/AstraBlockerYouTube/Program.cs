@@ -274,6 +274,17 @@ try
             await Task.Delay(500);
             bool restaure = await Verifie(session, filtre + " === 2");
             Console.WriteLine($"Panneau et validation={visible}, règle appliquée={actif}, réinitialisation={restaure}");
+            // Interrupteur « Méthodes iPhone » : la page ouverte suit aussitôt, dans les deux sens.
+            string Bascule(string voulu) => $"(async () => {{ const c = document.getElementById('iphone'); c.checked = {voulu}; await c.onchange(); return (await chrome.storage.local.get('iphoneYT')).iphoneYT === {voulu}; }})()";
+            const string sans = "!!JSON.parse(sessionStorage.getItem('astraYtSante2') || '{}').sansIphone";
+            bool demande = await Verifie(ui, Bascule("false"));
+            await Task.Delay(500);
+            bool coupe = await Verifie(session, sans) && await Verifie(ui, "document.getElementById('yt').textContent.includes('coupées par vous')");
+            demande &= await Verifie(ui, Bascule("true"));
+            await Task.Delay(500);
+            bool remis = await Verifie(session, "!" + sans);
+            Console.WriteLine($"Méthodes iPhone : réglage enregistré={demande}, coupées dans la page={coupe}, remises={remis}");
+            if (!demande || !coupe || !remis) echecs++;
             if (!visible || !actif || !restaure) echecs++;
             await Send("Target.closeTarget", new { targetId = popupId });
         }

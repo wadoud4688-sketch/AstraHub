@@ -21,7 +21,7 @@ function setup(fetch) {
   vm.createContext(c);
   vm.runInContext(read('reglages-youtube.js'), c);
   vm.runInContext(read('page.js').replace('setInterval(surveille, R.pollMs);',
-    'Object.assign(window, {repareAffichage, counted, intervenu, sante, clean, signale, actif, classement, bilan, repriseLocale, nettoieFil, surveille, note, sentinelle, recharge, recover, jouable, bloque, prepareRelay, state:()=>relay, limite});'), c);
+    'Object.assign(window, {repareAffichage, counted, intervenu, sante, clean, signale, actif, classement, bilan, repriseLocale, nettoieFil, masqueSponsorises, surveille, note, sentinelle, recharge, recover, jouable, bloque, prepareRelay, state:()=>relay, limite});'), c);
   return c;
 }
 const player = id => ({playabilityStatus:{status:'OK'}, videoDetails:{videoId:id},
@@ -172,6 +172,42 @@ test('règles locales, refus de code et retour aux valeurs initiales', () => {
   assert.equal(fil().length,1);
   update([]);
   assert.equal(fil().length,2);
+});
+test('case du fil réutilisée : rendue pour une vraie vidéo, gardée masquée pour la même pub', () => {
+  const c = setup();
+  let etiquette = 'Sponsorisé', href = '/pub', connecte = true;
+  const style = new Map();
+  const badge = { get textContent() { return etiquette; }, closest: sel => sel.includes('ytd-rich-item-renderer') ? item : null };
+  const item = { dataset: {}, get isConnected() { return connecte; },
+    style: { setProperty: (k, v) => style.set(k, v), removeProperty: k => style.delete(k) },
+    querySelector: () => href ? { getAttribute: () => href } : null, querySelectorAll: () => etiquette ? [badge] : [] };
+  c.document.querySelectorAll = () => etiquette ? [badge] : [];
+  c.masqueSponsorises();
+  assert.equal(style.get('display'), 'none');
+  etiquette = ''; c.masqueSponsorises();
+  assert.equal(style.get('display'), 'none', 'étiquette absente un instant : la pub ne réapparaît pas');
+  href = ''; c.masqueSponsorises();
+  assert.equal(style.get('display'), 'none', 'case vidée : on attend son nouveau contenu');
+  href = '/watch?v=B'; etiquette = 'Sponsorisé'; c.masqueSponsorises();
+  assert.equal(style.get('display'), 'none', 'autre pub dans la même case');
+  etiquette = ''; c.masqueSponsorises();
+  assert.ok(!style.has('display'));
+  assert.ok(!('astraPub' in item.dataset));
+  etiquette = 'Sponsored'; href = '/pub2'; c.masqueSponsorises();
+  assert.equal(style.get('display'), 'none', 'la case peut être masquée de nouveau');
+});
+test('méthodes iPhone coupées par l’utilisateur : aucune demande, filtrage gardé', async () => {
+  let demandes = 0;
+  const c = setup(async () => { demandes++; throw Error('réseau'); });
+  c.listeners['astra-iphone-yt']({ detail: 'non' });
+  assert.ok(!c.actif('relais', 'A') && !c.actif('recup', 'A'));
+  const r = c.clean({ ...player('A'), adSlots: [{}] });
+  assert.ok(!('adSlots' in r));
+  c.prepareRelay('A', web);
+  assert.equal(await c.recover('A'), null);
+  assert.equal(demandes, 0);
+  c.listeners['astra-iphone-yt']({ detail: 'oui' });
+  assert.ok(c.actif('relais', 'A') && c.actif('recup', 'A'));
 });
 test('coupure simulée en milieu de vidéo, le son déjà coupé le reste', () => {
   const c = setup();
