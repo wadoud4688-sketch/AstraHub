@@ -141,7 +141,17 @@
   if (window.top !== window || /(^|\.)youtube\.com$/.test(location.hostname)) return;
 
   // ───────── Fenêtres qui couvrent la page ─────────
-  const ANTI = /ad\s?-?block|bloqueur|bloqueurs|ad blocker|désactiv\w*\s+(votre\s+|le\s+|l')?(anti-?pub|adblock)|disable\s+(your\s+)?ad|whitelist|liste blanche|anti-?pub/i;
+  // Message anti-bloqueur : il parle d'un bloqueur de pub ET demande quelque chose. Un seul de ces mots ne suffit pas
+  // (recherche, forum ou article qui parle d'un bloqueur).
+  const ANTI = /\bad\s?-?block|bloqueurs?\s+(de\s+|d')?(contenus?\s+)?(pub|annonce)|bloqueurs? publicitaires?|\banti-?pub|disable\s+(your\s+)?ad\b/i;
+  const ASK = /désactiv|disable|turn(ed)? off|whitelist|liste blanche|autoris|allow|détect|detect|support|souten|exception|pause|\busing\b|utilise/i;
+  // Partie utile de la page : jamais retirée (menus, contenu principal, recherche), ni le champ où l'on est en train d'écrire.
+  const PAGE = 'main,[role="main"],nav,[role="navigation"],input[type="search"],[role="search"],[role="searchbox"],[role="combobox"]';
+  const EDIT = 'input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]),textarea,[contenteditable=""],[contenteditable="true"]';
+  const useful = (root) => {
+    const a = document.activeElement;
+    return root.matches(PAGE) || !!root.querySelector(PAGE) || (!!a && root.contains(a) && a.matches(EDIT) && performance.now() - lastClick < 60000);
+  };
   const NEWS = /newsletter|lettre d'information|infolettre|inscrivez-vous|abonnez-vous à|subscribe to (our|the)|sign up for (our|the)/i;
   let lastClick = -1e9;
   window.addEventListener('pointerdown', (e) => { if (e.isTrusted) lastClick = performance.now(); }, true);
@@ -176,8 +186,8 @@
       if (!root || seen.has(root)) continue;
       seen.add(root);
       const text = (root.innerText || '').slice(0, 4000);
-      if (!text) continue;
-      const anti = ANTI.test(text);
+      if (!text || useful(root)) continue;
+      const anti = text.length < 2500 && ANTI.test(text) && ASK.test(text);
       const news = !anti && NEWS.test(text) && root.querySelector('input[type="email"]') && !root.querySelector('input[type="password"]')
         && performance.now() - lastClick > 2000;
       if (!anti && !news) continue;
@@ -189,10 +199,11 @@
     posCache = new Map();
     for (const el of document.elementsFromPoint(vw / 2, vh / 2).slice(0, 6)) {
       const root = fixedRoot(el);
-      if (root && covers(root, 0.8) && !(root.innerText || '').trim() && !root.querySelector('img,video,canvas,iframe')) root.remove();
+      if (root && covers(root, 0.8) && !(root.innerText || '').trim() && !root.querySelector('img,video,canvas,iframe,input,textarea,select,button') && !useful(root)) root.remove();
     }
     removed = true;
     document.dispatchEvent(new CustomEvent('astrablocker', { detail: 'popup' }));
+    document.dispatchEvent(new CustomEvent('astrablocker-libre')); // garde.js : les champs de la page sont rendus
     unlock();
   };
   const unlock = () => {

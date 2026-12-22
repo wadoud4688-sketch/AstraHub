@@ -56,9 +56,13 @@ const wallOf = (site, redirs, murs) => ({ p: redirsOf(site, redirs), mur: murOf(
 const isWallLink = (path, paths) => paths.some((p) => path.startsWith(p) && TOKEN.test(path.slice(p.length)));
 
 // ───────── Scripts de page et coupure par site ─────────
+// Cadres de vérification « Je ne suis pas un robot » : ils contrôlent que le navigateur est d'origine. Aucun script
+// d'AstraBlocker n'y entre, sinon la vérification tourne sans fin.
+const VERIF = ['*://challenges.cloudflare.com/*', '*://*.hcaptcha.com/*', '*://*.recaptcha.net/*', '*://*.arkoselabs.com/*',
+  '*://*.funcaptcha.com/*', '*://*.captcha-delivery.com/*'];
 const scriptsFor = (off) => {
-  const ex = off.map((d) => `*://*.${d}/*`);
-  const s = (o) => (ex.length ? { ...o, excludeMatches: ex } : o);
+  const ex = off.map((d) => `*://*.${d}/*`).concat(VERIF);
+  const s = (o) => ({ ...o, excludeMatches: ex });
   return [
     s({ id: 'yt-page', matches: YT, js: ['reglages-youtube.js', 'page.js'], runAt: 'document_start', world: 'MAIN', allFrames: true }),
     s({ id: 'yt-css', matches: YT, css: ['page.css'], runAt: 'document_start', allFrames: true }),
