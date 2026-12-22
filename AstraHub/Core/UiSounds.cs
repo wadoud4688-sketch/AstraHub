@@ -8,10 +8,12 @@ namespace AstraHub.Core;
 /// de courtes notes synthétisées en mémoire, jouées sur la sortie audio par défaut au volume de Windows.
 /// La sortie (waveOut) est ouverte une fois et ses sons préparés à l'avance : un son part tout de suite, sans le délai
 /// d'ouverture de PlaySound (gardé en secours). Joués depuis un fil à part : l'interface n'attend jamais le son.
+/// Dans le menu d'une console, ses sons passent devant : fichiers de l'utilisateur (<see cref="OwnSounds"/>), sinon ceux de son
+/// BIOS ou de son firmware (<see cref="ConsoleSounds"/>), sinon ceux qu'AstraHub synthétise (<see cref="ConsoleVoices"/>).
 /// </summary>
 public static class UiSounds
 {
-    public enum Kind { Move, Shelf, Select, Back, Launch, Limit, Page, Tab }
+    public enum Kind { Move, Shelf, Select, Back, Launch, Limit, Page, Tab, Boot }
 
     [DllImport("winmm.dll")] private static extern bool PlaySound(IntPtr sound, IntPtr module, uint flags);
     private const uint SND_ASYNC = 0x0001, SND_NODEFAULT = 0x0002, SND_MEMORY = 0x0004;
@@ -26,31 +28,46 @@ public static class UiSounds
     [DllImport("winmm.dll")] private static extern int waveOutUnprepareHeader(IntPtr handle, IntPtr header, int size);
     [DllImport("winmm.dll")] private static extern int waveOutWrite(IntPtr handle, IntPtr header, int size);
     [DllImport("winmm.dll")] private static extern int waveOutReset(IntPtr handle);
+    [DllImport("winmm.dll")] private static extern int waveOutGetPosition(IntPtr handle, ref MmTime time, int size);
+    [StructLayout(LayoutKind.Sequential)] private struct MmTime { public uint Type, Value, Rest; }
     [DllImport("winmm.dll")] private static extern int waveOutClose(IntPtr handle);
     private const uint WAVE_MAPPER = 0xFFFFFFFF;
     private static readonly int HdrSize = Marshal.SizeOf<WaveHdr>();
-    /// <summary>Sortie audio ouverte (suit la sortie par défaut de Windows), et un en-tête préparé par son.</summary>
-    private static IntPtr _out;
-    private static readonly Dictionary<(string Set, Kind), IntPtr> Headers = new();
+    /// <summary>Sortie audio ouverte (elle suit la sortie par défaut de Windows), avec un en-tête préparé par son.</summary>
+    private sealed class Output(IntPtr handle, int channels, int rate)
+    {
+        public readonly IntPtr Handle = handle;
+        public readonly int Channels = channels, Rate = rate;
+        public readonly Dictionary<Clip, IntPtr> Headers = new();
+        public IntPtr Last;
+        public long Since;
+        public Clip? Playing, Tail;
+        public bool Busy => Last != IntPtr.Zero && (Marshal.PtrToStructure<WaveHdr>(Last).Flags & 0x10 /*WHDR_INQUEUE*/) != 0;
+    }
+    /// <summary>Une seule sortie suffit d'habitude ; les sons d'origine d'une console, qui résonnent, en ont plusieurs.</summary>
+    private static readonly List<Output> Outputs = new();
+    private const int MostOutputs = 4;
     private static bool _outFailed;
 
-    /// <summary>Sons prêts à jouer, gardés en mémoire fixe pendant toute la vie de l'application (Windows les lit pendant qu'ils jouent).</summary>
-    private static readonly Dictionary<(string Set, Kind), IntPtr> Ready = new();
+    /// <summary>Sons prêts à jouer, gardés en mémoire fixe (Windows les lit pendant qu'ils jouent).</summary>
+    private static readonly Dictionary<(string Set, Kind), Clip> Ready = new();
     /// <summary>État des fichiers de l'utilisateur quand les sons d'une console ont été préparés.</summary>
     private static readonly Dictionary<string, string> Stamps = new();
     /// <summary>Son à jouer (console, geste) ; sans geste : préparer les sons de cette console et ouvrir la sortie à l'avance.</summary>
     private static readonly BlockingCollection<(string Set, Kind? Kind)> Queue = new(8);
     private static long _lastMove;
 
+    private static readonly Kind[] Kinds = { Kind.Move, Kind.Select, Kind.Back, Kind.Shelf, Kind.Launch, Kind.Limit, Kind.Boot };
+
     private static void Prepare()
     {
-        Ready[("", Kind.Page)] = Pin(Tone((554, 0, .085, .055), (831, .028, .105, .042)));
-        Ready[("", Kind.Tab)] = Pin(Tone((740, 0, .075, .047), (370, 0, .055, .025)));
-        Ready[("", Kind.Move)] = Pin(Creamy());
-        Ready[("", Kind.Shelf)] = Pin(Tone((988, 0, 0.060, 0.09), (1319, 0.045, 0.080, 0.09)));
-        Ready[("", Kind.Select)] = Pin(Tone((880, 0, 0.200, 0.10), (1319, 0.010, 0.220, 0.07), (1760, 0.020, 0.160, 0.03)));
-        Ready[("", Kind.Back)] = Pin(Tone((1319, 0, 0.060, 0.08), (880, 0.045, 0.110, 0.08)));
-        Ready[("", Kind.Launch)] = Pin(Launch());
+        Ready[("", Kind.Page)] = new Clip(Tone((554, 0, .085, .055), (831, .028, .105, .042)), 1, Rate);
+        Ready[("", Kind.Tab)] = new Clip(Tone((740, 0, .075, .047), (370, 0, .055, .025)), 1, Rate);
+        Ready[("", Kind.Move)] = new Clip(Creamy(), 1, Rate);
+        Ready[("", Kind.Shelf)] = new Clip(Tone((988, 0, 0.060, 0.09), (1319, 0.045, 0.080, 0.09)), 1, Rate);
+        Ready[("", Kind.Select)] = new Clip(Tone((880, 0, 0.200, 0.10), (1319, 0.010, 0.220, 0.07), (1760, 0.020, 0.160, 0.03)), 1, Rate);
+        Ready[("", Kind.Back)] = new Clip(Tone((1319, 0, 0.060, 0.08), (880, 0.045, 0.110, 0.08)), 1, Rate);
+        Ready[("", Kind.Launch)] = new Clip(Launch(), 1, Rate);
     }
 
     /// <summary>Sons d'une console : ceux de l'utilisateur, sinon ceux d'AstraHub. Refaits seulement si ses fichiers ont changé.</summary>
@@ -58,13 +75,16 @@ public static class UiSounds
     private static void Prepare(string set, bool look)
     {
         if (set.Length == 0 || !look && Stamps.ContainsKey(set)) return;
-        string stamp = OwnSounds.Stamp(set);
+        string stamp = OwnSounds.Stamp(set) + "*" + ConsoleSounds.Stamp(set);
         if (Stamps.TryGetValue(set, out var known) && known == stamp) return;
         if (known != null) Close();   // la sortie tient encore les anciens
-        foreach (var kind in new[] { Kind.Move, Kind.Shelf, Kind.Select, Kind.Back, Kind.Launch, Kind.Limit })
+        foreach (var kind in Kinds) if (Ready.Remove((set, kind), out var old)) old.Dispose();
+        foreach (var kind in Kinds)
         {
-            if (Ready.Remove((set, kind), out var old)) Marshal.FreeHGlobal(old);
-            if ((OwnSounds.Load(set, kind) ?? ConsoleVoices.Make(set, kind)) is { } sound) Ready[(set, kind)] = Pin(sound);
+            if (kind == Kind.Boot && OwnSounds.Has(set, Kind.Shelf)) continue;   // son d'arrivée choisi par l'utilisateur
+            if ((OwnSounds.Load(set, kind) ?? ConsoleSounds.Make(set, kind)) is { } real) Ready[(set, kind)] = real;
+            else if (!stamp.EndsWith('*') && kind == Kind.Limit) continue;       // la vraie console n'a pas de son pour ce geste
+            else if (ConsoleVoices.Make(set, kind) is { } made) Ready[(set, kind)] = new Clip(made, 1, Rate);
         }
         Stamps[set] = stamp;
     }
@@ -77,26 +97,35 @@ public static class UiSounds
             bool desktop = false;
             while (true)
             {
-                if (!Queue.TryTake(out var next, desktop && _out != IntPtr.Zero ? 15000 : Timeout.Infinite))
+                if (!Queue.TryTake(out var next, _more != null ? 60 : desktop && Outputs.Count > 0 ? 15000 : Timeout.Infinite))
                 {
-                    Close();
+                    if (_more is { } more) { _more = null; Open(more.Channels, more.Rate); }   // rien à jouer : une sortie de plus pour la suite
+                    else Close();
                     continue;
                 }
                 try
                 {
                     desktop = next.Kind is Kind.Page or Kind.Tab;
                     if (desktop && !App.Settings.NavigationSounds) continue;
+                    if (next.Set == "-") { Leave(); continue; }
                     Prepare(next.Set, next.Kind == null);
-                    if (next.Kind is not { } kind) { if (_out == IntPtr.Zero) Open(); continue; }
-                    var key = (next.Set, kind);
-                    if (!Ready.ContainsKey(key)) key = ("", kind);
-                    if (!Ready.TryGetValue(key, out var sound)) continue;   // geste muet sur cette console
-                    if (Write(key) || PlaySound(sound, IntPtr.Zero, SND_ASYNC | SND_MEMORY | SND_NODEFAULT))
+                    if (next.Kind is not { } kind)
+                    {
+                        var first = Ready.GetValueOrDefault((next.Set, Kind.Move)) ?? Ready[("", Kind.Move)];
+                        if (!Outputs.Any(o => Fits(o, first))) Open(first.Channels, first.Rate);
+                        continue;
+                    }
+                    if (kind == Kind.Shelf && next.Set.Length > 0 && Booted.Add(next.Set) && Ready.ContainsKey((next.Set, Kind.Boot))) kind = Kind.Boot;
+                    if (!Ready.TryGetValue((next.Set, kind), out var sound) && !Ready.TryGetValue(("", kind), out sound)) continue;   // geste muet sur cette console
+                    if (kind is Kind.Shelf or Kind.Boot) Hush();
+                    if (kind == Kind.Boot) (_bootSet, _bootAt) = (next.Set, Environment.TickCount64);
+                    if (Write(sound) || PlaySound(sound.Wav, IntPtr.Zero, SND_ASYNC | SND_MEMORY | SND_NODEFAULT))
                     {
                         if (desktop) Interlocked.Increment(ref _accepted);
                     }
                 }
                 catch (Exception ex) { Log.Error("Sons de l'interface", ex); }
+                finally { if (next.Kind == Kind.Shelf) Interlocked.Decrement(ref _arrivals); }
             }
         }) { IsBackground = true, Name = "Sons de l'interface" };
         worker.Start();
@@ -112,6 +141,16 @@ public static class UiSounds
         _lastNavigation = now;
         Queue.TryAdd(("", tab ? Kind.Tab : Kind.Page));
     }
+
+    /// <summary>Consoles déjà « allumées » depuis l'ouverture du mode canapé : la première arrivée joue leur allumage, les suivantes non.</summary>
+    private static readonly HashSet<string> Booted = new();
+    private static volatile string _bootSet = "";
+    private static long _bootAt;
+    /// <summary>Arrivées demandées et pas encore jouées.</summary>
+    private static int _arrivals;
+    /// <summary>Temps passé (ms) depuis le début de l'allumage de cette console (0 s'il est sur le point de partir), ou null si elle ne s'est pas allumée ici.</summary>
+    internal static long? SinceBoot(string console) =>
+        Volatile.Read(ref _arrivals) > 0 ? 0 : _bootSet == console ? Environment.TickCount64 - Interlocked.Read(ref _bootAt) : null;
 
     private static volatile string _console = "";
     /// <summary>Menu de console affiché dans le mode canapé (« ps2 », « switch »…) : la navigation prend ses sons. Null : sons habituels.</summary>
@@ -132,53 +171,123 @@ public static class UiSounds
         if (!App.Settings.Couch.Sounds) return;
         long now = Environment.TickCount64;
         if (kind is Kind.Move) { if (now - _lastMove < 45) return; _lastMove = now; }
-        Queue.TryAdd((_console, kind));
+        if (kind == Kind.Shelf) Interlocked.Increment(ref _arrivals);
+        if (!Queue.TryAdd((_console, kind)) && kind == Kind.Shelf) Interlocked.Decrement(ref _arrivals);
     }
 
     /// <summary>Ouvre la sortie audio à l'avance (elle met environ 0,3 s à s'ouvrir) : le premier son part sans délai.</summary>
-    public static void Warm() { if (App.Settings.Couch.Sounds) Queue.TryAdd((_console, null)); }
+    public static void Warm()
+    {
+        if (!App.Settings.Couch.Sounds) return;
+        Queue.TryAdd((_console, null));
+        if (!App.Settings.Couch.ConsoleMenus) return;
+        // Les sons d'origine demandent une demi-seconde de calcul : faits d'avance, pas à l'arrivée sur la console.
+        Queue.TryAdd(("ps3", null));
+        Queue.TryAdd(("ps2", null));
+    }
 
-    /// <summary>Joue un son sur la sortie gardée ouverte (coupe le son précédent). Faux si la sortie n'est pas utilisable.</summary>
-    private static bool Write((string Set, Kind) key)
+    /// <summary>Fermeture du mode canapé : les sons d'origine sont oubliés, les consoles se rallumeront à la prochaine ouverture.</summary>
+    public static void Done() { Console = null; Queue.TryAdd(("-", null)); }
+
+    private static void Leave()
+    {
+        Close();
+        foreach (var key in Ready.Keys.Where(k => k.Set.Length > 0).ToList()) { Ready[key].Dispose(); Ready.Remove(key); }
+        Stamps.Clear();
+        Booted.Clear();
+        _bootSet = "";
+        ConsoleSounds.Forget();
+    }
+
+    private static bool Fits(Output o, Clip clip) => o.Channels == clip.Channels && o.Rate == clip.Rate;
+    /// <summary>Sortie à ouvrir dès que rien n'est à jouer.</summary>
+    private static (int Channels, int Rate)? _more;
+
+    /// <summary>Joue un son sur une sortie gardée ouverte. Il coupe le précédent, sauf les sons d'origine d'une console, qui se mêlent.</summary>
+    private static bool Write(Clip clip)
     {
         for (int attempt = 0; attempt < 2; attempt++)
         {
-            if (_out == IntPtr.Zero && !Open()) return false;
-            waveOutReset(_out);
-            if (Header(key) is var hdr && hdr != IntPtr.Zero && waveOutWrite(_out, hdr, HdrSize) == 0) return true;
+            var fits = Outputs.Where(o => Fits(o, clip)).ToList();
+            if (fits.Count == 0) { if (Open(clip.Channels, clip.Rate) is not { } opened) return false; fits.Add(opened); }
+            Output to;
+            if (clip.Overlaps)
+            {
+                // Une sortie libre, sinon celle dont le son court est le plus avancé : l'allumage et l'arrivée ne sont pas coupés par un curseur.
+                to = fits.FirstOrDefault(o => !o.Busy) ?? fits.OrderBy(o => o.Playing is { Seconds: > 3 }).ThenBy(o => o.Since).First();
+                if (fits.Count < MostOutputs && fits.Count(o => o.Busy) >= fits.Count - 1) _more = (clip.Channels, clip.Rate);
+            }
+            else
+            {
+                to = fits[0];
+                foreach (var other in Outputs) if (other != to && other.Busy) waveOutReset(other.Handle);
+            }
+            waveOutReset(to.Handle);
+            if (Header(to, clip) is var hdr && hdr != IntPtr.Zero && waveOutWrite(to.Handle, hdr, HdrSize) == 0)
+            {
+                (to.Last, to.Since, to.Playing) = (hdr, Environment.TickCount64, clip);
+                return true;
+            }
             Close();   // sortie perdue (casque débranché…) : rouverte une fois
         }
         return false;
     }
 
-    private static bool Open()
+    /// <summary>
+    /// On change de console : les longs sons de la précédente s'éteignent en 25 ms, sans claquement. (Le volume d'une sortie
+    /// Windows est en fait celui de toute l'application dans le mélangeur : on n'y touche pas.)
+    /// </summary>
+    private static void Hush()
     {
-        if (_outFailed) return false;
-        var format = new WaveFormat { Tag = 1, Channels = 1, SamplesPerSec = Rate, AvgBytesPerSec = Rate * 2, BlockAlign = 2, BitsPerSample = 16 };
-        if (waveOutOpen(out var h, WAVE_MAPPER, ref format, IntPtr.Zero, IntPtr.Zero, 0) != 0) { _outFailed = true; return false; }
-        _out = h;
-        return true;
+        foreach (var o in Outputs)
+        {
+            if (!o.Busy || o.Playing is not { } clip) { if (o.Busy) waveOutReset(o.Handle); continue; }
+            var time = new MmTime { Type = 2 /*TIME_SAMPLES*/ };
+            int from = waveOutGetPosition(o.Handle, ref time, 12) == 0 && time.Type == 2 ? (int)Math.Min(time.Value, int.MaxValue) : int.MaxValue;
+            waveOutReset(o.Handle);   // remet aussi le compteur de position à zéro
+            int frames = Math.Min(clip.Rate / 40, clip.Frames - from);
+            if (frames <= 0) continue;
+            if (o.Tail != null && o.Headers.Remove(o.Tail, out var old)) { waveOutUnprepareHeader(o.Handle, old, HdrSize); Marshal.FreeHGlobal(old); }
+            o.Tail?.Dispose();
+            o.Tail = new Clip(frames, clip.Channels, clip.Rate, true);
+            var source = clip.Samples.Slice(from * clip.Channels, frames * clip.Channels);
+            var to = o.Tail.Samples;
+            for (int i = 0; i < to.Length; i++) to[i] = (short)(source[i] * (1 - (i / clip.Channels + 1f) / frames));
+            if (Header(o, o.Tail) is var hdr && hdr != IntPtr.Zero && waveOutWrite(o.Handle, hdr, HdrSize) == 0) (o.Last, o.Since, o.Playing) = (hdr, Environment.TickCount64, o.Tail);
+        }
     }
 
-    /// <summary>En-tête d'un son pour la sortie ouverte, préparé à sa première lecture.</summary>
-    private static IntPtr Header((string Set, Kind) key)
+    private static Output? Open(int channels, int rate)
     {
-        if (Headers.TryGetValue(key, out var hdr)) return hdr;
-        IntPtr wav = Ready[key];
+        if (_outFailed) return null;
+        var format = new WaveFormat { Tag = 1, Channels = (ushort)channels, SamplesPerSec = (uint)rate, AvgBytesPerSec = (uint)(rate * channels * 2), BlockAlign = (ushort)(channels * 2), BitsPerSample = 16 };
+        if (waveOutOpen(out var h, WAVE_MAPPER, ref format, IntPtr.Zero, IntPtr.Zero, 0) != 0) { _outFailed = Outputs.Count == 0; return null; }
+        var output = new Output(h, channels, rate);
+        Outputs.Add(output);
+        return output;
+    }
+
+    /// <summary>En-tête d'un son pour cette sortie, préparé à sa première lecture.</summary>
+    private static IntPtr Header(Output to, Clip clip)
+    {
+        if (to.Headers.TryGetValue(clip, out var hdr)) return hdr;
         hdr = Marshal.AllocHGlobal(HdrSize);
-        Marshal.StructureToPtr(new WaveHdr { Data = wav + 44, BufferLength = (uint)Marshal.ReadInt32(wav, 40) }, hdr, false);
-        if (waveOutPrepareHeader(_out, hdr, HdrSize) != 0) { Marshal.FreeHGlobal(hdr); return IntPtr.Zero; }
-        return Headers[key] = hdr;
+        Marshal.StructureToPtr(new WaveHdr { Data = clip.Data, BufferLength = (uint)clip.Bytes }, hdr, false);
+        if (waveOutPrepareHeader(to.Handle, hdr, HdrSize) != 0) { Marshal.FreeHGlobal(hdr); return IntPtr.Zero; }
+        return to.Headers[clip] = hdr;
     }
 
     private static void Close()
     {
-        if (_out == IntPtr.Zero) return;
-        waveOutReset(_out);
-        foreach (var hdr in Headers.Values) { waveOutUnprepareHeader(_out, hdr, HdrSize); Marshal.FreeHGlobal(hdr); }
-        Headers.Clear();
-        waveOutClose(_out);
-        _out = IntPtr.Zero;
+        _more = null;
+        foreach (var o in Outputs)
+        {
+            waveOutReset(o.Handle);
+            foreach (var hdr in o.Headers.Values) { waveOutUnprepareHeader(o.Handle, hdr, HdrSize); Marshal.FreeHGlobal(hdr); }
+            waveOutClose(o.Handle);
+            o.Tail?.Dispose();
+        }
+        Outputs.Clear();
     }
 
     // ───────────── Synthèse ─────────────
@@ -234,23 +343,5 @@ public static class UiSounds
         var pcm = new short[mix.Length];
         for (int i = 0; i < mix.Length; i++) pcm[i] = (short)(Math.Clamp(mix[i], -1, 1) * 32000);
         return pcm;
-    }
-
-    /// <summary>Fichier WAV (PCM 16 bits mono) en mémoire fixe.</summary>
-    private static IntPtr Pin(short[] pcm)
-    {
-        int data = pcm.Length * 2;
-        using var ms = new MemoryStream(44 + data);
-        using (var w = new BinaryWriter(ms, System.Text.Encoding.ASCII, leaveOpen: true))
-        {
-            w.Write("RIFF"u8); w.Write(36 + data); w.Write("WAVE"u8);
-            w.Write("fmt "u8); w.Write(16); w.Write((short)1); w.Write((short)1); w.Write(Rate); w.Write(Rate * 2); w.Write((short)2); w.Write((short)16);
-            w.Write("data"u8); w.Write(data);
-            foreach (var s in pcm) w.Write(s);
-        }
-        var bytes = ms.ToArray();
-        IntPtr p = Marshal.AllocHGlobal(bytes.Length);
-        Marshal.Copy(bytes, 0, p, bytes.Length);
-        return p;
     }
 }

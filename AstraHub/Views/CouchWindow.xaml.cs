@@ -118,8 +118,8 @@ public partial class CouchWindow : Window
             App.Launcher.GameStarted -= OnGameStarted;
             App.Launcher.Finished -= OnGameFinished;
             if (Instance == this) Instance = null;
-            UiSounds.Console = null;
             Ambience.Set(null);
+            UiSounds.Done();
             _tiles.Close();
             _scene.Stop();
             Dispatcher.BeginInvoke(_scene.Dispose);   // une fois cette fenêtre détruite
