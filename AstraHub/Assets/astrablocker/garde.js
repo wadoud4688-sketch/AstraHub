@@ -4,10 +4,60 @@
 // Sont aussi stoppés : les pop-unders (fenêtre glissée derrière), la redirection de l'onglet juste après un pop-up,
 // les liens de pub du site lui-même (« murs de pubs », sauf le clic de l'utilisateur sur ce lien en mode « mur de
 // pubs »), les demandes de notifications sans clic et les rafales de boîtes d'alerte. Rien n'est envoyé nulle part.
+// Page de vérification Cloudflare (« Vérification de sécurité en cours ») : le script s'en retire entièrement, le
+// navigateur y est tel quel. Et quand AstraBlocker a fermé une fenêtre de la page (cookies, lettre d'information),
+// les écouteurs qu'elle laisse derrière elle ne peuvent plus empêcher d'écrire dans un champ.
 (() => {
   'use strict';
   if (window.__astraGarde) return;
-  try { Object.defineProperty(window, '__astraGarde', { value: true }); } catch (_) { return; }
+  // Cadre vide d'une page de vérification : la page répond qu'AstraBlocker s'en est retiré, rien n'est posé ici non plus.
+  try {
+    if (window.parent !== window && !window.parent.document.dispatchEvent(new window.parent.CustomEvent('astrablocker-verif', { cancelable: true }))) return;
+  } catch (_) { /* cadre d'un autre site */ }
+
+  // ───────── Page de vérification Cloudflare ─────────
+  // Elle contrôle que le navigateur est bien d'origine : les fonctions remplacées ici la feraient tourner sans fin.
+  // Reconnue avant l'exécution de son premier script ; tout est alors remis comme à l'origine.
+  const origine = [];
+  const garder = (o, noms) => { for (const p of noms) origine.push([o, p, Object.getOwnPropertyDescriptor(o, p)]); };
+  const SOURIS = ['onclick', 'onmousedown', 'onmouseup', 'onpointerdown'];
+  garder(window, ['__astraGarde', 'open', 'focus', 'alert', 'confirm', 'prompt', ...SOURIS]);
+  garder(Window.prototype, SOURIS);
+  garder(Document.prototype, SOURIS);
+  garder(Node.prototype, ['appendChild', 'insertBefore', 'replaceChild']);
+  garder(Element.prototype, ['append', 'prepend', 'replaceChildren', 'after', 'before', 'replaceWith', 'insertAdjacentElement', 'insertAdjacentHTML', 'innerHTML']);
+  garder(EventTarget.prototype, ['addEventListener', 'removeEventListener', 'dispatchEvent']);
+  garder(HTMLElement.prototype, ['click']);
+  garder(HTMLIFrameElement.prototype, ['contentWindow']);
+  if (window.Notification) garder(Notification, ['requestPermission']);
+  if (window.PushManager) garder(PushManager.prototype, ['subscribe']);
+  const ecoute = new AbortController(); // écouteurs posés ici : retirés d'un coup
+  let retire = false;
+  const seRetirer = () => {
+    retire = true;
+    ecoute.abort();
+    for (const [o, p, d] of origine) {
+      try { if (d) Object.defineProperty(o, p, d); else delete o[p]; } catch (_) { /* rien */ }
+    }
+  };
+  document.addEventListener('astrablocker-verif', (e) => { if (retire) { e.preventDefault(); e.stopImmediatePropagation(); } });
+  if (document.readyState === 'loading') {
+    const vus = new Set();
+    const guet = new MutationObserver((recs) => {
+      for (const r of recs) {
+        for (const n of [r.target, ...r.addedNodes]) {
+          if (n.nodeName !== 'SCRIPT') continue;
+          vus.add(n);
+          const t = n.textContent;
+          if (t.includes('_cf_chl_opt') && t.includes('/cdn-cgi/challenge-platform/')) { guet.disconnect(); seRetirer(); return; }
+        }
+      }
+      if (vus.size > 6) guet.disconnect(); // une page de vérification n'a qu'un script, au tout début
+    });
+    guet.observe(document, { childList: true, subtree: true });
+    document.addEventListener('DOMContentLoaded', () => guet.disconnect(), { once: true });
+  }
+  try { Object.defineProperty(window, '__astraGarde', { value: true, configurable: true }); } catch (_) { return; }
 
   const tell = (k) => { try { document.dispatchEvent(new CustomEvent('astrablocker', { detail: k })); } catch (_) { /* rien */ } };
   const now = () => performance.now();
@@ -162,11 +212,14 @@
     if (act && act.el === el && now() - act.t < 800) { act.t = now(); return; }
     act = { t: now(), el, hit: interactiveIn(path), cover: el ? overlay(el) : null, opens: 0 };
   };
-  for (const type of ['pointerdown', 'mousedown', 'mouseup', 'click', 'auxclick', 'touchend', 'keydown']) window.addEventListener(type, gesture, true);
+  for (const type of ['pointerdown', 'mousedown', 'mouseup', 'click', 'auxclick', 'touchend', 'keydown']) window.addEventListener(type, gesture, { capture: true, signal: ecoute.signal });
 
   // Écouteurs de clic posés sur toute la page (les scripts de pop-under s'y accrochent) : on sait quand l'un d'eux s'exécute.
   let inGlobal = 0;
+  let inCapture = 0; // écouteur de toute la page, exécuté avant l'élément visé
   const MOUSE = /^(click|auxclick|mousedown|mouseup|pointerdown|pointerup|touchstart|touchend)$/;
+  // Clavier : suivi pour la même raison par « Champs de saisie » plus bas, sans compter comme un clic.
+  const KEYS = /^(keydown|keypress)$/;
   const isGlobal = (o) => o === window || o === document || o === document.documentElement || o === document.body;
   const wrappers = new WeakMap();
   const wrap = (fn) => {
@@ -174,8 +227,10 @@
     let w = wrappers.get(fn);
     if (!w) {
       w = function (e) {
-        inGlobal++;
-        try { return typeof fn === 'function' ? fn.call(this, e) : fn.handleEvent(e); } finally { inGlobal--; }
+        const clic = !e || !KEYS.test(e.type), avant = !!e && e.eventPhase === 1;
+        if (clic) inGlobal++;
+        if (avant) inCapture++;
+        try { return typeof fn === 'function' ? fn.call(this, e) : fn.handleEvent(e); } finally { if (clic) inGlobal--; if (avant) inCapture--; }
       };
       wrappers.set(fn, w);
     }
@@ -189,15 +244,15 @@
   })();
   EventTarget.prototype.addEventListener = native(function addEventListener(type, fn) {
     if (noUnload && type === 'unload' && this === window) return undefined;
-    if (isGlobal(this) && MOUSE.test(type)) { const a = Array.from(arguments); a[1] = wrap(fn); return realAdd.apply(this, a); }
+    if (isGlobal(this) && (MOUSE.test(type) || KEYS.test(type))) { const a = Array.from(arguments); a[1] = wrap(fn); return realAdd.apply(this, a); }
     return realAdd.apply(this, arguments);
   }, 'addEventListener');
   EventTarget.prototype.removeEventListener = native(function removeEventListener(type, fn) {
-    if (isGlobal(this) && MOUSE.test(type) && fn && wrappers.has(fn)) { const a = Array.from(arguments); a[1] = wrappers.get(fn); return realRemove.apply(this, a); }
+    if (isGlobal(this) && (MOUSE.test(type) || KEYS.test(type)) && fn && wrappers.has(fn)) { const a = Array.from(arguments); a[1] = wrappers.get(fn); return realRemove.apply(this, a); }
     return realRemove.apply(this, arguments);
   }, 'removeEventListener');
   for (const [proto, owner] of [[Document.prototype, document], [Window.prototype, window]]) {
-    for (const name of ['onclick', 'onmousedown', 'onmouseup', 'onpointerdown']) {
+    for (const name of SOURIS) {
       const d = Object.getOwnPropertyDescriptor(proto, name) || Object.getOwnPropertyDescriptor(owner, name);
       if (!d || !d.set || !d.configurable) continue;
       try {
@@ -209,6 +264,24 @@
     }
   }
 
+  // ───────── Champs de saisie ─────────
+  // Une fenêtre de cookies ou d'inscription garde le clavier et la souris pour elle tant qu'on n'y a pas répondu : ses
+  // écouteurs, posés sur toute la page, annulent les clics et les touches faits ailleurs. Une fois cette fenêtre fermée
+  // par AstraBlocker, ils ne peuvent plus annuler un clic dans un champ de texte ni une lettre tapée dedans. Ce que le
+  // champ lui-même refuse (chiffres seulement…) reste refusé.
+  let libre = false;
+  document.addEventListener('astrablocker-libre', () => { libre = true; });
+  const TEXTE = /^(text|search|email|url|tel|password|number|)$/;
+  const champ = (n) => (n instanceof HTMLInputElement ? TEXTE.test(n.getAttribute('type') || '') : n instanceof HTMLTextAreaElement || (n instanceof HTMLElement && n.isContentEditable));
+  const proteger = (e) => {
+    if (!libre || !e.isTrusted) return;
+    if (/^key/.test(e.type) && (e.ctrlKey || e.metaKey || e.altKey || !(e.key.length === 1 || /^(Backspace|Delete|Arrow(Left|Right)|Home|End)$/.test(e.key)))) return;
+    if (!champ(e.composedPath()[0])) return;
+    const annuler = e.preventDefault;
+    e.preventDefault = function preventDefault() { if (!inCapture) annuler.call(e); };
+  };
+  for (const type of ['pointerdown', 'mousedown', 'touchstart', 'click', 'keydown', 'keypress']) window.addEventListener(type, proteger, { capture: true, passive: true, signal: ecoute.signal });
+
   // Lien géant et invisible posé sur la page qui mène ailleurs : le clic est rendu à la page.
   const trap = (e) => {
     if (!e.isTrusted || !act || !act.cover) return;
@@ -219,8 +292,8 @@
     act.cover.remove();
     tell('popup');
   };
-  window.addEventListener('click', trap, true);
-  window.addEventListener('auxclick', trap, true);
+  window.addEventListener('click', trap, { capture: true, signal: ecoute.signal });
+  window.addEventListener('auxclick', trap, { capture: true, signal: ecoute.signal });
 
   // ───────── Liens de pub du site lui-même (« murs de pubs ») ─────────
   // Avant une vidéo ou un téléchargement, certains sites font passer des pubs par leurs propres liens : un bouton
@@ -257,8 +330,8 @@
     if (act) act.ad = true;
     tell('popup');
   };
-  window.addEventListener('click', adClick, true);
-  window.addEventListener('auxclick', adClick, true);
+  window.addEventListener('click', adClick, { capture: true, signal: ecoute.signal });
+  window.addEventListener('auxclick', adClick, { capture: true, signal: ecoute.signal });
   const adGesture = () => !!act && !!act.ad && now() - act.t < 5000;
   // Le site ouvre lui-même, par script, le lien de pub que l'utilisateur vient de cliquer (mode « mur de pubs »).
   const wallOk = (u) => mur && !!act && !!act.wall && !act.cover && act.opens < 1 && now() - act.t < 5000 && act.wall === bare(u);
@@ -384,7 +457,7 @@
       e.preventDefault();
       learn(false);
       tell('popup');
-    });
+    }, { signal: ecoute.signal });
   }
 
   // ───────── Notifications : demande refusée si elle ne suit pas un clic ─────────
