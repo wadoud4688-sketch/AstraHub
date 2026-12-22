@@ -128,10 +128,13 @@ public partial class App : Application
     private static Timer? _keeperTimer;
 
     /// <summary>Réaffiche la fenêtre (icône de notification, ou nouveau lancement alors qu'AstraHub tourne déjà).</summary>
-    public static void ShowMain() => Current?.Dispatcher.Invoke(() =>
+    public static void ShowMain() => ShowMain(true);
+
+    /// <param name="welcome">Première ouverture : jouer l'animation. Pas quand on vient lire un bilan ou qu'on sort du mode canapé.</param>
+    internal static void ShowMain(bool welcome) => Current?.Dispatcher.Invoke(() =>
     {
         if (Quitting || Current is not App app) return;
-        var w = app.OpenDashboard();
+        var w = app.OpenDashboard(welcome);
         w.Show();
         if (w.WindowState == WindowState.Minimized) w.WindowState = WindowState.Normal;
         w.Activate();
@@ -334,6 +337,9 @@ public partial class App : Application
             return;
         }
 
+        // Le son d'ouverture se calcule pendant que le reste se charge.
+        if (!background && Settings.StartSound && Welcomes) UiSounds.WarmStart();
+
         // Valider les deux fichiers avant la première écriture ou activation de service.
         var games = Task.Run(() => LibraryService.ReadGames(AppPaths.Library));
         try
@@ -394,13 +400,18 @@ public partial class App : Application
         app._visualsReady = true;
     }
 
-    private MainWindow OpenDashboard()
+    /// <summary>L'animation d'ouverture peut se jouer : voulue, visible, et personne n'est en train de jouer.</summary>
+    private static bool Welcomes => Settings.StartAnimation && !_relaunched && Play.Current.Length == 0 && AstraHub.Controls.PopupMotion.Enabled && AstraHub.Views.MoodLayer.Drawable;
+
+    private MainWindow OpenDashboard(bool welcome)
     {
         if (Shell is { } existing) return existing;
         EnsureVisualResources();
         var window = new MainWindow();
         MainWindow = window;
         ShutdownMode = ShutdownMode.OnMainWindowClose;
+        try { if (welcome && Welcomes) window.PlayOpening(Settings.StartSound); }
+        catch (Exception ex) { Log.Error("Animation d'ouverture", ex); }
         window.Show();
         UpdateMonitoring();
         Dispatcher.InvokeAsync(() =>
@@ -418,12 +429,12 @@ public partial class App : Application
         Play.Reported += AstraHub.Views.PerfReportCard.OnReport;
         Engine.Start();
 
-        if (!background) OpenDashboard();
+        if (!background) OpenDashboard(true);
         try { Tray.Start(); }
         catch (Exception ex)
         {
             Log.Error("Icône de la zone de notification", ex);
-            OpenDashboard();
+            OpenDashboard(false);
         }
         AstraHub.Views.StatsOverlay.Apply();
         try

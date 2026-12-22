@@ -2152,7 +2152,7 @@ public partial class CouchWindow : Window
 
     private void OpenExitMenu() => OpenMenu("Mode canapé", "", null,
         ("\uE72B", "Revenir aux jeux", CloseMenu),
-        ("\uE8A7", "Retour à AstraHub", () => { Close(); App.ShowMain(); }),
+        ("\uE8A7", "Retour à AstraHub", () => { Close(); App.ShowMain(false); }),
         ("\uE708", "Mettre le PC en veille", () => ConfirmSleep(OpenExitMenu)));
 
     /// <param name="back">Menu d'où l'on vient, ou null.</param>

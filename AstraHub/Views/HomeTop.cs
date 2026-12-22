@@ -29,6 +29,8 @@ public sealed class HomeTop : UserControl
     private readonly Button _play;
     private readonly TextBlock _playText = new() { Text = "Jouer", FontSize = 15, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
     private readonly Tile _boost, _latency, _picture, _audio;
+    /// <summary>Le logo glisse un peu à l'inverse du décor.</summary>
+    private readonly TranslateTransform _lean = new();
     private Game? _game, _latest, _picked;
     private BackdropArt? _art;
     private readonly HashSet<Game> _bare = new();   // jeux sans aucune image
@@ -89,6 +91,8 @@ public sealed class HomeTop : UserControl
         this.BindVisible<Action>(h => App.Audio.Changed += h, h => App.Audio.Changed -= h, () => Dispatcher.BeginInvoke(RefreshTiles));
         this.BindVisible<Action>(h => App.Play.Changed += h, h => App.Play.Changed -= h, () => Dispatcher.BeginInvoke(() => { PlayedText.Reset(); RefreshGame(); }));
         this.BindVisible<Action>(h => App.Library.Changed += h, h => App.Library.Changed -= h, () => Dispatcher.BeginInvoke(() => { _bare.Clear(); RefreshGame(); }));
+        this.BindVisible<Action<double, double>>(h => { if (App.Shell?.Backdrop is { } b) b.Leaned += h; }, h => { if (App.Shell?.Backdrop is { } b) b.Leaned -= h; }, (x, y) => { _lean.X = x * 16; _lean.Y = y * 10; });
+        _logo.RenderTransform = _lean;
         IsVisibleChanged += (_, _) =>
         {
             if (IsVisible) { PlayedText.Reset(); RefreshTiles(); RefreshGame(); }

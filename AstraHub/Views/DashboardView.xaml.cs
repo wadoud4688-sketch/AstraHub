@@ -26,6 +26,7 @@ public partial class DashboardView : UserControl
         _bar = new HomeBar(() => ScrollMotion.To(Scroller, PcTitle), () => ScrollMotion.To(Scroller, PowerCard), () => ScrollMotion.To(Scroller, DisksPanel));
         BarHost.Content = _bar;
         _top.CurrentChanged += RefreshRecent;
+        _hover.Tick += (_, _) => { _hover.Stop(); if (_hovered is { } g && IsVisible && Window.GetWindow(this) is { } w && MoodLayer.Front(w)) _top.Select(g); };
         _top.ArtChanged += Dress;
         Dress();
         // Le premier écran remplit la fenêtre ; le détail du PC vient dessous.
@@ -430,8 +431,12 @@ public partial class DashboardView : UserControl
     // Au repos la face est plane. Conserver la scène 3D dès le premier survol pour animer aussi le retour.
     private void Recent_Enter(object sender, System.Windows.Input.MouseEventArgs e)
     {
-        if (sender is not Button button || button.Template.FindName("CoverSlot", button) is not Border
-            { IsVisible: true, Child: null } slot) return;
+        if (sender is not Button button) return;
+        // S'arrêter sur une jaquette suffit : le jeu passe en grand, avec son décor et son ambiance.
+        _hovered = button.DataContext as Game;
+        _hover.Stop();
+        if (_hovered != null && !ReferenceEquals(_hovered, _top.Current)) _hover.Start();
+        if (button.Template.FindName("CoverSlot", button) is not Border { IsVisible: true, Child: null } slot) return;
         var cover = new TiltCover { CornerRadius = 14, MaxAngle = 12, HoverTarget = button };
         cover.SetBinding(TiltCover.SourceProperty, new System.Windows.Data.Binding(nameof(Game.CoverPath))
         {
@@ -441,12 +446,27 @@ public partial class DashboardView : UserControl
         slot.Child = cover;
     }
 
+    private Game? _hovered;
+    /// <summary>Court délai : traverser la rangée pour aller ailleurs ne change pas le jeu affiché.</summary>
+    private readonly System.Windows.Threading.DispatcherTimer _hover = new() { Interval = TimeSpan.FromMilliseconds(170) };
+
+    private void Recent_Leave(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        _hover.Stop();
+        _hovered = null;
+    }
+
+    /// <summary>Au clavier, le jeu qui reçoit le repère passe en grand lui aussi.</summary>
+    private void Recent_Focus(object sender, System.Windows.Input.KeyboardFocusChangedEventArgs e)
+    {
+        if (System.Windows.Input.InputManager.Current.MostRecentInputDevice is System.Windows.Input.KeyboardDevice && sender is FrameworkElement { DataContext: Game g }) _top.Select(g);
+    }
+
     private void Recent_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not FrameworkElement { DataContext: Game g }) return;
-        // Premier clic : le jeu passe en grand. Second clic : sa page.
-        if (ReferenceEquals(g, _top.Current)) App.Shell?.Navigate("library", g);
-        else _top.Select(g);
+        _hover.Stop();
+        App.Shell?.Navigate("library", g);
     }
 }
 

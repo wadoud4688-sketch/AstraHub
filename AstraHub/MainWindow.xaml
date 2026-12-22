@@ -175,7 +175,7 @@
             </DockPanel>
 
             <!-- ═════════ Contenu ═════════ -->
-            <Grid Grid.Column="1">
+            <Grid x:Name="Stage" Grid.Column="1">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="46"/>
                     <RowDefinition Height="Auto"/>

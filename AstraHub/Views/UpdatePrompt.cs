@@ -22,6 +22,7 @@ public static class UpdatePrompt
     public static void Show(UpdateInfo info, bool auto)
     {
         var shell = App.Shell;
+        if (shell is { Opening: true }) { (_pending, _pendingAuto) = (info, auto); return; }   // proposée juste après l'animation d'ouverture
         if (shell == null || !shell.IsVisible || shell.WindowState == WindowState.Minimized)
         {
             // Une seule notification par version : AstraHub caché des jours entiers la répétait à chaque recherche (toutes les 6 h).
@@ -38,7 +39,7 @@ public static class UpdatePrompt
     /// <summary>La fenêtre principale réapparaît : mise à jour en attente proposée.</summary>
     public static void ShowPending()
     {
-        if (_pending == null || App.Shell is not { IsVisible: true }) return;
+        if (_pending == null || App.Shell is not { IsVisible: true, Opening: false }) return;
         var info = _pending;
         _pending = null;
         Open(info, _pendingAuto);

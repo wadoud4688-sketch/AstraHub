@@ -20,7 +20,7 @@
                 <!-- Reprendre + raccourcis (construit dans le code : HomeTop) -->
                 <ContentControl x:Name="TopHost" Focusable="False" Margin="0,24,0,0"/>
 
-                <!-- Jeux récents : un clic montre le jeu en grand, un second ouvre sa page -->
+                <!-- Jeux récents : s'arrêter sur une jaquette montre le jeu en grand, un clic ouvre sa page -->
                 <StackPanel x:Name="RecentHost" Grid.Row="1" Margin="0,54,0,0">
                 <DockPanel x:Name="RecentHead" Margin="0,0,0,8">
                     <Button x:Name="AllGames" DockPanel.Dock="Right" Margin="0,0,-10,0" Click="OpenLibrary_Click" Cursor="Hand" FocusVisualStyle="{StaticResource GlassKeyboardFocus}" AutomationProperties.Name="Toute la bibliothèque">
@@ -50,7 +50,7 @@
                 </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                        <Button Click="Recent_Click" MouseEnter="Recent_Enter" Cursor="Hand" Margin="0,0,20,0" VerticalAlignment="Bottom" ToolTip="{Binding Name}" AutomationProperties.Name="{Binding Name}">
+                        <Button Click="Recent_Click" MouseEnter="Recent_Enter" MouseLeave="Recent_Leave" GotKeyboardFocus="Recent_Focus" Cursor="Hand" Margin="0,0,20,0" VerticalAlignment="Bottom" ToolTip="{Binding Name}" AutomationProperties.Name="{Binding Name}">
                             <Button.Template>
                                 <ControlTemplate TargetType="Button">
                                     <StackPanel x:Name="Root" Background="Transparent" Width="132">

@@ -13,7 +13,7 @@ namespace AstraHub.Core;
 /// </summary>
 public static class UiSounds
 {
-    public enum Kind { Move, Shelf, Select, Back, Launch, Limit, Page, Tab, Boot, Trophy }
+    public enum Kind { Move, Shelf, Select, Back, Launch, Limit, Page, Tab, Boot, Trophy, Start }
 
     [DllImport("winmm.dll")] private static extern bool PlaySound(IntPtr sound, IntPtr module, uint flags);
     private const uint SND_ASYNC = 0x0001, SND_NODEFAULT = 0x0002, SND_MEMORY = 0x0004;
@@ -100,11 +100,20 @@ public static class UiSounds
                 if (!Queue.TryTake(out var next, _more != null ? 60 : desktop && Outputs.Count > 0 ? 15000 : Timeout.Infinite))
                 {
                     if (_more is { } more) { _more = null; Open(more.Channels, more.Rate); }   // rien à jouer : une sortie de plus pour la suite
-                    else { Close(); _trophy?.Dispose(); _trophy = null; }
+                    else { Close(); _trophy?.Dispose(); _start?.Dispose(); _trophy = _start = null; }
                     continue;
                 }
                 try
                 {
+                    if (next.Kind == Kind.Start)
+                    {
+                        desktop = true;   // la sortie se refermera d'elle-même
+                        if (next.Set == "fin") { Hush(); continue; }
+                        _start ??= StartSound.Make();
+                        if (next.Set.Length == 0) { if (!Write(_start)) PlaySound(_start.Wav, IntPtr.Zero, SND_ASYNC | SND_MEMORY | SND_NODEFAULT); }
+                        else { if (!Outputs.Any(o => Fits(o, _start))) Open(_start.Channels, _start.Rate); StartReady.Set(); }
+                        continue;
+                    }
                     if (next.Kind == Kind.Trophy)
                     {
                         // En pleine partie, mode canapé fermé : la sortie se referme ensuite d'elle-même.
@@ -142,6 +151,19 @@ public static class UiSounds
     private static Clip? _trophy;
     /// <summary>Trophée PlayStation 3 débloqué. Il a son propre réglage : il sonne même si les sons du mode canapé sont coupés.</summary>
     internal static void Trophy() => Queue.TryAdd(("", Kind.Trophy));
+
+    private static Clip? _start;
+    private static readonly ManualResetEventSlim StartReady = new();
+    /// <summary>Son d'ouverture d'AstraHub : calculé et sortie audio ouverte d'avance, pendant que l'application se charge.</summary>
+    internal static void WarmStart() => Queue.TryAdd(("prêt", Kind.Start));
+    /// <summary>Joue le son d'ouverture ; attend au plus <paramref name="patience"/> qu'il soit prêt. Rend la main quand il part.</summary>
+    internal static void PlayStart(TimeSpan patience)
+    {
+        StartReady.Wait(patience);
+        Queue.TryAdd(("", Kind.Start));
+    }
+    /// <summary>Ouverture passée : le son s'éteint sans claquement.</summary>
+    internal static void EndStart() => Queue.TryAdd(("fin", Kind.Start));
 
     private static long _lastNavigation = -100;
     private static int _accepted;

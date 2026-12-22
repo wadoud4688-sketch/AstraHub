@@ -135,6 +135,28 @@
                 <StackPanel>
                     <TextBlock Text="Fenêtre et affichage" Style="{StaticResource H2}"/>
                     <DockPanel Margin="0,16,0,0">
+                        <CheckBox x:Name="StartAnimationToggle" DockPanel.Dock="Right" Style="{StaticResource Switch}" AutomationProperties.Name="Animation d’ouverture" Click="StartAnimation_Click"/>
+                        <Button x:Name="StartAnimationShow" DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="Voir" Margin="0,0,14,0" VerticalAlignment="Center" Click="StartAnimationShow_Click"/>
+                        <StackPanel Margin="0,0,16,0">
+                            <TextBlock Text="Animation d’ouverture" FontWeight="SemiBold"/>
+                            <TextBlock Style="{StaticResource Dim}" TextWrapping="Wrap" Text="Le logo s’allume à l’ouverture d’AstraHub, puis on arrive sur l’accueil. Quatre secondes ; un clic ou une touche la passe."/>
+                        </StackPanel>
+                    </DockPanel>
+                    <DockPanel Margin="0,16,0,0">
+                        <CheckBox x:Name="StartSoundToggle" DockPanel.Dock="Right" Style="{StaticResource Switch}" AutomationProperties.Name="Son d’ouverture" Click="StartSound_Click"/>
+                        <StackPanel Margin="0,0,16,0">
+                            <TextBlock Text="Son d’ouverture" FontWeight="SemiBold"/>
+                            <TextBlock Style="{StaticResource Dim}" TextWrapping="Wrap" Text="Le son qui accompagne cette animation."/>
+                        </StackPanel>
+                    </DockPanel>
+                    <DockPanel Margin="0,16,0,0">
+                        <CheckBox x:Name="GameMoodsToggle" DockPanel.Dock="Right" Style="{StaticResource Switch}" AutomationProperties.Name="Ambiances des jeux" Click="GameMoods_Click"/>
+                        <StackPanel Margin="0,0,16,0">
+                            <TextBlock Text="Ambiances des jeux" FontWeight="SemiBold"/>
+                            <TextBlock Style="{StaticResource Dim}" TextWrapping="Wrap" Text="Braises, pluie, neige, étoiles… derrière chaque jeu, choisies toutes seules d’après son image et ses étiquettes Steam. Elles s’arrêtent dès qu’AstraHub n’est plus devant, et pendant vos parties."/>
+                        </StackPanel>
+                    </DockPanel>
+                    <DockPanel Margin="0,16,0,0">
                         <CheckBox x:Name="LaunchScreenToggle" DockPanel.Dock="Right" Style="{StaticResource Switch}" AutomationProperties.Name="Écran de lancement" Click="LaunchScreen_Click"/>
                         <StackPanel Margin="0,0,16,0">
                             <TextBlock Text="Écran de lancement" FontWeight="SemiBold"/>

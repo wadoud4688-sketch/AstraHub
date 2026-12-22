@@ -67,6 +67,10 @@ public partial class SettingsView : UserControl
         SoftwareToggle.IsChecked = s.SoftwareRendering;
         NavigationSoundsToggle.IsChecked = s.NavigationSounds;
         LaunchScreenToggle.IsChecked = s.LaunchScreen;
+        StartAnimationToggle.IsChecked = s.StartAnimation;
+        StartSoundToggle.IsChecked = s.StartSound;
+        StartSoundToggle.IsEnabled = s.StartAnimation;
+        GameMoodsToggle.IsChecked = s.GameMoods;
         TrayHintToggle.IsChecked = s.TrayHint;
         DeepToggle.IsChecked = s.DeepClean;
         ExclusionsBox.Text = string.Join(", ", s.RamExclusions);
@@ -171,6 +175,32 @@ public partial class SettingsView : UserControl
     }
 
     private async void Rescan_Click(object sender, RoutedEventArgs e) => await RescanAsync();
+
+    private void StartAnimation_Click(object sender, RoutedEventArgs e)
+    {
+        App.Settings.StartAnimation = StartSoundToggle.IsEnabled = StartAnimationToggle.IsChecked == true;
+        App.SaveSettings();
+    }
+
+    private void StartSound_Click(object sender, RoutedEventArgs e)
+    {
+        App.Settings.StartSound = StartSoundToggle.IsChecked == true;
+        App.SaveSettings();
+    }
+
+    private void StartAnimationShow_Click(object sender, RoutedEventArgs e)
+    {
+        if (App.Shell is not { Opening: false } shell) return;
+        shell.Navigate("home");
+        shell.PlayOpening(App.Settings.StartSound);
+    }
+
+    private void GameMoods_Click(object sender, RoutedEventArgs e)
+    {
+        App.Settings.GameMoods = GameMoodsToggle.IsChecked == true;
+        App.SaveSettings();
+        App.Shell?.Backdrop.RefreshMood();
+    }
 
     private void LaunchScreen_Click(object sender, RoutedEventArgs e)
     {

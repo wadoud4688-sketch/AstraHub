@@ -226,7 +226,7 @@ public static class PerfReportCard
             timer.Stop();
             PopupMotion.Exit((FrameworkElement)win.Content, () => { if (win.IsVisible) win.Close(); });
         }
-        win.MouseLeftButtonUp += (_, _) => { Close(); App.ShowMain(); if (s.Perf is { Fps: > 0 }) App.Shell?.ShowSession(s); else App.Shell?.Navigate("journal"); };
+        win.MouseLeftButtonUp += (_, _) => { Close(); App.ShowMain(false); if (s.Perf is { Fps: > 0 }) App.Shell?.ShowSession(s); else App.Shell?.Navigate("journal"); };
         win.Closed += (_, _) => timer.Stop();
         timer.Tick += (_, _) => { if (!win.IsMouseOver) Close(); };
         timer.Start();

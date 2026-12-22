@@ -486,6 +486,11 @@ public class AppSettings
     public bool DownloadCovers { get; set; } = true;
     /// <summary>Écran de lancement : l'image du jeu remplit la fenêtre pendant qu'il s'ouvre.</summary>
     public bool LaunchScreen { get; set; } = true;
+    /// <summary>Ambiance animée derrière la page d'un jeu (braises, pluie, neige…), choisie automatiquement.</summary>
+    public bool GameMoods { get; set; } = true;
+    /// <summary>Animation à l'ouverture d'AstraHub, et son son.</summary>
+    public bool StartAnimation { get; set; } = true;
+    public bool StartSound { get; set; } = true;
     public bool DeepClean { get; set; }
     public List<string> RamExclusions { get; set; } = new();
     public BoostOptions Boost { get; set; } = new();
