@@ -199,6 +199,7 @@ désactivation, qui remet tout comme avant.
 - **Bibliothèque immersive.** Une troisième présentation affiche un grand bandeau aux couleurs du jeu choisi. Dans la fiche d’un jeu, « Personnaliser le décor » utilise votre propre image.
 - **Connexion.** « Stabilité en jeu » suit la box et Internet pendant une partie, sur une courbe datée. Le suivi reconnaît un changement de carte réseau et indique si une coupure se situe avant ou après la box.
 - **Mods.** Profils par jeu, aperçu des conflits et historique des 20 dernières configurations. Un fichier modifié hors d’AstraHub n’est plus écrasé. Une copie interrompue par un arrêt du PC peut être terminée ou annulée.
+- **AstraBlocker 1.7.3.** Une vidéo normale ne reste plus masquée quand YouTube réutilise la case d’une pub. Le panneau permet de couper les méthodes iPhone si une vidéo se bloque, et de copier un diagnostic sans donnée personnelle.
 - **Mise à jour.** Une icône du Bureau ou de la barre des tâches qui ouvrait une ancienne copie d’AstraHub est redirigée vers la version installée.
 
 ### Version 2.29 — Interactions et suivi des essais

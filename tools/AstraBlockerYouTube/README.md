@@ -87,6 +87,15 @@ alphanumériques de composants terminés par Renderer. Limite de 64 entrées au 
 concernent le fil et les étiquettes des Shorts. Une évolution du protocole vidéo nécessite une
 nouvelle version du code.
 
+## Méthodes iPhone et diagnostic (1.7.3)
+
+L’interrupteur **Méthodes iPhone** du panneau coupe le relais et la récupération dans tous les onglets YouTube.
+Le filtrage des réponses, du fil et le passage des pubs restent actifs. À essayer en premier quand une vidéo se bloque.
+**Copier le diagnostic** place dans le presse-papiers les versions et les compteurs de l’onglet, sans vidéo, adresse ni compte.
+
+YouTube réutilise les cases de son fil. Une case masquée pour une pub est rendue dès qu’elle mène à un autre contenu
+sans étiquette publicitaire.
+
 ## Décisions du moteur
 
 Le classement des clients de récupération est propre à l’onglet. Une réponse exploitable augmente

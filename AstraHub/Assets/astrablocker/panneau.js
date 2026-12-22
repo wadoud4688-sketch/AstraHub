@@ -33,7 +33,7 @@ const fmt = (n) => Number(n || 0).toLocaleString('fr-FR');
     if (yt) {
       const noms = { relais: 'relais iPhone', recup: 'récupération des vidéos bloquées' };
       const off = Object.keys(noms).filter((k) => yt[k] && yt[k].coupe);
-      $('yt').textContent = off.length
+      $('yt').textContent = yt.sansIphone ? 'Méthodes iPhone coupées par vous · filtrage des pubs actif' : off.length
         ? `YouTube : protection réduite (${off.map((k) => `${noms[k]} mis à l'écart, ${yt[k].raison || 'échecs répétés'}`).join(' ; ')}). `
           + 'Nouvel essai après cinq minutes.'
         : 'Protection active · session de cet onglet';
@@ -41,10 +41,10 @@ const fmt = (n) => Number(n || 0).toLocaleString('fr-FR');
       $('mesures').textContent = [
         fmt(t.filtres) + ' éléments filtrés · ' + fmt(t.pubs) + ' pubs détectées en lecture',
         fmt(yt.relais.ok) + ' lectures avec relais iOS · ' + fmt(yt.recup.ok) + ' avec récupération',
-        fmt(yt.relais.echec + yt.recup.echec) + ' échecs · ' + fmt(t.incidents) + ' blocages',
+        fmt(yt.relais.echec + yt.recup.echec) + ' échecs · ' + fmt(t.incidents) + ' blocages · ' + fmt(t.boucles) + ' boucles arrêtées',
         fmt(t.reprises) + ' reprises sans actualiser · ' + fmt(t.retours) + ' rechargements'
       ].join('\n');
-      $('yt').classList.toggle('warn', off.length > 0);
+      $('yt').classList.toggle('warn', off.length > 0 && !yt.sansIphone);
     }
     $('mur').checked = !!s.mur;
     $('murLabel').textContent = s.mur ? 'Mur de pubs : ouvert au clic' : 'Mur de pubs : bloqué';
@@ -54,6 +54,27 @@ const fmt = (n) => Number(n || 0).toLocaleString('fr-FR');
   };
   const state = (await chrome.runtime.sendMessage({ etat: tab.id, site }).catch(() => null)) || { pub: 0, popup: 0, total: { pub: 0, popup: 0 }, off: false, appris: 0, ici: 0, caches: 0 };
   show(state);
+  // Coupe ou remet les méthodes iPhone dans tous les onglets YouTube ouverts (relais.js transmet à la page).
+  $('iphone').checked = (await chrome.storage.local.get('iphoneYT')).iphoneYT !== false;
+  $('iphone').onchange = async () => {
+    await chrome.storage.local.set({ iphoneYT: $('iphone').checked });
+    if (state.yt) { state.yt.sansIphone = !$('iphone').checked; show(state); }
+  };
+  // Texte à envoyer en cas de souci : versions et compteurs, jamais une vidéo, une adresse ni un compte.
+  $('diagnostic').onclick = async () => {
+    const yt = state.yt || {};
+    const couche = (nom, c) => c && `${nom} : ${c.ok} réussies, ${c.echec} échecs${c.coupe ? ', à l\'écart' : ''}${c.raison ? ` (${c.raison})` : ''}`;
+    const t = yt.stats || {};
+    const texte = [
+      `AstraBlocker ${chrome.runtime.getManifest().version} · Chromium ${/Chrome\/(\d+)/.exec(navigator.userAgent)?.[1] || '?'}`,
+      `Méthodes iPhone : ${$('iphone').checked ? 'actives' : 'coupées'}`,
+      couche('Relais', yt.relais),
+      couche('Récupération', yt.recup),
+      `Filtrés ${t.filtres || 0} · pubs en lecture ${t.pubs || 0} · blocages ${t.incidents || 0} · boucles ${t.boucles || 0} · reprises ${t.reprises || 0} · rechargements ${t.retours || 0}`
+    ].filter(Boolean).join('\n');
+    const fait = await navigator.clipboard.writeText(texte).then(() => true, () => false);
+    $('diagnostic').textContent = fait ? 'Diagnostic copié' : 'Copie refusée par le navigateur';
+  };
   const defaut = { badges: [], cles: [] };
   const affichage = v => { $('regles').value = JSON.stringify(v || defaut); };
   affichage((await chrome.storage.local.get('reglesYT')).reglesYT);

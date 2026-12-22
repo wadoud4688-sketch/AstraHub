@@ -21,7 +21,7 @@ function setup(fetch) {
   vm.createContext(c);
   vm.runInContext(read('reglages-youtube.js'), c);
   vm.runInContext(read('page.js').replace('setInterval(surveille, R.pollMs);',
-    'Object.assign(window, {repareAffichage, counted, intervenu, sante, clean, signale, actif, classement, bilan, repriseLocale, nettoieFil, surveille, note, sentinelle, recharge, recover, jouable, bloque, prepareRelay, state:()=>relay, limite});'), c);
+    'Object.assign(window, {repareAffichage, counted, intervenu, sante, clean, signale, actif, classement, bilan, repriseLocale, nettoieFil, masqueSponsorises, surveille, note, sentinelle, recharge, recover, jouable, bloque, prepareRelay, state:()=>relay, limite});'), c);
   return c;
 }
 const player = id => ({playabilityStatus:{status:'OK'}, videoDetails:{videoId:id},
@@ -36,6 +36,46 @@ test('statut OK sans vidéo exploitable ou pour un autre titre', () => {
   assert.ok(!c.jouable(r,'A'));
   c.document.querySelector = () => ({getPlayerResponse(){throw Error()}});
   assert.ok(c.bloque());
+});
+// Lecteur qui dit « pub en cours » et ramène la vidéo où elle était à chaque saut, comme YouTube quand la pub est dans la vidéo.
+const colle = (c, duration, lengthSeconds) => {
+  let t = 7;
+  const v = {tagName:'VIDEO',sauts:0,duration,currentSrc:'blob:1',videoWidth:640,readyState:4,get currentTime(){return t},set currentTime(x){this.sauts++;c.listeners.seeking({target:v});}};
+  const mp = {classList:{contains:k=>k==='ad-showing'&&!v.fini},querySelector:s=>s==='video'?v:null,querySelectorAll:()=>[],getPlayerResponse:()=>({videoDetails:{videoId:'A',lengthSeconds}})};
+  c.location.pathname = '/watch';
+  c.document.querySelector = s => s.includes('#movie_player') ? mp : null;
+  return {v, tour(n){ for(let i=0;i<n;i++){ c.now+=250; t+=.05; c.surveille(); } }};
+};
+test('pub refusant le saut : un seul essai, jamais de boucle', () => {
+  const c = setup(), {v,tour} = colle(c, 15, '213');
+  tour(40);
+  assert.equal(v.sauts,1);
+  assert.ok(v.muted);
+  v.currentSrc = 'blob:2'; tour(10);
+  assert.equal(v.sauts,2);
+  v.fini = true; tour(1);
+  assert.equal(v.muted,false);
+});
+test('pub collée dans la vidéo : la vidéo n’est jamais déplacée', () => {
+  const c = setup(), {v,tour} = colle(c, 213.06, '213');
+  tour(40);
+  assert.equal(v.sauts,0);
+});
+test('vidéo ou Short qui bégaie : AstraBlocker se retire, sauf si l’utilisateur la déplace', () => {
+  for (const pathname of ['/watch','/shorts/A']) {
+    const c = setup(), v = {tagName:'VIDEO',currentTime:3};
+    c.location.pathname = pathname;
+    c.note('relais','A');
+    for(let i=0;i<20;i++){ c.now+=1000; c.listeners.seeking({target:v}); }
+    assert.equal(c.sante.stats.boucles,0);
+    for(let i=0;i<20;i++){ c.now+=200; c.listeners.keydown(); c.listeners.seeking({target:v}); }
+    assert.equal(c.sante.stats.boucles,0);
+    c.now+=5000;
+    for(let i=0;i<20;i++){ c.now+=200; c.listeners.seeking({target:v}); }
+    assert.equal(c.sante.stats.boucles,1);
+    assert.ok(!c.actif('relais','A'));
+    assert.ok(c.actif('relais','B'));
+  }
 });
 test('changement de résolution avec décodage temporairement suspendu', () => {
   const c = setup();
@@ -172,6 +212,42 @@ test('règles locales, refus de code et retour aux valeurs initiales', () => {
   assert.equal(fil().length,1);
   update([]);
   assert.equal(fil().length,2);
+});
+test('case du fil réutilisée : rendue pour une vraie vidéo, gardée masquée pour la même pub', () => {
+  const c = setup();
+  let etiquette = 'Sponsorisé', href = '/pub', connecte = true;
+  const style = new Map();
+  const badge = { get textContent() { return etiquette; }, closest: sel => sel.includes('ytd-rich-item-renderer') ? item : null };
+  const item = { dataset: {}, get isConnected() { return connecte; },
+    style: { setProperty: (k, v) => style.set(k, v), removeProperty: k => style.delete(k) },
+    querySelector: () => href ? { getAttribute: () => href } : null, querySelectorAll: () => etiquette ? [badge] : [] };
+  c.document.querySelectorAll = () => etiquette ? [badge] : [];
+  c.masqueSponsorises();
+  assert.equal(style.get('display'), 'none');
+  etiquette = ''; c.masqueSponsorises();
+  assert.equal(style.get('display'), 'none', 'étiquette absente un instant : la pub ne réapparaît pas');
+  href = ''; c.masqueSponsorises();
+  assert.equal(style.get('display'), 'none', 'case vidée : on attend son nouveau contenu');
+  href = '/watch?v=B'; etiquette = 'Sponsorisé'; c.masqueSponsorises();
+  assert.equal(style.get('display'), 'none', 'autre pub dans la même case');
+  etiquette = ''; c.masqueSponsorises();
+  assert.ok(!style.has('display'));
+  assert.ok(!('astraPub' in item.dataset));
+  etiquette = 'Sponsored'; href = '/pub2'; c.masqueSponsorises();
+  assert.equal(style.get('display'), 'none', 'la case peut être masquée de nouveau');
+});
+test('méthodes iPhone coupées par l’utilisateur : aucune demande, filtrage gardé', async () => {
+  let demandes = 0;
+  const c = setup(async () => { demandes++; throw Error('réseau'); });
+  c.listeners['astra-iphone-yt']({ detail: 'non' });
+  assert.ok(!c.actif('relais', 'A') && !c.actif('recup', 'A'));
+  const r = c.clean({ ...player('A'), adSlots: [{}] });
+  assert.ok(!('adSlots' in r));
+  c.prepareRelay('A', web);
+  assert.equal(await c.recover('A'), null);
+  assert.equal(demandes, 0);
+  c.listeners['astra-iphone-yt']({ detail: 'oui' });
+  assert.ok(c.actif('relais', 'A') && c.actif('recup', 'A'));
 });
 test('coupure simulée en milieu de vidéo, le son déjà coupé le reste', () => {
   const c = setup();

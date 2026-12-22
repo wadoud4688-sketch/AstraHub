@@ -98,6 +98,7 @@
     return { relais: neuf(), recup: neuf() };
   })();
   const stats = sante.stats ||= { filtres: 0, pubs: 0, reprises: 0, incidents: 0, retours: 0 };
+  stats.boucles ||= 0;
   const clients = sante.clients ||= {};
   const pauseMs = 5 * 60 * 1000;
   let notification;
@@ -112,6 +113,7 @@
   };
   const sansIci = (vid) => { try { return (sessionStorage.getItem(SANS + vid) || '').split(',').filter(Boolean); } catch (_) { return []; } };
   const actif = (couche, vid) => {
+    if (sante.sansIphone) return false; // coupées par l'utilisateur dans le panneau
     const c = sante[couche];
     if (c.coupe && Date.now() >= c.essai) {
       c.coupe = false;
@@ -129,6 +131,13 @@
     }
     annonce();
   };
+  // Choix de l'utilisateur, donné par relais.js : ni relais ni récupération. Le filtrage et le passage des pubs restent.
+  document.addEventListener?.('astra-iphone-yt', e => {
+    const coupe = e.detail === 'non';
+    if (!!sante.sansIphone === coupe) return;
+    sante.sansIphone = coupe;
+    annonce();
+  });
   // La couche a cassé la lecture de cette vidéo : elle n'y intervient plus jusqu'à la fin de la session de l'onglet.
   const ecarte = (couche, vid, raison) => {
     try { const l = sansIci(vid); if (!l.includes(couche)) sessionStorage.setItem(SANS + vid, l.concat(couche).join(',')); } catch (_) { /* rien */ }
@@ -777,14 +786,33 @@
     }
     return null;
   };
+  const estEtiquette = (b) => {
+    const t = (b.textContent || '').trim();
+    return !!t && t.length <= 24 && BADGES.has(t.toLowerCase()) && !b.closest(R.noItem);
+  };
+  // YouTube réutilise ses cases d'une page à l'autre : une case masquée pour une pub peut recevoir ensuite une vraie
+  // vidéo. Elle est rendue dès qu'elle mène ailleurs et n'a plus d'étiquette. Même lien : rien ne change, sinon une pub
+  // dont l'étiquette tarde à revenir clignoterait.
+  const masquees = new Map();
+  const lien = (c) => c.querySelector('a[href]')?.getAttribute('href') || '';
+  const rendCases = () => {
+    for (const [c, avant] of masquees) {
+      if (!c.isConnected) { masquees.delete(c); continue; }
+      const maintenant = lien(c);
+      if (!maintenant || maintenant === avant || [...c.querySelectorAll(R.badgeSel)].some(estEtiquette)) continue;
+      masquees.delete(c);
+      delete c.dataset.astraPub;
+      c.style.removeProperty('display');
+    }
+  };
   const masqueSponsorises = () => {
+    rendCases();
     for (const b of document.querySelectorAll(R.badgeSel)) {
-      const t = (b.textContent || '').trim();
-      if (!t || t.length > 24 || !BADGES.has(t.toLowerCase())) continue;
-      if (b.closest(R.noItem)) continue;
+      if (!estEtiquette(b)) continue;
       const c = caseDuFil(b);
       if (!c || c.dataset.astraPub) continue;
       c.dataset.astraPub = '1';
+      borne(masquees, c, 400).set(c, lien(c));
       compte('filtres');
       c.style.setProperty('display', 'none', 'important');
       tell('pub');
@@ -928,6 +956,7 @@
   let dernierBouton, dernierClic = 0;
   const finPub = () => {
     dernierBouton = null;
+    saut = null;
     pubEnCours = false;
     if (muted) { muted.muted = false; muted = null; }
   };
@@ -960,10 +989,43 @@
     // Ignorer d'abord. Un saut à la fin peut justement ouvrir la carte de l'annonceur.
     if (ignorer(player) || !video) return;
     if (video.ended || video.seeking || player.classList.contains('ad-interrupting') && !player.classList.contains('ad-showing')) return;
-    if (Number.isFinite(video.duration) && video.duration > 0 && video.currentTime < video.duration - 0.1) {
-      try { video.currentTime = video.duration; } catch (_) { /* flux non navigable */ }
-    }
+    if (sautPermis(player, video)) try { video.currentTime = video.duration; } catch (_) { /* flux non navigable */ }
   };
+  // Aller à la fin d'une pub : une seule fois par pub, et jamais dans la vidéo elle-même. Quand la pub fait partie de la vidéo,
+  // ou quand YouTube refuse le saut, le lecteur revient aussitôt où il était : insister quatre fois par seconde faisait
+  // rejouer la même scène en boucle. Il reste alors le son coupé et le bouton « Passer ».
+  let saut = null;
+  const sautPermis = (player, video) => {
+    const duree = video.duration;
+    if (!Number.isFinite(duree) || !(duree > 0) || !(video.currentTime < duree - 0.1) || enBoucle.has(video)) return false;
+    let details;
+    try { details = player.getPlayerResponse?.()?.videoDetails; } catch (_) { /* lecteur pas prêt */ }
+    if (Math.abs(duree - Number(details?.lengthSeconds)) < 2) return false;
+    if (saut && saut.video === video && saut.src === video.currentSrc && saut.duree === duree) return false;
+    saut = { video, src: video.currentSrc, duree };
+    return true;
+  };
+
+  // ───────── Garde-fou : vidéo qui bégaie ─────────
+  // Une lecture qui saute sans arrêt sans que l'utilisateur touche à rien rejoue la même scène. Quelle qu'en soit la cause,
+  // AstraBlocker n'intervient plus sur cette vidéo (page normale ou Short) et le note pour le diagnostic.
+  const enBoucle = new WeakSet();
+  let bonds = [], geste = -Infinity;
+  for (const e of ['pointerdown', 'pointermove', 'keydown', 'touchmove', 'wheel']) document.addEventListener?.(e, () => { geste = Date.now(); }, { capture: true, passive: true });
+  const bond = e => {
+    const v = e.target, now = Date.now();
+    if (v?.tagName !== 'VIDEO' || v.paused || enBoucle.has(v) || now - geste < 1500) { bonds = []; return; }
+    bonds = bonds.filter(b => b.v === v && now - b.t < 3000);
+    bonds.push({ v, t: now });
+    if (bonds.length < 6) return;
+    bonds = [];
+    enBoucle.add(v);
+    const vid = location.pathname?.startsWith('/shorts/') ? location.pathname.split('/')[2] : videoId();
+    if (vid && relay.vid === vid) relay.broken = true;
+    for (const c of intervenu.get(vid) || []) ecarte(c, vid, 'vidéo en boucle');
+    compte('boucles');
+  };
+  document.addEventListener?.('seeking', bond, { capture: true, passive: true });
 
   let annonceFaite = false;
   let tour = 0;

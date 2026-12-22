@@ -66,6 +66,8 @@ jobs:
           dotnet-version: 10.0.x
       - name: Tests de non-régression
         run: dotnet test AstraHub.Tests/AstraHub.Tests.csproj -c Release --logger "trx;LogFileName=tests.trx"
+      - name: Tests d'AstraBlocker
+        run: node --test tools/AstraBlockerYouTube/playback.test.cjs
       - name: Compilation WPF
         if: runner.os == 'Windows'
         run: dotnet build AstraHub/AstraHub.csproj -c Release

@@ -109,9 +109,12 @@
       const envoyer = regles => document.dispatchEvent(new CustomEvent('astra-regles-yt', {
         detail: JSON.stringify(regles || { badges: [], cles: [] })
       }));
-      chrome.storage.local.get('reglesYT').then(r => envoyer(r.reglesYT)).catch(() => {});
+      const iphone = voulu => document.dispatchEvent(new CustomEvent('astra-iphone-yt', { detail: voulu === false ? 'non' : 'oui' }));
+      chrome.storage.local.get(['reglesYT', 'iphoneYT']).then(r => { envoyer(r.reglesYT); iphone(r.iphoneYT); }).catch(() => {});
       chrome.storage.onChanged.addListener((changes, zone) => {
-        if (zone === 'local' && changes.reglesYT) envoyer(changes.reglesYT.newValue);
+        if (zone !== 'local') return;
+        if (changes.reglesYT) envoyer(changes.reglesYT.newValue);
+        if (changes.iphoneYT) iphone(changes.iphoneYT.newValue);
       });
     }
     document.addEventListener('astrablocker-sante', (e) => {
