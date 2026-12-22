@@ -24,6 +24,31 @@ internal static class CouchChecks
         VerifyCovers();
         VerifyScenes();
         VerifySounds();
+        VerifyOpenings();
+    }
+
+    /// <summary>Allumage de la PS2 et de la PS3 : rien sans les fichiers de l'utilisateur, et les tours de la PS2 suivent les règles de la console.</summary>
+    private static void VerifyOpenings()
+    {
+        ConsoleFiles.BiosOverride = ConsoleFiles.FirmwareOverride = "";
+        try
+        {
+            Ps2Opening.Forget();
+            Ps3Opening.Forget();
+            if (Ps2Opening.Load() != null || Ps3Opening.Load() != null) throw new InvalidOperationException("Allumage sans BIOS ni firmware");
+        }
+        finally { ConsoleFiles.BiosOverride = ConsoleFiles.FirmwareOverride = null; }
+
+        var day = new DateTime(2026, 1, 1);
+        if (Ps2History.Slots([]).Any(s => s.Launches > 0)) throw new InvalidOperationException("Tour sans partie");
+        foreach (var (launches, towers) in new[] { (1, 1), (13, 1), (14, 2), (24, 3), (64, 6), (500, 6) })
+        {
+            var slot = Ps2History.Slots([("ps2:A", launches, day)]).Single(s => s.Launches > 0);
+            if (int.PopCount(slot.Towers) != towers || slot.Launches != Math.Min(launches, 127)) throw new InvalidOperationException($"{launches} parties : {int.PopCount(slot.Towers)} tours au lieu de {towers}");
+        }
+        var many = Enumerable.Range(0, 30).Select(i => ($"ps2:{i}", 1, day.AddDays(i))).ToList();
+        if (Ps2History.Slots(many).Count(s => s.Launches > 0) != 21 || !Ps2History.Slots(many).SequenceEqual(Ps2History.Slots(many))) throw new InvalidOperationException("Emplacements des tours");
+        Console.WriteLine("Allumage PS2 et PS3 : rien sans leurs fichiers, tours conformes aux règles de la console.");
     }
 
     private static void VerifyCovers()

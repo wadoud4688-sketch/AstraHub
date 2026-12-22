@@ -21,14 +21,15 @@ internal enum CoverStyle { Case, Square, Bubble }
 /// <param name="Top">Haut du dégradé de secours, affiché si la carte graphique ne gère pas le fond animé (ou fond uni).</param>
 /// <param name="A">Première couleur d'accent ; <paramref name="B"/> la seconde.</param>
 /// <param name="Dim">Opacité des jaquettes non choisies.</param>
-internal sealed record ConsoleTheme(string Id, string? Shader, Color Top, Color Bottom, Color A, Color B, CoverStyle Covers, double Dim, FontWeight Title, bool Glass = false)
+/// <param name="Boot">Démarrage de la console (scène animée), joué à la première ouverture de son menu ; null si elle n'en a pas.</param>
+internal sealed record ConsoleTheme(string Id, string? Shader, Color Top, Color Bottom, Color A, Color B, CoverStyle Covers, double Dim, FontWeight Title, bool Glass = false, string? Boot = null)
 {
     private static Color C(uint rgb) => Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
 
     private static readonly Dictionary<string, ConsoleTheme> All = new ConsoleTheme[]
     {
-        new("ps2", "ps2", C(0x01030B), C(0x06184F), C(0x1D55E0), C(0x38A6FF), CoverStyle.Case, 0.62, FontWeights.SemiBold, Glass: true),
-        new("ps3", "ps3", C(0x030C28), C(0x0E3D85), C(0x3F7FC4), C(0x8FD0FF), CoverStyle.Case, 0.62, FontWeight.FromOpenTypeWeight(350)),
+        new("ps2", "ps2", C(0x01030B), C(0x06184F), C(0x1D55E0), C(0x38A6FF), CoverStyle.Case, 0.62, FontWeights.SemiBold, Glass: true, Boot: "boot2"),
+        new("ps3", "ps3", C(0x030C28), C(0x0E3D85), C(0x3F7FC4), C(0x8FD0FF), CoverStyle.Case, 0.62, FontWeight.FromOpenTypeWeight(350), Boot: "boot3"),
         new("switch", null, C(0x2D2D2D), C(0x2D2D2D), C(0x198AC6), C(0x20B8CC), CoverStyle.Square, 1, FontWeights.Normal),
         new("vita", "vita", C(0x122975), C(0x1A80BD), C(0x1390D6), C(0x4FE0D0), CoverStyle.Bubble, 1, FontWeights.Bold),
     }.ToDictionary(t => t.Id);

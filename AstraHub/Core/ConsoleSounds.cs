@@ -13,6 +13,8 @@ internal static class ConsoleSounds
     internal const float Ps2Level = 0.32f * Ps3Level, Ps3Level = 1.6f;
     /// <summary>La console s'allume plus fort que son menu ne joue (relevé sur elle).</summary>
     private const float Ps2BootLevel = 1.44f;
+    /// <summary>Le son de la plongée part 4 s après le premier (relevé sur elle).</summary>
+    private const int Ps2DiveFrame = 4 * Ps2Synth.Rate;
     /// <summary>Sur la console, la musique du menu entre 6,5 s après le début de l'allumage.</summary>
     internal const int Ps2MusicAfterBoot = 6500;
 
@@ -52,6 +54,8 @@ internal static class ConsoleSounds
     public static void Forget()
     {
         lock (Gate) (_ps2, _ps3) = (null, null);
+        Ps2Opening.Forget();
+        Ps3Opening.Forget();
         ConsoleFiles.Forget();
     }
 
@@ -87,11 +91,20 @@ internal static class ConsoleSounds
         var synth = new Ps2Synth(bank);
         if (effect >= 0) synth.Effect(effect); else synth.Play(bank.Score(score));
         float level = Ps2Level * (kind == UiSounds.Kind.Boot ? Ps2BootLevel : 1);
+        // Pendant l'allumage, le son de la plongée se mêle à la musique, qui continue.
+        var dive = kind == UiSounds.Kind.Boot ? new Ps2Synth(bank) : null;
+        dive?.Play(bank.Score("SNDTNNLS"));
         var clip = new Clip((int)(seconds * Ps2Synth.Rate), 2, Ps2Synth.Rate, true);
         var block = new float[4800];
+        var more = new float[dive == null ? 0 : block.Length];
         for (int at = 0; at < clip.Samples.Length; at += block.Length)
         {
             synth.Render(block);
+            if (dive != null && at >= Ps2DiveFrame * 2)
+            {
+                dive.Render(more);
+                for (int i = 0; i < block.Length; i++) block[i] += more[i];
+            }
             var to = clip.Samples[at..Math.Min(at + block.Length, clip.Samples.Length)];
             for (int i = 0; i < to.Length; i++)
             {

@@ -4,7 +4,7 @@ cbuffer Vague : register(b1)
 {
     float4 Ecran;             // de l'œil à l'image : x et y à l'échelle, puis décalage
     float4 Eclat;             // x : éclat, y : liseré, z : force d'ensemble, w : temps (s)
-    float4 Contraste;         // x : exposition, y : blanc (inverse du carré) ; pour la passe finale
+    float4 Contraste;         // x : exposition, y : blanc (inverse du carré), pour la passe finale ; z : présence des poussières
     float4 Points[361];       // fils bout à bout, vus de l'œil
 }
 

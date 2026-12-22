@@ -38,6 +38,20 @@ internal sealed class Ps2Bios
         return inside.TryGetValue(name, out var f) ? Expand(_rom.AsSpan(f.At, f.Size)) : [];
     }
 
+    /// <summary>Programme du menu (« OSDSYS »), déplié en mémoire pour y lire ses tables ; vide s'il est rangé autrement.</summary>
+    public byte[] Program()
+    {
+        if (!_files.TryGetValue("OSDSYS", out var f)) return [];
+        for (int at = 0; at < Math.Min(f.Size - 8, 0x4000); at += 16)
+        {
+            int size = BinaryPrimitives.ReadInt32LittleEndian(_rom.AsSpan(f.At + at));
+            if (size is < 0x60000 or > 0x200000) continue;
+            try { if (Expand(_rom.AsSpan(f.At + at, f.Size - at)) is { Length: > 0 } program) return program; }
+            catch (Exception ex) when (ex is IndexOutOfRangeException or ArgumentOutOfRangeException) { }   // pas le début du programme
+        }
+        return [];
+    }
+
     /// <summary>Table des fichiers (« ROMDIR ») : 16 octets par nom, dans l'ordre où ils sont rangés.</summary>
     private static Dictionary<string, (int At, int Size)> Directory(byte[] rom, int start, int length)
     {

@@ -6,10 +6,11 @@ def blob(p):
     vt = c.cast(c.cast(p, c.POINTER(c.c_void_p))[0], c.POINTER(c.c_void_p))
     at = c.WINFUNCTYPE(c.c_void_p, c.c_void_p)(vt[3])(p); size = c.WINFUNCTYPE(c.c_size_t, c.c_void_p)(vt[4])(p)
     return c.string_at(at, size)
-common, clock, wave = ((here / f).read_text(encoding="utf-8") for f in ("commun.hlsl", "ps2-commun.hlsl", "ps3-commun.hlsl"))
 for f in sorted(here.glob("*.hlsl")):
     if f.stem.endswith("commun"): continue
-    src = ((clock if f.stem.startswith("ps2-") else wave if f.stem.startswith("ps3-") else common) + "\n#line 1\n" + f.read_text(encoding="utf-8")).encode("utf-8")
+    # Les passes d'une scène (« ps2-mur ») partagent « ps2-commun » ; les passes finales, « commun ».
+    shared = here / ((f.stem.split("-")[0] + "-" if "-" in f.stem else "") + "commun.hlsl")
+    src = (shared.read_text(encoding="utf-8") + "\n#line 1\n" + f.read_text(encoding="utf-8") + (here / "ps3.hlsl").read_text(encoding="utf-8") * (f.stem == "boot3")).encode("utf-8")   # l'allumage de la PS3 reprend son menu
     code, err = c.c_void_p(), c.c_void_p()
     hr = dll.D3DCompile(src, c.c_size_t(len(src)), f.name.encode(), None, None, b"main", b"vs_4_0" if f.stem == "plein" or f.stem.endswith("-vs") else b"ps_4_0", 1 << 15, 0, c.byref(code), c.byref(err))   # optimisation maximale
     if err: print(blob(err).decode(errors="replace").strip())
