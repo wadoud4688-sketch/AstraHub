@@ -25,6 +25,7 @@ public sealed class HubView : UserControl
     private readonly ContentControl _host = new() { Focusable = false };
     private readonly TranslateTransform _shift = new();
     private int _activeTab;
+    private readonly Border _bar;
 
     public HubView(string hub, params HubTab[] tabs)
     {
@@ -44,7 +45,7 @@ public sealed class HubView : UserControl
             _tabs[tab.Key] = chip;
             bar.Children.Add(chip);
         }
-        var box = new Border { CornerRadius = new CornerRadius(13), Padding = new Thickness(4), BorderThickness = new Thickness(1), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 18), Child = bar };
+        var box = _bar = new Border { CornerRadius = new CornerRadius(13), Padding = new Thickness(4), BorderThickness = new Thickness(1), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 18), Child = bar };
         box.SetResourceReference(Border.BackgroundProperty, "Raise0");
         box.SetResourceReference(Border.BorderBrushProperty, "Stroke");
         _host.RenderTransform = _shift;
@@ -64,6 +65,36 @@ public sealed class HubView : UserControl
         path.SetResourceReference(Path.DataProperty, tab.Geometry);
         path.SetBinding(System.Windows.Shapes.Shape.StrokeProperty, new System.Windows.Data.Binding("Foreground") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.FindAncestor, typeof(RadioButton), 1) });
         return new Viewbox { Width = 14, Height = 14, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center, Child = new Canvas { Width = 24, Height = 24, Children = { path } } };
+    }
+
+    /// <summary>Une page qui occupe toute la fenêtre (fiche d'un jeu) cache le sélecteur : elle a son propre bouton de retour.</summary>
+    internal void Cover(DependencyObject page)
+    {
+        _cover = page;
+        _bar.Visibility = Visibility.Collapsed;
+    }
+
+    /// <summary>Palette de nuit pour le sélecteur quand la page affichée est posée sur l'image d'un jeu.</summary>
+    internal void Night(bool on)
+    {
+        _bar.Resources.MergedDictionaries.Clear();
+        if (on) _bar.Resources.MergedDictionaries.Add(Services.ThemeService.Night());
+    }
+
+    private DependencyObject? _cover;
+
+    /// <summary>La page couvrante est partie : le sélecteur revient, même si elle n'est déjà plus dans l'arbre.</summary>
+    internal void Uncover(DependencyObject page)
+    {
+        if (!ReferenceEquals(_cover, page)) return;
+        _cover = null;
+        _bar.Visibility = Visibility.Visible;
+    }
+
+    internal static HubView? Of(DependencyObject page)
+    {
+        for (DependencyObject? d = page; d != null; d = VisualTreeHelper.GetParent(d)) if (d is HubView hub) return hub;
+        return null;
     }
 
     public bool Has(string key) => _tabs.ContainsKey(key);

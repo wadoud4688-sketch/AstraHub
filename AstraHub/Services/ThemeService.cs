@@ -147,11 +147,34 @@ public static class ThemeService
             foreach (string key in Keys) resources.Remove(key);   // retour aux valeurs de Theme.xaml
             return;
         }
+        Fill(resources, Shown, theme);
+    }
 
-        bool light = Shown == "clair";
-        var (bg, card, accent, accent2) = Preview(Shown, theme);
+    /// <summary>
+    /// Palette des pages où l'image du jeu occupe tout le fond : toujours sombre, même en mode Clair, avec des cartes
+    /// translucides. À poser sur la page (et sur le dock et la barre du haut en mode Clair), pas sur l'application.
+    /// </summary>
+    public static ResourceDictionary Night()
+    {
+        var d = new ResourceDictionary();
+        if (IsLight) Fill(d, "sombre", Get(Current));
+        bool flat = SystemParameters.HighContrast;   // contraste élevé : cartes opaques
+        d["Card"] = Solid(flat ? "#11141F" : "#C411141F");
+        d["CardAlt"] = Solid(flat ? "#1B2030" : "#D01B2030");
+        d["Raise0"] = Solid(flat ? "#11141F" : "#B811141F");
+        d["Stroke"] = Solid("#17FFFFFF");
+        d["Text"] = Solid("#E9ECF5");
+        d["TextDim"] = Solid("#A3ABC2");
+        return d;
+    }
+
+    /// <summary>Calcule toutes les couleurs d'un mode et d'un accent dans un dictionnaire.</summary>
+    private static void Fill(ResourceDictionary resources, string shown, ThemeDef theme)
+    {
+        bool light = shown == "clair";
+        var (bg, card, accent, accent2) = Preview(shown, theme);
         Color white = Colors.White;
-        Color text = light ? Parse("#141722") : Shown == "oled" ? Parse("#F3F3F6") : Parse("#E9ECF5");
+        Color text = light ? Parse("#141722") : shown == "oled" ? Parse("#F3F3F6") : Parse("#E9ECF5");
         // « Relief » : vers le blanc en sombre, vers l'encre en clair.
         Color lift = light ? text : white;
         Color bg1 = light ? Parse("#F7F8FB") : Mix(bg, card, 0.35);
@@ -186,8 +209,8 @@ public static class ThemeService
         resources["HeroGradient"] = Linear(new Point(0, 0), new Point(1, 1), (Mix(card, accent, light ? 0.12 : 0.22), 0), (card, 0.55), (Mix(card, accent2, light ? 0.10 : 0.16), 1));
         resources["HeroGradient2"] = Linear(new Point(0, 0), new Point(1, 1), (Mix(card, accent2, light ? 0.10 : 0.16), 0), (card, 0.5), (Mix(card, accent, light ? 0.12 : 0.22), 1));
         resources["CoverGradient"] = Linear(new Point(0, 0), new Point(1, 1), (raise2, 0), (raise1, 1));
-        resources["GlowA"] = Radial(Alpha(accent, light ? (byte)0x1C : Shown == "oled" ? (byte)0x26 : (byte)0x3D), Alpha(accent, 0));
-        resources["GlowB"] = Radial(Alpha(accent2, light ? (byte)0x14 : Shown == "oled" ? (byte)0x18 : (byte)0x24), Alpha(accent2, 0));
+        resources["GlowA"] = Radial(Alpha(accent, light ? (byte)0x1C : shown == "oled" ? (byte)0x26 : (byte)0x3D), Alpha(accent, 0));
+        resources["GlowB"] = Radial(Alpha(accent2, light ? (byte)0x14 : shown == "oled" ? (byte)0x18 : (byte)0x24), Alpha(accent2, 0));
         resources["AccentGlow"] = Glow(accent, 24, light ? 0.45 : 0.6);
         resources["Accent2Glow"] = Glow(accent2, 26, light ? 0.4 : 0.5);
 

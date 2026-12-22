@@ -15,29 +15,31 @@ using static AstraHub.Views.PerfParts;
 namespace AstraHub.Views;
 
 /// <summary>
-/// Journal : le temps de jeu gardé sur ce PC. Bandeau « jeu du mois » avec l'image du jeu, quatre chiffres, les
-/// 14 derniers jours et l'activité, les jeux les plus joués et les dernières parties (clic droit : page du jeu, retirer).
+/// Journal : le temps de jeu gardé sur ce PC. D'abord le bilan du mois en pleine page, sur l'image du jeu le plus joué ;
+/// dessous, quatre chiffres, les 14 derniers jours et l'activité, les jeux les plus joués et les dernières parties (clic
+/// droit : page du jeu, retirer).
 /// </summary>
 public sealed class JournalView : UserControl
 {
     private static readonly CoverConverter Covers = new();
 
-    // Bandeau
-    private readonly Border _hero;
-    private readonly Image _art = new() { Stretch = Stretch.UniformToFill, Opacity = 0 };
-    private readonly Border _shade = new() { Visibility = Visibility.Collapsed };
-    private readonly TextBlock _kicker = new() { FontSize = 11, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 0, 0, 8) };
-    private readonly Image _logo = new() { MaxHeight = 74, MaxWidth = 340, HorizontalAlignment = HorizontalAlignment.Left, Stretch = Stretch.Uniform, Visibility = Visibility.Collapsed, Margin = new Thickness(0, 0, 0, 10) };
-    private readonly TextBlock _name = new() { FontSize = 30, FontWeight = FontWeights.Bold, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 0, 0, 6), FontFamily = new FontFamily("Segoe UI Variable Display, Segoe UI") };
-    private readonly TextBlock _big = new() { FontSize = 24, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Bottom };
-    private readonly TextBlock _bigUnit = new() { FontSize = 12, Margin = new Thickness(6, 0, 18, 4), VerticalAlignment = VerticalAlignment.Bottom };
-    private readonly TextBlock _meta = new() { FontSize = 12.5, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 4), TextTrimming = TextTrimming.CharacterEllipsis };
-    private readonly TextBlock _status = new() { FontSize = 11.5, Margin = new Thickness(0, 8, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
+    // Bilan du mois
+    private readonly ScrollViewer _scroll;
+    private readonly ContentControl _recapHost = new() { Focusable = false };
+    private readonly StackPanel _empty;
+    private readonly TextBlock _emptyText = Dim("", 13);
+    private MonthRecap? _recap;
+    private MonthSummary? _month;
+    private DateTime? _chosen;   // mois choisi avec les flèches ; null : le plus récent
+    private BackdropArt? _art;
+    private (int Count, string Detail)? _won;
+    private string _shown = "", _artFrom = "";
+    private bool _night;
+    private HubView? _hub;
+    private readonly TextBlock _status = new() { FontSize = 12.5, Margin = new Thickness(0, 3, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly CheckBox _enabled = new();
-    private string _artKey = "", _heroKey = "";
-    private bool _hasArt;
 
-    private readonly UniformGrid _stats = new() { Columns = 4, Margin = new Thickness(0, 14, -12, 14) };
+    private readonly UniformGrid _stats = new() { Columns = 4, Margin = new Thickness(0, 16, -12, 14) };
     private readonly DayBars _days = new() { Height = 170 };
     private readonly TextBlock _daysTotal = Dim("", 11.5);
     private readonly ActivityCalendar _calendar = new() { Height = 150 };
@@ -50,19 +52,8 @@ public sealed class JournalView : UserControl
 
     public JournalView()
     {
-        // ── Bandeau ──
-        _shade.Background = new LinearGradientBrush(new GradientStopCollection
-        {
-            new(Color.FromArgb(0xE6, 0x08, 0x08, 0x10), 0), new(Color.FromArgb(0xA0, 0x08, 0x08, 0x10), 0.45), new(Color.FromArgb(0x10, 0x08, 0x08, 0x10), 1),
-        }, new Point(0, 0), new Point(1, 0));
-        var bottomShade = new Border { Visibility = Visibility.Collapsed, Background = new LinearGradientBrush(Color.FromArgb(0, 0, 0, 0), Color.FromArgb(0x99, 0, 0, 0), 90) };
-        _shade.Child = bottomShade;
-        bottomShade.Visibility = Visibility.Visible;
-
-        var line = new StackPanel { Orientation = Orientation.Horizontal, Children = { _big, _bigUnit, _meta } };
-        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(28, 20, 28, 22), Children = { _kicker, _logo, _name, line, _status } };
-
-        var toggleText = new TextBlock { Text = "Noter mes parties", Foreground = Brushes.White, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 10, 0) };
+        // ── Titre du journal, sous le bilan ──
+        var toggleText = new TextBlock { Text = "Noter mes parties", FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
         _enabled.Style = Res<Style>("Switch");
         _enabled.IsChecked = App.Settings.Journal;
         _enabled.VerticalAlignment = VerticalAlignment.Center;
@@ -75,23 +66,14 @@ public sealed class JournalView : UserControl
             App.SaveSettings();
             Refresh();
         };
-        var toggle = GameView.Glass(Row(toggleText, _enabled), new Thickness(0, 16, 16, 0));
-        toggle.Padding = new Thickness(6, 5, 6, 5);
-        toggle.HorizontalAlignment = HorizontalAlignment.Right;
-        toggle.VerticalAlignment = VerticalAlignment.Top;
+        var toggle = Row(toggleText, _enabled);
+        toggle.VerticalAlignment = VerticalAlignment.Center;
         toggle.ToolTip = "Désactivé : les nouvelles parties ne sont plus notées. Le journal existant est gardé.";
-
-        var heroGrid = new Grid { Children = { _art, _shade, text, toggle } };
-        _hero = new Border { Height = 230, CornerRadius = new CornerRadius(18), BorderThickness = new Thickness(1), Child = heroGrid, ClipToBounds = true };
-        _hero.SetResourceReference(Border.BackgroundProperty, "Card");
-        _hero.SetResourceReference(Border.BorderBrushProperty, "Stroke");
-        _hero.Loaded += (_, _) => GameView.ClipRounded(_hero, 18);
-        _hero.SizeChanged += (_, _) => GameView.ClipRounded(_hero, 18);
-        _hero.MouseLeftButtonUp += (_, e) =>
-        {
-            if (e.OriginalSource is DependencyObject d && IsInside(d, toggle)) return;
-            if (GameOf(_heroKey) is { } g) OpenGame(g);
-        };
+        DockPanel.SetDock(toggle, Dock.Right);
+        _status.SetResourceReference(TextBlock.ForegroundProperty, "TextDim");
+        var head = new DockPanel { Margin = new Thickness(0, 30, 0, 0), Children = { toggle, new StackPanel { Children = { new TextBlock { Text = "Votre journal", Style = Res<Style>("H2") }, _status } } } };
+        _emptyText.Margin = new Thickness(0, 8, 0, 0);
+        _empty = new StackPanel { Margin = new Thickness(0, 26, 0, 6), Visibility = Visibility.Collapsed, Children = { new TextBlock { Text = "Pas encore de partie", Style = Res<Style>("H1") }, _emptyText } };
 
         // ── Graphiques ──
         DockPanel.SetDock(_daysTotal, Dock.Right);
@@ -124,22 +106,21 @@ public sealed class JournalView : UserControl
         Grid.SetColumn(right, 1);
         lower.Children.Add(right);
 
-        var page = new StackPanel { Margin = new Thickness(0, 0, 10, 16), Children = { _hero, _stats, lower } };
-        Content = new ScrollViewer { Content = page, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false };
+        var page = new StackPanel { Margin = new Thickness(0, 0, 10, 16), Children = { _recapHost, _empty, head, _stats, lower } };
+        Margin = new Thickness(0, 0, -18, 0);   // la barre de défilement va dans la marge de la fenêtre
+        SetResourceReference(ForegroundProperty, "Text");
+        Content = _scroll = new ScrollViewer { Content = page, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false };
+        _scroll.SizeChanged += (_, e) => { if (e.HeightChanged) _recapHost.MinHeight = e.NewSize.Height; };
+        _scroll.ScrollChanged += (_, e) => { if (e.VerticalChange != 0) App.Shell?.Backdrop.Scroll(this, e.VerticalOffset); };
+        Unloaded += (_, _) => { _hub?.Night(false); App.Shell?.Backdrop.Leave(this); };
+        Loaded += (_, _) => ShowBackdrop();
 
         this.Bind<Action>(h => App.Play.Changed += h, h => App.Play.Changed -= h, () => Dispatcher.BeginInvoke(Refresh));
-        IsVisibleChanged += (_, _) => { if (IsVisible) Refresh(); };
+        IsVisibleChanged += (_, _) => { if (IsVisible) Refresh(); ShowBackdrop(); };
         Refresh();
     }
 
     private static void Dimmed(TextBlock t) => t.SetResourceReference(TextBlock.ForegroundProperty, "TextDim");
-
-    private static bool IsInside(DependencyObject d, DependencyObject parent)
-    {
-        for (var e = d; e != null; e = e is Visual || e is System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(e) : LogicalTreeHelper.GetParent(e))
-            if (e == parent) return true;
-        return false;
-    }
 
     private RadioButton RangeChip(string text, bool on, string? tip)
     {
@@ -149,7 +130,7 @@ public sealed class JournalView : UserControl
     }
 
     // ───────────── Jeux ─────────────
-    private static Game? GameOf(string key) => key.StartsWith("pc:") ? App.Library.Games.FirstOrDefault(g => g.Id == key[3..]) : null;
+    internal static Game? GameOf(string key) => key.StartsWith("pc:") ? App.Library.Games.FirstOrDefault(g => g.Id == key[3..]) : null;
 
     private static void OpenGame(Game g) => (Application.Current.MainWindow as MainWindow)?.Navigate("bibliotheque", g);
 
@@ -161,7 +142,7 @@ public sealed class JournalView : UserControl
 
     private static bool IsIcon(string key) => GameOf(key)?.CoverIsIcon == true;
 
-    private static FrameworkElement Cover(string key, double width, double height)
+    internal static FrameworkElement Cover(string key, double width, double height)
     {
         var back = new Border { CornerRadius = new CornerRadius(6) };
         back.SetResourceReference(Border.BackgroundProperty, "CardAlt");
@@ -215,7 +196,7 @@ public sealed class JournalView : UserControl
         var monthSessions = sessions.Where(s => s.Start >= month).ToList();
         double monthMinutes = Sum(month, today.AddDays(1));
 
-        ShowHero(sessions, monthSessions);
+        ShowRecap(sessions);
 
         // Chiffres
         double week = Sum(monday, today.AddDays(1)), before = Sum(monday.AddDays(-7), today.AddDays(-6));
@@ -251,89 +232,131 @@ public sealed class JournalView : UserControl
         ShowSessions(sessions);
     }
 
-    /// <summary>Le jeu du mois (sinon le dernier joué), avec son image et son logo quand Steam les a en cache.</summary>
-    private void ShowHero(List<PlaySession> sessions, List<PlaySession> monthSessions)
+    // ───────────── Bilan du mois ─────────────
+    /// <summary>Le mois choisi, sinon le plus récent qui a des parties.</summary>
+    private void ShowRecap(List<PlaySession> sessions)
     {
-        var top = monthSessions.GroupBy(s => s.Key).OrderByDescending(g => g.Sum(s => s.Minutes)).FirstOrDefault();
-        var last = sessions.OrderByDescending(s => s.Start).FirstOrDefault();
         string current = App.Play.Current;
         _status.Text = !App.Settings.Journal ? "Le journal est en pause : les nouvelles parties ne sont pas notées."
             : current.Length > 0 ? $"En cours : {current}." : "Votre temps de jeu, gardé sur ce PC et nulle part ailleurs.";
         _enabled.IsChecked = App.Settings.Journal;
 
-        if (top != null)
+        var months = sessions.Select(s => new DateTime(s.Start.Year, s.Start.Month, 1)).Distinct().Order().ToList();
+        if (_chosen is { } c && !months.Contains(c)) _chosen = null;
+        _month = months.Count == 0 ? null : MonthSummary.Of(sessions, _chosen ?? months[^1], DateTime.Today);
+        _empty.Visibility = _month == null ? Visibility.Visible : Visibility.Collapsed;
+        _recapHost.Visibility = _month == null ? Visibility.Collapsed : Visibility.Visible;
+        if (_month == null)
         {
-            var mine = top.ToList();
-            double wh = mine.Sum(s => s.Wh);
-            _heroKey = top.Key;
-            _kicker.Text = "JEU DU MOIS";
-            _name.Text = mine[^1].Name;
-            _big.Text = PlayTracker.Duration(mine.Sum(s => s.Minutes));
-            _bigUnit.Text = "ce mois-ci";
-            _meta.Text = string.Join("  ·  ", new[] { Plural(mine.Count, "partie", "parties"), wh >= 1 ? $"{wh:0} Wh" : "", "Dernière : " + DayName(mine.Max(s => s.Start)).ToLower() }.Where(x => x.Length > 0));
+            _emptyText.Text = "Lancez un jeu, depuis AstraHub ou non : il apparaîtra ici après une minute, et le bilan du mois se remplira tout seul.";
+            _recapHost.Content = _recap = null;
+            _shown = _artFrom = "";
+            _art = null;
+            ShowBackdrop();
+            return;
         }
-        else if (last != null)
-        {
-            _heroKey = last.Key;
-            _kicker.Text = "DERNIER JEU";
-            _name.Text = last.Name;
-            _big.Text = PlayTracker.Duration(App.Play.TotalMinutes(last.Key));
-            _bigUnit.Text = "au total";
-            _meta.Text = "Dernière partie : " + DayName(last.Start).ToLower() + "  ·  rien ce mois-ci";
-        }
-        else
-        {
-            _heroKey = "";
-            _kicker.Text = "JOURNAL";
-            _name.Text = "Pas encore de partie";
-            _big.Text = ""; _bigUnit.Text = "";
-            _meta.Text = "Lancez un jeu, depuis AstraHub ou non : il apparaîtra ici après une minute.";
-        }
-        _hero.Cursor = GameOf(_heroKey) != null ? Cursors.Hand : null;
-        _hero.ToolTip = GameOf(_heroKey) != null ? "Ouvrir la page du jeu" : null;
-        if (_heroKey != _artKey) LoadArtAsync(_heroKey);
-        Colorize();
+        string signature = _month.Signature + "|" + months.Count;
+        if (signature == _shown) return;
+        _shown = signature;
+        Build(months);
+        LoadAsync(_month);
     }
 
-    /// <summary>Texte blanc sur l'image du jeu, couleurs du thème sans image.</summary>
-    private void Colorize()
+    private void Build(List<DateTime> months)
     {
-        foreach (var t in new[] { _name, _big })
-            if (_hasArt) t.Foreground = Brushes.White; else t.SetResourceReference(TextBlock.ForegroundProperty, "Text");
-        foreach (var t in new[] { _bigUnit, _meta, _status })
-            if (_hasArt) t.Foreground = new SolidColorBrush(Color.FromArgb(0xCC, 0xFF, 0xFF, 0xFF)); else t.SetResourceReference(TextBlock.ForegroundProperty, "TextDim");
-        if (_hasArt) _kicker.Foreground = new SolidColorBrush(Color.FromArgb(0xB3, 0xFF, 0xFF, 0xFF)); else _kicker.SetResourceReference(TextBlock.ForegroundProperty, "Accent");
-        _shade.Visibility = _hasArt ? Visibility.Visible : Visibility.Collapsed;
+        if (_month == null) return;
+        var actions = new StackPanel { Orientation = Orientation.Horizontal };
+        int at = months.IndexOf(_month.Month);
+        if (months.Count > 1)
+        {
+            // Mois précédent et suivant, parmi ceux qui ont des parties.
+            void Step(string glyph, string tip, int to)
+            {
+                var b = GameView.GlassButton(glyph, tip, () => { _chosen = to == months.Count - 1 ? null : months[to]; Refresh(); });
+                b.IsEnabled = to >= 0 && to < months.Count;
+                b.Opacity = b.IsEnabled ? 1 : .4;
+                actions.Children.Add(b);
+            }
+            Step("\uE76B", "Mois précédent", at - 1);
+            Step("\uE76C", "Mois suivant", at + 1);
+        }
+        var save = new Button { Template = GameView.GlassTemplate(), Cursor = Cursors.Hand, Height = 44, Padding = new Thickness(18, 0, 18, 0), FocusVisualStyle = Res<Style>("GlassKeyboardFocus"), Foreground = Brushes.White, FontSize = 13, FontWeight = FontWeights.SemiBold,
+            ToolTip = "Enregistre ce bilan en PNG, à partager ou à garder", Content = Row(Glyph("\uE72D", 13).Tweak(g => g.Margin = new Thickness(0, 0, 9, 0)), new TextBlock { Text = "Enregistrer l'image", VerticalAlignment = VerticalAlignment.Center }) };
+        System.Windows.Automation.AutomationProperties.SetName(save, "Enregistrer l'image");
+        save.Click += (_, _) => SaveImage();
+        actions.Children.Add(GameView.Glass(save, new Thickness(10, 0, 0, 0)).Tweak(b => { b.Padding = new Thickness(0); b.CornerRadius = new CornerRadius(13); }));
+        _recap = new MonthRecap(_month, _artFrom == ArtKey(_month) ? _art : null, actions, key => { if (GameOf(key) is { } g) OpenGame(g); });
+        _recap.ShowThird(_won);
+        _recapHost.Content = _recap;
+        _months = months;
     }
 
-    private async void LoadArtAsync(string key)
+    private List<DateTime> _months = new();
+    private int _round;
+    private static string ArtKey(MonthSummary m) => m.Top[0].Key + "|" + (GameOf(m.Top[0].Key)?.Panorama ?? "");
+
+    /// <summary>Image du jeu du mois et succès Steam du mois, lus hors du fil d'interface.</summary>
+    private async void LoadAsync(MonthSummary month)
     {
-        _artKey = key;
-        _art.BeginAnimation(OpacityProperty, null);
-        _art.Opacity = 0; _art.Source = null; _art.Effect = null; _art.Margin = new Thickness(0);
-        _logo.Source = null; _logo.Visibility = Visibility.Collapsed; _name.Visibility = Visibility.Visible;
-        _hasArt = false;
-        Colorize();
-        if (key.Length == 0) return;
+        int round = ++_round;
+        string from = ArtKey(month), key = month.Top[0].Key, steam = App.Settings.SteamPath;
+        var game = GameOf(key);
+        string cover = IsIcon(key) ? "" : CoverOf(key);
+        var names = App.Library.Games.Where(g => g.SteamAppId.Length > 0).GroupBy(g => g.SteamAppId).ToDictionary(g => g.Key, g => g.First().Name);
         try
         {
-            var game = GameOf(key);
-            bool isSteam = game?.Source == GameSource.Steam;
-            string appId = game?.SteamAppId ?? "", cover = IsIcon(key) ? "" : CoverOf(key), steam = "";
-            if (isSteam) try { steam = SteamScanner.FindSteamPath(App.Settings.SteamPath) ?? ""; } catch { }
-            var (hero, logo, blurred) = await Task.Run(() => GameView.LoadArt(isSteam, steam, appId, cover, game?.Panorama));
-            if (key != _artKey) return;   // un autre jeu entre-temps
-            if (hero != null)
+            var known = from == _artFrom ? _art : null;
+            var (art, won) = await Task.Run(() =>
             {
-                _art.Source = hero;
-                if (blurred) { _art.Effect = new System.Windows.Media.Effects.BlurEffect { Radius = 40 }; _art.Margin = new Thickness(-60); }
-                _art.BeginAnimation(OpacityProperty, new DoubleAnimation(blurred ? 0.7 : 1, TimeSpan.FromMilliseconds(260)));
-                _hasArt = true;
-            }
-            if (logo != null) { _logo.Source = logo; _logo.Visibility = Visibility.Visible; _name.Visibility = Visibility.Collapsed; }
-            Colorize();
+                var image = known ?? Backdrop.Load(game?.Source == GameSource.Steam, game?.SteamAppId ?? "", cover, game?.Panorama);
+                string path = "";
+                try { path = SteamScanner.FindSteamPath(steam) ?? ""; } catch { }
+                return (image, SteamAchievements.Between(path, month.Month, month.Month.AddMonths(1)));
+            });
+            if (round != _round) return;   // un autre mois ou une nouvelle partie entre-temps
+            int count = won.Sum(w => w.Count);
+            (int, string)? third = null;
+            if (count > 0) third = (count, won.Count == 1 && names.TryGetValue(won[0].AppId, out var only) ? $"dans {only}"
+                : names.TryGetValue(won[0].AppId, out var most) ? $"dont {won[0].Count} dans {most}" : $"sur {won.Count} jeux");
+            bool same = ReferenceEquals(art, _art) && third == _won;
+            _art = art;
+            _artFrom = from;
+            _won = third;
+            if (!same || _recap == null) Build(_months);
+            ShowBackdrop();
         }
-        catch (Exception e) { Log.Error("Journal / image du jeu", e); }
+        catch (Exception e) { Log.Error("Journal / bilan du mois", e); }
+    }
+
+    /// <summary>L'image du jeu du mois derrière la fenêtre, avec la palette de nuit ; sans image, les couleurs du thème.</summary>
+    private void ShowBackdrop()
+    {
+        bool night = _month != null && _art is { HasImage: true };
+        if (night != _night)
+        {
+            _night = night;
+            Resources.MergedDictionaries.Clear();
+            if (night) Resources.MergedDictionaries.Add(ThemeService.Night());
+        }
+        if (IsVisible) _hub = HubView.Of(this);
+        _hub?.Night(night && IsVisible);
+        if (App.Shell?.Backdrop is not { } backdrop) return;
+        if (!night || !IsVisible) { backdrop.Leave(this); return; }
+        backdrop.Show(this, _art!, BackdropShade.Recap);
+        backdrop.Scroll(this, _scroll.VerticalOffset);
+    }
+
+    private void SaveImage()
+    {
+        if (_month == null) return;
+        var ask = new Microsoft.Win32.SaveFileDialog { FileName = $"AstraHub - {_month.Title}.png", DefaultExt = ".png", Filter = "Image PNG|*.png", InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures) };
+        if (ask.ShowDialog(Window.GetWindow(this)) != true) return;
+        try
+        {
+            MonthRecap.Save(_month, _art, _won, ask.FileName);
+            App.Toast("Bilan enregistré.");
+        }
+        catch (Exception e) { Log.Error("Image du bilan", e); App.Toast("Enregistrement impossible : " + e.Message, true); }
     }
 
     private void ShowTop(List<PlaySession> sessions)

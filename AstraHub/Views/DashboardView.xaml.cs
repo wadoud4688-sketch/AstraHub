@@ -12,13 +12,34 @@ namespace AstraHub.Views;
 public partial class DashboardView : UserControl
 {
     private readonly HomeTop _top = new();
+    private readonly HomeBar _bar;
+
+    /// <summary>Jeu affiché en grand : sa jaquette est mise en avant dans la rangée.</summary>
+    internal static readonly DependencyProperty SelectedProperty = DependencyProperty.Register(nameof(Selected), typeof(Game), typeof(DashboardView));
+    public Game? Selected { get => (Game?)GetValue(SelectedProperty); private set => SetValue(SelectedProperty, value); }
 
     public DashboardView()
     {
         InitializeComponent();
         TopHost.Content = _top;
         UnfinishedHost.Content = new UnfinishedShelf();
+        _bar = new HomeBar(() => ScrollMotion.To(Scroller, PcTitle), () => ScrollMotion.To(Scroller, PowerCard), () => ScrollMotion.To(Scroller, DisksPanel));
+        BarHost.Content = _bar;
         _top.CurrentChanged += RefreshRecent;
+        _top.ArtChanged += Dress;
+        Dress();
+        // Le premier écran remplit la fenêtre ; le détail du PC vient dessous.
+        Scroller.SizeChanged += (_, e) =>
+        {
+            if (!e.HeightChanged) return;
+            FirstScreen.MinHeight = e.NewSize.Height;
+            // Fenêtre basse (taille d'origine d'AstraHub) : marges resserrées, l'état du PC reste visible sans défiler.
+            bool low = e.NewSize.Height < 800;
+            TopHost.Margin = new Thickness(0, low ? 0 : 24, 0, 0);
+            RecentHost.Margin = new Thickness(0, low ? 28 : 54, 0, 0);
+            BarHost.Margin = new Thickness(0, low ? 20 : 38, 0, 0);
+        };
+        Scroller.ScrollChanged += (_, e) => { if (e.VerticalChange != 0) App.Shell?.Backdrop.Scroll(_top, e.VerticalOffset); };
         RecentList.SizeChanged += (_, e) => { if (e.WidthChanged) FitRecent(); };
         string cpu = App.Sys.CpuName, gpu = App.Sys.GpuName;
         HardwareText.Text = string.Join("  ·  ", new[] { Environment.MachineName, cpu, gpu }.Where(s => s.Length > 0));
@@ -26,6 +47,13 @@ public partial class DashboardView : UserControl
         CpuSub.ToolTip = cpu;
         GpuSub.Text = gpu.Length > 0 ? gpu : "Carte graphique";
         GpuSub.ToolTip = gpu;
+        _cpuName = HomeBar.ShortName(cpu);
+        _gpuName = HomeBar.ShortName(gpu);
+        _bar.Cpu.Show(_cpuName);
+        _bar.Gpu.Show(_gpuName.Length > 0 ? _gpuName : "—");
+        _bar.Ram.Show("—");
+        _bar.Power.Show("—");
+        _bar.Disks.Show("—");
 
         this.BindVisible<Action<SystemMonitor.Snapshot>>(h => App.Sys.Updated += h, h => App.Sys.Updated -= h, s => Dispatcher.BeginInvoke(() => OnStats(s)));
         this.BindVisible<Action<DiskMonitor.Snapshot>>(h => App.Disk.Updated += h, h => App.Disk.Updated -= h, s => Dispatcher.BeginInvoke(() => OnDisks(s)));
@@ -36,12 +64,28 @@ public partial class DashboardView : UserControl
         {
             App.DashboardVisible = IsVisible;
             App.UpdateMonitoring();   // disques mesurés seulement quand le Tableau de bord est affiché
-            if (IsVisible) { Greet(); RefreshRecent(); DeepToggle.IsChecked = App.Settings.DeepClean; }
+            if (IsVisible) { App.Shell?.Backdrop.Scroll(_top, Scroller.VerticalOffset); RefreshRecent(); DeepToggle.IsChecked = App.Settings.DeepClean; }
         };
     }
 
-    /// <summary>« Bonjour » le jour, « Bonsoir » à partir de 18 h et la nuit.</summary>
-    private void Greet() => Greeting.Text = DateTime.Now.Hour is >= 5 and < 18 ? "Bonjour" : "Bonsoir";
+    private readonly string _cpuName, _gpuName;
+    private bool _night;
+
+    /// <summary>Palette de nuit quand l'image du jeu occupe le fond ; lueur de la jaquette choisie, à la couleur du jeu.</summary>
+    private void Dress()
+    {
+        if (_top.HasBackdrop != _night)
+        {
+            _night = _top.HasBackdrop;
+            foreach (var d in Resources.MergedDictionaries.Where(d => d.Contains("Card")).ToList()) Resources.MergedDictionaries.Remove(d);
+            if (_night) Resources.MergedDictionaries.Add(ThemeService.Night());
+            SetResourceReference(ForegroundProperty, "Text");
+        }
+        var glow = new System.Windows.Media.Effects.DropShadowEffect { Color = _top.Tone, BlurRadius = 34, ShadowDepth = 0, Opacity = .7 };
+        glow.Freeze();
+        Resources["HeroGlow"] = glow;
+        Selected = _top.Current;
+    }
 
     private void OnStats(SystemMonitor.Snapshot s)
     {
@@ -51,6 +95,8 @@ public partial class DashboardView : UserControl
         if (!IsVisible) return;
         CpuGauge.AnimateTo(s.Cpu);
         CpuValue.Text = $"{s.Cpu:0}";
+        _bar.Cpu.Show(_cpuName, $"{s.Cpu:0} %");
+        _bar.Ram.Show(Fmt.Bytes(s.RamUsed), $"sur {Fmt.Bytes(s.RamTotal)}");
         RamGauge.AnimateTo(s.RamPercent);
         RamValue.Text = $"{s.RamPercent:0}";
         RamSub.Text = $"{Fmt.Bytes(s.RamUsed)} utilisés sur {Fmt.Bytes(s.RamTotal)}";
@@ -58,6 +104,7 @@ public partial class DashboardView : UserControl
         {
             GpuGauge.AnimateTo(g);
             GpuValue.Text = $"{g:0}";
+            _bar.Gpu.Show(_gpuName, $"{g:0} %");
         }
         else
         {
@@ -136,6 +183,7 @@ public partial class DashboardView : UserControl
             PowerCost.Text = $"≈ {wall / 1000 * PowerOpt.PricePerKwh:0.000} €/h";
         }
         bool high = psu > 0 && s.Load > psu * 0.9;
+        _bar.Power.Show(PowerValue.Text + " W", psu > 0 && s.Complete ? $"{100 * s.Load / psu:0} % de l'alim" : s.Battery != null ? "sur la batterie" : "", high ? "Bad" : null);
         PowerWarning.Visibility = high ? Visibility.Visible : Visibility.Collapsed;
         if (high) PowerWarningText.Text = $"⚠ Charge élevée : environ {s.Load:0} W pour une alimentation de {psu} W. Les pics très courts de la carte graphique peuvent dépasser cette moyenne et faire redémarrer le PC.";
     }
@@ -160,6 +208,9 @@ public partial class DashboardView : UserControl
         if (!IsVisible && _diskCards.Values.All(c => c.Filled)) return;
         foreach (var disk in s.Disks)
             _diskCards[disk.Index].Update(disk, s.Activity.GetValueOrDefault(disk.Index));
+        if (s.Disks.Count == 0) return;
+        int health = s.Disks.Max(d => d.Health.Level is 1 or 2 ? d.Health.Level : 0);
+        _bar.Disks.Show(Fmt.Bytes(s.Disks.Sum(d => d.Volumes.Sum(v => v.Free))), health == 2 ? "disque en danger" : health == 1 ? "disque à surveiller" : "libres", health == 2 ? "Bad" : health == 1 ? "Warn" : null);
     }
 
     /// <summary>Carte d'un disque : état, température, espace, activité.</summary>
@@ -333,44 +384,45 @@ public partial class DashboardView : UserControl
     private void OpenLibrary_Click(object sender, RoutedEventArgs e) => App.Shell?.Navigate("library");
 
     // ───────────── Jeux récents ─────────────
-    // Les jeux restent modifiables quand la page est détachée. Comparer les clés du tri
+    // Les jeux restent modifiables quand la page est détachée. Comparer les clés du tri, le temps joué
     // et l'identité des objets avant de reconstruire la sélection des vingt premiers.
-    private readonly record struct RecentInput(Game Game, DateTime Last, string Name, bool Hidden);
+    private readonly record struct RecentInput(Game Game, DateTime Last, double Minutes, string Name, bool Hidden);
     private RecentInput[]? _recentInputs;
-    private Game? _recentExcluded;
 
     private void RefreshRecent()
     {
+        Selected = _top.Current;
         var games = App.Library.Games;
-        bool changed = _recentInputs?.Length != games.Count || !ReferenceEquals(_recentExcluded, _top.Current);
+        bool changed = _recentInputs?.Length != games.Count;
         if (_recentInputs?.Length != games.Count) _recentInputs = new RecentInput[games.Count];
-        _recentExcluded = _top.Current;
         for (int i = 0; i < games.Count; i++)
         {
             var g = games[i];
-            var input = new RecentInput(g, g.LastPlayed, g.Name, g.Hidden);
+            var (last, minutes) = PlayedText.Stats(g);
+            var input = new RecentInput(g, last, minutes, g.Name, g.Hidden);
             if (ReferenceEquals(g, _recentInputs[i].Game) && input == _recentInputs[i]) continue;
             _recentInputs[i] = input;
             changed = true;
         }
-        if (!changed) { FitRecent(); return; }
-        _recent = App.Library.Games.Where(g => !g.Hidden && !ReferenceEquals(g, _top.Current))
-            .OrderByDescending(g => g.LastPlayed).ThenBy(g => g.Name).Take(20).ToList();
+        if (changed) { _recentStale = true; }
+        var shelf = _top.Shelf().Take(20).ToList();
+        if (!shelf.SequenceEqual(_recent)) { _recent = shelf; _recentStale = true; }
         FitRecent();
-        NoGamesText.Visibility = App.Library.Games.Any(g => !g.Hidden) ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private List<Game> _recent = new();
-    private int _recentShown = -1;
+    private bool _recentStale;
 
-    /// <summary>Une seule ligne de pochettes : autant que la largeur en permet (128 px + 14 px d'écart chacune).</summary>
+    /// <summary>Une seule ligne : la jaquette choisie (150 px), puis autant d'autres (132 px, 20 px d'écart) que la largeur en permet.</summary>
     private void FitRecent()
     {
-        int fit = Math.Max(1, (int)((RecentList.ActualWidth - 6 + 14) / 142));
-        if (RecentList.ActualWidth <= 0) fit = 8;
+        double width = RecentList.ActualWidth - 20;
+        int fit = width <= 0 ? 8 : 1 + Math.Max(0, (int)((width - 150) / 152));
         var shown = _recent.Take(fit).ToList();
-        if (shown.Count == _recentShown && RecentList.ItemsSource is List<Game> cur && cur.SequenceEqual(shown)) return;
-        _recentShown = shown.Count;
+        // Le jeu affiché en grand reste visible dans la rangée.
+        if (Selected is { } s && !shown.Contains(s) && shown.Count > 0 && _recent.Contains(s)) shown[^1] = s;
+        if (!_recentStale && RecentList.ItemsSource is List<Game> cur && cur.SequenceEqual(shown)) return;
+        _recentStale = false;
         RecentList.ItemsSource = shown;
     }
 
@@ -379,7 +431,7 @@ public partial class DashboardView : UserControl
     {
         if (sender is not Button button || button.Template.FindName("CoverSlot", button) is not Border
             { IsVisible: true, Child: null } slot) return;
-        var cover = new TiltCover { CornerRadius = 12, MaxAngle = 12, HoverTarget = button };
+        var cover = new TiltCover { CornerRadius = 14, MaxAngle = 12, HoverTarget = button };
         cover.SetBinding(TiltCover.SourceProperty, new System.Windows.Data.Binding(nameof(Game.CoverPath))
         {
             Converter = (CoverConverter)FindResource("Cover"), ConverterParameter = "card"
@@ -390,6 +442,23 @@ public partial class DashboardView : UserControl
 
     private void Recent_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is FrameworkElement { DataContext: Game g }) App.Shell?.Navigate("library", g);
+        if (sender is not FrameworkElement { DataContext: Game g }) return;
+        // Premier clic : le jeu passe en grand. Second clic : sa page.
+        if (ReferenceEquals(g, _top.Current)) App.Shell?.Navigate("library", g);
+        else _top.Select(g);
     }
+}
+
+/// <summary>Temps noté dans le journal pour un jeu (« 9 h 34 »), sous sa jaquette.</summary>
+public sealed class HomePlayed : System.Windows.Data.IValueConverter
+{
+    public object Convert(object? value, Type t, object? p, System.Globalization.CultureInfo c) => value is Game g && PlayedText.Stats(g).Minutes is >= 1 and double m ? GameView.Duration(m) : " ";
+    public object ConvertBack(object? value, Type t, object? p, System.Globalization.CultureInfo c) => throw new NotSupportedException();
+}
+
+/// <summary>Le jeu de la jaquette est celui affiché en grand.</summary>
+public sealed class SameGame : System.Windows.Data.IMultiValueConverter
+{
+    public object Convert(object[] values, Type t, object? p, System.Globalization.CultureInfo c) => values.Length == 2 && values[0] is Game a && ReferenceEquals(a, values[1]);
+    public object[] ConvertBack(object value, Type[] t, object? p, System.Globalization.CultureInfo c) => throw new NotSupportedException();
 }

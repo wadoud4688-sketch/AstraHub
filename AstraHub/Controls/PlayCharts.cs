@@ -175,3 +175,44 @@ public sealed class ActivityCalendar : PlayChart
         dc.DrawText(Text("plus de 4 h", 10, Res("TextDim")), new Point(lx + 3, ly - 1));
     }
 }
+
+/// <summary>Temps de jeu de chaque jour d'un mois : le plus gros jour ressort dans la couleur du jeu du mois.</summary>
+public sealed class MonthBars : PlayChart
+{
+    private List<(DateTime Day, double Minutes)> _days = new();
+    private Brush _best = Brushes.Transparent;
+    private const double Bottom = 24;
+
+    public void Show(List<(DateTime, double)> days, Color? tone)
+    {
+        _days = days;
+        Color c = tone ?? AccentColor;
+        byte Lift(byte v) => (byte)(v + (255 - v) * .35);
+        _best = new LinearGradientBrush(Color.FromRgb(Lift(c.R), Lift(c.G), Lift(c.B)), c, 90);
+        _best.Freeze();
+        InvalidateVisual();
+    }
+
+    private double Slot => (ActualWidth + Gap) / Math.Max(1, _days.Count);
+    private double Gap => ActualWidth < 560 ? 4 : 9;
+    protected override int Hit(Point p) { int i = (int)(p.X / Math.Max(1, Slot)); return p.X < 0 || i >= _days.Count ? -1 : i; }
+    protected override string TipText(int i) => $"{_days[i].Day:dddd d MMMM}\n" + (_days[i].Minutes < 1 ? "Aucune partie" : Views.GameView.Duration(_days[i].Minutes));
+
+    protected override void OnRender(DrawingContext dc)
+    {
+        dc.DrawRectangle(Brushes.Transparent, null, new Rect(RenderSize));
+        if (_days.Count == 0) return;
+        double max = Math.Max(1, _days.Max(d => d.Minutes)), height = ActualHeight - Bottom, width = Math.Max(1, Slot - Gap);
+        int best = _days.FindIndex(d => d.Minutes == max), every = Slot < 20 ? 5 : 1;
+        for (int i = 0; i < _days.Count; i++)
+        {
+            double minutes = _days[i].Minutes, tall = minutes < 1 ? 3 : Math.Max(3, minutes / max * height), x = Slot * i;
+            Brush fill = i == best ? _best : new SolidColorBrush(((SolidColorBrush)Res("Text")).Color) { Opacity = minutes < 1 ? .1 : Hover == i ? .55 : .34 };
+            double k = Math.Min(5, Math.Min(width, tall) / 2);
+            dc.DrawRoundedRectangle(fill, null, new Rect(x, height - tall, width, tall), k, k);
+            if (_days[i].Day.Day != 1 && _days[i].Day.Day % every != 0) continue;
+            var label = Text(_days[i].Day.Day.ToString(), 10.5, Res(Hover == i ? "Text" : "TextDim"));
+            dc.DrawText(label, new Point(x + (width - label.Width) / 2, height + 7));
+        }
+    }
+}

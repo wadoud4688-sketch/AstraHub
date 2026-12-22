@@ -45,13 +45,16 @@ public sealed class GameView : UserControl
 {
     private readonly Game _game;
     private readonly Action _back;
-    private readonly Image _hero = new() { Stretch = Stretch.UniformToFill, Opacity = 0 };
-    private readonly Image _logo = new() { MaxWidth = 380, MaxHeight = 110, HorizontalAlignment = HorizontalAlignment.Left, Stretch = Stretch.Uniform, Margin = new Thickness(0, 0, 0, 12) };
-    private readonly TextBlock _title = new() { FontSize = 34, FontWeight = FontWeights.Bold, Foreground = Brushes.White, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 0, 0, 10), FontFamily = new FontFamily("Segoe UI Variable Display, Segoe UI") };
-    private readonly TextBlock _meta = new() { FontSize = 12.5, Foreground = new SolidColorBrush(Color.FromArgb(0xE0, 0xFF, 0xFF, 0xFF)), VerticalAlignment = VerticalAlignment.Center };
+    private BackdropArt? _art;
+    private HubView? _hub;
+    private readonly ScrollViewer _scroll;
+    private readonly ContentControl _achievements = new() { Margin = new Thickness(0, 0, 0, 14), Visibility = Visibility.Collapsed, Focusable = false };
+    private readonly Image _logo = new() { MaxWidth = 440, MaxHeight = 180, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom, Stretch = Stretch.Uniform };
+    private readonly TextBlock _title = new() { FontSize = 52, FontWeight = FontWeights.Bold, Foreground = Brushes.White, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 0, 0, 10), FontFamily = new FontFamily("Segoe UI Variable Display, Segoe UI") };
+    private readonly TextBlock _meta = new() { FontSize = 14, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center };
     private readonly Button _play;
-    private readonly TextBlock _playText = new() { Text = "Jouer", FontSize = 14, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
-    private readonly System.Windows.Controls.Primitives.UniformGrid _stats = new() { Rows = 1, Columns = 5, Margin = new Thickness(0, 16, 0, 16) };
+    private readonly TextBlock _playText = new() { Text = "Jouer", FontSize = 15, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+    private readonly System.Windows.Controls.Primitives.UniformGrid _stats = new() { Rows = 1, Columns = 4, Margin = new Thickness(0, 28, -14, 14) };
     private readonly ContentControl _crash = new() { Margin = new Thickness(0, 0, 0, 16), Visibility = Visibility.Collapsed, Focusable = false };
     /// <summary>Le Labo et l'Enquêteur de saccades (jeux PC seulement).</summary>
     private readonly Grid _labo = new() { Margin = new Thickness(0, 0, 0, 16), Visibility = Visibility.Collapsed };
@@ -68,14 +71,19 @@ public sealed class GameView : UserControl
         _game = game;
         _back = back;
         Focusable = false;
+        Resources.MergedDictionaries.Add(ThemeService.Night());
+        Margin = new Thickness(0, 0, -18, 0);   // la barre de défilement va dans la marge : les cartes gardent toute la largeur
+        SetResourceReference(ForegroundProperty, "Text");
 
         // ── En-tête : retour ──
-        var backButton = new Button { Style = Res<Style>("GhostButton"), Padding = new Thickness(10, 5, 12, 5), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 12) };
+        var backButton = new Button { Template = GlassTemplate(), Cursor = System.Windows.Input.Cursors.Hand, FocusVisualStyle = Res<Style>("GlassKeyboardFocus"), Padding = new Thickness(17, 0, 18, 0), Height = 34, FontSize = 12.5, FontWeight = FontWeights.SemiBold };
+        System.Windows.Automation.AutomationProperties.SetName(backButton, "Bibliothèque");
         backButton.Content = Row(Glyph("", 12), new TextBlock { Text = "Bibliothèque", Margin = new Thickness(8, 0, 0, 0) });
+        backButton.Foreground = Brushes.White;
         backButton.Click += (_, _) => _back();
 
         // ── Grande image ──
-        _play = new Button { Style = Res<Style>("PrimaryButton"), Padding = new Thickness(22, 10, 26, 10), Tag = 12 };
+        _play = new Button { Style = Res<Style>("PrimaryButton"), Padding = new Thickness(26, 0, 26, 0), Height = 46, Tag = 13 };
         _play.Content = Row(Glyph("", 15), _playText.Tweak(t => t.Margin = new Thickness(10, 0, 0, 0)));
         _play.Click += async (_, _) => await App.Launcher.LaunchAsync(_game);
         var actions = new StackPanel { Orientation = Orientation.Horizontal };
@@ -87,43 +95,14 @@ public sealed class GameView : UserControl
         if (_game.HasNews) actions.Children.Add(GlassButton("", "Actualités du jeu (Steam)", () => NewsWindow.Show(_game)));
         actions.Children.Add(GlassButton("", _game.Hidden ? "Réafficher dans la bibliothèque" : "Masquer de la bibliothèque", ToggleHidden));
 
-        var tag = new Border { CornerRadius = new CornerRadius(6), Padding = new Thickness(7, 2, 7, 3), Background = new SolidColorBrush(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF)), Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
-        tag.Child = new TextBlock { Text = _game.SourceLabel, FontSize = 10, FontWeight = FontWeights.Bold, Foreground = Brushes.White };
-        var metaRow = Row(tag, _meta);
-        metaRow.Margin = new Thickness(0, 0, 0, 16);
-        var heroText = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(30, 0, 30, 26) };
-        heroText.Children.Add(_logo);
-        heroText.Children.Add(_title);
-        heroText.Children.Add(metaRow);
+        var heroText = new StackPanel { Margin = new Thickness(0, 28, 0, 0) };
+        _title.VerticalAlignment = VerticalAlignment.Bottom;
+        heroText.Children.Add(new Grid { MinHeight = 180, Margin = new Thickness(0, 0, 0, 14), Children = { _logo, _title } });
+        _meta.Margin = new Thickness(0, 0, 0, 18);
+        heroText.Children.Add(_meta);
         heroText.Children.Add(actions);
         _title.Text = _game.Name;
         _logo.Visibility = Visibility.Collapsed;
-        // Halo clair discret : les logos sombres (texte gris foncé) restent lisibles sur l'image assombrie.
-        _logo.Effect = new System.Windows.Media.Effects.DropShadowEffect { Color = Colors.White, ShadowDepth = 0, BlurRadius = 22, Opacity = 0.45 };
-
-        var shade = new Border
-        {
-            Background = new LinearGradientBrush(new GradientStopCollection
-            {
-                new(Color.FromArgb(0xF0, 0x06, 0x07, 0x0C), 0), new(Color.FromArgb(0x90, 0x06, 0x07, 0x0C), 0.45), new(Color.FromArgb(0x10, 0x06, 0x07, 0x0C), 1),
-            }, new Point(0, 0.5), new Point(1, 0.5)),
-        };
-        var bottomShade = new Border
-        {
-            Background = new LinearGradientBrush(new GradientStopCollection { new(Color.FromArgb(0, 0, 0, 0), 0.45), new(Color.FromArgb(0xB0, 0x06, 0x07, 0x0C), 1) }, new Point(0, 0), new Point(0, 1)),
-        };
-        var heroGrid = new Grid();
-        var heroBack = new Border();
-        heroBack.SetResourceReference(Border.BackgroundProperty, "HeroGradient");
-        heroGrid.Children.Add(heroBack);
-        heroGrid.Children.Add(_hero);
-        heroGrid.Children.Add(shade);
-        heroGrid.Children.Add(bottomShade);
-        heroGrid.Children.Add(heroText);
-        var hero = new Border { Height = 310, CornerRadius = new CornerRadius(18), ClipToBounds = true, Child = heroGrid };
-        hero.Clip = null;
-        hero.Loaded += (_, _) => ClipRounded(hero, 18);
-        hero.SizeChanged += (_, _) => ClipRounded(hero, 18);
 
         // ── Cartes du bas ──
         var lower = new Grid();
@@ -135,17 +114,25 @@ public sealed class GameView : UserControl
         lower.Children.Add(Card("Réglages du jeu", _settingsBody, 2, new Thickness(0)));
 
         var page = new StackPanel { Margin = new Thickness(0, 0, 10, 10) };
-        var decor = new Button { Style = Res<Style>("GhostButton"), Content = "Personnaliser le décor",
-            Padding = new Thickness(14,6,14,6), Margin = new Thickness(0,0,0,12), HorizontalAlignment = HorizontalAlignment.Right };
+        var decor = new Button { Template = GlassTemplate(), Cursor = System.Windows.Input.Cursors.Hand, FocusVisualStyle = Res<Style>("GlassKeyboardFocus"), Padding = new Thickness(17, 0, 18, 0), Height = 34, FontSize = 12.5, FontWeight = FontWeights.SemiBold,
+            Foreground = Brushes.White, Content = new TextBlock { Text = "Personnaliser le décor" } };
+        System.Windows.Automation.AutomationProperties.SetName(decor, "Personnaliser le décor");
         decor.Click += (_, _) => ChoosePanorama();
-        DockPanel.SetDock(decor, Dock.Right);
-        page.Children.Add(new DockPanel { Children = { decor, backButton } });
-        page.Children.Add(hero);
+        var decorBox = Glass(decor, new Thickness(0)).Tweak(b => { b.Padding = new Thickness(0); b.CornerRadius = new CornerRadius(13); });
+        DockPanel.SetDock(decorBox, Dock.Right);
+        var backBox = Glass(backButton, new Thickness(0)).Tweak(b => { b.Padding = new Thickness(0); b.CornerRadius = new CornerRadius(13); b.HorizontalAlignment = HorizontalAlignment.Left; });
+        page.Children.Add(new DockPanel { Children = { decorBox, backBox } });
+        page.Children.Add(heroText);
         page.Children.Add(_stats);
         page.Children.Add(_crash);
+        page.Children.Add(_achievements);
         page.Children.Add(_labo);
         page.Children.Add(lower);
-        Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false, Content = page };
+        Content = _scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false, Content = page };
+        _scroll.ScrollChanged += (_, e) => { if (e.VerticalChange != 0) App.Shell?.Backdrop.Scroll(this, e.VerticalOffset); };
+        IsVisibleChanged += (_, _) => ShowBackdrop();
+        Loaded += (_, _) => ShowBackdrop();
+        Unloaded += (_, _) => { _hub?.Uncover(this); App.Shell?.Backdrop.Leave(this); };
 
         this.Bind<Action>(h => App.Play.Changed += h, h => App.Play.Changed -= h, () => Dispatcher.BeginInvoke(Refresh));
         this.Bind<Action<string>>(h => Labo.Changed += h, h => Labo.Changed -= h, id => { if (id == _game.Id) Dispatcher.BeginInvoke(Refresh); });
@@ -188,7 +175,7 @@ public sealed class GameView : UserControl
         return Glass(b, new Thickness(8, 0, 0, 0)).Tweak(g => g.Padding = new Thickness(0));
     }
 
-    internal static ControlTemplate GlassTemplate()
+    internal static ControlTemplate GlassTemplate(HorizontalAlignment align = HorizontalAlignment.Center)
     {
         var t = new ControlTemplate(typeof(Button));
         var root = new FrameworkElementFactory(typeof(Border), "B");
@@ -196,7 +183,7 @@ public sealed class GameView : UserControl
         root.SetValue(Border.CornerRadiusProperty, new CornerRadius(10));
         root.SetValue(Border.PaddingProperty, new TemplateBindingExtension(Control.PaddingProperty));
         var cp = new FrameworkElementFactory(typeof(ContentPresenter));
-        cp.SetValue(ContentPresenter.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+        cp.SetValue(ContentPresenter.HorizontalAlignmentProperty, align);
         cp.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
         root.AppendChild(cp);
         t.VisualTree = root;
@@ -266,26 +253,24 @@ public sealed class GameView : UserControl
     private async void LoadArtAsync()
     {
         int version = ++_artVersion;
-        string panorama = _game.Panorama;
-        string steam = "", appId = _game.SteamAppId, cover = _game.CoverIsIcon ? "" : _game.CoverPath;
-        try { steam = SteamScanner.FindSteamPath(App.Settings.SteamPath) ?? ""; } catch { }
-        bool isSteam = _game.Source == GameSource.Steam;
-        var (hero, logo, blurred) = await Task.Run(() => LoadArt(isSteam, steam, appId, cover, panorama));
+        var art = await Backdrop.LoadAsync(_game);
         if (version != _artVersion) return;
-        _hero.BeginAnimation(OpacityProperty, null);
-        _hero.Opacity = 0;
-        _hero.Source = null;
-        _hero.Effect = null;
-        _hero.Margin = new Thickness(0);
-        if (hero != null)
-        {
-            _hero.Source = hero;
-            if (blurred) { _hero.Effect = new System.Windows.Media.Effects.BlurEffect { Radius = 40 }; _hero.Margin = new Thickness(-60); }
-            _hero.Opacity = blurred ? .6 : 1;
-            if (PopupMotion.Enabled && IsVisible)
-                _hero.BeginAnimation(OpacityProperty, new DoubleAnimation(0, _hero.Opacity, TimeSpan.FromMilliseconds(220)) { FillBehavior = FillBehavior.Stop });
-        }
-        if (logo != null) { _logo.Source = logo; _logo.Visibility = Visibility.Visible; _title.Visibility = Visibility.Collapsed; }
+        _art = art;
+        ShowBackdrop();
+        if (art.Logo != null) { _logo.Source = art.Logo; _logo.Effect = art.LogoEffect(); _logo.Visibility = Visibility.Visible; _title.Visibility = Visibility.Collapsed; }
+    }
+
+    /// <summary>L'image du jeu occupe le fond de la fenêtre tant que sa fiche est affichée.</summary>
+    private void ShowBackdrop()
+    {
+        // La fiche occupe toute la page : elle a son propre bouton de retour, le sélecteur de la famille se cache.
+        if (IsVisible) { _hub = HubView.Of(this); _hub?.Cover(this); }
+        else _hub?.Uncover(this);
+        if (App.Shell?.Backdrop is not { } backdrop) return;
+        if (!IsVisible) { backdrop.Leave(this); return; }
+        if (_art == null) return;
+        backdrop.Show(this, _art, BackdropShade.Game);
+        backdrop.Scroll(this, _scroll.VerticalOffset);
     }
 
     /// <summary>Grande image et logo du jeu depuis le cache local de Steam (sinon la pochette, à flouter). À appeler hors du fil d'interface.</summary>
@@ -389,30 +374,30 @@ public sealed class GameView : UserControl
         double total = sessions.Sum(s => s.Minutes);
         var last = sessions.LastOrDefault();
         DateTime? lastDate = last?.Start ?? (_game.LastPlayed > DateTime.MinValue.AddYears(1) ? _game.LastPlayed : null);
-        _meta.Text = (sessions.Count > 0 ? $"{Duration(total)} au total" : "Pas encore de partie dans le journal")
-                     + (lastDate is DateTime d ? $"   ·   Dernière partie le {d:d MMMM}" : "");
+        _meta.Text = _game.StoreName + "  ·  " + (sessions.Count > 0 ? $"{Duration(total)} au total" : "Pas encore de partie dans le journal")
+                     + (lastDate is DateTime d ? $"  ·  Dernière partie le {d:d MMMM}" : "");
 
         // Mesures de la dernière partie mesurée.
         var perf = sessions.LastOrDefault(s => s.Perf is { Fps: > 0 })?.Perf;
         _stats.Children.Clear();
-        _stats.Children.Add(Stat("Temps de jeu", sessions.Count > 0 ? Duration(total) : "—", sessions.Count switch { 0 => "pas encore joué", 1 => "1 partie", int n => $"{n} parties" }, null, null));
+        var withWh = sessions.LastOrDefault(s => s.Wh > 0);
+        string played = sessions.Count switch { 0 => "pas encore joué", 1 => "1 partie", int n => $"{n} parties" };
+        _stats.Children.Add(BigStat("Temps de jeu", sessions.Count > 0 ? Duration(total) : "—", played + (withWh != null ? $"  ·  {withWh.Wh:0} Wh la dernière fois" : ""), null, "Temps noté dans le journal d'AstraHub, et énergie de la dernière partie mesurée"));
         if (perf != null)
         {
-            _stats.Children.Add(Stat("Images / s", $"{perf.Fps:0}", "moyenne, dernière partie mesurée", PerfGrade.Fps(perf.Fps), PerfGrade.FpsHelp));
-            _stats.Children.Add(Stat("1 % low", $"{perf.Low1:0}", $"{Math.Round(perf.Low1 / perf.Fps * 100):0} % de la moyenne", PerfGrade.Low(perf.Low1, perf.Fps), PerfGrade.LowHelp));
+            _stats.Children.Add(BigStat("Images / s", $"{perf.Fps:0}", "moyenne", PerfGrade.Fps(perf.Fps), PerfGrade.FpsHelp));
+            _stats.Children.Add(BigStat("1 % low", $"{perf.Low1:0}", $"{Math.Round(perf.Low1 / perf.Fps * 100):0} % de la moyenne", PerfGrade.Low(perf.Low1, perf.Fps), PerfGrade.LowHelp));
             _stats.Children.Add(perf.LatencyMs > 0
-                ? Stat("Latence", $"{perf.LatencyMs:0}", "affichage, en ms", PerfGrade.Latency(perf.LatencyMs), PerfGrade.LatencyHelp)
-                : Stat("Latence", "—", "non mesurable dans ce mode d'affichage", null, null));
+                ? BigStat("Latence", $"{perf.LatencyMs:0} ms", "affichage", PerfGrade.Latency(perf.LatencyMs), PerfGrade.LatencyHelp)
+                : BigStat("Latence", "—", "non mesurable dans ce mode d'affichage", null, null));
         }
         else
         {
             string why = App.Settings.Stats.Enabled ? "mesuré à la prochaine partie" : "mesures désactivées";
-            _stats.Children.Add(Stat("Images / s", "—", why, null, null));
-            _stats.Children.Add(Stat("1 % low", "—", why, null, null));
-            _stats.Children.Add(Stat("Latence", "—", why, null, null));
+            _stats.Children.Add(BigStat("Images / s", "—", why, null, null));
+            _stats.Children.Add(BigStat("1 % low", "—", why, null, null));
+            _stats.Children.Add(BigStat("Latence", "—", why, null, null));
         }
-        var withWh = sessions.LastOrDefault(s => s.Wh > 0);
-        _stats.Children.Add(Stat("Consommation", withWh != null ? $"{withWh.Wh:0} Wh" : "—", withWh != null ? "dernière partie mesurée" : "pas encore mesurée", null, null));
 
         // Dernière partie terminée par un plantage : cause probable et conseil.
         if (last?.Crash is { } crash)
@@ -430,6 +415,27 @@ public sealed class GameView : UserControl
         ShowSettings();
         ShowSavesAsync();
         ShowLaboAsync(sessions);
+        ShowAchievementsAsync(sessions);
+    }
+
+    private int _achievementsRound;
+    private List<SteamAchievement>? _achievementsShown;
+    private int _achievementsSessions;
+
+    /// <summary>Succès Steam gardés sur ce PC. Rien ne s'affiche si Steam n'a pas la liste de ce jeu.</summary>
+    private async void ShowAchievementsAsync(List<PlaySession> sessions)
+    {
+        if (_game.Source != GameSource.Steam || _game.SteamAppId.Length == 0) return;
+        int round = ++_achievementsRound;
+        string appId = _game.SteamAppId, configured = App.Settings.SteamPath;
+        List<SteamAchievement> list;
+        try { list = await Task.Run(() => SteamAchievements.Read(SteamScanner.FindSteamPath(configured) ?? "", appId)); }
+        catch (Exception e) { Log.Error("Succès de " + _game.Name, e); return; }
+        if (round != _achievementsRound || (ReferenceEquals(list, _achievementsShown) && _achievementsSessions == sessions.Count)) return;
+        _achievementsShown = list;
+        _achievementsSessions = sessions.Count;
+        _achievements.Content = list.Count > 0 ? new AchievementsPanel(appId, list, sessions) : null;
+        _achievements.Visibility = list.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     /// <summary>Le Labo (objectif, essai, ce qu'il surveille) et l'Enquêteur de saccades. Fichiers du jeu lus hors du fil d'interface.</summary>
@@ -447,6 +453,23 @@ public sealed class GameView : UserControl
     }
 
     internal static string Duration(double minutes) => minutes < 60 ? $"{Math.Max(1, Math.Round(minutes)):0} min" : $"{Math.Floor(minutes / 60):0} h {Math.Round(minutes % 60):00}";
+
+    /// <summary>Carte de mesure posée sur l'image du jeu : filet de couleur en haut quand le résultat se juge, et le mot qui va avec.</summary>
+    internal static FrameworkElement BigStat(string label, string value, string detail, (PerfGrade.Level Level, string Text)? grade, string? help)
+    {
+        var number = new TextBlock { Text = value, FontSize = 25, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 3, 0, 2), TextTrimming = TextTrimming.CharacterEllipsis };
+        var note = Dim(grade is { } g ? $"{detail}  ·  {g.Text.ToLowerInvariant()}" : detail, 12).Tweak(t => { t.TextWrapping = TextWrapping.NoWrap; t.TextTrimming = TextTrimming.CharacterEllipsis; });
+        var card = new Border { CornerRadius = new CornerRadius(18), BorderThickness = new Thickness(1), Padding = new Thickness(18, 17, 18, 15), Child = new StackPanel { Children = { Label(label), number, note } } };
+        card.SetResourceReference(Border.BackgroundProperty, "Card");
+        card.SetResourceReference(Border.BorderBrushProperty, "Stroke");
+        var box = new Grid { Margin = new Thickness(0, 0, 14, 0), ToolTip = help, Children = { card } };
+        if (grade is not { } mark) return box;
+        number.SetResourceReference(TextBlock.ForegroundProperty, PerfGrade.Key(mark.Level));
+        var line = new Border { CornerRadius = new CornerRadius(18), BorderThickness = new Thickness(0, 3, 0, 0), IsHitTestVisible = false };
+        line.SetResourceReference(Border.BorderBrushProperty, PerfGrade.Key(mark.Level));
+        box.Children.Add(line);
+        return box;
+    }
 
     /// <summary>Carte de mesure ; colorée (bon, moyen, mauvais) quand le résultat se juge.</summary>
     internal static Border Stat(string label, string value, string detail, (PerfGrade.Level Level, string Text)? grade, string? help)

@@ -17,6 +17,26 @@ public partial class MainWindow : Window
     private bool _background;
     private int _visibilityGeneration;
     private bool _releasePending;
+    /// <summary>Image du jeu derrière la fenêtre, demandée par la page affichée.</summary>
+    internal Backdrop Backdrop { get; } = new();
+
+    /// <summary>Sur l'image d'un jeu, le dock et la barre du haut prennent la palette de nuit, même en mode Clair.</summary>
+    private void OnBackdrop(bool on)
+    {
+        foreach (var part in new FrameworkElement[] { SideDock, ModeIcons, WindowButtons })
+        {
+            part.Resources.MergedDictionaries.Clear();
+            if (on)
+            {
+                var night = ThemeService.Night();
+                if (part == WindowButtons) night["TextDim"] = night["Text"];   // réduire, agrandir, fermer : bien visibles sur l'image
+                part.Resources.MergedDictionaries.Add(night);
+            }
+            if (on) part.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "Text");
+            else part.ClearValue(System.Windows.Documents.TextElement.ForegroundProperty);
+        }
+    }
+
     private LibraryView? CachedLibrary => (_pages.GetValueOrDefault("games") as HubView)?.CachedLibrary;
 
     internal void SetBackground(bool background)
@@ -67,6 +87,9 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        BackdropHost.Children.Add(Backdrop);
+        Backdrop.Changed += OnBackdrop;
+        ThemeService.Changed += () => OnBackdrop(Backdrop.IsOn);
         foreach (var button in new[] { NavHome, NavGames, NavPerf, NavMedia, NavCare })
             button.PreviewMouseLeftButtonDown += PageTransition.OnPress;
 

@@ -1,47 +1,90 @@
 ﻿<UserControl x:Class="AstraHub.Views.DashboardView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:c="clr-namespace:AstraHub.Controls">
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
-        <StackPanel Margin="0,0,10,0">
-            <TextBlock x:Name="Greeting" Text="Bonjour" Style="{StaticResource H1}"/>
-            <TextBlock x:Name="HardwareText" Style="{StaticResource Dim}" Margin="0,4,0,22"/>
+             xmlns:c="clr-namespace:AstraHub.Controls"
+             xmlns:v="clr-namespace:AstraHub.Views">
+    <UserControl.Resources>
+        <v:HomePlayed x:Key="HomePlayed"/>
+        <v:SameGame x:Key="SameGame"/>
+    </UserControl.Resources>
+    <!-- Débord à gauche : la lueur de la jaquette choisie n'est pas coupée par le bord de la page -->
+    <ScrollViewer x:Name="Scroller" Margin="-30,0,-18,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+        <StackPanel Margin="30,0,10,0">
+            <!-- ═════════ Premier écran : le jeu, les jeux récents, l'état du PC ═════════ -->
+            <Grid x:Name="FirstScreen">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <!-- Reprendre + raccourcis (construit dans le code : HomeTop) -->
+                <ContentControl x:Name="TopHost" Focusable="False" Margin="0,24,0,0"/>
 
-            <!-- ═════════ Reprendre + raccourcis (construit dans le code : HomeTop) ═════════ -->
-            <ContentControl x:Name="TopHost" Focusable="False"/>
-
-            <!-- ═════════ Jeux récents : un clic ouvre la page du jeu ═════════ -->
-            <DockPanel Margin="0,18,0,12">
-                <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="Toute la bibliothèque" Click="OpenLibrary_Click"/>
-                <TextBlock Text="Récemment joués" Style="{StaticResource H2}" VerticalAlignment="Center"/>
-            </DockPanel>
-            <TextBlock x:Name="NoGamesText" Style="{StaticResource Dim}" Visibility="Collapsed"
-                       Text="Aucun jeu pour l'instant. L'analyse de Steam et de vos dossiers démarre automatiquement ; ajoutez des emplacements dans Paramètres."/>
-            <ItemsControl x:Name="RecentList" Margin="6,6,0,0">
+                <!-- Jeux récents : un clic montre le jeu en grand, un second ouvre sa page -->
+                <StackPanel x:Name="RecentHost" Grid.Row="1" Margin="0,54,0,0">
+                <DockPanel Margin="0,0,0,8">
+                    <Button x:Name="AllGames" DockPanel.Dock="Right" Margin="0,0,-10,0" Click="OpenLibrary_Click" Cursor="Hand" FocusVisualStyle="{StaticResource GlassKeyboardFocus}" AutomationProperties.Name="Toute la bibliothèque">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="Pad" Background="Transparent" CornerRadius="9" Padding="10,5">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock x:Name="AllText" Text="Toute la bibliothèque" FontSize="13" Foreground="{DynamicResource TextDim}"/>
+                                        <TextBlock x:Name="AllArrow" Text="&#xE76C;" Style="{StaticResource Icon}" FontSize="10" Margin="9,1,0,0" Foreground="{DynamicResource TextDim}"/>
+                                    </StackPanel>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="AllText" Property="Foreground" Value="{DynamicResource Text}"/>
+                                        <Setter TargetName="AllArrow" Property="Foreground" Value="{DynamicResource Text}"/>
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                    </Button>
+                    <TextBlock Text="Récemment joués" Style="{StaticResource H2}" FontSize="17" VerticalAlignment="Center"/>
+                </DockPanel>
+            <!-- La marge de la dernière jaquette dépasse à droite : la rangée tient toujours et rien n'est rogné -->
+            <ItemsControl x:Name="RecentList" Margin="0,6,-20,0">
                 <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                    <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
                 </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                        <Button Click="Recent_Click" MouseEnter="Recent_Enter" Cursor="Hand" Margin="0,0,14,10" Width="128" ToolTip="{Binding Name}">
+                        <Button Click="Recent_Click" MouseEnter="Recent_Enter" Cursor="Hand" Margin="0,0,20,0" VerticalAlignment="Bottom" ToolTip="{Binding Name}" AutomationProperties.Name="{Binding Name}">
                             <Button.Template>
                                 <ControlTemplate TargetType="Button">
-                                    <StackPanel x:Name="Root" Background="Transparent">
-                                        <Grid x:Name="Artwork" Height="192">
-                                            <Border CornerRadius="12" Background="{DynamicResource CardAlt}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1"
+                                    <StackPanel x:Name="Root" Background="Transparent" Width="132">
+                                        <Grid x:Name="Artwork" Height="198">
+                                            <!-- Jeu affiché en grand : lueur de sa couleur et contour blanc -->
+                                            <Border x:Name="Halo" CornerRadius="14" Background="#0A0C12" Effect="{DynamicResource HeroGlow}" Visibility="Collapsed"/>
+                                            <Border CornerRadius="14" Background="{DynamicResource CardAlt}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1"
                                                     Visibility="{Binding CoverIsIcon, Converter={StaticResource BoolVis}}"/>
-                                            <c:GlassSurface Radius="12" Visibility="{Binding CoverIsIcon, Converter={StaticResource BoolVis}}"/>
+                                            <c:GlassSurface Radius="14" Visibility="{Binding CoverIsIcon, Converter={StaticResource BoolVis}}"/>
                                             <Image Source="{Binding CoverPath, Converter={StaticResource Cover}, ConverterParameter=card}" Width="64" Height="64"
                                                    Visibility="{Binding CoverIsIcon, Converter={StaticResource BoolVis}}"/>
-                                            <Border x:Name="CoverSlot" CornerRadius="12" Visibility="{Binding CoverIsIcon, Converter={StaticResource NotBoolVis}}">
+                                            <Border x:Name="CoverSlot" CornerRadius="14" Visibility="{Binding CoverIsIcon, Converter={StaticResource NotBoolVis}}">
                                                 <Border.Background>
                                                     <ImageBrush ImageSource="{Binding CoverPath, Converter={StaticResource Cover}, ConverterParameter=card}" Stretch="UniformToFill"/>
                                                 </Border.Background>
                                             </Border>
+                                            <Border x:Name="Ring" CornerRadius="16" Margin="-2" BorderThickness="2" BorderBrush="White" IsHitTestVisible="False" Visibility="Collapsed"/>
                                         </Grid>
-                                        <TextBlock Text="{Binding Name}" Margin="2,8,2,0" FontSize="12" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Text}"/>
+                                        <TextBlock Text="{Binding Name}" Margin="0,9,0,0" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Text}"/>
+                                        <TextBlock Text="{Binding Converter={StaticResource HomePlayed}}" Margin="0,1,0,0" FontSize="12" Foreground="{DynamicResource TextDim}"/>
                                     </StackPanel>
                                     <ControlTemplate.Triggers>
+                                        <DataTrigger Value="True">
+                                            <DataTrigger.Binding>
+                                                <MultiBinding Converter="{StaticResource SameGame}">
+                                                    <Binding/>
+                                                    <Binding Path="Selected" RelativeSource="{RelativeSource AncestorType=v:DashboardView}"/>
+                                                </MultiBinding>
+                                            </DataTrigger.Binding>
+                                            <Setter TargetName="Root" Property="Width" Value="150"/>
+                                            <Setter TargetName="Artwork" Property="Height" Value="225"/>
+                                            <Setter TargetName="Halo" Property="Visibility" Value="Visible"/>
+                                            <Setter TargetName="Ring" Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
                                         <Trigger Property="IsMouseOver" Value="True">
                                             <Setter TargetName="Artwork" Property="c:InteractionMotion.Lift" Value="-3"/>
                                         </Trigger>
@@ -58,11 +101,17 @@
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
+                </StackPanel>
+
+                <!-- État du PC en direct (construit dans le code : HomeBar) ; le détail est plus bas -->
+                <ContentControl x:Name="BarHost" Grid.Row="2" Focusable="False" Margin="0,38,0,0"/>
+            </Grid>
 
             <!-- ═════════ À finir : jeux joués puis désinstallés (construit dans le code : UnfinishedShelf) ═════════ -->
             <ContentControl x:Name="UnfinishedHost" Focusable="False"/>
 
-            <TextBlock Text="Votre PC" Style="{StaticResource H2}" Margin="0,22,0,14"/>
+            <TextBlock x:Name="PcTitle" Text="Votre PC" Style="{StaticResource H2}" Margin="0,26,0,0"/>
+            <TextBlock x:Name="HardwareText" Style="{StaticResource Dim}" Margin="0,3,0,14"/>
 
             <!-- ═════════ Jauges temps réel ═════════ -->
             <UniformGrid Columns="3" Margin="-8,0">
@@ -117,7 +166,7 @@
             </UniformGrid>
 
             <!-- ═════════ Consommation électrique ═════════ -->
-            <Border Style="{StaticResource CardBorder}" Margin="0,16,0,0">
+            <Border x:Name="PowerCard" Style="{StaticResource CardBorder}" Margin="0,16,0,0">
                 <StackPanel>
                     <DockPanel>
                         <Grid Width="124" Height="124" DockPanel.Dock="Left">

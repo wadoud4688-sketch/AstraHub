@@ -31,6 +31,7 @@ internal static class ExperienceScreens
         encoder.Frames.Add(BitmapFrame.Create(art));
         using (var file = File.Create(game.CoverPath)) encoder.Save(file);
         App.Library.LoadGames([game]);
+        App.Settings.DownloadCovers = false;
         ThemeService.Apply("sombre", ThemeService.DefaultId);
         var library = new LibraryView();
         library.ImmerseMode.IsChecked = true;
@@ -41,7 +42,9 @@ internal static class ExperienceScreens
                 i == 22 ? null : 2 + i%3, i is 46 or 47 ? null : i == 36 ? 65 : 18 + i*7%11);
         var screens = new (string Name, FrameworkElement Page)[] {
             ("bibliotheque", library),
-            ("immersion", new GameView(game, () => { })), ("reseau", new NetworkView()), ("mods", new ModsView()) };
+            ("immersion", new GameView(game, () => { })), ("reseau", new NetworkView()), ("mods", new ModsView()),
+            ("accueil", new DashboardView()), ("bilan", new MonthRecap(ClassicChecks.Sample(), null, null, null)),
+            ("succes", new AchievementsPanel("42", SteamAchievements.Parse(ClassicChecks.Schema(), ClassicChecks.User(3, ("0", DateTime.Now.AddHours(-1)))), [])) };
         var loop = new DispatcherFrame();
         var wait = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         wait.Tick += (_, _) => { wait.Stop(); loop.Continue = false; };
