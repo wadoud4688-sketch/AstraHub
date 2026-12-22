@@ -1,5 +1,8 @@
 /* AstraBlocker — emplacements de pub courants, masqués sur tous les sites. Sélecteurs volontairement précis
    (noms propres aux régies) pour ne jamais masquer le contenu d'un site. */
+/* Éléments masqués par le détecteur (chasseur.js). */
+[data-astra-cache] { display: none !important; }
+
 ins.adsbygoogle,
 .adsbygoogle,
 [id^="google_ads_iframe"],

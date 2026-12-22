@@ -285,7 +285,17 @@
     try { chrome.runtime.sendMessage({ compte: { cookie: 1 } }).catch(() => {}); } catch (_) { /* extension rechargée */ }
   };
   const tellParent = (what) => { if (!TOP) try { window.parent.postMessage({ astraCookies: what }, '*'); } catch (_) { /* rien */ } };
+  // Le bandeau reprend parfois le clavier en se fermant : rendu au champ où l'on était déjà en train d'écrire.
+  const keepField = () => {
+    const a = document.activeElement;
+    if (!a || !a.matches('input,textarea')) return;
+    setTimeout(() => {
+      const n = document.activeElement;
+      if (a.isConnected && n !== a && (!n || !n.matches('input,textarea,select,[contenteditable="true"]'))) a.focus({ preventScroll: true });
+    }, 60);
+  };
   const click = (b) => {
+    keepField();
     clicked.add(b);
     const t = labelOf(b);
     for (const x of b.querySelectorAll('button,[role="button"],a,input')) if (labelOf(x) === t && !leaves(x)) { b = x; clicked.add(x); break; }
@@ -299,6 +309,11 @@
     hiddenEls.add(t);
     t.style.setProperty('display', 'none', 'important');
     t.setAttribute('data-astra-cookies', '');
+    // Fenêtre modale : même invisible, elle garderait toute la page inerte (ni clic, ni saisie). Elle est fermée.
+    const modales = [t, el];
+    for (const r of rootsOf(t)) modales.push(...r.querySelectorAll('dialog[open]'));
+    for (const d of modales) if (d.tagName === 'DIALOG' && d.open) { try { d.close(); } catch (_) { /* rien */ } }
+    document.dispatchEvent(new CustomEvent('astrablocker-libre')); // garde.js : les champs de la page sont rendus
   };
   const refused = () => { acted = performance.now(); count(); tellParent('refus'); unlockSoon(); };
 
@@ -401,6 +416,14 @@
       const big = r.width > innerWidth * 0.5 && r.height > innerHeight * 0.4;
       if (big && /blur/.test(s.filter)) set(el, 'filter', 'none');
       if (big && s.pointerEvents === 'none') set(el, 'pointer-events', 'auto');
+    }
+    // Page rendue inerte plus bas dans sa structure : une grande zone visible, ou celle qui porte la recherche. Les petits
+    // blocs inertes (menus fermés, diapositives cachées) sont ceux du site : laissés tels quels.
+    for (const el of document.querySelectorAll('[inert]')) {
+      if (el.closest('[data-astra-cookies]')) continue;
+      const r = el.getBoundingClientRect();
+      if (r.right <= 0 || r.left >= innerWidth || r.width < innerWidth * 0.5 || !shown(el)) continue;
+      if (r.height > innerHeight * 0.4 || el.querySelector('input[type="search"],[role="search"],main,[role="main"]')) el.removeAttribute('inert');
     }
     // Voile plein écran resté seul (sans texte, image ni vidéo) : au centre de l'écran, ou posé par-dessus la page.
     const veil = (el) => {

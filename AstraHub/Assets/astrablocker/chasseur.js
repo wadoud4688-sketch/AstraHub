@@ -89,7 +89,6 @@
     }
     return false;
   };
-  const HIDE = '[data-astra-cache]';
   let style = null;
   const load = async () => {
     try {
@@ -98,8 +97,9 @@
       settled = new WeakSet(); // nouvelles régies connues : tous les liens sont rejugés
       if (top) {
         const sel = (caches[topSite] || []).filter((s) => { try { document.createDocumentFragment().querySelector(s); return true; } catch (_) { return false; } });
-        if (!style) { style = document.createElement('style'); (document.head || document.documentElement).appendChild(style); }
-        style.textContent = [HIDE, ...sel].join(',\n') + ' { display: none !important; }';
+        // Rien n'est ajouté à la page tant qu'aucun élément n'y a été bloqué à la main (le reste est dans cosmetique.css).
+        if (!style && sel.length) { style = document.createElement('style'); (document.head || document.documentElement).appendChild(style); }
+        if (style) style.textContent = sel.length ? sel.join(',\n') + ' { display: none !important; }' : '';
       }
       later();
     } catch (_) { /* extension rechargée */ }
@@ -259,7 +259,7 @@
   const emptySlot = (el) => {
     const all = el.getElementsByTagName('*');
     if (all.length > 40) return false;
-    if (el.querySelector('img,picture,video,audio,canvas,iframe,frame,object,embed,input,select,textarea')) return false;
+    if (el.querySelector('img,picture,video,audio,canvas,iframe,frame,object,embed,input,select,textarea,[contenteditable]')) return false;
     for (const e of [el, ...all]) {
       if (e.tagName.includes('-') || shadowOf(e)) return false;
       if (e.tagName.toLowerCase() === 'svg' && (parseFloat(e.getAttribute('width')) || 100) > 48) return false;
