@@ -128,6 +128,18 @@ internal static class ConsoleSounds
         };
         if (name == "-" || Ps3(out string folder) is not { } sounds) return null;
         var sound = name.Length == 0 ? Ps3Firmware.Boot(folder) : sounds.GetValueOrDefault(name);
+        return Ps3Clip(sound);
+    }
+
+    /// <summary>Son d'un trophée débloqué, lu seul dans le firmware : il doit partir avec la notification, sans attendre les autres.</summary>
+    public static Clip? Trophy()
+    {
+        try { return ConsoleFiles.Ps3() is { } folder ? Ps3Clip(Ps3Firmware.Sounds(folder, "snd_trophy").GetValueOrDefault("snd_trophy")) : null; }
+        catch (Exception ex) { Log.Error("Son de trophée", ex); return null; }
+    }
+
+    private static Clip? Ps3Clip(short[]? sound)
+    {
         if (sound is not { Length: > 1 }) return null;
         var clip = new Clip(sound.Length / 2, 2, 48000, true);
         for (int i = 0; i < clip.Samples.Length; i++) clip.Samples[i] = Pcm(sound[i] / 32768f * Ps3Level);

@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -25,6 +26,7 @@ internal static class CouchChecks
         VerifyScenes();
         VerifySounds();
         VerifyOpenings();
+        VerifyTrophies();
     }
 
     /// <summary>Allumage de la PS2 et de la PS3 : rien sans les fichiers de l'utilisateur, et les tours de la PS2 suivent les règles de la console.</summary>
@@ -49,6 +51,76 @@ internal static class CouchChecks
         var many = Enumerable.Range(0, 30).Select(i => ($"ps2:{i}", 1, day.AddDays(i))).ToList();
         if (Ps2History.Slots(many).Count(s => s.Launches > 0) != 21 || !Ps2History.Slots(many).SequenceEqual(Ps2History.Slots(many))) throw new InvalidOperationException("Emplacements des tours");
         Console.WriteLine("Allumage PS2 et PS3 : rien sans leurs fichiers, tours conformes aux règles de la console.");
+    }
+
+    /// <summary>Trophées : lecture d'une liste inventée, puis son au déblocage quand le fichier est remplacé comme le fait RPCS3.</summary>
+    private static void VerifyTrophies()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "astrahub-trophees-" + Environment.ProcessId), home = Path.Combine(root, "dev_hdd0", "home"), set = Path.Combine(home, "00000001", "trophy", "NPWR00000_00"), state = Path.Combine(set, Ps3Trophies.StateFile);
+        var when = new DateTime(2026, 6, 14, 22, 55, 7, DateTimeKind.Utc);
+        byte[] State(params int[] earned)
+        {
+            var file = new byte[80 + 4 * 112];
+            void Big(int at, long value, int size) { for (int i = 0; i < size; i++) file[at + i] = (byte)(value >> 8 * (size - 1 - i)); }
+            Big(0, 0x818F54AD, 4); Big(8, 1, 4); Big(48, 6, 4); Big(52, 96, 4); Big(60, 4, 4); Big(64, 80, 8);
+            for (int id = 0; id < 4; id++)
+            {
+                Big(80 + id * 112 + 16, id, 4);
+                if (earned.Contains(id)) { Big(80 + id * 112 + 20, 1, 4); Big(80 + id * 112 + 32, when.Ticks / 10, 8); }
+            }
+            return file;
+        }
+        void Save(params int[] earned) { File.WriteAllBytes(state + ".tmp", State(earned)); File.Move(state + ".tmp", state, true); }
+        try
+        {
+            Directory.CreateDirectory(set);
+            File.WriteAllText(Path.Combine(set, "TROPCONF.SFM"), "signature<trophyconf><title-name>Jeu\n d'essai</title-name>" + string.Concat("PGSB".Select((g, i) => $"<trophy id=\"{i:000}\" hidden=\"{(i == 2 ? "yes" : "no")}\" ttype=\"{g}\"><name>Trophée {i}</name><detail>Détail</detail></trophy>")) + "</trophyconf>\0\0");
+            Save(3);
+            Ps3Trophies.HomesOverride = [home];
+            var read = Ps3Trophies.All([]).Single();
+            if (read is not { Title: "Jeu d'essai", Earned: 1 } || read.Last.ToUniversalTime() != when || !read.Trophies[2].Hidden || read.Trophies[0].Grade != 'P') throw new InvalidOperationException("Trophées mal lus");
+
+            int rings = 0;
+            void Expect(int count, string what)
+            {
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                while (clock.ElapsedMilliseconds < (Volatile.Read(ref rings) < count ? 5000 : 250)) Thread.Sleep(10);
+                if (rings != count) throw new InvalidOperationException($"{what} : {rings} son(s) au lieu de {count}");
+            }
+            using var watcher = new TrophyWatcher { Ring = () => Interlocked.Increment(ref rings) };
+            watcher.Start();
+            Expect(0, "Trophées déjà obtenus");
+            Save(3, 1);
+            Expect(1, "Trophée débloqué");
+            Save(3, 1);
+            Expect(1, "Fichier réécrit sans changement");
+            string own = Path.Combine(root, "sounds", "snd_trophy.wav");
+            Directory.CreateDirectory(Path.GetDirectoryName(own)!);
+            File.WriteAllText(own, "");
+            Save(3, 1, 2);
+            Expect(1, "Son déjà joué par RPCS3");
+
+            // Disque en miniature : descripteur au secteur 16, puis trois dossiers l'un dans l'autre.
+            var iso = new byte[21 * 2048];
+            iso[16 * 2048] = 1;
+            "CD001"u8.CopyTo(iso.AsSpan(16 * 2048 + 1));
+            void Entry(int at, int sector, string name)
+            {
+                iso[at] = (byte)(33 + name.Length + (name.Length % 2 == 0 ? 1 : 0));
+                BitConverter.GetBytes(sector).CopyTo(iso, at + 2);
+                BitConverter.GetBytes(2048).CopyTo(iso, at + 10);
+                iso[at + 25] = 2;
+                iso[at + 32] = (byte)name.Length;
+                System.Text.Encoding.ASCII.GetBytes(name).CopyTo(iso, at + 33);
+            }
+            Entry(16 * 2048 + 156, 17, "\0");
+            foreach (var (sector, name) in new[] { (17, "PS3_GAME"), (18, "TROPDIR"), (19, "NPWR00000_00") }) { Entry(sector * 2048, sector, "\0"); Entry(sector * 2048 + iso[sector * 2048], sector + 1, name); }
+            string disc = Path.Combine(root, "jeu.iso");
+            File.WriteAllBytes(disc, iso);
+            if (!Ps3Trophies.IdsOf(disc).SequenceEqual(["NPWR00000_00"]) || Ps3Trophies.IdsOf(Path.Combine(root, "absent.iso")).Count != 0) throw new InvalidOperationException("Liste de trophées du disque introuvable");
+        }
+        finally { Ps3Trophies.HomesOverride = null; if (Directory.Exists(root)) Directory.Delete(root, true); }
+        Console.WriteLine("Trophées PS3 : liste et dates lues, un son par déblocage, silence sinon.");
     }
 
     private static void VerifyCovers()

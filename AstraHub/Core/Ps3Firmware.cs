@@ -11,22 +11,13 @@ namespace AstraHub.Core;
 internal static class Ps3Firmware
 {
     /// <summary>Sons du menu par nom (« snd_cursor »…), en stéréo entrelacée à 48 kHz ; vide si le fichier n'a pas la forme attendue.</summary>
-    public static Dictionary<string, short[]> Sounds(string folder)
+    /// <param name="only">Un seul son, ou null pour tous.</param>
+    public static Dictionary<string, short[]> Sounds(string folder, string? only = null)
     {
         var sounds = new Dictionary<string, short[]>();
         try
         {
-            var whole = File.ReadAllBytes(Path.Combine(folder, "system_plugin.rco"));
-            var file = whole;   // descriptions ; les sons eux-mêmes restent à leur place dans le fichier d'origine
-            if (file.Length < 0xB0 || !file.AsSpan(0, 4).SequenceEqual("FRP\0"u8)) return sounds;
-            if (Big(file, 12) == 0x10)
-            {
-                // Après l'en-tête : tailles pliée et dépliée, puis les descriptions compressées.
-                using var plain = new MemoryStream();
-                plain.Write(file, 0, 0xA4);
-                using (var packed = new ZLibStream(new MemoryStream(file, 0xB0, file.Length - 0xB0), CompressionMode.Decompress)) packed.CopyTo(plain);
-                file = plain.ToArray();
-            }
+            if (Resource(Path.Combine(folder, "system_plugin.rco")) is not var (whole, file)) return sounds;
             int table = Big(file, 0x1C), names = Big(file, 0x40), data = Big(file, 0x88);
             if (table <= 0) return sounds;
             int first = Big(file, table + 8), entry = table + (first > 0 ? first : 40);
@@ -35,7 +26,7 @@ internal static class Ps3Firmware
                 int label = names + Big(file, entry + 4), end = Array.IndexOf(file, (byte)0, label), more = entry + 40, voices = file[more + 2];
                 string name = Encoding.ASCII.GetString(file, label, end - label);
                 var parts = new float[Math.Min(voices, 2)][];
-                bool good = parts.Length > 0;
+                bool good = parts.Length > 0 && (only == null || only == name);
                 for (int c = 0; c < parts.Length && good; c++)
                 {
                     int size = Big(file, more + 12 + 8 * c), from = data + Big(file, more + 16 + 8 * c);
@@ -55,6 +46,57 @@ internal static class Ps3Firmware
         }
         catch (Exception ex) { Log.Error("Sons du firmware PlayStation 3", ex); }
         return sounds;
+    }
+
+    /// <summary>Fichier de ressources du firmware : le contenu d'origine (images et sons y restent à leur place) et ses descriptions dépliées, ou null.</summary>
+    private static (byte[] Whole, byte[] File)? Resource(string path)
+    {
+        var whole = File.ReadAllBytes(path);
+        if (whole.Length < 0xB0 || !whole.AsSpan(0, 4).SequenceEqual("FRP\0"u8)) return null;
+        if (Big(whole, 12) != 0x10) return (whole, whole);
+        // Après l'en-tête : tailles pliée et dépliée, puis les descriptions compressées.
+        using var plain = new MemoryStream();
+        plain.Write(whole, 0, 0xA4);
+        using (var packed = new ZLibStream(new MemoryStream(whole, 0xB0, whole.Length - 0xB0), CompressionMode.Decompress)) packed.CopyTo(plain);
+        return (whole, plain.ToArray());
+    }
+
+    /// <summary>Images du menu de la console (« explore_plugin_full.rco ») par nom, en pixels rouge, vert, bleu, alpha. Celles qui manquent ne sont pas rendues.</summary>
+    public static Dictionary<string, (int Width, int Height, byte[] Rgba)> Images(string folder, params string[] names)
+    {
+        var images = new Dictionary<string, (int, int, byte[])>();
+        try
+        {
+            string path = Path.Combine(folder, "explore_plugin_full.rco");
+            if (!File.Exists(path) || Resource(path) is not var (whole, file)) return images;
+            int table = Big(file, 0x24), labels = Big(file, 0x40), data = Big(whole, 0x80);
+            if (table <= 0) return images;
+            int first = Big(file, table + 8), entry = table + (first > 0 ? first : 40);
+            for (int left = Big(file, table + 16); left > 0; left--)
+            {
+                int label = labels + Big(file, entry + 4);
+                string name = Encoding.ASCII.GetString(file, label, Array.IndexOf(file, (byte)0, label) - label);
+                if (names.Contains(name))
+                {
+                    using var plain = new MemoryStream();
+                    using (var packed = new ZLibStream(new MemoryStream(whole, data + Big(file, entry + 48), Big(file, entry + 44)), CompressionMode.Decompress)) packed.CopyTo(plain);
+                    var image = plain.ToArray();
+                    // GIM grand-boutiste, pixels de 32 bits (format 3), lignes alignées sur 16 octets.
+                    int format = BinaryPrimitives.ReadUInt16BigEndian(image.AsSpan(0x44)), width = BinaryPrimitives.ReadUInt16BigEndian(image.AsSpan(0x48)), height = BinaryPrimitives.ReadUInt16BigEndian(image.AsSpan(0x4A)), line = (width * 4 + 15) & ~15;
+                    if (image.AsSpan(0, 4).SequenceEqual(".GIM"u8) && format == 3 && width > 0 && image.Length >= 0x80 + line * height)
+                    {
+                        var pixels = new byte[width * height * 4];
+                        for (int y = 0; y < height; y++) image.AsSpan(0x80 + y * line, width * 4).CopyTo(pixels.AsSpan(y * width * 4));
+                        images[name] = (width, height, pixels);
+                    }
+                }
+                int next = Big(file, entry + 20);
+                if (next <= 0) break;
+                entry += next;
+            }
+        }
+        catch (Exception ex) { Log.Error("Images du firmware PlayStation 3", ex); }
+        return images;
     }
 
     /// <summary>L'orchestre qui s'accorde à l'allumage de la console, ou null.</summary>

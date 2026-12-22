@@ -193,6 +193,31 @@ public static class DiscIds
         catch { return null; }
     }
 
+    /// <summary>Noms des dossiers contenus dans un dossier d'une image ISO 9660 ; vide s'il n'existe pas.</summary>
+    public static List<string> IsoFolders(string isoPath, params string[] parts)
+    {
+        var names = new List<string>();
+        using var fs = new FileStream(isoPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        var pvd = Read(fs, 16L * 2048, 2048);
+        if (pvd == null || pvd[0] != 1 || Encoding.ASCII.GetString(pvd, 1, 5) != "CD001") return names;
+        uint lba = BinaryPrimitives.ReadUInt32LittleEndian(pvd.AsSpan(156 + 2)), len = BinaryPrimitives.ReadUInt32LittleEndian(pvd.AsSpan(156 + 10));
+        foreach (string part in parts)
+        {
+            if (FindEntry(fs, lba, len, part, directory: true) is not { } entry) return names;
+            (lba, len) = entry;
+        }
+        var dir = len > 1024 * 1024 ? null : Read(fs, lba * 2048L, (int)len);
+        for (int i = 0; dir != null && i + 33 < dir.Length;)
+        {
+            if (dir[i] == 0) { i = (i / 2048 + 1) * 2048; continue; }
+            int size = dir[i + 32];
+            // Les deux premières entrées (ce dossier et son parent) portent un seul octet, 0 ou 1.
+            if ((dir[i + 25] & 2) != 0 && size > 1 && i + 33 + size <= dir.Length) names.Add(Encoding.ASCII.GetString(dir, i + 33, size));
+            i += dir[i];
+        }
+        return names;
+    }
+
     private static byte[]? Read(FileStream fs, long position, int length)
     {
         if (position + length > fs.Length) return null;

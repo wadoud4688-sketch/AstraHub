@@ -38,11 +38,21 @@ internal sealed class BackgroundEngine : IDisposable
     internal void StartScans(bool background)
     {
         try { App.EmuWatch.Start(); } catch (Exception ex) { Log.Error("Gestion automatique des émulateurs", ex); }
+        // Son des trophées PlayStation 3 : suivi repris quand un RPCS3 est ajouté ou déplacé.
+        App.EmuWatch.Changed += WatchTrophies;
+        WatchTrophies();
         _ = ScanLibraryAsync(background);
         App.Updates.Start();
         _driverTimer = new Timer(_ => _ = App.RunDriverAutoUpdateAsync(), null,
             TimeSpan.FromSeconds(20), TimeSpan.FromHours(6));
     }
+
+    private readonly TrophyWatcher _trophies = new();
+
+    private void WatchTrophies() => Task.Run(() =>
+    {
+        try { _trophies.Start(); } catch (Exception ex) { Log.Error("Suivi des trophées PlayStation 3", ex); }
+    });
 
     private static async Task ScanLibraryAsync(bool background)
     {
@@ -61,6 +71,8 @@ internal sealed class BackgroundEngine : IDisposable
     public void Dispose()
     {
         _driverTimer?.Dispose();
+        App.EmuWatch.Changed -= WatchTrophies;
+        _trophies.Dispose();
         App.Play.Ended -= OnGameEnded;
     }
 }

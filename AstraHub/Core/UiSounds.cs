@@ -13,7 +13,7 @@ namespace AstraHub.Core;
 /// </summary>
 public static class UiSounds
 {
-    public enum Kind { Move, Shelf, Select, Back, Launch, Limit, Page, Tab, Boot }
+    public enum Kind { Move, Shelf, Select, Back, Launch, Limit, Page, Tab, Boot, Trophy }
 
     [DllImport("winmm.dll")] private static extern bool PlaySound(IntPtr sound, IntPtr module, uint flags);
     private const uint SND_ASYNC = 0x0001, SND_NODEFAULT = 0x0002, SND_MEMORY = 0x0004;
@@ -100,11 +100,18 @@ public static class UiSounds
                 if (!Queue.TryTake(out var next, _more != null ? 60 : desktop && Outputs.Count > 0 ? 15000 : Timeout.Infinite))
                 {
                     if (_more is { } more) { _more = null; Open(more.Channels, more.Rate); }   // rien à jouer : une sortie de plus pour la suite
-                    else Close();
+                    else { Close(); _trophy?.Dispose(); _trophy = null; }
                     continue;
                 }
                 try
                 {
+                    if (next.Kind == Kind.Trophy)
+                    {
+                        // En pleine partie, mode canapé fermé : la sortie se referme ensuite d'elle-même.
+                        desktop |= Outputs.Count == 0;
+                        if ((_trophy ??= ConsoleSounds.Trophy()) is { } won && !Write(won)) PlaySound(won.Wav, IntPtr.Zero, SND_ASYNC | SND_MEMORY | SND_NODEFAULT);
+                        continue;
+                    }
                     desktop = next.Kind is Kind.Page or Kind.Tab;
                     if (desktop && !App.Settings.NavigationSounds) continue;
                     if (next.Set == "-") { Leave(); continue; }
@@ -131,6 +138,10 @@ public static class UiSounds
         }) { IsBackground = true, Name = "Sons de l'interface" };
         worker.Start();
     }
+
+    private static Clip? _trophy;
+    /// <summary>Trophée PlayStation 3 débloqué. Il a son propre réglage : il sonne même si les sons du mode canapé sont coupés.</summary>
+    internal static void Trophy() => Queue.TryAdd(("", Kind.Trophy));
 
     private static long _lastNavigation = -100;
     private static int _accepted;

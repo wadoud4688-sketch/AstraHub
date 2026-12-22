@@ -135,7 +135,7 @@ public partial class CouchWindow : Window
         Deactivated += (_, _) => { StopSaver(); if (IsLoaded) Fast(false); App.UpdateMonitoring(); Mouse.OverrideCursor = null; UpdateAmbience(); _scene.Paused = true; };
         _pad.Pressed += OnPad;
         // Manette-jauge toujours affichée : estompée sans manette, pleine quand une manette est connectée.
-        _pad.KindChanged += () => { PadIcon.Opacity = _pad.Kind.Length > 0 ? 1 : 0.35; ShowLegend(); ShowHomePad(); };
+        _pad.KindChanged += () => { PadIcon.Opacity = _pad.Kind.Length > 0 ? 1 : 0.35; ShowLegend(); ShowHomePad(); TrophyLegend(); };
         PadIcon.ToolTip = "Manette";
         PadBattery.Changed += ShowPadPower;
         PadBattery.WentLow += OnPadLow;
@@ -154,7 +154,7 @@ public partial class CouchWindow : Window
     /// <summary>Molette, pointeur et réveil de l'écran de veille, dans les deux fenêtres du mode canapé.</summary>
     private void Listen(Window window)
     {
-        window.MouseWheel += (_, e) => { if (Woke()) return; if (MenuLayer.Visibility != Visibility.Visible) Move(e.Delta < 0 ? 1 : -1); };
+        window.MouseWheel += (_, e) => { if (Woke()) return; if (MenuLayer.Visibility == Visibility.Visible) return; if (_trophies != null) TrophyMove(e.Delta < 0 ? 1 : -1); else Move(e.Delta < 0 ? 1 : -1); };
         window.MouseMove += (_, e) => { var p = e.GetPosition(Root); if ((p - _mouse).Length > 4) { _mouse = p; _mouseIdle = 0; Mouse.OverrideCursor = null; Woke(); } };
         window.PreviewMouseDown += (_, e) => { if (Woke()) e.Handled = true; };
     }
@@ -334,7 +334,7 @@ public partial class CouchWindow : Window
         if (_saverClock != null) _saverClock.Text = Clock.Text;
         Report();
         int idle = App.Settings.Couch.SaverMinutes;
-        if (idle > 0 && _saver == null && IsActive && !_launching && _intro == null && _boot == null && !_sheet && _album == null && MenuLayer.Visibility != Visibility.Visible
+        if (idle > 0 && _saver == null && IsActive && !_launching && _intro == null && _boot == null && !_sheet && _album == null && _trophies == null && MenuLayer.Visibility != Visibility.Visible
             && Environment.TickCount64 - _lastInput > idle * 60_000L) StartSaver();
         if (IsActive && ++_mouseIdle >= 1) Mouse.OverrideCursor = Cursors.None;
     }
@@ -971,6 +971,7 @@ public partial class CouchWindow : Window
     /// <param name="all">Remettre toutes les jaquettes en place (fin d'intro) ; sinon seules l'ancienne et la nouvelle choisies s'animent.</param>
     private void ShowStrip(bool all = false)
     {
+        if (_shelves.Count == 0) return;   // aucun jeu : intro passée d'un bouton
         var items = _shelves[_shelf].Items;
         int from = Math.Max(0, Home ? _homeFirst - 3 : _index - 5), to = Math.Min(items.Count - 1, Home ? _homeFirst + HomeShown + 3 : _index + 11);
         foreach (int i in _visuals.Keys.Where(i => i < from || i > to).ToList()) { Rail.Children.Remove(_visuals[i]); _visuals.Remove(i); }
@@ -1142,6 +1143,8 @@ public partial class CouchWindow : Window
 
     // ───────────── Menus de console ─────────────
     private ConsoleTheme? _theme;
+    /// <summary>Fond à montrer : celui de la page ouverte par-dessus les jeux, sinon celui du rayon.</summary>
+    private ConsoleTheme? Scenery => _page ?? _theme;
     private readonly SceneWindow _scene;
     /// <summary>Fenêtres transparentes : un fond placé derrière elles est visible.</summary>
     private bool _clear;
@@ -1224,8 +1227,8 @@ public partial class CouchWindow : Window
     /// </summary>
     private void ShowScene()
     {
-        if (_theme?.Shader is { } shader && _screen != null && _scene.Play(shader)) return;   // la suite dans Reveal
-        if (_theme is { } theme)
+        if (Scenery?.Shader is { } shader && _screen != null && _scene.Play(shader)) return;   // la suite dans Reveal
+        if (Scenery is { } theme)
         {
             FlatTop.Fill = FlatLow.Fill = new LinearGradientBrush(theme.Top, theme.Bottom, 90);
             FlatTop.Visibility = Visibility.Visible;
@@ -1233,7 +1236,7 @@ public partial class CouchWindow : Window
             Fade(FlatLow, 1);
             Fade(FlatTop, 1, () =>
             {
-                if (_theme != theme) return;
+                if (Scenery != theme) return;
                 Usual(0);
                 EndScene();
             });
@@ -1243,17 +1246,17 @@ public partial class CouchWindow : Window
         if (FlatTop.Opacity >= 0.99) Usual(1);
         else { Fade(BandBack, 1); Fade(Behind, 1); }
         Fade(FlatLow, 0);
-        Fade(FlatTop, 0, () => { if (_theme == null) { HideFlat(); EndScene(); } });
+        Fade(FlatTop, 0, () => { if (Scenery == null) { HideFlat(); EndScene(); } });
     }
 
     /// <summary>Première image du fond animé prête : les autres fonds s'effacent.</summary>
     private void Reveal()
     {
-        if (_theme?.Shader == null || !SeeThrough(true)) return;   // on a changé de rayon entre-temps
+        if (Scenery?.Shader == null || !SeeThrough(true)) return;   // on a changé de rayon entre-temps
         Fade(BandBack, 0);
         Fade(Behind, 0);
         Fade(FlatLow, 0);
-        Fade(FlatTop, 0, () => { if (_theme?.Shader != null) HideFlat(); });
+        Fade(FlatTop, 0, () => { if (Scenery?.Shader != null) HideFlat(); });
     }
 
     /// <summary>Plus rien à voir derrière : fenêtres opaques, scène arrêtée.</summary>
@@ -1766,6 +1769,7 @@ public partial class CouchWindow : Window
             return;
         }
         if (_album != null) { AlbumPad(p); return; }
+        if (_trophies != null) { TrophyPad(p); return; }
         if (_sheet)
         {
             switch (p)
@@ -1983,6 +1987,7 @@ public partial class CouchWindow : Window
                 Note(boxed.HasArt ? "Jaquette trouvée." : "Aucune jaquette officielle trouvée.");
             }));
         }
+        if (item.Emu?.Console.Id == "ps3") items.Add(("\uE734", "Trophées", () => OpenTrophies(item)));
         if (item.Game is { } pcGame && GameProfiles.Allowed(pcGame)) items.Add((GameProfiles.Icon(pcGame.Settings.Profile), "Profil : " + GameProfiles.Name(pcGame.Settings.Profile), () => OpenProfileMenu(item, pcGame)));
         if (item.Game is { HasNews: true } news) items.Add(("\uE8A5", "Actualités du jeu", () => _ = OpenNews(item, news)));
         items.Add(("\uE74E", "Sauvegarder maintenant", () => { CloseMenu(); _ = BackupAsync(item); }));
@@ -2010,7 +2015,8 @@ public partial class CouchWindow : Window
     private void OpenQuickMenu()
     {
         string watts = App.Power.Last is { Complete: true } w ? $"Processeur {w.Cpu:0} W · carte graphique {w.Gpu:0} W" : "";
-        OpenMenu("Menu rapide", watts, null,
+        var rows = new List<(string, string, Action)>
+        {
             ("\uE945", "Super Boost • " + App.Boost.Label, () => _ = Toggle("Super Boost", App.Boost.NeedsRestore, () => App.Boost.Apply(), () => App.Boost.Restore())),
             ("\uEC4A", App.Latency.IsActive ? "Latency : actif" : "Latency : inactif", () => _ = Toggle("Latency", App.Latency.IsActive, () => App.Latency.Apply(), () => App.Latency.Restore())),
             ("\uE7F4", "Image : " + PictureService.Profile(App.Settings.Picture.Active).Name, () => OpenMenu("Image", "Profil appliqué tout de suite.", OpenQuickMenu,
@@ -2020,7 +2026,10 @@ public partial class CouchWindow : Window
             ("\uE9D9", "Libérer la mémoire", () => _ = Run("Mémoire libérée", () => { App.CleanRam(); return new List<string>(); })),
             ("\uE990", "Réglages des émulateurs", OpenEmuSettings),
             ("\uE714", "Réglages du mode canapé", OpenCouchSettings),
-            ("\uE7E8", "Quitter ou mettre en veille", OpenExitMenu));
+            ("\uE7E8", "Quitter ou mettre en veille", OpenExitMenu),
+        };
+        if (HasTrophies()) rows.Insert(rows.Count - 3, ("\uE734", "Trophées PlayStation 3", () => OpenTrophies(null)));
+        OpenMenu("Menu rapide", watts, null, rows.ToArray());
     }
 
     private async Task Toggle(string name, bool active, Func<List<string>> apply, Func<List<string>> restore) =>
@@ -2082,6 +2091,7 @@ public partial class CouchWindow : Window
                 if (!o.Optimize) _ = Run("Réglages d'origine des émulateurs remis", () => { EmuTuning.RestoreAll(); return new List<string>(); });
                 else OpenEmuSettings();
             }),
+            ("\uE767", "Son des trophées PS3 : " + (o.TrophySound ? "oui" : "non"), () => { o.TrophySound = !o.TrophySound; App.SaveSettings(); if (o.TrophySound) UiSounds.Trophy(); OpenEmuSettings(); }),
             ("\uE72C", "Relire mes jeux", async () => { CloseMenu(); Note("Lecture des dossiers de jeux…"); await LoadEmuAsync(); Note("Jeux à jour."); }),
             ("\uE721", "Chercher des émulateurs sur ce PC", () => _ = DetectEmulators()),
             ("\uE72B", "Retour", OpenQuickMenu));

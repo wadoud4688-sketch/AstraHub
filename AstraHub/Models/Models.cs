@@ -373,6 +373,8 @@ public class EmuOptions
     public bool Optimize { get; set; }
     /// <summary>AstraHub repère seul les nouveaux émulateurs, dossiers et jeux, et prépare leur jaquette.</summary>
     public bool AutoManage { get; set; } = true;
+    /// <summary>Son d'origine de la PlayStation 3 quand un jeu débloque un trophée dans RPCS3.</summary>
+    public bool TrophySound { get; set; } = true;
     /// <summary>Jeux déjà vus (pour annoncer seulement les nouveaux).</summary>
     public List<string> KnownGames { get; set; } = new();
     public bool KnownInitialized { get; set; }
