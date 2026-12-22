@@ -348,6 +348,8 @@ public class CouchOptions
 {
     /// <summary>Vidéos et musiques en cours mises en pause à l'ouverture, relancées à la fermeture.</summary>
     public bool PauseMedia { get; set; } = true;
+    /// <summary>Un appui court sur le bouton PS ou Xbox de la manette ouvre le mode canapé, sauf pendant une partie.</summary>
+    public bool PadButton { get; set; } = true;
     /// <summary>Priorité processeur et carte graphique au mode canapé tant qu'il est devant.</summary>
     public bool Priority { get; set; } = true;
     /// <summary>Écran de veille du mode canapé : minutes sans toucher à rien avant le diaporama des jeux (0 : jamais).</summary>

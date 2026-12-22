@@ -23,6 +23,27 @@ public partial class App : Application
     public static BoostService Boost { get; } = new();
     /// <summary>Partie « en jeu » du Super Boost (jeu prioritaire, applications de fond en retrait, mémoire).</summary>
     public static GameBooster GameBoost { get; } = new();
+
+    // Pendant une partie, la manette n'est pas lue : ce bouton appartient au jeu, à Steam ou à l'émulateur.
+    private static readonly PadHome PadButton = new(OnPadButton, Playing);
+    private static bool Playing() => Quitting || Play.Current.Length > 0 || !Launcher.RunningPids.IsEmpty;
+
+    /// <summary>Bouton PS ou Xbox de la manette : suivi ou non, selon le réglage du mode canapé.</summary>
+    public static void ApplyPadButton()
+    {
+        try { PadButton.Set(Settings.Couch.PadButton); } catch (Exception ex) { Log.Error("Bouton PS / Xbox de la manette", ex); }
+    }
+
+    private static void OnPadButton()
+    {
+        if (GameBooster.Busy()) return;
+        Current?.Dispatcher.BeginInvoke(() =>
+        {
+            if (Quitting || AstraHub.Views.CouchWindow.Instance is { IsActive: true }) return;
+            Log.Info("Mode canapé ouvert par le bouton de la manette.");
+            AstraHub.Views.CouchWindow.Open();
+        });
+    }
     public static GameLauncher Launcher { get; } = new();
     public static AdBlockService AdBlock { get; } = new();
     public static PopupGuard Guard { get; } = new();
@@ -431,6 +452,7 @@ public partial class App : Application
         {
             if (Quitting || Dispatcher.HasShutdownStarted) return;
             try { PadBattery.Start(); } catch (Exception ex) { Log.Error("Batterie de la manette", ex); }
+            ApplyPadButton();
             try { MouseBattery.Start(); } catch (Exception ex) { Log.Error("Batterie de la souris", ex); }
         }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
         Updates.Found += AstraHub.Views.UpdatePrompt.OnFound;
@@ -484,6 +506,7 @@ public partial class App : Application
             void Step(string name, Action action) { try { action(); } catch (Exception ex) { Log.Error("Fermeture / " + name, ex); } }
             Step("zone de notification", Tray.Dispose);
             Step("commandes", () => _commands?.Dispose());
+            Step("bouton de la manette", PadButton.Dispose);
             // Jeu et applications de fond rendus à leur priorité d'origine : sans AstraHub, personne ne les rétablirait.
             Step("super boost en jeu", GameBoost.Stop);
             Step("priorité réseau du jeu", NetworkService.StopGamePriority);

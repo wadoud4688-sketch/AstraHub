@@ -147,6 +147,20 @@ internal static class Native
     [DllImport("user32.dll")]
     public static extern bool SetForegroundWindow(IntPtr hwnd);
 
+    [DllImport("user32.dll")] private static extern void mouse_event(uint flags, int x, int y, uint data, IntPtr extra);
+
+    /// <summary>
+    /// Passe devant même quand l'utilisateur est dans une autre application. Windows ne l'accorde qu'au programme qui a reçu la
+    /// dernière action, et la manette n'en est pas une pour lui : un mouvement de souris nul (0, 0) en tient lieu, comme dans PowerToys.
+    /// </summary>
+    public static bool ToFront(IntPtr hwnd)
+    {
+        if (GetForegroundWindow() == hwnd) return true;
+        mouse_event(1 /*MOUSEEVENTF_MOVE*/, 0, 0, 0, IntPtr.Zero);
+        SetForegroundWindow(hwnd);
+        return GetForegroundWindow() == hwnd;
+    }
+
     [DllImport("user32.dll")]
     public static extern bool DestroyIcon(IntPtr icon);
 

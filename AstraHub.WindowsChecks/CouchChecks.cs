@@ -27,6 +27,7 @@ internal static class CouchChecks
         VerifySounds();
         VerifyOpenings();
         VerifyTrophies();
+        VerifyPadButton();
     }
 
     /// <summary>Allumage de la PS2 et de la PS3 : rien sans les fichiers de l'utilisateur, et les tours de la PS2 suivent les règles de la console.</summary>
@@ -51,6 +52,46 @@ internal static class CouchChecks
         var many = Enumerable.Range(0, 30).Select(i => ($"ps2:{i}", 1, day.AddDays(i))).ToList();
         if (Ps2History.Slots(many).Count(s => s.Launches > 0) != 21 || !Ps2History.Slots(many).SequenceEqual(Ps2History.Slots(many))) throw new InvalidOperationException("Emplacements des tours");
         Console.WriteLine("Allumage PS2 et PS3 : rien sans leurs fichiers, tours conformes aux règles de la console.");
+    }
+
+    /// <summary>Bouton PS / Xbox : seul un appui court ouvre le mode canapé, et la manette n'est pas lue pendant une partie.</summary>
+    private static void VerifyPadButton()
+    {
+        long since = -2;
+        bool Step(bool down, long now) => PadHome.Short(ref since, down, now);
+        // Manette allumée par ce bouton : ce premier appui est ignoré. Puis un appui court, et un appui long.
+        if (Step(true, 0) || Step(false, 200) || Step(true, 1000) || !Step(false, 1150) || Step(false, 1200) || Step(true, 2000) || Step(true, 2800) || Step(false, 2000 + PadHome.HoldMs))
+            throw new InvalidOperationException("Appuis du bouton de la manette");
+
+        int presses = 0, reads = 0;
+        bool? down = false;
+        bool playing = false;
+        using var pad = new PadHome(() => Interlocked.Increment(ref presses), () => playing) { Fake = () => { Interlocked.Increment(ref reads); return down; } };
+        void Press(int expected, string what)
+        {
+            down = true;
+            Thread.Sleep(200);
+            down = false;
+            Thread.Sleep(200);
+            if (presses != expected) throw new InvalidOperationException($"{what} : {presses} ouverture(s) au lieu de {expected}");
+        }
+        pad.Set(true);
+        Thread.Sleep(600);
+        Press(1, "Appui court");
+        playing = true;
+        Thread.Sleep(200);
+        int before = reads;
+        Press(1, "Appui pendant une partie");
+        if (reads != before) throw new InvalidOperationException("Manette lue pendant une partie");
+        playing = false;
+        Thread.Sleep(PadHome.PauseMs + 300);
+        Press(2, "Appui après la partie");
+        pad.Set(false);
+        Thread.Sleep(100);
+        before = reads;
+        Press(2, "Réglage coupé");
+        if (reads != before) throw new InvalidOperationException("Manette lue, réglage coupé");
+        Console.WriteLine("Bouton PS / Xbox : appui court seulement, manette laissée au jeu pendant une partie.");
     }
 
     /// <summary>Trophées : lecture d'une liste inventée, puis son au déblocage quand le fichier est remplacé comme le fait RPCS3.</summary>

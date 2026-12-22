@@ -230,6 +230,7 @@ public partial class CouchWindow : Window
         Activate();
         Topmost = true;
         Topmost = false;
+        if (!IsActive && !Native.ToFront(new WindowInteropHelper(this).Handle)) Log.Info("Mode canapé : Windows a gardé une autre application devant.");
         Focus();
     }
 
@@ -2060,6 +2061,7 @@ public partial class CouchWindow : Window
             ("\uE8D6", "Ambiance sonore des consoles : " + (o.ConsoleAmbience ? "oui" : "non"), () => { o.ConsoleAmbience = !o.ConsoleAmbience; App.SaveSettings(); UpdateAmbience(); OpenCouchSettings(); }),
             ("\uE790", "Couleurs du jeu : " + (o.GameColors ? "oui" : "non"), () => { o.GameColors = !o.GameColors; App.SaveSettings(); if (Current is { } c) ShowColors(c, _shown); OpenCouchSettings(); }),
             ("\uE714", "Vidéos en pause et réduites à l'ouverture : " + (o.PauseMedia ? "oui" : "non"), () => { o.PauseMedia = !o.PauseMedia; App.SaveSettings(); OpenCouchSettings(); }),
+            ("\uE7FC", "Bouton PS / Xbox ouvre le mode canapé : " + (o.PadButton ? "oui" : "non"), () => { o.PadButton = !o.PadButton; App.SaveSettings(); App.ApplyPadButton(); OpenCouchSettings(); }),
             ("\uE945", "Priorité au mode canapé : " + (o.Priority ? "oui" : "non"), () => { o.Priority = !o.Priority; App.SaveSettings(); CouchBoost.Set(o.Priority && IsActive); OpenCouchSettings(); }),
             ("\uE72B", "Retour", OpenQuickMenu));
     }

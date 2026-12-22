@@ -247,6 +247,23 @@ public sealed partial class GameBooster
         return (pid, name);
     }
 
+    /// <summary>
+    /// Il ne faut rien ouvrir par-dessus : un jeu (même inconnu d'AstraHub, s'il est en plein écran) ou l'écran de verrouillage est devant.
+    /// </summary>
+    internal static bool Busy()
+    {
+        int pid = ProcessUtil.ForegroundPid();
+        if (pid <= 4) return true;   // aucune fenêtre devant : session verrouillée
+        if (pid == Environment.ProcessId) return false;
+        string? path = ProcessUtil.GetPath(pid);
+        if (path == null) return IsFullscreen();
+        string name = Path.GetFileNameWithoutExtension(path);
+        if (name.Equals("LockApp", StringComparison.OrdinalIgnoreCase)) return true;
+        if (Untouchable.Contains(name) || RamCleaner.Critical.Contains(name)) return false;
+        return App.Library.Snapshot().Any(g => g.ExePath.Equals(path, StringComparison.OrdinalIgnoreCase) || g.Executables.Any(e => e.Equals(path, StringComparison.OrdinalIgnoreCase)))
+            || !NotGames.Contains(name) && !ProcessUtil.IsUnder(path, Environment.GetFolderPath(Environment.SpecialFolder.Windows)) && IsFullscreen();
+    }
+
     // Programme vu en plein écran au relevé précédent (toutes les 3 s), et quand.
     private static int _fullscreenPid;
     private static long _fullscreenAt;
