@@ -108,6 +108,7 @@ public static class UiSounds
                     desktop = next.Kind is Kind.Page or Kind.Tab;
                     if (desktop && !App.Settings.NavigationSounds) continue;
                     if (next.Set == "-") { Leave(); continue; }
+                    if (next.Set == "!") { Hush(); continue; }
                     Prepare(next.Set, next.Kind == null);
                     if (next.Kind is not { } kind)
                     {
@@ -115,7 +116,7 @@ public static class UiSounds
                         if (!Outputs.Any(o => Fits(o, first))) Open(first.Channels, first.Rate);
                         continue;
                     }
-                    if (kind == Kind.Shelf && next.Set.Length > 0 && Booted.Add(next.Set) && Ready.ContainsKey((next.Set, Kind.Boot))) kind = Kind.Boot;
+                    if (kind == Kind.Shelf && next.Set.Length > 0 && App.Settings.Couch.ConsoleBoot && Booted.Add(next.Set) && Ready.ContainsKey((next.Set, Kind.Boot))) kind = Kind.Boot;
                     if (!Ready.TryGetValue((next.Set, kind), out var sound) && !Ready.TryGetValue(("", kind), out sound)) continue;   // geste muet sur cette console
                     if (kind is Kind.Shelf or Kind.Boot) Hush();
                     if (kind == Kind.Boot) (_bootSet, _bootAt) = (next.Set, Environment.TickCount64);
@@ -188,6 +189,13 @@ public static class UiSounds
 
     /// <summary>Fermeture du mode canapé : les sons d'origine sont oubliés, les consoles se rallumeront à la prochaine ouverture.</summary>
     public static void Done() { Console = null; Queue.TryAdd(("-", null)); }
+
+    /// <summary>Allumage passé par l'utilisateur : son son s'éteint, et la musique du menu n'attend plus.</summary>
+    public static void EndBoot()
+    {
+        Interlocked.Add(ref _bootAt, -60_000);
+        Queue.TryAdd(("!", null));
+    }
 
     private static void Leave()
     {

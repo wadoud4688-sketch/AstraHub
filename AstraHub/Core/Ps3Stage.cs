@@ -8,10 +8,12 @@ namespace AstraHub.Core;
 /// formule que la console, avec ses réglages. S'y ajoutent ses poussières et la couleur du mois et de l'heure, lue en mémoire dans le firmware que
 /// l'utilisateur a installé dans RPCS3. Sans firmware, le fond est bleu.
 /// </summary>
-internal sealed class Ps3Stage : Stage
+internal class Ps3Stage : Stage
 {
     /// <summary>Moment imposé par un banc de test.</summary>
     internal static DateTime? Override;
+    /// <summary>Instant zéro de la vague. L'allumage le règle pour qu'elle parte comme sur la console ; le menu la continue sans coupure.</summary>
+    protected static DateTime? Origin;
     private const int Size = 19 /*fils, et points par fil*/, Steps = 128, Dust = 2400, LightFormat = 26 /*R11G11B10_FLOAT*/;
     /// <summary>Vitesse de la houle (la console compte en images) et distance focale pour un champ de 71,8 degrés, en pixels de la scène.</summary>
     private const double Pace = .12, Turn = 1024 /*secondes : le temps donné à la carte graphique reste petit, donc précis*/;
@@ -58,7 +60,10 @@ internal sealed class Ps3Stage : Stage
     private readonly float[] _pace = new float[3 * (Size + 2) * 4], _slope = new float[3 * (Size + 2) * 4], _phase = new float[3 * (Size + 2) * 4], _own = new float[3 * Size * Size * 2];
     private readonly Vector3[] _strands = new Vector3[Size * Size];
 
-    private readonly float[] _values = new float[12 + Size * Size * 4];
+    /// <summary>Valeurs données aux dessins ; les douze dernières sont pour l'allumage (<see cref="Ps3BootStage"/>).</summary>
+    protected readonly float[] Values = new float[12 + Size * Size * 4 + 12];
+    /// <summary>Présence des poussières, de 0 à 1.</summary>
+    protected virtual float DustLevel => 1;
     /// <summary>Poussières : lieu et heure de naissance (x, y, z, secondes), et numéro de la vie en cours.</summary>
     private readonly float[] _grains = new float[Dust * 4];
     private readonly long[] _lives = new long[Dust];
@@ -72,7 +77,7 @@ internal sealed class Ps3Stage : Stage
 
     public Ps3Stage(IntPtr device, IntPtr context, Func<string, IntPtr> vertexShader, Func<string, IntPtr> pixelShader) : base(device, context, vertexShader, pixelShader)
     {
-        _constants = Buffer(_values.Length);
+        _constants = Buffer(Values.Length);
         _dust = Buffer(_grains.Length);
         Array.Fill(_lives, long.MinValue);
         _smooth = CanSmooth(LightFormat);
@@ -98,7 +103,7 @@ internal sealed class Ps3Stage : Stage
         return step switch { 0 => Mood.Mix(Dusk, Night, t), 1 => Mood.Mix(Night, Dawn, t), 2 => Mood.Mix(Dawn, Day, t), _ => Mood.Mix(Day, Dusk, t) };
     }
 
-    private static double Ease(double t) => t * t * (3 - 2 * t);
+    protected static double Ease(double t) => t * t * (3 - 2 * t);
 
     protected override void Resize()
     {
@@ -109,10 +114,10 @@ internal sealed class Ps3Stage : Stage
     protected override unsafe void Paint(Vector4 toStage)
     {
         var now = Override ?? DateTime.Now;
-        double seconds = now.TimeOfDay.TotalSeconds;
+        double seconds = (now - (Origin ??= now.Date)).TotalSeconds;
         var mood = At(now.TimeOfDay.TotalHours);
         // La couleur du fond change à la minute : elle est mélangée ici, une fois.
-        int minute = (now.Month * 31 + now.Day) * 1440 + (int)(seconds / 60);
+        int minute = (now.Month * 31 + now.Day) * 1440 + (int)now.TimeOfDay.TotalMinutes;
         if (minute != _painted)
         {
             Release(ref _colour);
@@ -120,18 +125,18 @@ internal sealed class Ps3Stage : Stage
             _painted = minute;
         }
 
-        Settle(seconds, mood);
+        if (DustLevel > 0) Settle(seconds, mood);
         Weave(seconds, mood);
-        fixed (float* v = _values)
+        fixed (float* v = Values)
         {
             var to = (Vector4*)v;
             float x = 2 / (toStage.X * Width), y = 2 / (toStage.Y * Height);
             to[0] = new(Focal * x * Math.Max(1, Width * toStage.X / 1920) /*élargie sur les écrans très larges*/, Focal * y, (960 - toStage.Z) * x - 1, 1 - (540 - toStage.W) * y);
             to[1] = new(mood.Glow, mood.Rim, mood.Force, (float)(seconds % Turn));
-            to[2] = new(mood.Exposure, 1 / (mood.White * mood.White), 0, 0);
+            to[2] = new(mood.Exposure, 1 / (mood.White * mood.White), DustLevel, 0);
             for (int i = 0; i < _strands.Length; i++) to[3 + i] = new(_strands[i], 0);
         }
-        Update(_constants, _values);
+        Update(_constants, Values);
         Constants(_constants, _dust);
         var target = _smooth ? _points : _light;
         Onto(target);
@@ -142,7 +147,7 @@ internal sealed class Ps3Stage : Stage
         Paint(Steps * 2, Steps - 1);
         Topology(4);
         Shaders("ps3-poussiere-vs", "ps3-poussiere");
-        Paint(Dust * 6);
+        if (DustLevel > 0) Paint(Dust * 6);
         if (_smooth) Resolve(_points, _light, LightFormat); else Reduce(_light);
     }
 
@@ -251,6 +256,8 @@ internal sealed class Ps3Stage : Stage
         (to[0], to[1], to[2], to[3]) = (g * g * g / 6, ((3 * t - 6) * t * t + 4) / 6, (((3 - 3 * t) * t + 3) * t + 1) / 6, t * t * t / 6);
     }
 
+    protected IntPtr Light => _light.View;
+    protected IntPtr Colours => _colour;
     protected override void Leave() => Read(_light.View, _colour);
 
     /// <summary>

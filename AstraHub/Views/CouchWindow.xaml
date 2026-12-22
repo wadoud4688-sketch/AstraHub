@@ -44,7 +44,7 @@
         </Grid>
         <!-- Fond uni du menu d'une console (Switch), devant l'image du jeu. Les fonds animés (PS2, PS3…) sont derrière la fenêtre : Core/SceneWindow.cs -->
         <Rectangle x:Name="FlatTop" Opacity="0" Visibility="Collapsed" IsHitTestVisible="False"/>
-        <Viewbox Stretch="Uniform">
+        <Viewbox x:Name="BoxLayer" Stretch="Uniform">
             <Grid Width="1920" Height="1080">
                 <!-- Boîte en grand : stick droit pour la tourner -->
                 <Grid x:Name="BoxHost" Height="530" Width="400" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,152,250,0" Background="Transparent" RenderTransformOrigin="0.5,0.5">
@@ -87,7 +87,7 @@
                 </Viewbox>
             </Grid>
             <Rectangle x:Name="FlatLow" Opacity="0" Visibility="Collapsed" IsHitTestVisible="False"/>
-            <Viewbox Stretch="Uniform">
+            <Viewbox x:Name="LowLayer" Stretch="Uniform">
             <Grid Width="1920" Height="1080">
                 <!-- Menu de la Switch : trait du bas, boutons ronds, manette (Views/CouchHome.cs) -->
                 <Rectangle x:Name="ConsoleLine" Height="2" Fill="#E0FFFFFF" VerticalAlignment="Bottom" Margin="46,0,44,107" Visibility="Collapsed" IsHitTestVisible="False"/>
@@ -106,7 +106,7 @@
         </Grid>
 
         <Grid x:Name="Ahead">
-        <Viewbox Stretch="Uniform">
+        <Viewbox x:Name="TopLayer" Stretch="Uniform">
             <Grid x:Name="Stage" Width="1920" Height="1080">
                 <!-- En-tête : le logo, puis une seule rangée d'étagères (LB / RB) -->
                 <StackPanel x:Name="Header" Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="96,50,0,0">

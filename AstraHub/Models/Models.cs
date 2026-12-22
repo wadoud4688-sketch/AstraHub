@@ -358,6 +358,8 @@ public class CouchOptions
     public bool GameColors { get; set; } = true;
     /// <summary>Chaque console du mode canapé a un menu qui rappelle le sien (PS2, PS3, Switch, PS Vita).</summary>
     public bool ConsoleMenus { get; set; } = true;
+    /// <summary>La PS2 et la PS3 s'allument (animation et son d'origine) la première fois qu'on ouvre leur menu.</summary>
+    public bool ConsoleBoot { get; set; } = true;
     /// <summary>Fond sonore de ces menus (PS2, PS Vita, ou la musique mise par l'utilisateur).</summary>
     public bool ConsoleAmbience { get; set; } = true;
 }

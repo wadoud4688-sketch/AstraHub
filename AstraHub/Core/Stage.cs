@@ -47,6 +47,11 @@ internal abstract unsafe class Stage : IDisposable
     /// <summary>À appeler après l'affichage : les images redeviennent disponibles pour le dessin suivant.</summary>
     public void Done() => Read(IntPtr.Zero, IntPtr.Zero);
 
+    /// <summary>Scène qui a une fin (démarrage d'une console), et elle est passée.</summary>
+    public virtual bool Finished => false;
+    /// <summary>Clarté de l'image, donnée à la passe finale (Etat.w).</summary>
+    public virtual float Fade => 1;
+
     protected abstract void Resize();
     protected abstract void Paint(Vector4 toStage);
     /// <summary>Donne à la passe finale les textures qu'elle lit.</summary>
@@ -95,6 +100,14 @@ internal abstract unsafe class Stage : IDisposable
     }
 
     protected void Reduce(Surface s) => ((delegate* unmanaged<IntPtr, IntPtr, void>)Method(_context, 54))(_context, s.View);
+
+    /// <summary>Recopie une image dans une autre, de même taille et de même format.</summary>
+    protected void Copy(Surface from, Surface to)
+    {
+        ((delegate* unmanaged<IntPtr, uint, IntPtr*, IntPtr, void>)Method(_context, 33))(_context, 0, null, IntPtr.Zero);
+        Read(IntPtr.Zero);
+        ((delegate* unmanaged<IntPtr, IntPtr, IntPtr, void>)Method(_context, 47))(_context, to.Texture, from.Texture);
+    }
 
     protected void Onto(params ReadOnlySpan<Surface> surfaces)
     {

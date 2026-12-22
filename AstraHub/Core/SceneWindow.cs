@@ -21,7 +21,7 @@ internal sealed unsafe class SceneWindow : IDisposable
 
     private readonly Part[] _parts = { new(), new() };
     private readonly ManualResetEvent _go = new(false);
-    private readonly Action _ready, _failed;
+    private readonly Action _ready, _failed, _ended;
     private readonly object _gate = new();
     private Thread? _thread;
     private volatile bool _closing, _dead;
@@ -31,10 +31,10 @@ internal sealed unsafe class SceneWindow : IDisposable
 
     /// <param name="ready">Première image d'une scène affichée (appelé depuis le fil du rendu).</param>
     /// <param name="failed">La carte graphique ne peut pas dessiner la scène (appelé depuis le fil du rendu).</param>
-    public SceneWindow(Action ready, Action failed)
+    /// <param name="ended">Le démarrage d'une console est fini ; sa dernière image reste affichée (appelé depuis le fil du rendu).</param>
+    public SceneWindow(Action ready, Action failed, Action ended)
     {
-        _ready = ready;
-        _failed = failed;
+        (_ready, _failed, _ended) = (ready, failed, ended);
         IntPtr instance = GetModuleHandle(null);
         fixed (char* name = ClassName)
         {
@@ -154,6 +154,7 @@ internal sealed unsafe class SceneWindow : IDisposable
             var clock = Stopwatch.StartNew();
             string? scene = null;
             int placed = -1, frames = 0;
+            bool over = false;
             double started = 0, since = 0;
             while (true)
             {
@@ -165,13 +166,22 @@ internal sealed unsafe class SceneWindow : IDisposable
                 if (now != placed) { foreach (var part in _parts) Resize(part, half); placed = now; }
                 double time = clock.Elapsed.TotalSeconds;
                 bool first = scene == null || wanted != scene;
-                if (scene == null || first) { scene = wanted; started = since = time; frames = 0; }
+                if (scene == null || first)
+                {
+                    // L'allumage de la PS3 finit sur l'image de son menu : celui-ci la continue. Passé avant la fin, le menu arrive sans repartir du noir.
+                    started = scene == "boot3" && wanted == "ps3" ? time - ArrivalSeconds * (over ? 1 : .35) : time;
+                    scene = wanted;
+                    since = time;
+                    frames = 0;
+                    over = false;
+                }
                 // La moitié d'un écran très rapide suffit à des mouvements lents (280 Hz : 140 images par seconde).
                 int every = Math.Clamp((int)Math.Round(rate / 140.0), 1, 4);
                 Draw(scene, time, Math.Min(1, (time - started) / ArrivalSeconds), width, height, half);
                 Check(Present(_parts[0].Chain, 0));
                 Check(Present(_parts[1].Chain, (uint)every));
                 if (first) _ready();
+                if (!over && _stage?.Finished == true) { over = true; _ended(); }
                 if (++frames < 2.0 * rate / every) continue;
                 double reached = frames / (clock.Elapsed.TotalSeconds - since);
                 if (!half && reached < 0.7 * rate / every)
@@ -268,7 +278,14 @@ internal sealed unsafe class SceneWindow : IDisposable
         {
             _stage?.Dispose();
             _stage = null;
-            _stage = scene switch { "ps2" => new Ps2Stage(_device, _context, Vertex, Pixel), "ps3" => new Ps3Stage(_device, _context, Vertex, Pixel), _ => null };
+            _stage = scene switch
+            {
+                "ps2" => new Ps2Stage(_device, _context, Vertex, Pixel),
+                "ps3" => new Ps3Stage(_device, _context, Vertex, Pixel),
+                "boot2" => new Ps2BootStage(_device, _context, Vertex, Pixel, Ps2Opening.Load() ?? throw new FileNotFoundException("BIOS PlayStation 2 retiré entre-temps")),
+                "boot3" => new Ps3BootStage(_device, _context, Vertex, Pixel, Ps3Opening.Load() ?? throw new FileNotFoundException("Firmware PlayStation 3 retiré entre-temps")),
+                _ => null
+            };
             _staged = scene;
         }
         int wide = _parts[0].DrawnWidth, high = _parts[0].DrawnHeight + _parts[1].DrawnHeight;
@@ -295,7 +312,7 @@ internal sealed unsafe class SceneWindow : IDisposable
             values[0] = (float)time;
             values[1] = (float)arrival;
             values[2] = part == _parts[0] ? 0 : _parts[0].DrawnHeight;   // première ligne de cette fenêtre dans l'image entière
-            values[3] = 0;
+            values[3] = _stage?.Fade ?? 1;
             values[4] = (float)(part.Width / scale / part.DrawnWidth);
             values[5] = (float)(part.Height / scale / part.DrawnHeight);
             values[6] = (float)left;

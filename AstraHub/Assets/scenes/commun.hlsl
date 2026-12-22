@@ -2,7 +2,7 @@
 // du BIOS et du firmware de l'utilisateur s'il en a ; aucun fichier de console n'est fourni.
 // Compilés en pixel shader 4.0 par compiler.py, avec le compilateur livré avec Windows (d3dcompiler_47.dll).
 // Coordonnées : « p » est toujours en pixels de la scène 1920 x 1080, dans les deux fenêtres (Core/SceneWindow.cs).
-float4 Etat : register(c0);   // x : temps (s), y : arrivée dans le menu (0 à 1)
+float4 Etat : register(c0);   // x : temps (s), y : arrivée dans le menu (0 à 1), z : première ligne de cette fenêtre, w : clarté (fin d'un démarrage)
 float4 Cadre : register(c1);  // passage de la fenêtre à la scène : p = pixel * xy + zw
 
 float h(float2 p) { p = frac(p * float2(.1031, .1030)); p += dot(p, p.yx + 33.33); return frac((p.x + p.y) * p.x); }

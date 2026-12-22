@@ -84,10 +84,12 @@ public partial class CouchWindow : Window
     public CouchWindow()
     {
         InitializeComponent();
-        _scene = new SceneWindow(() => Dispatcher.BeginInvoke(Reveal), () => Dispatcher.BeginInvoke(ShowScene));
+        _scene = new SceneWindow(() => Dispatcher.BeginInvoke(Reveal), () => Dispatcher.BeginInvoke(() => { EndBoot(false); ShowScene(); }), () => Dispatcher.BeginInvoke(() => EndBoot(true)));
         new WindowInteropHelper(this).Owner = _scene.Handle;   // toujours juste devant son fond animé
         SetAccent(ThemeAccent(), false);
         _dot.Color = _accent.Item1;
+        Root.PreviewMouseDown += SkipBoot;
+        Band.PreviewMouseDown += SkipBoot;
         Root.Children.Add(_beat);   // hors du calque reflété : son battement le ferait redessiner à chaque image
         _aheadCount = Ahead.Children.Count;
         SourceInitialized += (_, _) => { CouchScreen.Clear(this); CoverScreen(); };
@@ -102,6 +104,7 @@ public partial class CouchWindow : Window
             BuildShelves();
             PlayIntro();
             UiSounds.Warm();
+            if (App.Settings.Couch is { ConsoleMenus: true, ConsoleBoot: true }) _ = Task.Run(() => { Ps2Opening.Load(); Ps3Opening.Load(); });   // prêt d'avance, pas à l'arrivée sur la console
             if (App.Settings.Couch.PauseMedia) _ = PauseMedia();
             await LoadEmuAsync();
         };
@@ -331,7 +334,7 @@ public partial class CouchWindow : Window
         if (_saverClock != null) _saverClock.Text = Clock.Text;
         Report();
         int idle = App.Settings.Couch.SaverMinutes;
-        if (idle > 0 && _saver == null && IsActive && !_launching && _intro == null && !_sheet && _album == null && MenuLayer.Visibility != Visibility.Visible
+        if (idle > 0 && _saver == null && IsActive && !_launching && _intro == null && _boot == null && !_sheet && _album == null && MenuLayer.Visibility != Visibility.Visible
             && Environment.TickCount64 - _lastInput > idle * 60_000L) StartSaver();
         if (IsActive && ++_mouseIdle >= 1) Mouse.OverrideCursor = Cursors.None;
     }
@@ -949,7 +952,9 @@ public partial class CouchWindow : Window
         if (shelf == _shelf) return;
         UiSounds.Console = ThemeOf(shelf)?.Id;
         UiSounds.Play(UiSounds.Kind.Shelf);
+        _arriving = true;
         GoTo(shelf, _positions.GetValueOrDefault(_shelves[shelf].Name), true);
+        _arriving = false;
     }
 
     private void Move(int delta)
@@ -1154,8 +1159,9 @@ public partial class CouchWindow : Window
         var theme = ThemeOf(_shelf);
         UiSounds.Console = theme?.Id;
         if (theme == _theme) return;
+        EndBoot(false);   // parti pendant l'allumage
         _theme = theme;
-        ShowScene();
+        if (!StartBoot()) ShowScene();
         if (theme != null) SetAccent((theme.A, theme.B), true);   // tout de suite : le bouton ne garde pas la couleur du jeu précédent
         GameTitle.FontWeight = theme?.Title ?? FontWeights.Bold;
         GameTitle.Effect = theme?.Glass == true ? new System.Windows.Media.Effects.DropShadowEffect { ShadowDepth = 0, BlurRadius = 34, Color = theme.B, Opacity = 0.75 } : null;
@@ -1165,6 +1171,52 @@ public partial class CouchWindow : Window
                 { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } }));
         UpdateAmbience();
     }
+
+    // ───────────── Allumage de la PS2 et de la PS3 ─────────────
+    /// <summary>Console qui s'allume en ce moment.</summary>
+    private ConsoleTheme? _boot;
+    /// <summary>On arrive dans le rayon par un geste de l'utilisateur : c'est là que son allumage se joue.</summary>
+    private bool _arriving;
+    /// <summary>Consoles déjà allumées depuis l'ouverture du mode canapé (<see cref="UiSounds"/> tient le même compte pour leur son).</summary>
+    private readonly HashSet<string> _booted = new();
+
+    /// <summary>Première arrivée sur une console : elle s'allume, avec l'animation et le son lus dans le BIOS ou le firmware de l'utilisateur. Sans eux, rien.</summary>
+    private bool StartBoot()
+    {
+        if (!_arriving || _screen == null || _theme is not { Boot: { } scene } theme || !App.Settings.Couch.ConsoleBoot || !_booted.Add(theme.Id)) return false;
+        if (theme.Id == "ps2")
+        {
+            if (Ps2Opening.Load() == null) return false;
+            Ps2BootStage.History = Ps2History.Slots(Ps2History.Known(App.Settings, App.Play.Sessions));
+        }
+        else if (Ps3Opening.Load() == null) return false;
+        if (!_scene.Play(scene)) return false;
+        _boot = theme;
+        foreach (var layer in new[] { BoxLayer, LowLayer, TopLayer }) Fade(layer, 0);
+        return true;
+    }
+
+    /// <summary>L'allumage est fini, passé ou abandonné : les jeux reviennent.</summary>
+    /// <param name="menu">Montrer le menu de la console.</param>
+    private void EndBoot(bool menu)
+    {
+        if (_boot == null) return;
+        _boot = null;
+        if (menu) ShowScene();
+        foreach (var layer in new[] { BoxLayer, LowLayer, TopLayer }) layer.BeginAnimation(OpacityProperty, F(new DoubleAnimation(1, TimeSpan.FromMilliseconds(600)) { FillBehavior = FillBehavior.Stop }));
+        UpdateAmbience();
+    }
+
+    /// <summary>N'importe quel bouton, touche ou clic passe l'allumage.</summary>
+    private bool SkipBoot()
+    {
+        if (_boot == null) return false;
+        UiSounds.EndBoot();
+        EndBoot(true);
+        return true;
+    }
+
+    private void SkipBoot(object sender, MouseButtonEventArgs e) => e.Handled = SkipBoot() || e.Handled;
 
     /// <summary>
     /// Fond de la console : animé (derrière la fenêtre, découvert dès sa première image), sinon uni ou en dégradé, sinon le fond
@@ -1231,7 +1283,7 @@ public partial class CouchWindow : Window
 
     /// <summary>L'ambiance ne joue que devant le menu qui en a une : jamais pendant une partie, ni en veille.</summary>
     private void UpdateAmbience() =>
-        Ambience.Set(IsActive && !_launching && _saver == null && App.Settings.Couch is { Sounds: true, ConsoleAmbience: true } ? _theme?.Id : null);
+        Ambience.Set(IsActive && !_launching && _saver == null && _boot == null && App.Settings.Couch is { Sounds: true, ConsoleAmbience: true } ? _theme?.Id : null);
 
     // ───────────── Couleurs du jeu ─────────────
 
@@ -1699,6 +1751,7 @@ public partial class CouchWindow : Window
     {
         if (Woke()) return;
         if (_intro != null) { SkipIntro(); return; }
+        if (SkipBoot()) return;
         Mouse.OverrideCursor = Cursors.None;
         if (_launching) { if (p == Pad.B) EndLaunch(); return; }
         if (MenuLayer.Visibility == Visibility.Visible)
@@ -1750,6 +1803,7 @@ public partial class CouchWindow : Window
     {
         if (Woke()) { e.Handled = true; return; }
         if (_intro != null) { SkipIntro(); e.Handled = true; return; }
+        if (SkipBoot()) { e.Handled = true; return; }
         Pad? p = e.Key switch
         {
             Key.Left => Pad.Left, Key.Right => Pad.Right, Key.Up => Pad.Up, Key.Down => Pad.Down, Key.Enter or Key.Space => Pad.A,
@@ -1993,6 +2047,7 @@ public partial class CouchWindow : Window
             ("\uE708", "Écran de veille : " + saver, () => { o.SaverMinutes = o.SaverMinutes switch { 3 => 5, 5 => 10, 10 => 0, _ => 3 }; App.SaveSettings(); OpenCouchSettings(); }),
             ("\uE767", "Sons de l'interface : " + (o.Sounds ? "oui" : "non"), () => { o.Sounds = !o.Sounds; App.SaveSettings(); UiSounds.Warm(); UpdateAmbience(); OpenCouchSettings(); }),
             ("\uE7FC", "Menus façon console : " + (o.ConsoleMenus ? "oui" : "non"), () => { o.ConsoleMenus = !o.ConsoleMenus; App.SaveSettings(); GoTo(_shelf, _index, true); OpenCouchSettings(); }),
+            ("\uE7E8", "Allumage de la PS2 et de la PS3 : " + (o.ConsoleBoot ? "oui" : "non"), () => { o.ConsoleBoot = !o.ConsoleBoot; App.SaveSettings(); OpenCouchSettings(); }),
             ("\uE8D6", "Ambiance sonore des consoles : " + (o.ConsoleAmbience ? "oui" : "non"), () => { o.ConsoleAmbience = !o.ConsoleAmbience; App.SaveSettings(); UpdateAmbience(); OpenCouchSettings(); }),
             ("\uE790", "Couleurs du jeu : " + (o.GameColors ? "oui" : "non"), () => { o.GameColors = !o.GameColors; App.SaveSettings(); if (Current is { } c) ShowColors(c, _shown); OpenCouchSettings(); }),
             ("\uE714", "Vidéos en pause et réduites à l'ouverture : " + (o.PauseMedia ? "oui" : "non"), () => { o.PauseMedia = !o.PauseMedia; App.SaveSettings(); OpenCouchSettings(); }),

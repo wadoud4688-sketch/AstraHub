@@ -18,6 +18,6 @@ Grain main(uint id : SV_VertexID)
     o.uv = coin;
     o.pos = Position(p + (e1 * coin.x + droit * coin.y) * .5 * lerp(.0465, .0772, flou));
     float vie = saturate(5 * min(age, 1 - age));
-    o.vie = float2(vie * vie * (3 - 2 * vie) / (1 + 6.24 * flou), flou);
+    o.vie = float2(Contraste.z * vie * vie * (3 - 2 * vie) / (1 + 6.24 * flou), flou);
     return o;
 }
