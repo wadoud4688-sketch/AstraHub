@@ -164,6 +164,13 @@
                         </StackPanel>
                     </DockPanel>
                     <DockPanel Margin="0,16,0,0">
+                        <CheckBox x:Name="HideInGameToggle" DockPanel.Dock="Right" Style="{StaticResource Switch}" AutomationProperties.Name="Se réduire pendant une partie" Click="HideInGame_Click"/>
+                        <StackPanel Margin="0,0,16,0">
+                            <TextBlock Text="Se réduire pendant une partie" FontWeight="SemiBold"/>
+                            <TextBlock Style="{StaticResource Dim}" TextWrapping="Wrap" Text="Quand le jeu est devant, AstraHub se réduit et libère ses pages et ses images. Il revient à la fin de la partie. Les mesures, Super Boost et Latency continuent."/>
+                        </StackPanel>
+                    </DockPanel>
+                    <DockPanel Margin="0,16,0,0">
                         <CheckBox x:Name="NavigationSoundsToggle" DockPanel.Dock="Right" Style="{StaticResource Switch}" AutomationProperties.Name="Sons de navigation" Click="NavigationSounds_Click"/>
                         <StackPanel Margin="0,0,16,0">
                             <TextBlock Text="Sons de navigation" FontWeight="SemiBold"/>

@@ -66,6 +66,8 @@ public partial class App : Application
     {
         try
         {
+            // Jamais pendant une partie : une installation de pilote y couperait l'image, le son ou le réseau.
+            while (Settings.Drivers.AutoInstall && Playing() && !Quitting) await Task.Delay(TimeSpan.FromMinutes(1));
             if (Quitting || !Settings.Drivers.AutoInstall || !Admin.IsElevated) return;
             var result = await Drivers.AutoInstallAsync();
             if (result == null) return;
@@ -106,17 +108,21 @@ public partial class App : Application
     /// </summary>
     public static void UpdateMonitoring()
     {
-        if (Shell is not MainWindow w) return;
+        bool couch = AstraHub.Views.CouchWindow.Instance?.IsActive == true;
+        if (Shell is not MainWindow w) { CouchBoost.Rest(!couch); return; }
         bool shown = w.IsVisible && w.WindowState != WindowState.Minimized;
-        bool background = !shown && AstraHub.Views.CouchWindow.Instance?.IsActive != true;
+        bool background = !shown && !couch;
+        // Caché, ou ouvert derrière une partie : AstraHub cède la place.
+        CouchBoost.Rest(background || !couch && !w.IsActive && Playing());
         AstraHub.Controls.CoverArt.SetBackground(background);
         w.SetBackground(background);
+        if (shown) w.Unpark();
         int rate = !shown ? 0 : w.IsActive ? 1000 : 5000;
         Sys.SetInterval(rate);
         Disk.SetInterval(DashboardVisible ? rate : 0);
         Power.SetInterval(DashboardVisible ? rate : 0);
-        AstraHub.Controls.TiltCover.CouchOnly = AstraHub.Views.CouchWindow.Instance?.IsActive == true;
-        AstraHub.Controls.TiltCover.Paused = rate != 1000 && AstraHub.Views.CouchWindow.Instance?.IsActive != true;   // vitrine immobile quand AstraHub n'est pas au premier plan
+        AstraHub.Controls.TiltCover.CouchOnly = couch;
+        AstraHub.Controls.TiltCover.Paused = rate != 1000 && !couch;   // vitrine immobile quand AstraHub n'est pas au premier plan
     }
     public static TrayService Tray { get; } = new();
     /// <summary>Gestion automatique des émulateurs, jeux et jaquettes.</summary>
@@ -135,8 +141,11 @@ public partial class App : Application
     {
         if (Quitting || Current is not App app) return;
         var w = app.OpenDashboard(welcome);
+        AstraHub.MainWindow.WakeEngine();
+        // Montrer d'abord : une fenêtre encore cachée qui reprend sa taille défile ensuite bien moins vite (mesuré : 90 images
+        // par seconde au lieu de 145, avec des à-coups de 0,1 s).
         w.Show();
-        if (w.WindowState == WindowState.Minimized) w.WindowState = WindowState.Normal;
+        if (w.WindowState == WindowState.Minimized) w.Unminimize();
         w.Activate();
         w.Topmost = true;
         w.Topmost = false;
@@ -430,6 +439,7 @@ public partial class App : Application
         Engine.Start();
 
         if (!background) OpenDashboard(true);
+        else UpdateMonitoring();   // ouvert avec Windows, sans fenêtre : AstraHub se fait discret dès le départ
         try { Tray.Start(); }
         catch (Exception ex)
         {

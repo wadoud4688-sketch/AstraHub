@@ -146,6 +146,8 @@ public sealed class JournalView : UserControl
 
     // ───────────── Une partie en pleine page ─────────────
     /// <summary>Ouvre une partie mesurée en pleine page. <paramref name="back"/> : où revenir ; sinon, au Journal.</summary>
+    internal bool SessionOpen => _session != null;
+
     internal void OpenSession(PlaySession session, Action? back = null)
     {
         _session = new SessionPage(session, App.Play.Sessions, () => { CloseSession(); back?.Invoke(); });

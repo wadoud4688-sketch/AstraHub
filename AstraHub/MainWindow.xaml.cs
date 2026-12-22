@@ -53,15 +53,123 @@ public partial class MainWindow : Window
 
     private async void ReleaseAfterDelay(int generation)
     {
+        bool Stale() => generation != _visibilityGeneration || App.Quitting || Dispatcher.HasShutdownStarted;
         // Éviter de reconstruire la grille lors d'un aller-retour rapide.
         await Task.Delay(3000);
-        if (generation != _visibilityGeneration || App.Quitting || Dispatcher.HasShutdownStarted) return;
+        if (Stale()) return;
         CachedLibrary?.ReleaseCards();
         Controls.CoverArt.ReleaseBackgroundCache();
+        // Sans partie en cours, la page reste prête un moment : une fenêtre réduite est souvent rouverte aussitôt.
+        for (int second = 0; second < 12 && !UpdateService.Playing; second++)
+        {
+            await Task.Delay(1000);
+            if (Stale()) return;
+        }
+        bool parked = Park();
         // Laisser WPF traiter les déchargements avant de rendre les segments inutilisés au système.
         await Task.Delay(500);
-        ReleaseIfIdle(generation);
+        if (Stale()) return;
+        bool dropped = _parked && await DropEngineAsync();
+        if (!parked && !dropped) { ReleaseIfIdle(generation); return; }
+        await Task.Delay(1000);   // le fil de rendu rend ses surfaces
+        if (Stale()) return;
+        // Une seule fois par réduction, même en jeu : 18 ms mesurées, sur les fils d'AstraHub. Les images ne quittent vraiment
+        // la mémoire qu'au second passage.
+        await Task.Run(() =>
+        {
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+            GC.WaitForPendingFinalizers();
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+        });
     }
+
+    // ───────────── Pages rendues quand AstraHub est caché ─────────────
+    private bool _parked;
+    private Game? _parkedGame;
+
+    /// <summary>
+    /// Rend les pages pleines d'images (accueil, fiche d'un jeu, succès, journal, performances) à la mémoire et à la carte
+    /// graphique. Les autres restent : un nettoyage, un pilote ou un test en cours continue. Faux s'il n'y a rien à rendre.
+    /// </summary>
+    internal bool Park()
+    {
+        if (_parked || _launch != null || Opening || ComponentDispatcher.IsThreadModal) return false;
+        _parked = true;
+        if (RegularPage.Content is DashboardView) RegularPage.Content = null;
+        _pages.Remove("home");
+        if (CachedLibrary is { OpenedGame: { } game } library) { _parkedGame = game; library.CloseGame(); }
+        foreach (var hub in _pages.Values.OfType<HubView>()) hub.Park();
+        return true;
+    }
+
+    /// <summary>Remet la page que l'utilisateur avait laissée.</summary>
+    internal void Unpark()
+    {
+        WakeEngine();
+        if (!_parked) return;
+        _parked = false;
+        foreach (var hub in _pages.Values.OfType<HubView>()) hub.Unpark();
+        if (_current.Length > 0 && !_pages.ContainsKey(_current)) { string key = _current; _current = ""; ShowPage(key); }
+        if (_parkedGame is { } game && App.Library.Games.Contains(game)) CachedLibrary?.OpenGame(game);
+        _parkedGame = null;
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern IntPtr GetWindowLongPtr(IntPtr window, int index);
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] private static extern IntPtr SetWindowLongPtr(IntPtr window, int index, IntPtr value);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr window, int command);
+    private const int ExtendedStyle = -20, ToolWindow = 0x80, AppWindow = 0x40000;
+
+    private static bool _engineOff;
+    private IntPtr? _style;   // style d'origine, pendant le passage sans bouton dans la barre des tâches
+
+    /// <summary>
+    /// Rend le moteur 3D de Windows : il garde ses surfaces tant qu'une fenêtre existe, même réduite. Mesuré : 118 Mo de carte
+    /// graphique et une centaine de Mo de mémoire. Rien ne se dessine pendant ce temps ; il est recréé avant tout retour à l'écran.
+    /// </summary>
+    /// <remarks>Jamais quand le mode canapé est ouvert : une surface recréée une fois en place défile deux fois moins vite.</remarks>
+    private async Task<bool> DropEngineAsync()
+    {
+        if (_engineOff || CouchWindow.Instance != null || RenderOptions.ProcessRenderMode == RenderMode.SoftwareOnly) return false;
+        _engineOff = true;
+        RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly;
+        SideDock.Opacity = .99;   // appliqué au prochain dessin seulement : un changement invisible le provoque
+        if (IsVisible) return true;
+        // Près de l'horloge : une fenêtre cachée ne dessine jamais. Elle passe réduite un instant, sans bouton dans la barre
+        // des tâches et sans changer la fenêtre active.
+        IntPtr handle = new WindowInteropHelper(this).Handle;
+        _style = GetWindowLongPtr(handle, ExtendedStyle);
+        SetWindowLongPtr(handle, ExtendedStyle, (IntPtr)(_style.Value.ToInt64() & ~AppWindow | ToolWindow));
+        ShowWindow(handle, 7);   // SW_SHOWMINNOACTIVE
+        await Task.Delay(250);
+        if (!IsVisible) ShowWindow(handle, 0);
+        Restyle();
+        return true;
+    }
+
+    private void Restyle()
+    {
+        if (_style is not { } style) return;
+        _style = null;
+        SetWindowLongPtr(new WindowInteropHelper(this).Handle, ExtendedStyle, style);
+    }
+
+    /// <summary>Une fenêtre d'AstraHub va s'afficher : le moteur 3D revient d'abord.</summary>
+    internal static void WakeEngine()
+    {
+        if (!_engineOff) return;
+        _engineOff = false;
+        RenderOptions.ProcessRenderMode = RenderMode.Default;
+        if (App.Shell is not { } shell) return;
+        shell.SideDock.Opacity = 1;
+        shell.Restyle();
+    }
+
+    /// <summary>Taille de la fenêtre quand elle est ouverte : normale ou agrandie.</summary>
+    internal WindowState OpenState { get; private set; }
+    internal void Unminimize() => WindowState = OpenState;
+
+    internal StandAside Aside { get; }
+    internal void CloseLaunch() => _launch?.Close();
 
     internal async void ResumeBackgroundRelease()
     {
@@ -90,6 +198,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         BackdropHost.Children.Add(Backdrop);
+        Aside = new StandAside(this);
         Backdrop.Changed += OnBackdrop;
         Backdrop.Moving += Freeze;
         ThemeService.Changed += () => OnBackdrop(Backdrop.IsOn);
@@ -129,6 +238,7 @@ public partial class MainWindow : Window
         StateChanged += (_, _) =>
         {
             App.UpdateMonitoring();
+            if (WindowState != WindowState.Minimized) OpenState = WindowState;
             bool max = WindowState == WindowState.Maximized;
             Frame.Margin = new Thickness(max ? 7 : 0);
             MaxButton.Content = max ? "" : "";
@@ -267,6 +377,7 @@ public partial class MainWindow : Window
     /// </summary>
     internal bool OfferSession(PlaySession session)
     {
+        if (!UpdateService.Playing) Aside.Return();
         if (!IsVisible || WindowState == WindowState.Minimized || CouchWindow.Instance != null || _launch != null || ComponentDispatcher.IsThreadModal) return false;
         if (IsActive && _touchedAt > _activatedAt) return false;
         ShowSession(session, Origin());
@@ -309,6 +420,7 @@ public partial class MainWindow : Window
 
     public void Navigate(string key, Game? game = null)
     {
+        Unpark();
         string hub = HubOf(key);
         RadioButton? button = hub switch { "home" => NavHome, "games" => NavGames, "perf" => NavPerf, "media" => NavMedia, "care" => NavCare, _ => null };
         if (button == null) { OpenSettings(); return; }
@@ -453,8 +565,11 @@ public partial class MainWindow : Window
         GamesPage.Content = null;
         RegularPage.Content = null;
         _pages.Clear();
-        _current = "";
-        if (key.Length > 0) ShowPage(key);
+        if (!_parked)   // caché : la page sera créée au retour, avec les nouvelles couleurs
+        {
+            _current = "";
+            if (key.Length > 0) ShowPage(key);
+        }
         UpdateModeBars();   // couleurs du nouveau thème
     }
 

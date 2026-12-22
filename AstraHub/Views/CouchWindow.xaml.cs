@@ -77,6 +77,7 @@ public partial class CouchWindow : Window
     /// <summary>Ouvre le mode canapé sur l'écran de la fenêtre principale, ou le remet devant.</summary>
     public static void Open()
     {
+        AstraHub.MainWindow.WakeEngine();   // avant sa création : ses surfaces ne doivent jamais être recréées ensuite
         if (Instance == null) { Instance = new CouchWindow(); Instance.Show(); }
         Instance.Front();
     }
@@ -128,6 +129,7 @@ public partial class CouchWindow : Window
             Dispatcher.BeginInvoke(_scene.Dispose);   // une fois cette fenêtre détruite
             Mouse.OverrideCursor = null;
             App.UpdateMonitoring();
+            if (!UpdateService.Playing) App.Shell?.Aside.Return();
         };
         Activated += (_, _) => { if (IsLoaded) Fast(true); App.UpdateMonitoring(); if (_launching && _started) EndLaunch(); UpdateAmbience(); };
         StateChanged += (_, _) => _scene.Show(WindowState != WindowState.Minimized);

@@ -241,6 +241,8 @@ internal static class Native
     // ───────────── Économie d'énergie par processus (EcoQoS, Windows 10 1709+ / 11) ─────────────
     public const int ProcessPowerThrottling = 4;
     public const uint PROCESS_POWER_THROTTLING_EXECUTION_SPEED = 0x1;
+    /// <summary>Windows 11 : ignorer ou non le minuteur précis demandé par un programme dont la fenêtre est réduite.</summary>
+    public const uint PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION = 0x4;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct PROCESS_POWER_THROTTLING_STATE { public uint Version, ControlMask, StateMask; }
