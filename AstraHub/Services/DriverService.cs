@@ -33,6 +33,9 @@ public record DriverUpdate(string Id, string Title, string Description, bool IsB
     public string Details => string.Join("  ·  ", new[] { Class, Provider, Date?.ToString("d MMM yyyy", CultureInfo.CurrentCulture) ?? "", Size > 0 ? Fmt.Bytes(Size) : "" }.Where(s => s.Length > 0));
 }
 
+/// <summary>Mise à jour de Windows proposée à ce PC.</summary>
+public record WindowsOffer(string Title, DateTime? Date, bool Optional);
+
 public record DriverInstallResult(bool Success, bool RebootRequired, List<string> Lines);
 
 /// <summary>
@@ -108,6 +111,36 @@ public sealed class DriverService : IDisposable
         LastSearch = DateTime.Now;
         Log.Info($"Pilotes : {list.Count} mise(s) à jour proposée(s) par Windows Update" + (list.Count > 0 ? " — " + string.Join(" | ", list.Select(u => u.Title + (u.Unstable ? " [préversion]" : "") + (u.Optional ? " [facultatif]" : ""))) : ""));
         Changed?.Invoke();
+        return list;
+    });
+
+    // Signatures de Defender : plusieurs par jour, installées toutes seules, elles ne disent rien de l'état de Windows.
+    private const string DefinitionUpdates = "e0789628-ce08-4437-be74-2495b842f43b";
+    private static readonly Regex Routine = new(@"\bKB(890830|2267602|4052623|5007651)\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    /// <summary>Mises à jour de Windows proposées à ce PC et pas encore installées. Lecture seule, sans droits administrateur.</summary>
+    public Task<List<WindowsOffer>> WindowsOffersAsync() => OnWorker(() =>
+    {
+        _session ??= Activator.CreateInstance(Type.GetTypeFromProgID("Microsoft.Update.Session") ?? throw new InvalidOperationException("Agent Windows Update introuvable."));
+        const string wanted = "IsInstalled=0 and IsHidden=0 and Type='Software'";
+        dynamic searcher = _session!.CreateUpdateSearcher();
+        dynamic result;
+        try { searcher.ServerSelection = 2; result = searcher.Search(wanted); }
+        catch (COMException) { searcher = _session.CreateUpdateSearcher(); result = searcher.Search(wanted); }
+        var list = new List<WindowsOffer>();
+        int count = result.Updates.Count;
+        for (int i = 0; i < count; i++)
+        {
+            dynamic u = result.Updates.Item(i);
+            string title = Text(() => u.Title);
+            if (title.Length == 0 || Routine.IsMatch(title) || Flag(() => u.RebootRequired)) continue;   // déjà installée, redémarrage attendu
+            bool signatures = false;
+            try { int n = u.Categories.Count; for (int c = 0; c < n; c++) signatures |= Text(() => u.Categories.Item(c).CategoryID).Equals(DefinitionUpdates, StringComparison.OrdinalIgnoreCase); } catch { }
+            if (signatures) continue;
+            DateTime? date = null;
+            try { DateTime d = u.LastDeploymentChangeTime; if (d.Year > 2000) date = d; } catch { }
+            list.Add(new WindowsOffer(title, date, !Flag(() => u.AutoSelectOnWebSites)));
+        }
         return list;
     });
 

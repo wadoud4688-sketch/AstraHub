@@ -14,7 +14,11 @@ public record VolumeUse(string Letter, long Total, long Free)
     public double UsedPercent => Total <= 0 ? 0 : Used * 100.0 / Total;
 }
 
-public record DiskInfo(int Index, string Model, string Bus, bool IsSsd, long Size, List<VolumeUse> Volumes, DiskHealth Health);
+public record DiskInfo(int Index, string Model, string Bus, bool IsSsd, long Size, List<VolumeUse> Volumes, DiskHealth Health)
+{
+    /// <summary>Version du micrologiciel annoncée par le disque (« 5B2QGXA7 »), ou vide.</summary>
+    public string Firmware { get; init; } = "";
+}
 
 /// <summary>
 /// Disques physiques par les API Windows (DeviceIoControl) : modèle, type de bus, SSD ou non, taille,
@@ -108,7 +112,8 @@ public static class Disks
                 if (DeviceIoControl(device, IoctlDiskGeometryEx, null, 0, geometry, geometry.Length, out _, IntPtr.Zero)) size = BitConverter.ToInt64(geometry, 24);
 
                 var health = bus == 17 ? NvmeHealth(device) : AtaHealth(index);
-                disks.Add(new DiskInfo(index, model, BusName(bus), ssd, size, volumes.GetValueOrDefault(index) ?? new List<VolumeUse>(), health));
+                disks.Add(new DiskInfo(index, model, BusName(bus), ssd, size, volumes.GetValueOrDefault(index) ?? new List<VolumeUse>(), health)
+                    { Firmware = AsciiAt(descriptor, BitConverter.ToInt32(descriptor, 20)).Trim() });
             }
             catch (Exception e) { Log.Error("Disque " + index, e); }
         }

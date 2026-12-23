@@ -165,6 +165,7 @@ internal static class MonitoringChecks
     {
         Must(PcSheet.Join("Micro-Star International Co., Ltd.", "MAG B650 TOMAHAWK WIFI") == "MSI MAG B650 TOMAHAWK WIFI", "Nom de carte mère : " + PcSheet.Join("Micro-Star International Co., Ltd.", "MAG B650 TOMAHAWK WIFI"));
         Must(PcSheet.Join("ASUSTeK COMPUTER INC.", "ROG STRIX B650E-F") == "ASUSTeK ROG STRIX B650E-F" && PcSheet.Join("Gigabyte Technology Co., Ltd.", "B550 AORUS") == "Gigabyte B550 AORUS" && PcSheet.Join("", "X") == "X", "Nom de carte mère incorrect.");
+        VerifyUpdates();
         var sheet = PcSheet.Load();
         string text = sheet.ToText([], sheet.Screens);
         Must(text.Contains("Processeur : ") && text.Contains("Windows : Windows") && !text.Contains(Environment.MachineName, StringComparison.OrdinalIgnoreCase) && !text.Contains(Environment.UserName, StringComparison.OrdinalIgnoreCase),
@@ -182,6 +183,33 @@ internal static class MonitoringChecks
         string Order(string by) => string.Concat(ProgramSection.Sort(all, by).Select(p => p.Exe));
         Must(Order("cpu") == "cdba" && Order("ram") == "bdca" && Order("gpu") == "cb" && Order("disk") == "bd", $"Tri incorrect : {Order("cpu")} {Order("ram")} {Order("gpu")} {Order("disk")}");
         Must(ProgramNames.Plain("chrome.exe") == "chrome" && ProgramNames.Plain("MemCompression") == "Mémoire compressée", "Nom de programme incorrect.");
+    }
+
+    /// <summary>Nouvelles versions : réponses types des sites officiels, aucune demande envoyée.</summary>
+    private static void VerifyUpdates()
+    {
+        const string amd = "<strong>Release Date</strong> <p> 2027-01-14 </p> <a href=\"https://drivers.amd.com/drivers/whql-amd-software-adrenalin-edition-27.1.1-win11-b.exe\">";
+        var releases = AmdSite.Parse(amd);
+        Must(releases.Count == 1 && releases[0].Date == new DateTime(2027, 1, 14), "Date du pilote AMD non lue.");
+        var gpu = PartUpdates.FromAmd(releases, new Version(26, 12, 1), "https://www.amd.com/");
+        Must(gpu.State == PartState.Newer && gpu.Text.Contains("27.1.1") && gpu.When == $"{new DateTime(2027, 1, 14):dd/MM/yyyy}", "Nouveau pilote non annoncé : " + gpu);
+        Must(PartUpdates.FromAmd(releases, new Version(27, 1, 1), "").State == PartState.UpToDate, "Pilote à jour annoncé comme ancien.");
+
+        const string samsung = "<div class=\"download-list-tit\">980 PRO</div> ISO 5B2QGXA7 | 27MB <div class=\"download-list-tit\">990 PRO</div> ISO 8B2QJXD7 | 50MB (Release : December 2025) (Release: September 2025) <div class=\"download-list-tit\">870 EVO</div> ISO SVT04B6Q | 21MB";
+        Must(PartUpdates.FromSamsung(samsung, "5B2QGXA7") is { State: PartState.UpToDate }, "SSD à jour mal reconnu.");
+        Must(PartUpdates.FromSamsung(samsung, "4B2QGXA7") is { State: PartState.Newer, When: "" } old && old.Text.Contains("5B2QGXA7"), "Une date d'un autre SSD a été prise, ou la version est fausse.");
+        Must(PartUpdates.FromSamsung(samsung, "4B2QJXD7") is { State: PartState.Newer } dated && dated.When == new DateTime(2025, 12, 1).ToString("MMMM yyyy"), "Date du micrologiciel non lue.");
+        Must(PartUpdates.FromSamsung(samsung, "SVT03B6Q") is { State: PartState.Newer } && PartUpdates.FromSamsung(samsung, "3B4QFXO7") == null && PartUpdates.FromSamsung(samsung, "9B2QJXD7") is { State: PartState.UpToDate }, "Familles de micrologiciels confondues.");
+
+        const string asus = "{\"Result\":{\"Obj\":[{\"Name\":\"BIOS\",\"Files\":[{\"Version\":\"4016\",\"ReleaseDate\":\"2026/12/10\",\"IsRelease\":\"0\"},{\"Version\":\"4004\",\"ReleaseDate\":\"2026/09/21\",\"IsRelease\":\"1\"}]},{\"Name\":\"Firmware\",\"Files\":[{\"Version\":\"9999\",\"ReleaseDate\":\"2026/12/11\",\"IsRelease\":\"1\"}]}]}}";
+        Must(PartUpdates.FromAsus(asus, "3886", "") is { State: PartState.Newer } bios && bios.Text == "BIOS 4004 disponible" && bios.When == $"{new DateTime(2026, 9, 21):dd/MM/yyyy}", "BIOS ASUS : bêta ou autre fichier annoncé.");
+        Must(PartUpdates.FromAsus(asus, "4004", "") is { State: PartState.UpToDate } && PartUpdates.FromAsus("{\"Result\":null,\"Status\":\"FAIL\"}", "4004", "") == null, "BIOS ASUS à jour mal reconnu.");
+        Must(PartUpdates.BiosPage("MSI B650 GAMING PLUS WIFI (MS-7E26)") is { Maker: "MSI", Page: "https://www.msi.com/Motherboard/B650-GAMING-PLUS-WIFI/support" } && PartUpdates.BiosPage("ASUSTeK ROG STRIX B650E-F") is { Maker: "ASUS", Model: "ROG STRIX B650E-F" }
+            && PartUpdates.BiosPage("MSI MS-17K4") is { Page: "https://www.msi.com/support" } && PartUpdates.BiosPage("Dell 0XYZ") == null, "Page du BIOS incorrecte.");
+
+        Must(PartUpdates.FromWindows([]).State == PartState.UpToDate, "Windows à jour mal reconnu.");
+        var windows = PartUpdates.FromWindows([new("Aperçu cumulatif (KB5079999)", new DateTime(2027, 1, 28), true), new("Mise à jour cumulative (KB5078888)", new DateTime(2027, 1, 13), false)]);
+        Must(windows is { State: PartState.Newer } && windows.Text == "Mise à jour KB5078888 disponible (et 1 autre)" && windows.When == $"{new DateTime(2027, 1, 13):dd/MM/yyyy}", "Mise à jour de Windows mal annoncée : " + windows.Text);
     }
 
     private static IEnumerable<T> All<T>(DependencyObject root) where T : DependencyObject
@@ -205,6 +233,7 @@ internal static class MonitoringChecks
 
     private static void VerifyPages()
     {
+        PartUpdates.Offline = true;   // ces contrôles ne dépendent pas d'internet
         App.Pc.Read();
         var host = new Window { ShowInTaskbar = false, ShowActivated = false, Left = -30000, Top = -30000, Width = 1280, Height = 860 };
         host.SetResourceReference(Control.BackgroundProperty, "Bg0");

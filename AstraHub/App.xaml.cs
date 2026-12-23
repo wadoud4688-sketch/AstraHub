@@ -15,6 +15,8 @@ public partial class App : Application
     public static PowerMonitor Power { get; } = new();
     /// <summary>Mesures détaillées de l'onglet Monitoring.</summary>
     public static PcMonitor Pc { get; } = new();
+    /// <summary>Nouvelles versions des composants (page Composants de l'onglet Monitoring).</summary>
+    public static PartUpdates Parts { get; } = new();
     /// <summary>Journal de jeu.</summary>
     public static PlayTracker Play { get; } = new();
     /// <summary>Mises à jour d'AstraHub.</summary>

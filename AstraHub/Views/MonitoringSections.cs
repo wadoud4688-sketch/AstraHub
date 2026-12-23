@@ -554,13 +554,15 @@ internal sealed class SheetSection : MonitoringSection
     private PcSheet? _sheet;
     private IReadOnlyList<SheetScreen> _screens = [];
     private int _shownDisks = -1;
+    private readonly TextBlock _note = Dim("", 12);
+    private bool _waiting;
 
     public SheetSection()
     {
         var copy = PerfParts.Button("\uE8C8", "Copier la fiche", "GhostButton", Copy, out _);
         copy.Margin = new Thickness(0);
         copy.ToolTip = "Copie la liste des composants en texte, sans nom de PC ni numéro de série : prête à coller dans un message.";
-        var title = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { new TextBlock { Text = "Composants du PC", FontSize = 16, FontWeight = FontWeights.SemiBold }, Dim("Ce que le BIOS, Windows et les pilotes déclarent.", 12) } };
+        var title = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { new TextBlock { Text = "Composants du PC", FontSize = 16, FontWeight = FontWeights.SemiBold }, _note } };
         var top = new DockPanel { Margin = new Thickness(0, 0, 0, 16) };
         DockPanel.SetDock(copy, Dock.Right);
         top.Children.Add(copy);
@@ -569,7 +571,15 @@ internal sealed class SheetSection : MonitoringSection
         Children.Add(_grid);
         _grid.SizeChanged += (_, e) => { if (e.WidthChanged) _grid.Columns = e.NewSize.Width < 820 ? 1 : 2; };
         Children.Add(Dim("Ventilateurs du boîtier, tensions et températures de la carte mère : Windows ne les donne à aucun programme sans un pilote tiers ajouté au système. AstraHub n'en installe pas, donc ces valeurs ne sont pas affichées.", 12).Tweak(t => t.Margin = new Thickness(4, 14, 0, 0)));
-        IsVisibleChanged += (_, _) => { if (IsVisible) Load(); };
+        // Les réponses arrivent d'internet, une par une et hors de ce fil : une seule remise à jour de la page à la fois.
+        Action answered = () => { if (!_waiting) { _waiting = true; Dispatcher.BeginInvoke(() => { _waiting = false; if (IsVisible) Fill(); }); } };
+        IsVisibleChanged += (_, _) =>
+        {
+            App.Parts.Changed -= answered;
+            if (!IsVisible) return;
+            App.Parts.Changed += answered;
+            Load();
+        };
     }
 
     private async void Load()
@@ -584,8 +594,11 @@ internal sealed class SheetSection : MonitoringSection
     private void Fill()
     {
         if (_sheet is not { } p) return;
+        App.Parts.Check(p, App.Disk.Last.Disks);
+        _note.Text = "Ce que le BIOS, Windows et les pilotes déclarent." + (App.Parts.Checking ? "  Recherche de nouvelles versions…" : App.Parts.CheckedAt is { } at ? $"  Nouvelles versions vérifiées à {at:HH:mm}." : "");
         _grid.Children.Clear();
-        void Add(string glyph, string label, string main, params string[] lines)
+        void Add(string glyph, string label, string main, params string[] lines) => AddPart(glyph, label, main, null, lines);
+        void AddPart(string glyph, string label, string main, PartUpdate? update, params string[] lines)
         {
             if (main.Length == 0) return;
             var icon = new Border { Width = 42, Height = 42, CornerRadius = new CornerRadius(12), Margin = new Thickness(0, 0, 14, 0), VerticalAlignment = VerticalAlignment.Top,
@@ -593,6 +606,7 @@ internal sealed class SheetSection : MonitoringSection
             icon.SetResourceReference(Border.BackgroundProperty, "AccentWash");
             var text = new StackPanel { Children = { Label(label), new TextBlock { Text = main, FontSize = 15, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 1) } } };
             foreach (string line in lines.Where(l => l.Length > 0)) text.Children.Add(Dim(line, 12.5).Tweak(t => t.Margin = new Thickness(0, 2, 0, 0)));
+            if (update != null && Hint(update) is { } hint) text.Children.Add(hint);
             DockPanel.SetDock(icon, Dock.Left);
             _grid.Children.Add(new Border { Style = Res<Style>("CardBorder"), Padding = new Thickness(18, 16, 18, 16), Margin = new Thickness(8), Child = new DockPanel { Children = { icon, text } } });
         }
@@ -600,18 +614,47 @@ internal sealed class SheetSection : MonitoringSection
         foreach (var g in p.Gpus)
         {
             bool main = !Checkup.IsIntegrated(g);
-            Add("\uE7F4", main ? "Carte graphique" : "Circuit graphique intégré", g.Name.Trim(), g.Vram > 0 ? $"{Fmt.Bytes(g.Vram)} de mémoire" : "",
+            AddPart("\uE7F4", main ? "Carte graphique" : "Circuit graphique intégré", g.Name.Trim(), g == p.Gpus.FirstOrDefault(x => !Checkup.IsIntegrated(x)) ? App.Parts.Of(PartUpdates.Gpu) : null, g.Vram > 0 ? $"{Fmt.Bytes(g.Vram)} de mémoire" : "",
                 main ? string.Join("  ·  ", new[] { p.GpuDriver, p.GpuDriverDate is { } d ? $"du {d:dd/MM/yyyy}" : "" }.Where(x => x.Length > 0)) : "", main ? p.Pcie : "");
         }
         Add("\uE964", "Mémoire", p.MemoryText, string.Join("  ·  ", p.Memory.Select(m => PcSheet.Join(m.Maker, m.Part)).Where(x => x.Length > 0).Distinct()),
             p.MemorySlots > 0 ? $"{p.Memory.Count} emplacements occupés sur {p.MemorySlots}" : "");
-        Add("\uE9F5", "Carte mère", p.Board.Length > 0 ? p.Board : p.Machine, p.Board.Length > 0 ? p.Machine : "", p.Bios.Length > 0 ? $"BIOS {p.Bios}" + (p.BiosDate is { } b ? $" du {b:dd/MM/yyyy}" : "") : "");
+        AddPart("\uE9F5", "Carte mère", p.Board.Length > 0 ? p.Board : p.Machine, App.Parts.Of(PartUpdates.Bios), p.Board.Length > 0 ? p.Machine : "", p.Bios.Length > 0 ? $"BIOS {p.Bios}" + (p.BiosDate is { } b ? $" du {b:dd/MM/yyyy}" : "") : "");
         var disks = App.Disk.Last.Disks;
         _shownDisks = disks.Count;
-        foreach (var d in disks) Add("\uEDA2", d.IsSsd ? "SSD" : "Disque dur", d.Model, $"{d.Bus}  ·  {Fmt.Bytes(d.Size)}", d.Volumes.Count > 0 ? string.Join("  ·  ", d.Volumes.Select(v => $"{v.Letter} {Fmt.Bytes(v.Free)} libres")) : "");
+        foreach (var d in disks) AddPart("\uEDA2", d.IsSsd ? "SSD" : "Disque dur", d.Model, App.Parts.Of(PartUpdates.Disk(d)), $"{d.Bus}  ·  {Fmt.Bytes(d.Size)}" + (d.Firmware.Length > 0 ? "  ·  micrologiciel " + d.Firmware : ""), d.Volumes.Count > 0 ? string.Join("  ·  ", d.Volumes.Select(v => $"{v.Letter} {Fmt.Bytes(v.Free)} libres")) : "");
         foreach (var s in _screens)
             Add("\uE7F4", "Écran", s.Name.Length > 0 ? s.Name : "Écran", $"{s.Width} × {s.Height} à {s.Hz} Hz" + (s.MaxHz > s.Hz ? $" (jusqu'à {s.MaxHz} Hz)" : ""), s.Hdr ? "HDR actif" : s.HdrSupported ? "HDR possible, désactivé" : "sans HDR");
-        Add("\uE770", "Système", p.Windows, p.Installed is { } i ? $"installé ou mis à niveau le {i:dd/MM/yyyy}" : "");
+        AddPart("\uE770", "Système", p.Windows, App.Parts.Of(PartUpdates.Windows), p.Installed is { } i ? $"installé ou mis à niveau le {i:dd/MM/yyyy}" : "");
+    }
+
+    /// <summary>Ligne sous un composant : verte et cliquable quand une nouvelle version existe, grise sinon.</summary>
+    private static FrameworkElement? Hint(PartUpdate u)
+    {
+        if (u.State == PartState.Checking) return null;
+        bool newer = u.State == PartState.Newer, link = u.Url.Length > 0;
+        string color = newer ? "Good" : "TextDim";
+        var text = new TextBlock { FontSize = 12.5, FontWeight = newer ? FontWeights.SemiBold : FontWeights.Normal, TextWrapping = TextWrapping.Wrap, Text = u.Text + (u.When.Length > 0 ? "  ·  " + u.When : "") };
+        text.SetResourceReference(TextBlock.ForegroundProperty, color);
+        var icon = Glyph(newer ? "\uE74A" : u.State == PartState.UpToDate ? "\uE73E" : u.State == PartState.Manual ? "\uE8A7" : "\uE783", 11).Tweak(g => { g.Margin = new Thickness(0, 3, 7, 0); g.VerticalAlignment = VerticalAlignment.Top; });
+        icon.SetResourceReference(TextBlock.ForegroundProperty, color);
+        DockPanel.SetDock(icon, Dock.Left);
+        var row = new DockPanel { Background = Brushes.Transparent, Children = { icon, text } };
+        FrameworkElement line = row;
+        if (link)
+        {
+            // Un vrai bouton, sans décor : il se prend aussi au clavier.
+            var frame = new FrameworkElementFactory(typeof(ContentPresenter));
+            var button = new Button { Content = row, Cursor = Cursors.Hand, HorizontalAlignment = HorizontalAlignment.Left, Template = new ControlTemplate(typeof(Button)) { VisualTree = frame } };
+            button.MouseEnter += (_, _) => text.TextDecorations = TextDecorations.Underline;
+            button.MouseLeave += (_, _) => text.TextDecorations = null;
+            button.Click += (_, _) => Admin.OpenInBackground(u.Url, null, null);
+            System.Windows.Automation.AutomationProperties.SetName(button, text.Text);
+            line = button;
+        }
+        line.Margin = new Thickness(0, 6, 0, 0);
+        if (u.Tip.Length > 0) line.ToolTip = u.Tip;
+        return line;
     }
 
     private void Copy()

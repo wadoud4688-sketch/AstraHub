@@ -119,7 +119,11 @@ public static class MsCatalog
 }
 
 /// <summary>Pilote graphique annoncé sur la page officielle AMD du modèle de carte.</summary>
-public record AmdRelease(Version Version, bool Whql, string Url);
+public record AmdRelease(Version Version, bool Whql, string Url)
+{
+    /// <summary>Date de sortie écrite sur la page, à côté du téléchargement.</summary>
+    public DateTime? Date { get; init; }
+}
 
 /// <summary>Site officiel d'AMD : dernières versions d'AMD Software (Adrenalin) pour une carte Radeon RX.</summary>
 public static class AmdSite
@@ -139,15 +143,20 @@ public static class AmdSite
     public static List<AmdRelease> Parse(string html)
     {
         var list = new List<AmdRelease>();
+        var dates = Regex.Matches(html, @"Release Date\s*</strong>\s*<p>\s*(\d{4}-\d{2}-\d{2})", RegexOptions.IgnoreCase);
         foreach (Match link in Regex.Matches(html, @"https://drivers\.amd\.com/drivers/[^""'<> ]+\.exe", RegexOptions.IgnoreCase))
         {
             var v = Regex.Match(link.Value, @"adrenalin-edition-(\d+\.\d+\.\d+)", RegexOptions.IgnoreCase);
             if (!v.Success || !Version.TryParse(v.Groups[1].Value, out var version)) continue;
             if (link.Value.Contains("minimalsetup", StringComparison.OrdinalIgnoreCase)) continue;   // on prend l'installateur complet, signé et autonome
             bool whql = Path.GetFileName(link.Value).StartsWith("whql-", StringComparison.OrdinalIgnoreCase);
-            if (!list.Any(r => r.Version == version && r.Whql == whql)) list.Add(new AmdRelease(version, whql, link.Value));
+            if (!list.Any(r => r.Version == version && r.Whql == whql)) list.Add(new AmdRelease(version, whql, link.Value) { Date = DateBefore(link.Index) });
         }
         return list.OrderByDescending(r => r.Version).ToList();
+
+        // La date précède le bouton dans le même encadré : au-delà de quelques milliers de caractères, c'est celle d'un autre.
+        DateTime? DateBefore(int at) => dates.LastOrDefault(d => d.Index < at) is { } near && at - near.Index < 3000
+            && DateTime.TryParseExact(near.Groups[1].Value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) ? date : null;
     }
 
     public static async Task<List<AmdRelease>> ReleasesAsync(string gpuName, CancellationToken ct = default)
