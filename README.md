@@ -210,6 +210,23 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 2.31 — Monitoring complet et jeux de console retrouvés
+
+- **Nouvel onglet Monitoring, dans Performances.** Toutes les mesures réelles du PC en direct : chaque cœur du processeur, carte graphique, mémoire, disques, réseau, programmes les plus gourmands, avec des courbes sur 1, 5 ou 15 minutes, et la fiche complète des composants à copier d’un clic. Le bloc « Votre PC » de l’accueil y est déplacé ; la barre du bas de l’accueil y mène.
+- **Nouvelles versions signalées.** Dans la fiche des composants, une ligne verte annonce une nouvelle version avec sa date : pilote Radeon, Windows, micrologiciel des SSD Samsung, BIOS ASUS. Un clic ouvre la page officielle, AstraHub n’installe rien lui-même. MSI, Gigabyte et ASRock ne laissent pas les programmes lire leur site : pour leurs cartes mères, AstraHub donne le lien.
+- **Une seule carte graphique affichée.** Un écran virtuel n’est plus compté comme une seconde carte.
+- **Libérer la RAM, en discret.** Le grand bouton devient une petite icône sur la carte Mémoire du Monitoring. Clic droit : nettoyage profond.
+- **Température du processeur de retour.** Depuis la 2.23, une protection de sécurité empêchait le module d’AMD de s’ouvrir. C’est corrigé, et la protection reste entière.
+- **AstraHub plus léger.** La charge de la carte graphique est lue autrement, avec beaucoup moins de mémoire à chaque mesure.
+- **Pages plus fluides.** La recherche des jaquettes ne bloque plus l’affichage et va plus de dix fois plus vite. Émulateurs, Sauvegardes et Succès se remplissent par étapes, avec beaucoup moins d’à-coups.
+- **Textes relus.** Tous les textes de l’application ont été vérifiés : les « (s) » ont laissé place aux bons pluriels.
+- **Recherche sur tout le PC.** AstraHub trouve vos jeux de console où qu’ils soient, quel que soit le nom du dossier. Il lit le début de chaque fichier pour savoir de quelle console il vient : une image .iso de Windows ou d’un pilote n’est jamais prise pour un jeu. La recherche a lieu au démarrage, toutes les 15 minutes, à l’ouverture de l’onglet Émulateurs et avec « Détecter », jamais pendant une partie. Elle a pris moins d’une seconde sur le PC d’essai ; elle est plus longue sur un disque dur, et alors plus rare.
+- **Dossier déplacé.** Déplacez ou renommez un dossier de jeux : AstraHub le suit en quelques secondes et garde l’historique des parties. Un dossier disparu dont tous les jeux sont ailleurs est retiré de la liste.
+- **Jeu introuvable.** Si un jeu auquel vous avez joué n’est plus nulle part, AstraHub vous le dit une fois, avec son dernier emplacement connu. Il le retrouve quand vous le remettez, dans n’importe quel dossier.
+- **Dossiers retirés.** Un dossier de jeux que vous retirez d’un émulateur ne revient plus tout seul. Un jeu rangé dans Téléchargements ou sur le Bureau est ajouté seul, sans suivre tout le dossier.
+- **Déplacement refusé par Windows.** AstraHub ouvert pouvait empêcher de déplacer un dossier qui contenait celui des jeux. C’est corrigé.
+- **Limite.** Les fichiers .chd, .cue, .bin et .zip n’indiquent pas leur console. AstraHub les suit s’il les connaît déjà ou s’ils sont dans un dossier de jeux ; sinon, ajoutez leur dossier dans l’onglet Émulateurs.
+
 ### Version 2.30 — AstraHub en plein écran, menus de consoles et discrétion en jeu
 
 - **Accueil en plein écran.** L’image du dernier jeu remplit la fenêtre, avec son logo, « Jouer », vos jeux récents et les raccourcis Super Boost, Latency, Image et Son. Arrêtez-vous sur une jaquette pour voir ce jeu en grand ; un clic ouvre sa page. L’état du PC reste en bas ; un clic sur une valeur mène à son détail.
