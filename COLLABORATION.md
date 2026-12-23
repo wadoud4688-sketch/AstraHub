@@ -1,6 +1,6 @@
 # AstraHub 2.30 • Relais pour Claude et Codex
 
-Depuis le 22 décembre 2026, Claude gère l’intégration et les versions officielles, à la demande de l’utilisateur. La 2.29 est publiée. La 2.30 est réunie sur `claude/integration-2.30` : `codex/experience-v230`, `main` et les branches `claude/mods-coupure`, `claude/reseau-bascule`, `claude/raccourci-ancienne-version`, `claude/canape-menus-consoles`. Le brouillon local de Liquid Glass est séparé. La suite du Labo et Latency Intelligent V13 restent en 3.0.
+Depuis le 22 décembre 2026, Claude gère l’intégration et les versions officielles, à la demande de l’utilisateur. La 2.30 est publiée (étiquette `v2.30`, 23 décembre 2026) et `main` la contient en entier : repartir de `main`. Le brouillon local de Liquid Glass est séparé. La suite du Labo et Latency Intelligent V13 restent en 3.0.
 
 ## Reprendre en cas d’interruption
 
