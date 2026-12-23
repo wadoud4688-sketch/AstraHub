@@ -410,7 +410,7 @@ public partial class App : Application
     }
 
     /// <summary>L'animation d'ouverture peut se jouer : voulue, visible, et personne n'est en train de jouer.</summary>
-    private static bool Welcomes => Settings.StartAnimation && !_relaunched && Play.Current.Length == 0 && AstraHub.Controls.PopupMotion.Enabled && AstraHub.Views.MoodLayer.Drawable;
+    private static bool Welcomes => Settings.StartAnimation && !_relaunched && Play.Current.Length == 0 && AstraHub.Controls.PopupMotion.Enabled && AstraHub.Views.BootScreen.Drawable;
 
     private MainWindow OpenDashboard(bool welcome)
     {

@@ -258,11 +258,7 @@ public static class UnfinishedGames
 /// </summary>
 public static class SteamAppInfo
 {
-    public sealed record Entry(string Name, string Type, HashSet<int> Categories, bool Parent)
-    {
-        /// <summary>Numéros des étiquettes du jeu, de la plus votée à la moins votée.</summary>
-        public int[] Tags { get; init; } = [];
-    }
+    public sealed record Entry(string Name, string Type, HashSet<int> Categories, bool Parent);
 
     private static Dictionary<uint, Entry> _cache = new();
     private static string _stamp = "";
@@ -318,11 +314,7 @@ public static class SteamAppInfo
             foreach (string k in category.Keys)
                 if (k.StartsWith("category_") && int.TryParse(k[9..], out int n)) cats.Add(n);
         result[id] = new Entry(common.TryGetValue("name", out var name) ? name as string ?? "" : "",
-            (common.TryGetValue("type", out var type) ? type as string ?? "" : "").ToLowerInvariant(), cats, common.ContainsKey("parent"))
-        {
-            Tags = common.TryGetValue("store_tags", out var st) && st is Dictionary<string, object> tags
-                ? tags.Where(t => t.Value is int && int.TryParse(t.Key, out _)).OrderBy(t => int.Parse(t.Key)).Select(t => (int)t.Value).ToArray() : [],
-        };
+            (common.TryGetValue("type", out var type) ? type as string ?? "" : "").ToLowerInvariant(), cats, common.ContainsKey("parent"));
     }
 
     /// <summary>

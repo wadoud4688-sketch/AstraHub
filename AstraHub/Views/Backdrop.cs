@@ -25,9 +25,6 @@ internal sealed record BackdropArt(BitmapSource? Image, BitmapSource? Logo, Colo
     /// <summary>Le jeu a une image à lui (large, ou sa jaquette) : il peut occuper le fond.</summary>
     public bool HasImage => Image != null;
 
-    /// <summary>Numéro Steam du jeu montré, pour choisir son ambiance.</summary>
-    public string AppId { get; init; } = "";
-
     /// <summary>Teinte très claire du jeu, pour les petits titres posés sur l'image.</summary>
     public Color Light => Color.FromRgb((byte)(255 + (Tone.R - 255) * .22), (byte)(255 + (Tone.G - 255) * .22), (byte)(255 + (Tone.B - 255) * .22));
 
@@ -51,17 +48,23 @@ internal sealed record BackdropShade(double Left, double Middle, double MiddleAt
     /// <summary>Ombre au bas de l'image : 1, elle se fond dans la nuit ; moins, elle continue jusqu'au bord.</summary>
     public double Bottom { get; init; } = 1;
 
-    /// <summary>L'ambiance animée du jeu joue derrière cette page ; pas derrière une courbe ou une liste à lire.</summary>
-    public bool Mood { get; init; }
-
     /// <summary>Couleur des ombres ; null : la nuit d'AstraHub, à peine teintée.</summary>
     public Color? Veil { get; init; }
 
-    public static readonly BackdropShade Home = new(.86, .35, .45, .25, .15, .55, .656, .667) { Mood = true };
-    public static readonly BackdropShade Game = new(.80, .20, .50, .10, .20, .45, .625, .667) { Mood = true };
-    public static readonly BackdropShade Recap = new(.82, .30, .55, .25, .10, .60, .629, .729);
-    public static readonly BackdropShade Session = new(.85, .25, .48, .15, 0, .5, .54, .833) { Subject = .615 };
-    public static readonly BackdropShade Achievements = new(.80, .50, .60, .55, .10, .72, .434, .79);
+    // L'image va jusqu'en bas de la fenêtre : seulement assombrie sous les textes, jamais fondue dans un aplat.
+    public static readonly BackdropShade Home = new(.80, .22, .50, .25, .10, .28, .50, 1) { Bottom = .62, Subject = .60 };
+    public static readonly BackdropShade Game = new(.78, .15, .50, .10, .15, .25, .50, 1) { Bottom = .62, Subject = .62 };
+    public static readonly BackdropShade Recap = new(.80, .25, .55, .22, .10, .28, .50, 1) { Bottom = .62, Subject = .60 };
+    public static readonly BackdropShade Session = new(.85, .25, .48, .15, 0, .22, .54, 1) { Bottom = .55, Subject = .615 };
+    public static readonly BackdropShade Achievements = new(.78, .45, .60, .50, .10, .48, .45, 1) { Bottom = .70, Subject = .60 };
+
+    /// <summary>Image claire : voilée d'une teinte profonde du jeu, un peu plus fort ; du noir la salirait.</summary>
+    internal BackdropShade For(BackdropArt art)
+    {
+        double more = Math.Clamp((art.Bright - .25) * 1.5, 0, .55);
+        if (more == 0 || Veil != null || Height < 1) return this;
+        return this with { Left = Math.Min(.90, Left + more * .15), Middle = Middle + more * .3, Right = Right + more * .2, Half = Half + more * .3, Bottom = Math.Min(.85, Bottom + more * .3), Veil = Backdrop.Deep(art.Tone, .24) };
+    }
 
     /// <summary>
     /// Mes performances : l'image reste entière jusqu'en bas. Une image claire est voilée d'une teinte profonde du jeu, juste
@@ -85,27 +88,10 @@ internal sealed class Backdrop : Grid
     private readonly Border _base = new(), _side = new(), _down = new(), _veil = new() { Background = new SolidColorBrush(Night), Opacity = 0 };
     private readonly Grid _picture = new() { VerticalAlignment = VerticalAlignment.Top, ClipToBounds = true };
     private readonly Grid _decor = new();
-    /// <summary>L'image et son fondu : gardés par la carte graphique, ils bougent sans être redessinés.</summary>
-    private readonly Grid _scene = new() { RenderTransformOrigin = new Point(.5, .4) };
-    private readonly ScaleTransform _zoom = new(1, 1);
-    private readonly TranslateTransform _shift = new();
-    private readonly MoodLayer _mood = new();
-    private double _leanX, _leanY;
     private readonly DispatcherTimer _leave = new() { Interval = TimeSpan.FromMilliseconds(120) };
     private object? _owner;
     private BackdropArt? _art;
     private BackdropShade _shade = BackdropShade.Home;
-
-    /// <summary>La page affichée peut avoir une ambiance animée derrière elle.</summary>
-    public event Action<bool>? Moving;
-    private bool _moving;
-
-    private void Move(bool on)
-    {
-        if (_moving == on) return;
-        _moving = on;
-        Moving?.Invoke(on);
-    }
 
     /// <summary>L'image du jeu occupe le fond (true), ou la fenêtre a repris son fond habituel.</summary>
     public event Action<bool>? Changed;
@@ -115,22 +101,15 @@ internal sealed class Backdrop : Grid
     {
         IsHitTestVisible = false;
         Visibility = Visibility.Collapsed;
-        _scene.Children.Add(_last);
-        _scene.Children.Add(_image);
-        _scene.RenderTransform = new TransformGroup { Children = { _zoom, _shift } };
-        // Sans accroche aux pixels : le décor glisse de moins d'un pixel à la fois.
-        _scene.Loaded += (_, _) => _scene.CacheMode = new BitmapCache(VisualTreeHelper.GetDpi(_scene).DpiScaleX);
-        _picture.ClipToBounds = true;
-        _picture.Children.Add(_scene);
+        _picture.Children.Add(_last);
+        _picture.Children.Add(_image);
         _picture.Children.Add(_side);
         _picture.Children.Add(_down);
         Children.Add(_base);
         Children.Add(_picture);
-        Children.Add(_mood);
         Children.Add(_veil);
         Children.Add(_decor);
-        SizeChanged += (_, _) => { _shift.X = _shift.Y = 0; Fit(); };
-        _mood.Frame += Lean;
+        SizeChanged += (_, _) => Fit();
         _leave.Tick += (_, _) => { _leave.Stop(); if (_owner == null) Hide(); };
     }
 
@@ -171,15 +150,15 @@ internal sealed class Backdrop : Grid
     public void Show(object owner, BackdropArt art, BackdropShade shade, bool still = false, FrameworkElement? decor = null)
     {
         _leave.Stop();
+        shade = shade.For(art);
         if (_decor.Children.Count == 0 ? decor != null : !ReferenceEquals(_decor.Children[0], decor))
         {
             _decor.Children.Clear();
             if (decor != null) _decor.Children.Add(decor);
         }
-        bool same = ReferenceEquals(_art, art) && IsOn && ReferenceEquals(_shade, shade);
+        bool same = ReferenceEquals(_art, art) && IsOn && _shade == shade;
         _owner = owner;
         if (same) return;
-        SetMoodAsync(art, shade, still);
         bool animate = PopupMotion.Enabled && IsVisible && IsOn;
         _last.BeginAnimation(OpacityProperty, null);
         _last.Source = animate ? _image.Source : null;
@@ -193,8 +172,9 @@ internal sealed class Backdrop : Grid
         _down.Background = Gradient(new Point(0, 0), new Point(0, 1), (Alpha(Night, shade.Top), 0), (Alpha(low, shade.Half), shade.HalfAt), (Alpha(low, shade.Bottom), 1));
         _image.Source = SystemParameters.HighContrast ? null : art.Image;
         _veil.Opacity = 0;
-        Fit();
+        // Visible avant d'être mesuré : caché, le fond annonce une taille nulle et l'image s'arrêtait à 640 pixels de haut.
         Visibility = Visibility.Visible;
+        Fit();
         _image.BeginAnimation(OpacityProperty, null);
         _image.Opacity = 1;
         if (PopupMotion.Enabled && !still)
@@ -222,66 +202,13 @@ internal sealed class Backdrop : Grid
     /// <summary>Assombrit l'image à mesure que la page défile par-dessus, pour garder le texte lisible.</summary>
     public void Scroll(object owner, double offset)
     {
-        if (!ReferenceEquals(_owner, owner)) return;
-        _veil.Opacity = Math.Clamp(offset / 420, 0, 1) * .82;
-        _mood.Want(offset < 420);
+        if (ReferenceEquals(_owner, owner)) _veil.Opacity = Math.Clamp(offset / 420, 0, 1) * .82;
     }
-
-    // ───────────── Ambiance ─────────────
-    internal MoodLayer MoodPlaying => _mood;
-
-    /// <summary>Choisit l'ambiance hors du fil d'interface : l'image du jeu n'attend jamais.</summary>
-    private async void SetMoodAsync(BackdropArt art, BackdropShade shade, bool still)
-    {
-        _mood.Want(true);
-        bool on = !still && shade.Mood && art.Image != null && MoodLayer.Allowed;
-        Move(on);
-        if (!on) { _mood.Play(Mood.None, default); return; }
-        var mood = await Task.Run(() => GameMood.Of(art.AppId, art.Image!));
-        if (!ReferenceEquals(_art, art) || !ReferenceEquals(_shade, shade) || !IsOn) return;   // un autre jeu a pris la place
-        _mood.Play(mood, art.Tone);
-    }
-
-    /// <summary>Arrivée sur l'accueil : l'image est un peu plus près, puis recule à sa place avec l'ambiance.</summary>
-    internal void Arrive()
-    {
-        if (_moving) _zoom.ScaleX = _zoom.ScaleY = 1.16;
-    }
-
-    /// <summary>L'écran de lancement cache tout : inutile d'animer dessous.</summary>
-    internal void Covered(bool covered) => _mood.Cover(covered);
-
-    /// <summary>Le réglage a changé.</summary>
-    internal void RefreshMood()
-    {
-        if (_art is { } art && IsOn) SetMoodAsync(art, _shade, false);
-    }
-
-    /// <summary>Le décor suit doucement la souris et respire ; il avance avec l'ambiance, jamais seul.</summary>
-    private void Lean(double time, double step)
-    {
-        var mouse = System.Windows.Input.Mouse.GetPosition(this);
-        bool inside = mouse.X >= 0 && mouse.Y >= 0 && mouse.X <= ActualWidth && mouse.Y <= ActualHeight;
-        double x = inside ? mouse.X / ActualWidth - .5 : 0, y = inside ? mouse.Y / ActualHeight - .5 : 0, k = Math.Min(1, step * 4);
-        _leanX += (x - _leanX) * k;
-        _leanY += (y - _leanY) * k;
-        // 4 % de marge : l'image ne découvre jamais un bord.
-        _zoom.ScaleX = _zoom.ScaleY += (1.045 + .01 * Math.Sin(time * .35) - _zoom.ScaleX) * Math.Min(1, step * 1.5);
-        double room = (_zoom.ScaleX - 1) * .8;
-        _shift.X = -_leanX * room * ActualWidth;
-        _shift.Y = -_leanY * room * _picture.ActualHeight * .8;
-        Leaned?.Invoke(_leanX, _leanY);
-    }
-
-    /// <summary>Penché du décor, de -0,5 à 0,5 : le logo de la page glisse un peu dans l'autre sens.</summary>
-    public event Action<double, double>? Leaned;
 
     private void Hide()
     {
         Visibility = Visibility.Collapsed;
         _decor.Children.Clear();
-        Move(false);
-        _mood.Play(Mood.None, default);
         _image.BeginAnimation(OpacityProperty, null);
         _image.Source = _last.Source = null;
         _art = null;
@@ -412,7 +339,7 @@ internal sealed class Backdrop : Grid
     {
         bool steam = game.Source == GameSource.Steam;
         string appId = game.SteamAppId, cover = game.CoverIsIcon ? "" : game.CoverPath, panorama = game.Panorama;
-        return Task.Run(() => Load(steam, appId, cover, panorama) with { AppId = appId });
+        return Task.Run(() => Load(steam, appId, cover, panorama));
     }
 
     /// <summary>Petite image floutée une fois pour toutes : agrandie, elle ne coûte rien pendant le défilement.</summary>
