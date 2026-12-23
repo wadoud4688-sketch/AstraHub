@@ -76,14 +76,12 @@ internal static class ClassicChecks
     }
 
     // ───────────── Fiches des jeux : le dossier de Steam (256 fichiers) et l'ancien fichier unique ─────────────
-    private static readonly string[] Keys = ["appinfo", "common", "name", "type", "category", "category_2", "parent", "store_tags", "0", "1", "2"];
+    private static readonly string[] Keys = ["appinfo", "common", "name", "type", "category", "category_2", "parent"];
     private static byte[] Key(byte type, string key) => [type, .. BitConverter.GetBytes(Array.IndexOf(Keys, key))];
     private static byte[] Text(string key, string value) => [.. Key(1, key), .. Encoding.UTF8.GetBytes(value), 0];
     private static byte[] Section(string key, params byte[][] inside) => [.. Key(0, key), .. inside.SelectMany(b => b), 8];
     private static byte[] Sheet(string name, string type) =>
-        [.. Section("appinfo", Section("common", Text("name", name), Text("type", type), Section("category", [.. Key(2, "category_2"), 1, 0, 0, 0]),
-            // Étiquettes : Steam les numérote dans l'ordre des votes, pas forcément dans l'ordre du fichier.
-            Section("store_tags", [.. Key(2, "1"), .. BitConverter.GetBytes(4342), .. Key(2, "0"), .. BitConverter.GetBytes(1667), .. Key(2, "2"), .. BitConverter.GetBytes(19)]))), 8];
+        [.. Section("appinfo", Section("common", Text("name", name), Text("type", type), Section("category", [.. Key(2, "category_2"), 1, 0, 0, 0]))), 8];
     private static byte[] Table() => Keys.SelectMany(k => Encoding.UTF8.GetBytes(k).Append((byte)0)).ToArray();
 
     /// <summary>Un fichier du dossier. L'index d'une fiche peut porter quelques octets de plus que d'habitude, comme chez Steam.</summary>
@@ -123,7 +121,7 @@ internal static class ClassicChecks
         File.WriteAllBytes(Path.Combine(folder, "appinfo_01.vdf"), Part());
         File.WriteAllBytes(Path.Combine(folder, "appinfo_02.vdf"), second[..^9]);   // Steam est en train de l'écrire
         var read = SteamAppInfo.Read(steam);
-        Must(read.Count == 2 && read[42] is { Name: "Garry’s Mod", Type: "game", Parent: false } mod && mod.Categories.SetEquals([2]) && mod.Tags.SequenceEqual([1667, 4342, 19]) && read[43].Name == "Deuxième", "Dossier de fiches mal lu.");
+        Must(read.Count == 2 && read[42] is { Name: "Garry’s Mod", Type: "game", Parent: false } mod && mod.Categories.SetEquals([2]) && read[43].Name == "Deuxième", "Dossier de fiches mal lu.");
         File.WriteAllBytes(Path.Combine(folder, "appinfo_02.vdf"), second);
         Must(SteamAppInfo.Read(steam) is { Count: 3 } all && all[7].Type == "tool", "Un fichier complété doit être relu.");
 

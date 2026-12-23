@@ -71,7 +71,6 @@ public partial class SettingsView : UserControl
         StartAnimationToggle.IsChecked = s.StartAnimation;
         StartSoundToggle.IsChecked = s.StartSound;
         StartSoundToggle.IsEnabled = s.StartAnimation;
-        GameMoodsToggle.IsChecked = s.GameMoods;
         TrayHintToggle.IsChecked = s.TrayHint;
         DeepToggle.IsChecked = s.DeepClean;
         ExclusionsBox.Text = string.Join(", ", s.RamExclusions);
@@ -194,13 +193,6 @@ public partial class SettingsView : UserControl
         if (App.Shell is not { Opening: false } shell) return;
         shell.Navigate("home");
         shell.PlayOpening(App.Settings.StartSound);
-    }
-
-    private void GameMoods_Click(object sender, RoutedEventArgs e)
-    {
-        App.Settings.GameMoods = GameMoodsToggle.IsChecked == true;
-        App.SaveSettings();
-        App.Shell?.Backdrop.RefreshMood();
     }
 
     private void HideInGame_Click(object sender, RoutedEventArgs e)

@@ -26,7 +26,7 @@ public partial class DashboardView : UserControl
         _bar = new HomeBar(() => ScrollMotion.To(Scroller, PcTitle), () => ScrollMotion.To(Scroller, PowerCard), () => ScrollMotion.To(Scroller, DisksPanel));
         BarHost.Content = _bar;
         _top.CurrentChanged += RefreshRecent;
-        _hover.Tick += (_, _) => { _hover.Stop(); if (_hovered is { } g && IsVisible && Window.GetWindow(this) is { } w && MoodLayer.Front(w)) _top.Select(g); };
+        _hover.Tick += (_, _) => { _hover.Stop(); if (_hovered is { } g && IsVisible && Window.GetWindow(this) is { IsActive: true }) _top.Select(g); };
         _top.ArtChanged += Dress;
         Dress();
         // Le premier écran remplit la fenêtre ; le détail du PC vient dessous.
@@ -432,7 +432,7 @@ public partial class DashboardView : UserControl
     private void Recent_Enter(object sender, System.Windows.Input.MouseEventArgs e)
     {
         if (sender is not Button button) return;
-        // S'arrêter sur une jaquette suffit : le jeu passe en grand, avec son décor et son ambiance.
+        // S'arrêter sur une jaquette suffit : le jeu passe en grand, avec son décor.
         _hovered = button.DataContext as Game;
         _hover.Stop();
         if (_hovered != null && !ReferenceEquals(_hovered, _top.Current)) _hover.Start();

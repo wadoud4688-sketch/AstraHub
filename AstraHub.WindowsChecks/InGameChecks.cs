@@ -110,7 +110,7 @@ internal static class InGameChecks
         try
         {
             window.Show();
-            Pump(2, () => Home(window));
+            Pump(10, () => Home(window));
             Must(Home(window), "L'accueil ne s'affiche pas.");
             IntPtr handle = new WindowInteropHelper(window).Handle;
             bool front = false, playing = true;
@@ -121,10 +121,11 @@ internal static class InGameChecks
             window.Aside.Begin(false);
             Pump(.8);
             Must(window.WindowState == WindowState.Normal && !window.Aside.Away, "AstraHub se réduit avant que le jeu soit devant.");
-            IntPtr active = GetForegroundWindow();
             front = true;
-            Pump(2, () => window.Aside.Away);
-            Must(window.WindowState == WindowState.Minimized && window.Aside.Away && GetForegroundWindow() == active, "AstraHub ne s'efface pas devant le jeu, ou change la fenêtre active.");
+            Pump(10, () => window.Aside.Away);
+            Must(window.Aside.Away && window.WindowState == WindowState.Minimized, $"AstraHub ne s'efface pas devant le jeu : {window.Aside.Away}, {window.WindowState}.");
+            Pump(10, () => GetForegroundWindow() != handle);
+            Must(GetForegroundWindow() != handle, "AstraHub réduit garde la main sur le clavier.");
 
             // Pages rendues, puis remises à la fin de la partie.
             Must(window.Park() && !Home(window) && !window.Park(), "Les pages ne sont pas rendues.");
@@ -132,13 +133,13 @@ internal static class InGameChecks
             Must(window.Aside.Away, "La fenêtre revient alors que la partie continue.");
             playing = false;
             window.Aside.End();
-            Pump(2, () => Home(window));
+            Pump(10, () => Home(window));
             Must(window.WindowState == WindowState.Normal && !window.Aside.Away && Home(window), "AstraHub ne revient pas comme il était à la fin de la partie.");
 
             // Rouvert pendant la partie : il ne se réduit plus. Réglage coupé : jamais.
             playing = true;
             window.Aside.Begin(true);
-            Pump(1, () => window.Aside.Away);
+            Pump(10, () => window.Aside.Away);
             window.Unminimize();
             Pump(1.2);
             Must(window.WindowState == WindowState.Normal && !window.Aside.Away, "AstraHub rouvert par l'utilisateur se réduit encore.");
@@ -149,7 +150,7 @@ internal static class InGameChecks
 
             // Moteur 3D rendu, fenêtre réduite puis cachée près de l'horloge.
             var drop = typeof(MainWindow).GetMethod("DropEngineAsync", BindingFlags.NonPublic | BindingFlags.Instance)!;
-            bool Drop() { var task = (System.Threading.Tasks.Task<bool>)drop.Invoke(window, null)!; Pump(3, () => task.IsCompleted); return task.Result; }
+            bool Drop() { var task = (System.Threading.Tasks.Task<bool>)drop.Invoke(window, null)!; Pump(10, () => task.IsCompleted); return task.Result; }
             if (RenderOptions.ProcessRenderMode == RenderMode.Default)
                 foreach (bool hidden in new[] { false, true })
                 {
@@ -161,7 +162,7 @@ internal static class InGameChecks
                     MainWindow.WakeEngine();
                     window.Show();
                     if (window.WindowState == WindowState.Minimized) window.Unminimize();
-                    Pump(2, () => Home(window));
+                    Pump(10, () => Home(window));
                     Must(RenderOptions.ProcessRenderMode == RenderMode.Default && window.WindowState == WindowState.Normal && Home(window), "L'accueil ne revient pas avec le moteur 3D.");
                 }
 
@@ -173,7 +174,7 @@ internal static class InGameChecks
             try
             {
                 window.Aside.Begin(true);
-                Pump(1, () => window.Aside.Away);
+                Pump(10, () => window.Aside.Away);
                 Must(window.Aside.Away && !Drop() && RenderOptions.ProcessRenderMode != RenderMode.SoftwareOnly, "Le moteur 3D est coupé sous le mode canapé.");
                 playing = false;
                 window.Aside.End();

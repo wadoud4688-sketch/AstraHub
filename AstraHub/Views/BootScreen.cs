@@ -18,6 +18,9 @@ namespace AstraHub.Views;
 /// </summary>
 internal sealed class BootScreen : FrameworkElement
 {
+    /// <summary>La carte graphique dessine les fenêtres (pas le mode logiciel de secours).</summary>
+    internal static bool Drawable => !App.Settings.SoftwareRendering && RenderOptions.ProcessRenderMode != System.Windows.Interop.RenderMode.SoftwareOnly && RenderCapability.Tier >> 16 >= 2;
+
     /// <summary>Instants des images dessinées, pour les bancs de mesure.</summary>
     internal static List<double>? Trace;
     private static readonly Brush Night = Frozen(new SolidColorBrush(Color.FromRgb(0x05, 0x06, 0x0A)));

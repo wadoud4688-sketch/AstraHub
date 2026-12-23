@@ -84,7 +84,6 @@ internal sealed class LaunchScreen : Grid
         TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Left, Visibility = Visibility.Hidden };
     private readonly TextBlock _headline = new() { Text = "C'est parti.", FontSize = 44, FontWeight = FontWeights.ExtraBold, FontFamily = new FontFamily("Segoe UI Variable Display, Segoe UI"), VerticalAlignment = VerticalAlignment.Bottom };
     private readonly TextBlock _hint = new() { Text = "Échap ou un clic pour revenir à AstraHub", FontSize = 12.5, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 22), VerticalAlignment = VerticalAlignment.Bottom, Opacity = 0 };
-    private readonly MoodLayer _mood = new();
     private readonly Grid _content = new();
     private readonly StackPanel _last = new() { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 6) };
     private readonly Border _runner = new() { Height = 5, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom, RenderTransform = new TranslateTransform() };
@@ -117,7 +116,6 @@ internal sealed class LaunchScreen : Grid
         RenderOptions.SetBitmapScalingMode(_image, BitmapScalingMode.HighQuality);
         Children.Add(_image);
         Children.Add(new Border { Background = Shade() });
-        Children.Add(_mood);
 
         // ── Logo du jeu, titre et dernière partie ──
         _name.Text = known.Name;
@@ -227,9 +225,6 @@ internal sealed class LaunchScreen : Grid
             Arrange();
             _image.Opacity = 1;
             if (PopupMotion.Enabled) _image.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(260)) { FillBehavior = FillBehavior.Stop });
-            if (art.Image == null || !MoodLayer.Allowed) return;
-            var mood = await Task.Run(() => GameMood.Of(_game.SteamAppId, art.Image));
-            if (!_closed) _mood.Play(mood, art.Tone);
         }
         catch (Exception e) { Log.Error("Écran de lancement de " + _game.Name, e); }
     }
@@ -365,7 +360,6 @@ internal sealed class LaunchScreen : Grid
         {
             (Parent as Panel)?.Children.Remove(this);
             _image.Source = _logo.Source = null;
-            _mood.Play(Mood.None, default);
             Closed?.Invoke();
         });
     }

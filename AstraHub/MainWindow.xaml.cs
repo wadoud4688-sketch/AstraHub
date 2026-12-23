@@ -200,7 +200,6 @@ public partial class MainWindow : Window
         BackdropHost.Children.Add(Backdrop);
         Aside = new StandAside(this);
         Backdrop.Changed += OnBackdrop;
-        Backdrop.Moving += Freeze;
         ThemeService.Changed += () => OnBackdrop(Backdrop.IsOn);
         App.Launcher.Step += OnLaunchStep;
         Closed += (_, _) => App.Launcher.Step -= OnLaunchStep;
@@ -298,11 +297,8 @@ public partial class MainWindow : Window
         var boot = new BootScreen(sound);
         Grid.SetColumnSpan(boot, 2);
         Panel.SetZIndex(boot, 100);
-        Backdrop.Covered(true);
         boot.Revealing += () =>
         {
-            Backdrop.Covered(_launch != null);
-            Backdrop.Arrive();
             foreach (FrameworkElement part in new FrameworkElement[] { SideDock, Stage }) Rise(part);
         };
         boot.Done += () =>
@@ -343,29 +339,12 @@ public partial class MainWindow : Window
         shift.BeginAnimation(TranslateTransform.YProperty, Move(46, 0, 0, 1.15));
     }
 
-    /// <summary>
-    /// Décor animé : la page posée devant est gardée en image par la carte graphique. Sans cela, Windows en retracerait chaque
-    /// texte et chaque bord à chaque flocon. Mesuré à 280 Hz : 264 images régulières par seconde au lieu de 97.
-    /// </summary>
-    internal void Freeze(bool on)
-    {
-        double scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
-        foreach (UIElement part in new UIElement[] { SideDock, Stage }) part.CacheMode = on ? new BitmapCache(scale) { SnapsToDevicePixels = true } : null;
-    }
-
-    protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
-    {
-        base.OnDpiChanged(oldDpi, newDpi);
-        if (Stage.CacheMode != null) Freeze(true);
-    }
-
     internal LaunchScreen ShowLaunch(Game game)
     {
         var screen = new LaunchScreen(game, App.Play.Sessions);
         Grid.SetColumnSpan(screen, 2);
         Panel.SetZIndex(screen, 50);
-        screen.Closed += () => { if (_launch == screen) { _launch = null; Backdrop.Covered(false); } };
-        Backdrop.Covered(true);
+        screen.Closed += () => { if (_launch == screen) _launch = null; };
         _launch = screen;
         ((Grid)Frame.Child).Children.Add(screen);
         return screen;
