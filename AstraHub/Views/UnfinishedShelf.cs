@@ -6,6 +6,8 @@ using System.Windows.Media;
 using AstraHub.Controls;
 using AstraHub.Core;
 using AstraHub.Services;
+using Path = System.Windows.Shapes.Path;
+using Shape = System.Windows.Shapes.Shape;
 
 namespace AstraHub.Views;
 
@@ -32,21 +34,21 @@ public sealed class UnfinishedShelf : UserControl
         _marked = PerfParts.Button("", "Finis et retirés", "GhostButton", () => { _showMarked = !_showMarked; Show(); }, out _markedText);
         foreach (var b in new[] { _more, _marked }) { b.Padding = new Thickness(12, 6, 14, 6); b.Margin = new Thickness(10, 0, 0, 0); }
 
-        var head = new DockPanel { Margin = new Thickness(0, 18, 0, 2) };
+        var head = new DockPanel { Margin = new Thickness(0, 18, 0, 8) };
         var buttons = new StackPanel { Orientation = Orientation.Horizontal };
         buttons.Children.Add(_more);
         buttons.Children.Add(_marked);
         DockPanel.SetDock(buttons, Dock.Right);
         head.Children.Add(buttons);
-        head.Children.Add(new TextBlock { Text = "À finir", Style = (Style)Application.Current.FindResource("H2"), VerticalAlignment = VerticalAlignment.Center });
+        var title = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        title.Children.Add(OpenBook());
+        title.Children.Add(new TextBlock { Text = "À finir", Style = (Style)Application.Current.FindResource("H2"), VerticalAlignment = VerticalAlignment.Center });
+        head.Children.Add(title);
 
-        var intro = new TextBlock { Style = (Style)Application.Current.FindResource("Dim"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 10),
-            Text = "Jeux joués puis désinstallés, d'après Steam et AstraHub. AstraHub ne peut pas savoir si vous avez terminé un jeu : marquez-le « Fini » et il quitte la liste." };
         _empty = new TextBlock { Style = (Style)Application.Current.FindResource("Dim"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(6, 4, 0, 8), Visibility = Visibility.Collapsed };
 
         var page = new StackPanel();
         page.Children.Add(head);
-        page.Children.Add(intro);
         page.Children.Add(_empty);
         page.Children.Add(_items);
         Content = page;
@@ -55,6 +57,28 @@ public sealed class UnfinishedShelf : UserControl
         IsVisibleChanged += (_, _) => { if (IsVisible) Reload(); };
         this.BindVisible<Action>(h => UnfinishedGames.Changed += h, h => UnfinishedGames.Changed -= h, () => Dispatcher.BeginInvoke(Reload));
         this.BindVisible<Action>(h => App.Library.Changed += h, h => App.Library.Changed -= h, () => Dispatcher.BeginInvoke(Reload));
+    }
+
+    /// <summary>Livre ouvert, laissé en cours : la page de gauche est lue, celle de droite s'arrête au marque-page. Aux couleurs du thème.</summary>
+    private static FrameworkElement OpenBook()
+    {
+        static Path Draw(string shape, double thickness, double opacity = 1)
+        {
+            var path = new Path { Data = Geometry.Parse(shape), StrokeThickness = thickness, Opacity = opacity,
+                StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
+            path.SetResourceReference(thickness > 0 ? Shape.StrokeProperty : Shape.FillProperty, "AccentGradient");
+            return path;
+        }
+        const string left = "M16,5.4 C12.8,3 7.6,2.4 2.6,3 L2.6,21.6 C7.6,21 12.8,21.6 16,24", right = "M16,5.4 C19.2,3 24.4,2.4 29.4,3 L29.4,21.6 C24.4,21 19.2,21.6 16,24";
+        var book = new Canvas { Width = 32, Height = 26 };
+        book.Children.Add(Draw(left + " Z", 0, 0.22));
+        book.Children.Add(Draw(right + " Z", 0, 0.1));
+        book.Children.Add(Draw(left + " M16,5.4 L16,24 " + right, 1.7));
+        // Lignes déjà lues, puis la phrase qui s'interrompt.
+        book.Children.Add(Draw("M6.2,8 C8.6,7.9 10.6,8.3 12.6,9.2 M6.2,12 C8.6,11.9 10.6,12.3 12.6,13.2 M6.2,16 C8.6,15.9 10.6,16.3 12.6,17.2 M19.4,13.2 C20.2,12.8 21,12.5 21.8,12.3", 1.5));
+        // Marque-page.
+        book.Children.Add(Draw("M23.4,1.4 L27.2,1.4 L27.2,11.4 L25.3,9.6 L23.4,11.4 Z", 0));
+        return new Viewbox { Child = book, Height = 26, Margin = new Thickness(0, 0, 11, 0), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
     }
 
     private async void Reload()
@@ -107,13 +131,10 @@ public sealed class UnfinishedShelf : UserControl
     private FrameworkElement Card(Unfinished u)
     {
         var root = new StackPanel { Width = 128, Margin = new Thickness(0, 0, 14, 12), Background = Brushes.Transparent };
-        var cover = new Grid { Height = 192, Cursor = Cursors.Hand, Background = Brushes.Transparent,
-            ToolTip = u.SteamAppId.Length > 0 && u.Where == "Steam" ? $"{u.Name} : réinstaller avec Steam"
-                : u.Where.Length > 2 && u.Where[1] == ':' ? $"{u.Name} : était installé dans {u.Where}"
-                : u.Where.Length > 0 ? $"{u.Name} : à réinstaller avec {u.Where}" : u.Name };
+        var cover = new Grid { Height = 192, Cursor = Cursors.Hand, Background = Brushes.Transparent };
         var image = u.Cover.Length > 0 ? Covers.Convert(u.Cover, typeof(ImageSource), null!, CultureInfo.InvariantCulture) as ImageSource : null;
         if (image != null && !u.CoverIsIcon)
-            cover.Children.Add(new TiltCover { Source = image, HoverTarget = root, CornerRadius = 12, MaxAngle = 12 });
+            cover.Children.Add(new TiltCover { Source = image, HoverTarget = root, CornerRadius = 12, MaxAngle = 20, Relief = true });
         else
         {
             var plate = new Border { CornerRadius = new CornerRadius(12), BorderThickness = new Thickness(1) };
@@ -131,7 +152,7 @@ public sealed class UnfinishedShelf : UserControl
         cover.MouseLeftButtonUp += (_, _) => Reinstall(u);
         root.Children.Add(cover);
 
-        var name = new TextBlock { Text = u.Name, Margin = new Thickness(2, 8, 2, 0), FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = u.Name };
+        var name = new TextBlock { Text = u.Name, Margin = new Thickness(2, 8, 2, 0), FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis };
         name.SetResourceReference(TextBlock.ForegroundProperty, "Text");
         root.Children.Add(name);
         var info = new TextBlock { Text = Info(u), Margin = new Thickness(2, 2, 2, 0), FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis };

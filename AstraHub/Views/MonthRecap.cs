@@ -83,7 +83,6 @@ internal sealed class MonthRecap : UserControl
         if (open != null && JournalView.GameOf(first.Key) != null)
         {
             name.Cursor = Cursors.Hand;
-            name.ToolTip = "Ouvrir la page du jeu";
             name.MouseLeftButtonUp += (_, _) => open(first.Key);
         }
         hero.Children.Add(name);
@@ -172,7 +171,6 @@ internal sealed class MonthRecap : UserControl
         if (open != null && JournalView.GameOf(g.Key) != null)
         {
             row.Cursor = Cursors.Hand;
-            row.ToolTip = "Ouvrir la page du jeu";
             row.MouseLeftButtonUp += (_, _) => open(g.Key);
         }
         return row;

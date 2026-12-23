@@ -77,7 +77,7 @@ public partial class DashboardView : UserControl
             if (_night) Resources.MergedDictionaries.Add(ThemeService.Night());
             SetResourceReference(ForegroundProperty, "Text");
         }
-        var glow = new System.Windows.Media.Effects.DropShadowEffect { Color = _top.Tone, BlurRadius = 34, ShadowDepth = 0, Opacity = .7 };
+        var glow = new System.Windows.Media.SolidColorBrush(_top.Tone);
         glow.Freeze();
         Resources["HeroGlow"] = glow;
         Selected = _top.Current;
@@ -161,7 +161,7 @@ public partial class DashboardView : UserControl
         _hover.Stop();
         if (_hovered != null && !ReferenceEquals(_hovered, _top.Current)) _hover.Start();
         if (button.Template.FindName("CoverSlot", button) is not Border { IsVisible: true, Child: null } slot) return;
-        var cover = new TiltCover { CornerRadius = 14, MaxAngle = 12, HoverTarget = button };
+        var cover = new TiltCover { CornerRadius = 14, MaxAngle = 20, Relief = true, HoverTarget = button };
         cover.SetBinding(TiltCover.SourceProperty, new System.Windows.Data.Binding(nameof(Game.CoverPath))
         {
             Converter = (CoverConverter)FindResource("Cover"), ConverterParameter = "card"

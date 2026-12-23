@@ -211,7 +211,7 @@ internal static class GraphicsChecks
         Flush();
         Hover();
         Flush();
-        if (slot.Child is not TiltCover cover || cover.Source != card || cover.HoverTarget != button)
+        if (slot.Child is not TiltCover { Relief: true } cover || cover.Source != card || cover.HoverTarget != button || button.ToolTip != null)
             throw new InvalidOperationException("Premier survol sans jaquette 3D");
         Hover();
         game.CoverPath = "";

@@ -50,13 +50,14 @@
                 </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                        <Button Click="Recent_Click" MouseEnter="Recent_Enter" MouseLeave="Recent_Leave" GotKeyboardFocus="Recent_Focus" Cursor="Hand" Margin="0,0,20,0" VerticalAlignment="Bottom" ToolTip="{Binding Name}" AutomationProperties.Name="{Binding Name}">
+                        <Button Click="Recent_Click" MouseEnter="Recent_Enter" MouseLeave="Recent_Leave" GotKeyboardFocus="Recent_Focus" Cursor="Hand" Margin="0,0,20,0" VerticalAlignment="Bottom" AutomationProperties.Name="{Binding Name}">
                             <Button.Template>
                                 <ControlTemplate TargetType="Button">
                                     <StackPanel x:Name="Root" Background="Transparent" Width="132">
                                         <Grid x:Name="Artwork" Height="198">
-                                            <!-- Jeu affiché en grand : lueur de sa couleur et contour blanc -->
-                                            <Border x:Name="Halo" CornerRadius="14" Background="#0A0C12" Effect="{DynamicResource HeroGlow}" Visibility="Collapsed">
+                                            <!-- Jeu affiché en grand : lueur de sa couleur, sans plaque derrière la jaquette (elle se verrait quand elle s'incline) -->
+                                            <Border x:Name="Halo" CornerRadius="14" Background="{DynamicResource HeroGlow}" Opacity=".7" Visibility="Collapsed">
+                                                <Border.Effect><BlurEffect Radius="34"/></Border.Effect>
                                                 <Border.CacheMode><BitmapCache/></Border.CacheMode>
                                             </Border>
                                             <Border CornerRadius="14" Background="{DynamicResource CardAlt}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1"
@@ -69,7 +70,6 @@
                                                     <ImageBrush ImageSource="{Binding CoverPath, Converter={StaticResource Cover}, ConverterParameter=card}" Stretch="UniformToFill"/>
                                                 </Border.Background>
                                             </Border>
-                                            <Border x:Name="Ring" CornerRadius="16" Margin="-2" BorderThickness="2" BorderBrush="White" IsHitTestVisible="False" Visibility="Collapsed"/>
                                         </Grid>
                                         <TextBlock Text="{Binding Name}" Margin="0,9,0,0" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Text}"/>
                                         <TextBlock Text="{Binding Converter={StaticResource HomePlayed}}" Margin="0,1,0,0" FontSize="12" Foreground="{DynamicResource TextDim}"/>
@@ -85,7 +85,6 @@
                                             <Setter TargetName="Root" Property="Width" Value="150"/>
                                             <Setter TargetName="Artwork" Property="Height" Value="225"/>
                                             <Setter TargetName="Halo" Property="Visibility" Value="Visible"/>
-                                            <Setter TargetName="Ring" Property="Visibility" Value="Visible"/>
                                         </DataTrigger>
                                         <Trigger Property="IsMouseOver" Value="True">
                                             <Setter TargetName="Artwork" Property="c:InteractionMotion.Lift" Value="-3"/>

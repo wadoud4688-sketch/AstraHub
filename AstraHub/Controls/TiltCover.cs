@@ -62,6 +62,13 @@ public class TiltCover : FrameworkElement
     /// il s'incline avec elle et ne déborde jamais du boîtier, contrairement à un calque plat posé par-dessus.
     /// </summary>
     public bool ShadeOnHover { get; set; }
+    /// <summary>
+    /// Relief marqué au survol : perspective plus forte, reflet et ombre qui suivent l'inclinaison. Au repos, rien ne distingue la
+    /// pochette d'une image.
+    /// </summary>
+    public bool Relief { get; set; }
+    private double Far => Relief ? 2.0 : Distance;      // caméra plus proche : la perspective se voit davantage
+    private double Nod => Relief ? MaxAngle * 0.6 : MaxAngle;   // bascule plus petite : la carte est haute, son bas couvrirait le titre
 
     private const double Overhang = 28;      // marge de rendu autour de la carte, pour les bords inclinés (boîtiers épais compris)
     private const double Distance = 2.2;     // distance caméra-plan (unités du monde : largeur du plan = 1)
@@ -76,6 +83,8 @@ public class TiltCover : FrameworkElement
     // Fond transparent : sans lui, la texture serait recadrée au contenu et la bordure de lissage disparaîtrait.
     private readonly Grid _face = new() { Background = Brushes.Transparent }, _backFace = new() { Background = Brushes.Transparent };
     private readonly Border _image = new(), _glare = new() { Opacity = 0 }, _sweep = new() { Opacity = 0 }, _shade = new() { Opacity = 0 };
+    private readonly Border _sheen = new() { Opacity = 0, Visibility = Visibility.Collapsed };   // reflet en bande (Relief)
+    private readonly TranslateTransform _sheenMove = new();
     // Boîtier réel : plastique clair autour de la jaquette, reflet du plastique ; au dos, la jaquette arrière.
     private readonly Border _plate = new() { Visibility = Visibility.Collapsed }, _gloss = new() { Visibility = Visibility.Collapsed, IsHitTestVisible = false };
     private readonly Border _backPlate = new(), _backImage = new(), _backGloss = new();
@@ -102,6 +111,16 @@ public class TiltCover : FrameworkElement
     private void Cast(double hover)
     {
         _shadow.Opacity = 0.5 * hover;
+        if (Relief)
+        {
+            // La lumière suit la souris : le reflet glisse avec l'inclinaison, l'ombre part du côté opposé.
+            double u = _cy / MaxAngle, v = _cx / Nod, dx = -9 * u, dy = 8 - 6 * v;
+            _sheen.Opacity = hover;
+            _sheenMove.X = 0.6 * u;
+            _shadow.Direction = Math.Atan2(-dy, dx) * 180 / Math.PI;
+            _shadow.ShadowDepth = Math.Sqrt(dx * dx + dy * dy);
+            _lift.OffsetY = 0.035 * hover;
+        }
         var effect = CastShadow && hover > .001 ? _shadow : null;
         if (!ReferenceEquals(_viewport.Effect, effect)) _viewport.Effect = effect;
     }
@@ -118,8 +137,10 @@ public class TiltCover : FrameworkElement
         sweepBrush.GradientStops.Add(new GradientStop(Color.FromArgb(0, 255, 255, 255), 0.65));
         _sweep.Background = sweepBrush;
         var shadeBrush = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
-        shadeBrush.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 0x08, 0x0A, 0x10), 0.4));
-        shadeBrush.GradientStops.Add(new GradientStop(Color.FromArgb(0xE0, 0x08, 0x0A, 0x10), 1));
+        // Seulement sous le texte et le bouton du bas : plus haut, il assombrissait toute l'image.
+        shadeBrush.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 0x08, 0x0A, 0x10), 0.62));
+        shadeBrush.GradientStops.Add(new GradientStop(Color.FromArgb(0xB4, 0x08, 0x0A, 0x10), 0.86));
+        shadeBrush.GradientStops.Add(new GradientStop(Color.FromArgb(0xC8, 0x08, 0x0A, 0x10), 1));
         _shade.Background = shadeBrush;
         // Plastique clair (liserés autour de la jaquette) et reflet : légèrement dépoli, plus clair vers le haut.
         var plateBrush = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0.3, 1) };
@@ -139,6 +160,11 @@ public class TiltCover : FrameworkElement
         _face.Children.Add(_image);
         _face.Children.Add(_shade);
         _face.Children.Add(_gloss);
+        var sheen = new LinearGradientBrush { StartPoint = new Point(0, 0.1), EndPoint = new Point(1, 0.75), RelativeTransform = _sheenMove };
+        foreach (var (alpha, at) in new[] { (0x00, 0.28), (0x1C, 0.43), (0x0A, 0.5), (0x24, 0.53), (0x00, 0.68) })
+            sheen.GradientStops.Add(new GradientStop(Color.FromArgb((byte)alpha, 255, 255, 255), at));
+        _sheen.Background = sheen;
+        _face.Children.Add(_sheen);
         _face.Children.Add(_glare);
         _face.Children.Add(_sweep);
         _backPlate.Background = plateBrush;
@@ -208,7 +234,8 @@ public class TiltCover : FrameworkElement
             if (Shape is CaseShape shape) BuildCase(shape, h, size); else BuildBox(h);
             // Champ de vision horizontal tel que la carte, au repos, occupe exactement sa place à l'écran.
             double worldWidth = (size.Width + 2 * Overhang) / size.Width;
-            _camera.FieldOfView = 2 * Math.Atan(worldWidth / 2 / Distance) * 180 / Math.PI;
+            _camera.Position = new Point3D(0, 0, Far);
+            _camera.FieldOfView = 2 * Math.Atan(worldWidth / 2 / Far) * 180 / Math.PI;
             foreach (var surface in new[] { _face, _backFace })
             {
                 surface.Width = size.Width;
@@ -267,7 +294,10 @@ public class TiltCover : FrameworkElement
         _plate.Visibility = _gloss.Visibility = Visibility.Collapsed;
         // Bordure transparente de 1,5 px : le contour visible de la pochette est lissé comme une image (filtrage de la
         // texture) au lieu d'être le bord crénelé de l'objet 3D, très visible sur une pochette claire ou colorée.
-        _image.Margin = _shade.Margin = _glare.Margin = _sweep.Margin = new Thickness(Depth > 0 ? 0 : EdgeFeather);
+        _image.Margin = _shade.Margin = _glare.Margin = _sweep.Margin = _sheen.Margin = new Thickness(Depth > 0 ? 0 : EdgeFeather);
+        _sheen.Visibility = Relief ? Visibility.Visible : Visibility.Collapsed;
+        // Lumière plus resserrée : un point brillant sous la souris, sans voile gris sur les jaquettes sombres.
+        (_glareBrush.RadiusX, _glareBrush.RadiusY) = Relief ? (0.62, 0.45) : (0.9, 0.7);
         _backWrapMesh.Positions = null;
         if (Depth <= 0) { _leftMesh.Positions = _rightMesh.Positions = _capMesh.Positions = _backMesh.Positions = null; return; }
         double d = Depth, x = 0.5 - 0.004, y = h / 2 - 0.004, z0 = -0.002, z1 = -d;   // légèrement en retrait des bords arrondis
@@ -425,6 +455,7 @@ public class TiltCover : FrameworkElement
             _glare.CornerRadius = radius;
             _sweep.CornerRadius = radius;
             _shade.CornerRadius = radius;
+            _sheen.CornerRadius = radius;
         }
         _image.Background = Source == null ? null : new ImageBrush(Source) { Stretch = Stretch.UniformToFill };
     }
@@ -548,12 +579,18 @@ public class TiltCover : FrameworkElement
             _hoverHz = Views.PageTransition.AnimationRate(this);
         double nx = Math.Clamp(p.X / ActualWidth - 0.5, -0.5, 0.5), ny = Math.Clamp(p.Y / ActualHeight - 0.5, -0.5, 0.5);
         // Le côté survolé s'enfonce légèrement, l'opposé se soulève : la carte « regarde » le pointeur.
-        _tx = ny * 2 * MaxAngle;
-        _ty = nx * 2 * MaxAngle;
+        (_tx, _ty) = Aim(nx, ny);
         _hoverTarget = 1;
         _hovered = true;
         _glareBrush.Center = _glareBrush.GradientOrigin = new Point(nx + 0.5, ny + 0.5);
         StartAnimation();
+    }
+
+    /// <summary>Inclinaison pour une souris en (nx, ny), de −0,5 à 0,5. En relief, les deux axes ne s'ajoutent pas dans un coin.</summary>
+    private (double X, double Y) Aim(double nx, double ny)
+    {
+        double u = nx * 2, v = ny * 2, reach = Relief ? Math.Max(1, Math.Sqrt(u * u + v * v)) : 1;
+        return (v / reach * Nod, u / reach * MaxAngle);
     }
 
     private void OnLeave(object sender, MouseEventArgs e) => EndHover();
@@ -699,8 +736,7 @@ public class TiltCover : FrameworkElement
     /// <summary>Pour les tests : place la carte comme si la souris était en (nx, ny), de −0,5 à 0,5.</summary>
     public void SetTilt(double nx, double ny, double hover)
     {
-        _cx = _tx = ny * 2 * MaxAngle;
-        _cy = _ty = nx * 2 * MaxAngle;
+        (_cx, _cy) = (_tx, _ty) = Aim(nx, ny);
         _hover = _hoverTarget = hover;
         _rotX.Angle = _cx + _pitch;
         _rotY.Angle = _cy + _spin;

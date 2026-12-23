@@ -111,7 +111,6 @@ public partial class GameSpotlight : UserControl
         bool colors = App.Settings.Couch.GameColors && !SystemParameters.HighContrast;
         Played.Text = _played.Convert(game, typeof(string), null!, System.Globalization.CultureInfo.CurrentCulture)?.ToString();
         Title.Text = game.Name;
-        Title.ToolTip = game.Name;
         Position.Text = Counter?.Invoke(game) ?? "";
         Play.DataContext = game;
         Platform.Text = game.SourceLabel.ToUpperInvariant();

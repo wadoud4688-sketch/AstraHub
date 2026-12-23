@@ -259,7 +259,6 @@ public sealed class HomeTop : UserControl
         bool logo = _art?.Logo != null;
         _logo.Source = _art?.Logo;
         _logo.Effect = logo ? _art!.LogoEffect() : null;
-        _logo.ToolTip = _game?.Name;
         System.Windows.Automation.AutomationProperties.SetName(_logo, _game?.Name ?? "");
         _logo.Visibility = logo ? Visibility.Visible : Visibility.Collapsed;
         _title.Visibility = logo ? Visibility.Collapsed : Visibility.Visible;

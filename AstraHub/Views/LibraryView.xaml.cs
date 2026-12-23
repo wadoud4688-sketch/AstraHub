@@ -294,7 +294,7 @@ public partial class LibraryView : UserControl
         if (ImmerseMode.IsChecked == true && GameOf(sender) is Game g) _ = Spotlight.HoverAsync(g);
         if (sender is not StackPanel root || root.FindName("CoverSlot") is not Border
             { IsVisible: true, Child: null } slot) return;
-        var cover = new Controls.TiltCover { CornerRadius = 12, MaxAngle = 12, ShadeOnHover = true, HoverTarget = root };
+        var cover = new Controls.TiltCover { CornerRadius = 12, MaxAngle = 20, Relief = true, ShadeOnHover = true, HoverTarget = root };
         cover.SetBinding(Controls.TiltCover.SourceProperty, new Binding(nameof(Game.CoverPath))
         {
             Converter = (Controls.CoverConverter)FindResource("Cover"), ConverterParameter = "card"

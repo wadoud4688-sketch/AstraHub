@@ -28,11 +28,11 @@
                              SpineSource="{Binding SpineImage}" BackSource="{Binding BackImage}" PlasticBrush="{Binding PlasticBrush}" RimColor="{Binding RimColor}" Shape="{Binding CaseShape}"/>
                 <!-- Bouton Jouer au survol (le dégradé sombre est dessiné sur la jaquette 3D elle-même) -->
                 <Button x:Name="PlayButton" Click="CasePlay_Click" Style="{StaticResource PrimaryButton}" Tag="23" Width="46" Height="46" Padding="0"
-                        VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,14" Opacity="0" ToolTip="Jouer">
+                        VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,14" Opacity="0" AutomationProperties.Name="Jouer">
                     <TextBlock Text="&#xE768;" Style="{StaticResource Icon}" FontSize="17" Margin="3,0,0,0"/>
                 </Button>
                 <TextBlock Grid.Row="1" Text="{Binding Title}" Margin="2,12,2,0" FontSize="12.5" FontWeight="SemiBold" TextWrapping="Wrap" MaxHeight="34" LineHeight="17"
-                           TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}"/>
+                           TextTrimming="CharacterEllipsis"/>
                 <TextBlock Grid.Row="2" Text="{Binding Subtitle}" Margin="2,2,2,0" FontSize="11" Foreground="{DynamicResource TextDim}" TextTrimming="CharacterEllipsis"/>
             </Grid>
             <DataTemplate.Triggers>

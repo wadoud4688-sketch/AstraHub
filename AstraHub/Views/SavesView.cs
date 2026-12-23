@@ -346,8 +346,10 @@ public sealed class SavesView : UserControl
         check.HorizontalAlignment = HorizontalAlignment.Center;
         var badge = new Border { Width = 18, Height = 18, CornerRadius = new CornerRadius(9), Child = check, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(6) };
         badge.SetResourceReference(Border.BackgroundProperty, "Good");
-        return new Grid { Width = 132, Height = 96, Margin = new Thickness(5), ToolTip = $"{r.Name} · à l'abri {SaveBackup.Ago(r.Versions[0].Version.Created)}", Children = { cover, badge },
+        var tile = new Grid { Width = 132, Height = 96, Margin = new Thickness(5), Children = { cover, badge },
             Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 14, ShadowDepth = 4, Opacity = 0.3 } };
+        System.Windows.Automation.AutomationProperties.SetName(tile, $"{r.Name} · à l'abri {SaveBackup.Ago(r.Versions[0].Version.Created)}");
+        return tile;
     }
 
     private Border Card(SaveRow r)
