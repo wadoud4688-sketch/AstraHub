@@ -214,6 +214,18 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 2.32 — Mode canapé plus régulier et alerte de nouveau BIOS
+
+- **Nouveau BIOS annoncé.** Une fois par jour, jamais pendant une partie, AstraHub regarde si votre carte mère a un BIOS plus récent. Il vous prévient, puis ouvre la page du fabricant : l’installation reste entre vos mains, AstraHub ne télécharge jamais de BIOS. ASUS répond directement ; pour MSI, Gigabyte et ASRock, dont les sites refusent les programmes, l’information vient de FlashMyBoard, un site indépendant nommé à l’écran. Une carte absente de ce site garde seulement le lien. À couper dans Réglages, avec les mises à jour.
+- **Décor jusqu’en bas de la page.** Certaines images de Steam ont une bande unie le long d’un bord, comme celle de Cyberpunk 2077 : le décor semblait s’arrêter avant la page. AstraHub retire cette bande, y compris en mode canapé.
+- **Mode canapé : défilement rapide.** Le titre du jeu reste lisible quand vous gardez une direction appuyée, et les jaquettes déjà vues restent nettes quand vous revenez en arrière.
+- **Mode canapé : manette.** Une direction tenue avance à cadence régulière. Un pouce qui tremble à la limite du joystick ou d’une gâchette ne compte plus deux fois.
+- **Mode canapé : fermetures en douceur.** Menu, fiche, album, trophées et écran de lancement s’effacent comme ils apparaissent, et les boutons répondent dès la fermeture.
+- **Mémoire rendue pendant une partie.** Les grandes images des jeux voisins sont libérées quand un jeu tourne ou quand le mode canapé est fermé : 135 Mo mesurés sur le PC d’essai.
+- **Jaquettes 3D.** L’inclinaison sous la souris est plus marquée, avec un reflet et une ombre qui la suivent. Le cadre blanc, le fond noir et les infobulles ont disparu.
+- **« À finir » plus simple.** La phrase d’explication laisse place à un livre ouvert avec son marque-page.
+- **Couleurs de l’écran.** Le petit programme qui garde votre réglage d’image se ferme maintenant même si AstraHub vient d’être mis à jour.
+
 ### Version 2.31 — Monitoring complet et jeux de console retrouvés
 
 - **Nouvel onglet Monitoring, dans Performances.** Toutes les mesures réelles du PC en direct : chaque cœur du processeur, carte graphique, mémoire, disques, réseau, programmes les plus gourmands, avec des courbes sur 1, 5 ou 15 minutes, et la fiche complète des composants à copier d’un clic. Le bloc « Votre PC » de l’accueil y est déplacé ; la barre du bas de l’accueil y mène.

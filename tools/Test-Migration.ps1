@@ -69,7 +69,7 @@ New-Item -ItemType Directory -Path $data | Out-Null
     Journal=$false; ScanSteam=$false; ScanStores=$false
     Updates=@{Check=$false}; Emu=@{AutoManage=$false}
 } | ConvertTo-Json | Set-Content "$data\settings.json" -Encoding utf8
-Test-Install before '2.30'
+Test-Install before '2.31'
 # Icône du Bureau restée sur une ancienne copie, comme après le passage de C:\AstraHub à Program Files.
 # Un autre raccourci, vers un programme qui n'est pas AstraHub, ne doit pas bouger.
 $old = Join-Path $env:SystemDrive 'AstraHub'
@@ -86,7 +86,7 @@ $otherIcon = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Bloc-notes.lnk
 $link = $shell.CreateShortcut($otherIcon)
 $link.TargetPath = "$env:SystemRoot\System32\notepad.exe"
 $link.Save()
-Test-Install candidate '2.31'
+Test-Install candidate '2.32'
 $target = $shell.CreateShortcut($icon).TargetPath
 if ($target -ne "$dir\AstraHub.exe") { throw "Icône du Bureau toujours sur une ancienne copie : $target" }
 if ($shell.CreateShortcut($otherIcon).TargetPath -ne "$env:SystemRoot\System32\notepad.exe") { throw 'Raccourci étranger modifié' }

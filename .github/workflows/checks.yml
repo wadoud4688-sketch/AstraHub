@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       installer:
-        description: Tester la migration Windows 2.30 vers 2.31
+        description: Tester la migration Windows 2.31 vers 2.32
         type: boolean
         default: false
 permissions:
@@ -23,7 +23,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: c214939260dd7ed93760f7f64ae9e14d435dfacc
+          ref: 0b77358ec7da9a4e4a90e61c9587c7deb21731f7
           path: before
           persist-credentials: false
       - uses: actions/checkout@v4
@@ -41,13 +41,13 @@ jobs:
       - name: Préparer les fichiers de la candidate vérifiée
         run: |
           New-Item -ItemType Directory -Path validated | Out-Null
-          Copy-Item candidate/installer/Output/AstraHub-Setup-2.31.exe validated/
-          Compress-Archive -Path candidate/publish-setup/AstraHub.exe, candidate/publish-setup/*.dll, candidate/README.md -DestinationPath validated/AstraHub-2.31-portable.zip
+          Copy-Item candidate/installer/Output/AstraHub-Setup-2.32.exe validated/
+          Compress-Archive -Path candidate/publish-setup/AstraHub.exe, candidate/publish-setup/*.dll, candidate/README.md -DestinationPath validated/AstraHub-2.32-portable.zip
           Get-FileHash validated/* | ForEach-Object { "$($_.Hash)  $(Split-Path $_.Path -Leaf)" } | Set-Content SHA256.txt
           Copy-Item SHA256.txt validated/
       - uses: actions/upload-artifact@v4
         with:
-          name: AstraHub-candidate-2.31
+          name: AstraHub-candidate-2.32
           path: validated/
           if-no-files-found: error
   checks:
