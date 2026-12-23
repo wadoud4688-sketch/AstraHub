@@ -23,6 +23,7 @@ internal static class CouchChecks
     public static void Verify()
     {
         VerifyCovers();
+        VerifyExits();
         VerifyScenes();
         VerifySounds();
         VerifyOpenings();
@@ -248,6 +249,43 @@ internal static class CouchChecks
         host.Close();
         (type.GetField("_scene", Any)!.GetValue(couch) as IDisposable)?.Dispose();
         Console.WriteLine($"Mode canapé : jaquettes cliquables dans {seen} menus de console.");
+    }
+
+    /// <summary>Menu du mode canapé : fermé, il rend aussitôt les boutons, s'estompe puis s'en va ; rouvert pendant ce temps, il reste.</summary>
+    private static void VerifyExits()
+    {
+        var type = typeof(CouchWindow);
+        var couch = new CouchWindow();
+        object? Call(string method, params object?[] args) => type.GetMethod(method, Any)!.Invoke(couch, args);
+        bool Listening() => (bool)type.GetProperty("MenuOpen", Any)!.GetValue(couch)!;
+        void Open() => Call("OpenMenu", "Essai", "", null, new (string, string, Action)[] { ("", "Un choix", () => { }) });
+        var menu = (Grid)couch.FindName("MenuLayer");
+        ((Panel)VisualTreeHelper.GetParent(menu)).Children.Remove(menu);
+        var host = new Window { ShowInTaskbar = false, ShowActivated = false, WindowStyle = WindowStyle.None, Left = -30000, Top = -30000, Width = 1200, Height = 675, Content = menu };
+        host.Show();
+        void Until(Func<bool> done, string failure)
+        {
+            for (int i = 0; i < 60 && !done(); i++) Pump(50);
+            if (!done()) throw new InvalidOperationException("Menu du mode canapé : " + failure);
+        }
+        try
+        {
+            Open();
+            Until(() => Listening() && menu.Opacity > 0.99, "il n'apparaît pas");
+            Call("CloseMenu");
+            if (Listening()) throw new InvalidOperationException("Menu du mode canapé : fermé, il retient encore les boutons");
+            if (menu.Visibility != Visibility.Visible) throw new InvalidOperationException("Menu du mode canapé : il disparaît d'un coup");
+            Until(() => menu.Visibility == Visibility.Collapsed, "il ne s'en va pas");
+            Open();
+            Until(() => menu.Opacity > 0.99, "il ne revient pas");
+            Call("CloseMenu");
+            Open();
+            Pump(600);
+            if (!Listening() || menu.Opacity < 0.99) throw new InvalidOperationException("Menu du mode canapé : rouvert pendant qu'il s'en allait, il est perdu");
+            Call("Spare");
+        }
+        finally { host.Close(); (type.GetField("_scene", Any)!.GetValue(couch) as IDisposable)?.Dispose(); }
+        Console.WriteLine("Mode canapé : le menu s'en va en douceur et rend aussitôt les boutons.");
     }
 
     /// <summary>Scènes de la PS2 et de la PS3, dessinées hors écran par le processeur graphique logiciel de Windows : une image lisible et vivante, sans BIOS ni firmware.</summary>

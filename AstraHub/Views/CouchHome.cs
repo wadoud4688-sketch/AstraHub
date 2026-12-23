@@ -123,6 +123,7 @@ public partial class CouchWindow
         }
 
         public void Close() => _todo.CompleteAdding();
+        public void Forget() => _done.Clear();
 
         private void Run()
         {
@@ -387,9 +388,9 @@ public partial class CouchWindow
 
     private void CloseAlbum()
     {
-        if (_album == null) return;
+        if (_album is not { } album) return;
         UiSounds.Play(UiSounds.Kind.Back);
-        Ahead.Children.Remove(_album);
+        Leave(album, () => Ahead.Children.Remove(album));
         _album = null;
         _albumImage = null;
     }

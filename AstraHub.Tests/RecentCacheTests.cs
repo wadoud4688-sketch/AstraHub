@@ -27,6 +27,10 @@ public class RecentCacheTests
         Assert.Equal(2, cache.Count);
         Assert.True(cache.TryGetValue("a", out var a) && a == "2");
         Assert.True(cache.TryGetValue("b", out var b) && b == null);
+        cache.Clear();
+        Assert.True(cache.Count == 0 && !cache.TryGetValue("a", out _));
+        cache["c"] = "3";
+        Assert.Equal(1, cache.Count);
     }
 
     [Fact]

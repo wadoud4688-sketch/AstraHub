@@ -125,6 +125,7 @@ public partial class CouchWindow : Window
             Ambience.Set(null);
             UiSounds.Done();
             _tiles.Close();
+            Spare();
             _scene.Stop();
             Dispatcher.BeginInvoke(_scene.Dispose);   // une fois cette fenêtre détruite
             Mouse.OverrideCursor = null;
@@ -156,7 +157,7 @@ public partial class CouchWindow : Window
     /// <summary>Molette, pointeur et réveil de l'écran de veille, dans les deux fenêtres du mode canapé.</summary>
     private void Listen(Window window)
     {
-        window.MouseWheel += (_, e) => { if (Woke()) return; if (MenuLayer.Visibility == Visibility.Visible) return; if (_trophies != null) TrophyMove(e.Delta < 0 ? 1 : -1); else Move(e.Delta < 0 ? 1 : -1); };
+        window.MouseWheel += (_, e) => { if (Woke()) return; if (MenuOpen) return; if (_trophies != null) TrophyMove(e.Delta < 0 ? 1 : -1); else Move(e.Delta < 0 ? 1 : -1); };
         window.MouseMove += (_, e) => { var p = e.GetPosition(Root); if ((p - _mouse).Length > 4) { _mouse = p; _mouseIdle = 0; Mouse.OverrideCursor = null; Woke(); } };
         window.PreviewMouseDown += (_, e) => { if (Woke()) e.Handled = true; };
     }
@@ -337,7 +338,7 @@ public partial class CouchWindow : Window
         if (_saverClock != null) _saverClock.Text = Clock.Text;
         Report();
         int idle = App.Settings.Couch.SaverMinutes;
-        if (idle > 0 && _saver == null && IsActive && !_launching && _intro == null && _boot == null && !_sheet && _album == null && _trophies == null && MenuLayer.Visibility != Visibility.Visible
+        if (idle > 0 && _saver == null && IsActive && !_launching && _intro == null && _boot == null && !_sheet && _album == null && _trophies == null && !MenuOpen
             && Environment.TickCount64 - _lastInput > idle * 60_000L) StartSaver();
         if (IsActive && ++_mouseIdle >= 1) Mouse.OverrideCursor = Cursors.None;
     }
@@ -386,7 +387,7 @@ public partial class CouchWindow : Window
         _pad.Poll(IsActive);
         if (PadIcon.IsVisible) PadIcon.Tick(dt);
         _scene.Paused = !IsActive || _saver != null || LaunchLayer.Visibility == Visibility.Visible;
-        if (!IsActive || MenuLayer.Visibility == Visibility.Visible) return;
+        if (!IsActive || MenuOpen) return;
         // Vitesse réglée sur le temps écoulé : la boîte tourne aussi vite à 60 qu'à 280 images par seconde.
         double f = Math.Min(dt * 60, 4);
         if (_pad.RightX != 0) Box.SpinBy(_pad.RightX * 3.2 * f);
@@ -792,7 +793,8 @@ public partial class CouchWindow : Window
         _sheet = true;
         HomeLayout();
         if (Home) { ShowBox(item); BoxHost.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(320)))); }
-        TabRow.Opacity = ConsoleHost.Opacity = Strip.Opacity = Position.Opacity = 0;
+        foreach (var e in new UIElement[] { TabRow, ConsoleHost, Position }) Ease(e, 0);
+        Strip.Opacity = 0;
         Strip.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0, TimeSpan.FromMilliseconds(200))));
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
         BoxZoom.BeginAnimation(ScaleTransform.ScaleXProperty, F(new DoubleAnimation(SheetZoom, TimeSpan.FromMilliseconds(380)) { EasingFunction = ease }));
@@ -804,6 +806,7 @@ public partial class CouchWindow : Window
         SheetText.Text = "Recherche de la fiche du jeu…";
         SheetFacts.Text = "";
         Sheet.Visibility = Visibility.Visible;
+        Sheet.IsHitTestVisible = true;
         Sheet.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(300))));
         ShowLegend();
         try
@@ -828,13 +831,18 @@ public partial class CouchWindow : Window
         if (!_sheet) return;
         UiSounds.Play(UiSounds.Kind.Back);
         _sheet = false;
-        Sheet.Visibility = Visibility.Collapsed;
+        Leave(Sheet, () => Sheet.Visibility = Visibility.Collapsed);
         HomeLayout();
-        TabRow.Opacity = ConsoleHost.Opacity = Position.Opacity = 1;
+        // Le titre revient à la place de la fiche : il attend qu'elle soit presque partie.
+        var back = F(new DoubleAnimationUsingKeyFrames());
+        foreach (var (ms, value) in new[] { (0, 0.0), (90, 0.0), (330, 1.0) }) back.KeyFrames.Add(new LinearDoubleKeyFrame(value, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(ms))));
+        Info.BeginAnimation(OpacityProperty, back);
+        foreach (var e in new UIElement[] { TabRow, ConsoleHost, Position }) Ease(e, 1);
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
         Strip.BeginAnimation(OpacityProperty, F(new DoubleAnimation(1, TimeSpan.FromMilliseconds(240))));
-        foreach (var p in new[] { ScaleTransform.ScaleXProperty, ScaleTransform.ScaleYProperty }) BoxZoom.BeginAnimation(p, F(new DoubleAnimation(1, TimeSpan.FromMilliseconds(260))));
-        BoxMove.BeginAnimation(TranslateTransform.YProperty, F(new DoubleAnimation(0, TimeSpan.FromMilliseconds(260))));
-        BoxMove.BeginAnimation(TranslateTransform.XProperty, F(new DoubleAnimation(0, TimeSpan.FromMilliseconds(260))));
+        foreach (var p in new[] { ScaleTransform.ScaleXProperty, ScaleTransform.ScaleYProperty }) BoxZoom.BeginAnimation(p, F(new DoubleAnimation(1, TimeSpan.FromMilliseconds(260)) { EasingFunction = ease }));
+        BoxMove.BeginAnimation(TranslateTransform.YProperty, F(new DoubleAnimation(0, TimeSpan.FromMilliseconds(260)) { EasingFunction = ease }));
+        BoxMove.BeginAnimation(TranslateTransform.XProperty, F(new DoubleAnimation(0, TimeSpan.FromMilliseconds(260)) { EasingFunction = ease }));
         Box.ResetView();
         ShowLegend();
     }
@@ -1136,7 +1144,7 @@ public partial class CouchWindow : Window
             if (MenuTitle.Text == "Actualités") OpenMenu("Actualités", "Steam ne répond pas pour l'instant (connexion ?).", Back, ("\uE72B", "Retour", Back));
             return;
         }
-        if (MenuLayer.Visibility != Visibility.Visible || MenuTitle.Text != "Actualités" || Current != item) return;
+        if (!MenuOpen || MenuTitle.Text != "Actualités" || Current != item) return;
         void List() => OpenMenu("Actualités", news.Count == 0 ? "Aucune annonce officielle des développeurs sur Steam." : game.Name + " — annonces officielles sur Steam", Back,
             news.Take(6).Select(n => (n.Patch ? "\uE895" : "\uE8A5", $"{n.Title}\n{(n.Patch ? "Mise à jour · " : "")}{n.When}", (Action)(() => Detail(n))))
                 .Append(("\uE72B", "Retour", (Action)Back)).ToArray());
@@ -1288,6 +1296,28 @@ public partial class CouchWindow : Window
             back.BeginAnimation(OpacityProperty, null);
             back.Opacity = opacity;
         }
+    }
+
+    private static readonly TimeSpan LeaveTime = TimeSpan.FromMilliseconds(180);
+
+    /// <summary>
+    /// Menu, fiche, album, trophées, lancement : ce qui est apparu en fondu s'en va de même. Le calque n'écoute plus dès le début ;
+    /// rouvert entre-temps (de nouveau à l'écoute), il n'est pas retiré.
+    /// </summary>
+    private void Leave(UIElement layer, Action gone)
+    {
+        layer.IsHitTestVisible = false;
+        var fade = F(new DoubleAnimation(0, LeaveTime));
+        fade.Completed += (_, _) => { if (!layer.IsHitTestVisible) gone(); };
+        layer.BeginAnimation(OpacityProperty, fade);
+    }
+
+    /// <summary>Change l'opacité en douceur, en rendant ensuite la main à la valeur posée.</summary>
+    private void Ease(UIElement element, double to)
+    {
+        var fade = F(new DoubleAnimation(element.Opacity, to, LeaveTime) { FillBehavior = FillBehavior.Stop });
+        element.Opacity = to;
+        element.BeginAnimation(OpacityProperty, fade);
     }
 
     private void Fade(UIElement element, double to, Action? then = null)
@@ -1626,6 +1656,20 @@ public partial class CouchWindow : Window
         return ready;
     }
 
+    /// <summary>
+    /// Rend les grandes images gardées d'avance (jeux voisins, fond précédent) quand une partie a pris l'écran ou que le mode canapé
+    /// se ferme. Ce qui est affiché reste ; le reste se relit au besoin.
+    /// </summary>
+    internal void Spare()
+    {
+        _sharp.Clear();
+        _heroes.Clear();
+        _blurred.Clear();
+        _tiles.Forget();
+        var (past, lowPast) = _backFlip ? (BackA, LowA) : (BackB, LowB);
+        past.Source = lowPast.Source = null;
+    }
+
     private bool _backFlip;
     /// <summary>Grandes images Steam déjà lues (les 6 dernières ; null : le jeu n'en a pas).</summary>
     private readonly RecentCache<BitmapSource?> _heroes = new(6);
@@ -1770,7 +1814,7 @@ public partial class CouchWindow : Window
         if (SkipBoot()) return;
         Mouse.OverrideCursor = Cursors.None;
         if (_launching) { if (p == Pad.B) EndLaunch(); return; }
-        if (MenuLayer.Visibility == Visibility.Visible)
+        if (MenuOpen)
         {
             switch (p)
             {
@@ -1933,7 +1977,7 @@ public partial class CouchWindow : Window
 
     private void OpenMenu(string title, string text, Action? back, params (string, string, Action)[] items)
     {
-        bool wasOpen = MenuLayer.Visibility == Visibility.Visible;
+        bool wasOpen = MenuOpen;
         UiSounds.Play(UiSounds.Kind.Select);
         _menu.Clear();
         _menu.AddRange(items);
@@ -1955,11 +1999,13 @@ public partial class CouchWindow : Window
         }
         _menuIndex = 0;
         PaintMenu();
+        double from = MenuLayer.Visibility == Visibility.Visible ? MenuLayer.Opacity : 0;   // rouvert pendant qu'il s'en allait : il reprend d'où il en est
         MenuLayer.Visibility = Visibility.Visible;
+        MenuLayer.IsHitTestVisible = true;
         if (!wasOpen)
         {
-            MenuLayer.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(160))));
-            MenuShift.BeginAnimation(TranslateTransform.XProperty, F(new DoubleAnimation(80, 0, TimeSpan.FromMilliseconds(240)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } }));
+            MenuLayer.BeginAnimation(OpacityProperty, F(new DoubleAnimation(from, 1, TimeSpan.FromMilliseconds(160))));
+            MenuShift.BeginAnimation(TranslateTransform.XProperty, F(new DoubleAnimation(80 * (1 - from), 0, TimeSpan.FromMilliseconds(240)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } }));
         }
     }
 
@@ -1972,7 +2018,16 @@ public partial class CouchWindow : Window
 
     private void MenuMove(int delta) { if (_menu.Count == 0) return; UiSounds.Play(UiSounds.Kind.Move); _menuIndex = (_menuIndex + delta + _menu.Count) % _menu.Count; PaintMenu(); }
     private void MenuRun() { if (_menuIndex < _menu.Count) _menu[_menuIndex].Run(); }
-    private void CloseMenu() { if (MenuLayer.Visibility == Visibility.Visible) UiSounds.Play(UiSounds.Kind.Back); MenuLayer.Visibility = Visibility.Collapsed; }
+    /// <summary>Menu à l'écran et à l'écoute : dès qu'on le ferme, les boutons reviennent aux jeux, même s'il finit de s'estomper.</summary>
+    private bool MenuOpen => MenuLayer.Visibility == Visibility.Visible && MenuLayer.IsHitTestVisible;
+    private void CloseMenu() { if (MenuOpen) UiSounds.Play(UiSounds.Kind.Back); HideMenu(); }
+
+    private void HideMenu()
+    {
+        if (!MenuOpen) return;
+        Leave(MenuLayer, () => MenuLayer.Visibility = Visibility.Collapsed);
+        MenuShift.BeginAnimation(TranslateTransform.XProperty, F(new DoubleAnimation(40, LeaveTime) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn } }));
+    }
     private void MenuBack() { if (_menuBack != null) _menuBack(); else CloseMenu(); }
     private void MenuLayer_MouseDown(object sender, MouseButtonEventArgs e) { if (e.OriginalSource == MenuLayer) CloseMenu(); }
 
@@ -2210,6 +2265,7 @@ public partial class CouchWindow : Window
         PressTile();
         LaunchSub.Text = "Lancement…";
         LaunchLayer.Visibility = Visibility.Visible;
+        LaunchLayer.IsHitTestVisible = true;
         UiSounds.Play(UiSounds.Kind.Launch);
         SpinnerTurn.BeginAnimation(RotateTransform.AngleProperty, F(new DoubleAnimation(0, 360, TimeSpan.FromSeconds(1.6)) { RepeatBehavior = RepeatBehavior.Forever }));
         LaunchLayer.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(260)) { BeginTime = TimeSpan.FromMilliseconds(Home ? 130 : 0) }));
@@ -2244,9 +2300,12 @@ public partial class CouchWindow : Window
     {
         _launching = false;
         UpdateAmbience();
-        LaunchLayer.Visibility = Visibility.Collapsed;
-        SpinnerTurn.BeginAnimation(RotateTransform.AngleProperty, null);
-        LaunchBack.Source = LaunchCover.Source = LaunchLogo.Source = null;   // une animation sans fin, même cachée, ferait tout redessiner sans arrêt
+        if (LaunchLayer.Visibility == Visibility.Visible) Leave(LaunchLayer, () =>
+        {
+            LaunchLayer.Visibility = Visibility.Collapsed;
+            SpinnerTurn.BeginAnimation(RotateTransform.AngleProperty, null);   // une animation sans fin, même cachée, ferait tout redessiner sans arrêt
+            LaunchBack.Source = LaunchCover.Source = LaunchLogo.Source = null;
+        });
         if (Home) ShowStrip(true);   // la tuile enfoncée au lancement reprend sa taille
         if (Current != null) ShowCurrent();
     }

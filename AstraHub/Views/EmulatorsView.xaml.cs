@@ -328,12 +328,14 @@ public partial class EmulatorsView : UserControl
         // Apparition en cascade : chaque boîtier monte et s'éclaire un peu après le précédent.
         double delay = Math.Min(_entrance++ * 0.05, 1.0);
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        int hz = Math.Max(60, PageTransition.AnimationRate(card));   // à la fréquence de l'écran, comme les changements de page
+        T At<T>(T timeline) where T : Timeline { Timeline.SetDesiredFrameRate(timeline, hz); return timeline; }
         card.Opacity = 0;
-        card.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromSeconds(0.45)) { BeginTime = TimeSpan.FromSeconds(delay), EasingFunction = ease });
+        card.BeginAnimation(OpacityProperty, At(new DoubleAnimation(0, 1, TimeSpan.FromSeconds(0.45)) { BeginTime = TimeSpan.FromSeconds(delay), EasingFunction = ease }));
         // Transformation propre à ce boîtier : celles déclarées dans un modèle sont figées et ne s'animent pas.
         var move = new TranslateTransform();
         card.RenderTransform = move;
-        move.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(22, 0, TimeSpan.FromSeconds(0.55)) { BeginTime = TimeSpan.FromSeconds(delay), EasingFunction = ease });
+        move.BeginAnimation(TranslateTransform.YProperty, At(new DoubleAnimation(22, 0, TimeSpan.FromSeconds(0.55)) { BeginTime = TimeSpan.FromSeconds(delay), EasingFunction = ease }));
         if (card.FindName("Case") is TiltCover cover)
         {
             // Boîtier modélisé : inclinaison plus franche au survol, pour que la tranche officielle se voie.

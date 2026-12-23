@@ -59,6 +59,7 @@ public partial class MainWindow : Window
         if (Stale()) return;
         CachedLibrary?.ReleaseCards();
         Controls.CoverArt.ReleaseBackgroundCache();
+        CouchWindow.Instance?.Spare();   // resté ouvert derrière la partie
         // Sans partie en cours, la page reste prête un moment : une fenêtre réduite est souvent rouverte aussitôt.
         for (int second = 0; second < 12 && !UpdateService.Playing; second++)
         {

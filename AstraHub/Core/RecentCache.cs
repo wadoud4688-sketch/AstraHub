@@ -13,6 +13,8 @@ internal sealed class RecentCache<T>(int capacity)
 
     public int Count { get { lock (_nodes) return _nodes.Count; } }
 
+    public void Clear() { lock (_nodes) { _nodes.Clear(); _order.Clear(); } }
+
     public bool TryGetValue(string key, [MaybeNullWhen(false)] out T value)
     {
         lock (_nodes)

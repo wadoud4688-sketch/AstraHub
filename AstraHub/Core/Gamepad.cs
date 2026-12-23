@@ -2,8 +2,6 @@ using System.Runtime.InteropServices;
 
 namespace AstraHub.Core;
 
-public enum Pad { Up, Down, Left, Right, A, B, X, Y, LB, RB, Start, Back, LT, RT }
-
 /// <summary>
 /// Manette : Xbox et compatibles par XInput (DS4Windows, DSX et Steam Input se présentent ainsi), sinon DualShock 4 /
 /// DualSense en direct par l'interface joystick de Windows. Les directions maintenues se répètent.
@@ -31,7 +29,7 @@ public sealed class Gamepad
     private volatile int _xinput = -1, _joy = -1;
     private long _nextSearch, _nextJoyRefresh;
     private int _searching;
-    private readonly Dictionary<Pad, long> _held = new();   // prochain déclenchement (répétition), 0 : pas de répétition
+    private readonly PadInput _input = new();
     private bool _noXInput;
 
     private static double Dead(double v) => Math.Abs(v) < 0.18 ? 0 : (v - Math.Sign(v) * 0.18) / 0.82;
@@ -54,18 +52,16 @@ public sealed class Gamepad
                 finally { _searching = 0; }
             });
         }
-        var down = new HashSet<Pad>();
+        uint down = 0;
         RightX = RightY = 0;
         if (_xinput >= 0)
         {
             if (XInputGetState(_xinput, out var s) != 0) { Lost(); return; }
-            void Map(int bit, Pad p) { if ((s.Buttons & bit) != 0) down.Add(p); }
+            void Map(int bit, Pad p) { if ((s.Buttons & bit) != 0) down |= PadInput.Bit(p); }
             Map(0x1, Pad.Up); Map(0x2, Pad.Down); Map(0x4, Pad.Left); Map(0x8, Pad.Right);
             Map(0x10, Pad.Start); Map(0x20, Pad.Back); Map(0x100, Pad.LB); Map(0x200, Pad.RB);
             Map(0x1000, Pad.A); Map(0x2000, Pad.B); Map(0x4000, Pad.X); Map(0x8000, Pad.Y);
-            if (s.LT > 120) down.Add(Pad.LT);
-            if (s.RT > 120) down.Add(Pad.RT);
-            Stick(down, s.LX / 32768.0, s.LY / 32768.0);
+            down |= _input.Triggers(s.LT, s.RT) | _input.Stick(s.LX / 32768.0, s.LY / 32768.0);
             RightX = Dead(s.RX / 32768.0);
             RightY = Dead(s.RY / 32768.0);
         }
@@ -74,42 +70,29 @@ public sealed class Gamepad
             var info = new JoyInfo { Size = Marshal.SizeOf<JoyInfo>(), Flags = 0xFF /*JOY_RETURNALL*/ };
             if (joyGetPosEx(_joy, ref info) != 0) { Lost(); return; }
             // Ordre des boutons d'une manette PlayStation : carré, croix, rond, triangle, L1, R1, L2, R2, Share, Options.
-            void Map(int bit, Pad p) { if ((info.Buttons & (1 << bit)) != 0) down.Add(p); }
+            void Map(int bit, Pad p) { if ((info.Buttons & (1 << bit)) != 0) down |= PadInput.Bit(p); }
             Map(0, Pad.X); Map(1, Pad.A); Map(2, Pad.B); Map(3, Pad.Y); Map(4, Pad.LB); Map(5, Pad.RB); Map(6, Pad.LT); Map(7, Pad.RT); Map(8, Pad.Back); Map(9, Pad.Start);
             int pov = info.Pov & 0xFFFF;
             if (pov != 0xFFFF)
             {
-                if (pov >= 31500 || pov <= 4500) down.Add(Pad.Up);
-                if (pov is >= 4500 and <= 13500) down.Add(Pad.Right);
-                if (pov is >= 13500 and <= 22500) down.Add(Pad.Down);
-                if (pov is >= 22500 and <= 31500) down.Add(Pad.Left);
+                if (pov >= 31500 || pov <= 4500) down |= PadInput.Bit(Pad.Up);
+                if (pov is >= 4500 and <= 13500) down |= PadInput.Bit(Pad.Right);
+                if (pov is >= 13500 and <= 22500) down |= PadInput.Bit(Pad.Down);
+                if (pov is >= 22500 and <= 31500) down |= PadInput.Bit(Pad.Left);
             }
             double Axis(int v) => (v - 32767.5) / 32767.5;
-            Stick(down, Axis(info.X), -Axis(info.Y));
+            down |= _input.Stick(Axis(info.X), -Axis(info.Y));
             RightX = Dead(Axis(info.Z));
             RightY = -Dead(Axis(info.R));
         }
         else return;
 
-        foreach (var p in _held.Keys.Where(p => !down.Contains(p)).ToList()) _held.Remove(p);
         if (!listen) RightX = RightY = 0;
-        foreach (var p in down)
-        {
-            bool direction = p <= Pad.Right;
-            if (!_held.TryGetValue(p, out long next)) _held[p] = direction ? now + 380 : 0;
-            else if (direction && now >= next) _held[p] = now + 110;
-            else continue;
-            if (listen) Pressed?.Invoke(p);
-        }
+        // Horloge fine : TickCount64 avance par pas de 15,6 ms, ce qui étirait chaque répétition de 110 à 125 ms.
+        _input.Step(down, System.Diagnostics.Stopwatch.GetTimestamp() * 1000.0 / System.Diagnostics.Stopwatch.Frequency, listen ? Pressed : null);
     }
 
-    private static void Stick(HashSet<Pad> down, double x, double y)
-    {
-        if (Math.Abs(x) > Math.Abs(y)) { if (x > 0.55) down.Add(Pad.Right); else if (x < -0.55) down.Add(Pad.Left); }
-        else { if (y > 0.55) down.Add(Pad.Up); else if (y < -0.55) down.Add(Pad.Down); }
-    }
-
-    private void Lost() { _xinput = _joy = -1; _held.Clear(); SetKind(""); }
+    private void Lost() { _xinput = _joy = -1; _input.Clear(); SetKind(""); }
 
     private void SetKind(string kind) { if (Kind == kind) return; Kind = kind; KindChanged?.Invoke(); }
 

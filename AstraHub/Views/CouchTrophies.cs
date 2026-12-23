@@ -70,7 +70,7 @@ public partial class CouchWindow
             Note(sets.Count == 0 ? "Aucun trophée. Ceux que vous obtenez dans RPCS3 apparaîtront ici." : "Aucun trophée pour ce jeu. RPCS3 crée sa liste la première fois que vous y jouez.");
             return;
         }
-        MenuLayer.Visibility = Visibility.Collapsed;
+        HideMenu();
         (_sets, _set, _trophyArt) = (sets, at, art);
         UiSounds.Console = "ps3";
         UiSounds.Play(UiSounds.Kind.Select);
@@ -100,10 +100,7 @@ public partial class CouchWindow
         _page = null;
         UiSounds.Console = _theme?.Id;
         if (other) ShowScene();
-        page.IsHitTestVisible = false;
-        var fade = F(new DoubleAnimation(0, TimeSpan.FromMilliseconds(180)));
-        fade.Completed += (_, _) => Ahead.Children.Remove(page);
-        page.BeginAnimation(OpacityProperty, fade);
+        Leave(page, () => Ahead.Children.Remove(page));
         foreach (var layer in new[] { BoxLayer, LowLayer, TopLayer }) layer.BeginAnimation(OpacityProperty, F(new DoubleAnimation(1, TimeSpan.FromMilliseconds(300)) { FillBehavior = FillBehavior.Stop }));
         _trophyRows.Clear();
         _trophyArt = new();
