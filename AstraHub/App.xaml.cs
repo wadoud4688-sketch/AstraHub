@@ -250,9 +250,14 @@ public partial class App : Application
         Settings = Store.Load<AppSettings>(AppPaths.Settings);
         if (InstanceSignal.MainRunning() || !Picture.StartKeeper()) { Shutdown(); return; }
         Log.Info($"Gardien d'image : profil « {PictureService.Profile(Settings.Picture.Active).Name} » maintenu après la fermeture d'AstraHub.");
+        int asked = 0;
         _keeperTimer = new Timer(_ =>
         {
-            if (InstanceSignal.MainRunning() || !File.Exists(AppPaths.PictureState)) Dispatcher.BeginInvoke(() => Shutdown());
+            if (!InstanceSignal.MainRunning() && File.Exists(AppPaths.PictureState)) return;
+            // Fermeture normale, puis directe au passage suivant : si AstraHub a été remplacé depuis (mise à jour), WPF ne retrouve
+            // plus ses fichiers en se fermant ; le gardien restait alors ouvert et retenait l'ancien profil.
+            if (Interlocked.Increment(ref asked) > 1) Environment.Exit(0);
+            Dispatcher.BeginInvoke(() => Shutdown());
         }, null, 3000, 3000);
     }
 
