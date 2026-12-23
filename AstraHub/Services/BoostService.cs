@@ -275,8 +275,14 @@ public class BoostService
         {
             try { _state = ReadState(); }
             catch (Exception ex) { Log.Error("Reprise impossible", ex); return RecoverIfNeeded(); }
-            if (_state.RestorePending || (_state.Adaptive && _state.CreatedPowerScheme != null)) return RecoverIfNeeded();
+            if (_state.RestorePending) return RecoverIfNeeded();
             _status = BoostStatus.Active;
+            // Arrêt brutal pendant une partie : ce que les essais avaient posé est rendu, et le mode adaptatif continue.
+            if (Adaptive)
+            {
+                try { if (!EndTrials()) return RecoverIfNeeded(); }
+                catch (JournalException ex) { Log.Error("Reprise des essais", ex); return RecoverIfNeeded(); }
+            }
             var o = App.Settings.Boost;
             if (Adaptive || o.GameFocus || o.BackgroundEco || o.StandbyPurge) App.GameBoost.Start("boost", this);
         }
@@ -504,7 +510,43 @@ public class BoostService
 
     }
 
+    // ───────────── Essais du mode adaptatif ─────────────
     // Tick tient le verrou du jeu. Ne jamais attendre ici si Restore tient déjà celui du service.
+    // Un essai coupe et remet son réglage toutes les quelques secondes : la valeur d'origine est notée une seule fois dans
+    // le journal, avant le premier changement, et n'en sort qu'à la fin (EndTrials).
+
+    /// <summary>La limite de puissance peut-elle être montée ? (null : oui, sinon la raison)</summary>
+    internal static string? PowerRefusal()
+    {
+        var limits = Amd.ReadPowerLimits();
+        return limits.Count == 0 ? "réglage non proposé par cette carte" : limits.All(c => c.Value >= c.Max) ? "déjà au maximum" : null;
+    }
+
+    private static bool WritePower(string key, int value) =>
+        Recovery.SetPower(value, () => Amd.ReadPowerLimits().FirstOrDefault(c => c.Key == key)?.Value, v => Amd.WritePowerLimit(key, v));
+
+    /// <summary>Limite de puissance au maximum (true) ou valeur d'origine remise (false) pendant une partie.</summary>
+    internal bool TrialPower(bool enable)
+    {
+        if (!Monitor.TryEnter(_gate)) return false;
+        try
+        {
+            if (!IsActive || _state is not { Adaptive: true } st) return false;
+            if (!enable) return st.GpuPower.All(b => WritePower(b.Key, b.Value));
+            var cards = Amd.ReadPowerLimits().Where(c => c.Value < c.Max).ToList();
+            if (cards.Count == 0) return false;
+            if (st.GpuPower.Count == 0)
+            {
+                st.GpuPower.AddRange(cards.Select(c => new GpuPowerBackup { Key = c.Key, Name = c.Target, Value = c.Value }));
+                Persist();
+            }
+            // Valeur changée à la main pendant la partie (Adrenalin) : elle n'est plus celle qu'on saurait remettre.
+            if (cards.Any(c => st.GpuPower.FirstOrDefault(b => b.Key == c.Key)?.Value != c.Value)) return false;
+            return cards.All(c => WritePower(c.Key, c.Max));
+        }
+        finally { Monitor.Exit(_gate); }
+    }
+
     internal bool TrialPlan(bool enable)
     {
         if (!Monitor.TryEnter(_gate)) return false;
@@ -514,20 +556,45 @@ public class BoostService
             if (!enable)
             {
                 if (st.CreatedPowerScheme == null) return true;
-                if (!Guid.TryParse(st.PreviousPowerScheme, out var previous) ||
-                    !Guid.TryParse(st.CreatedPowerScheme, out var temporary) || PowerPlan.GetActive() is not Guid current) return false;
-                if (current == temporary && (!PowerPlan.SetActive(previous) || PowerPlan.GetActive() != previous)) return false;
-                if (!PowerPlan.Delete(temporary)) return false;
-                st.PreviousPowerScheme = st.CreatedPowerScheme = null;
-                Persist();
-                return true;
+                if (!Guid.TryParse(st.PreviousPowerScheme, out var previous) || PowerPlan.GetActive() is not Guid current) return false;
+                return !IsTrialPlan(current) || PowerPlan.SetActive(previous) && PowerPlan.GetActive() == previous;
             }
-            if (st.CreatedPowerScheme != null || PowerPlan.IsDualCcdX3d(PcProfile.Current.Cpu) ||
-                PowerPlan.GetActive() is not Guid original || PowerPlan.CreateTuned(false) is not Guid trial) return false;
+            if (PowerPlan.GetActive() is not Guid original) return false;
+            if (Guid.TryParse(st.CreatedPowerScheme, out var ready))
+            {
+                // Plan changé à la main entre deux blocs : c'est désormais lui qu'il faudrait remettre, l'essai s'arrête.
+                if (original != PlanAfterBoost) return original == ready;
+                return PowerPlan.SetActive(ready) && PowerPlan.GetActive() == ready;
+            }
+            if (PowerPlan.IsDualCcdX3d(PcProfile.Current.Cpu) || PowerPlan.CreateTuned(false) is not Guid trial) return false;
             st.PreviousPowerScheme = original.ToString();
             st.CreatedPowerScheme = trial.ToString();
             Persist();
             return PowerPlan.GetActive() == original && PowerPlan.SetActive(trial) && PowerPlan.GetActive() == trial;
+        }
+        finally { Monitor.Exit(_gate); }
+    }
+
+    /// <summary>Fin des essais : plan temporaire supprimé, valeurs de la carte remises, journal remis au propre.</summary>
+    internal bool EndTrials()
+    {
+        if (!Monitor.TryEnter(_gate)) return false;
+        try
+        {
+            // Pendant Restore, le service reprend tout lui-même à partir du journal.
+            if (_status == BoostStatus.Restoring || _state is not { Adaptive: true } st) return true;
+            if (st.CreatedPowerScheme == null && st.GpuPower.Count == 0) return true;
+            bool ok = true;
+            foreach (var b in st.GpuPower.ToArray())
+                if (WritePower(b.Key, b.Value)) st.GpuPower.Remove(b); else ok = false;
+            if (st.CreatedPowerScheme != null)
+            {
+                if (TrialPlan(false) && Guid.TryParse(st.CreatedPowerScheme, out var temporary) && PowerPlan.Delete(temporary))
+                    st.PreviousPowerScheme = st.CreatedPowerScheme = null;
+                else ok = false;
+            }
+            Persist();
+            return ok;
         }
         finally { Monitor.Exit(_gate); }
     }

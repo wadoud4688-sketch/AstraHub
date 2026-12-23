@@ -10,7 +10,9 @@ namespace AstraHub.Services;
 /// <item>interdit toute économie d'énergie au jeu (Windows ne bride jamais ses threads). Sa priorité n'est plus changée :
 /// mesurée en jeu (Diablo IV, 15/12), la priorité haute n'apportait rien ;</item>
 /// <item>met les applications de fond (navigateur, launchers, utilitaires…) en priorité basse et en mode efficacité
-/// (EcoQoS) : elles cèdent le processeur au jeu au lieu de lui voler des cycles au mauvais moment (1 % low) ;</item>
+/// (EcoQoS) : elles cèdent le processeur au jeu au lieu de lui voler des cycles au mauvais moment (1 % low). Sur la carte
+/// graphique aussi, elles passent après lui (<see cref="GpuShare"/>), sauf les navigateurs et les lecteurs vidéo ;</item>
+/// <item>mode adaptatif : chaque réglage est essayé, mesuré, et gardé seulement si le gain est prouvé dans ce jeu ;</item>
 /// <item>vide la liste de mémoire « en attente » quand la mémoire libre devient trop basse (option, coupée par défaut) ;</item>
 /// <item>mode Latency : limite d'images intelligente quand la carte graphique sature (<see cref="SmartCap"/>).</item>
 /// </list>
@@ -20,7 +22,8 @@ namespace AstraHub.Services;
 /// </summary>
 public sealed partial class GameBooster
 {
-    internal sealed record Saved(DateTime Start, ProcessPriorityClass Priority, bool Eco);
+    /// <param name="Gpu">Part de la carte graphique abaissée (<see cref="GpuShare"/>).</param>
+    internal sealed record Saved(DateTime Start, ProcessPriorityClass Priority, bool Eco, bool Gpu = false);
 
     private readonly object _gate = new();
     private Timer? _timer;
@@ -113,6 +116,7 @@ public sealed partial class GameBooster
             if (owner == "boost") _owner = service;
             if (_owners.Add(owner) && owner == "latency") EndAdaptive();
             if (_timer != null) return;
+            _fast = false;
             _timer = new Timer(_ => Tick(), null, 1000, 3000);
         }
         Log.Info($"En jeu ({owner}) : surveillance du jeu en cours démarrée.");
@@ -157,6 +161,15 @@ public sealed partial class GameBooster
         try
         {
             if (_timer == null) return;
+            // Essai en cours : un relevé par seconde. Le reste (repérage du jeu, applications de fond) garde son rythme de 3 s.
+            if (_fast && ++_beat % 6 != 0)
+            {
+                string shown = AdaptiveStatus;
+                AdaptiveTick(full: false);
+                changed = shown != AdaptiveStatus;
+                return;
+            }
+            if (_cleanup && _trial == null) _cleanup = !Owner.EndTrials();
             // Jeu déjà boosté : on le garde tant qu'il tourne (même s'il n'est plus au premier plan, Alt+Tab).
             if (_gamePid != 0 && !Alive(_gamePid, _game?.Start))
             {
@@ -190,7 +203,7 @@ public sealed partial class GameBooster
                     try
                     {
                         using var q = Process.GetProcessById(fg);
-                        if (q.StartTime == quiet.Start) { if (q.PriorityClass == ProcessPriorityClass.BelowNormal) q.PriorityClass = quiet.Priority; if (quiet.Eco) ClearEco(q); }
+                        if (q.StartTime == quiet.Start) { if (q.PriorityClass == ProcessPriorityClass.BelowNormal) q.PriorityClass = quiet.Priority; if (quiet.Eco) ClearEco(q); if (quiet.Gpu) GpuShare.Reset(q); }
                     }
                     catch { }
                 EndAdaptive();
@@ -205,7 +218,7 @@ public sealed partial class GameBooster
                 if (BoostOn && Owner.Adaptive)
                 {
                     string previous = AdaptiveStatus;
-                    AdaptiveTick();
+                    AdaptiveTick(full: true);
                     changed |= previous != AdaptiveStatus;
                 }
                 if (WantEco && QuietBackground() > 0) changed = true;
@@ -213,8 +226,12 @@ public sealed partial class GameBooster
             }
         }
         catch (Exception e) { EndAdaptive(); Log.Error("Super Boost en jeu", e); }
-        finally { Monitor.Exit(_gate); }
-        if (changed) Changed?.Invoke();
+        finally
+        {
+            Pace();
+            Monitor.Exit(_gate);
+            if (changed) Changed?.Invoke();
+        }
     }
 
     // ───────────── Repérage du jeu ─────────────
@@ -320,6 +337,8 @@ public sealed partial class GameBooster
             Log.Info($"En jeu · {name} (PID {pid})" + FocusStatus + (_timerSet ? ", minuteur 0,5 ms" : "") + ".");
         }
         catch (Exception e) { Log.Info($"Super Boost en jeu : {name} non modifiable ({e.Message})."); _gamePid = pid; _gameName = name; _game = null; }
+        // Avant Latency intelligent, qui change lui-même Chill et Anti-Lag pendant la partie.
+        if (LatencyOn && App.Latency.Recheck() is { } repaired) Log.Info($"Latency · {name} : {repaired}.");
         if (WantCap) Cap.Start(pid, name);
     }
 
@@ -362,22 +381,24 @@ public sealed partial class GameBooster
                         _skipped.Add(p.Id);
                         continue;
                     }
-                    if (_applied == BoostAction.Background && (!HasPolicy(p, 0, 0) ||
+                    if (TrialBackground && (!HasPolicy(p, 0, 0) ||
                         (_participants.Count != 0 && (!_participants.TryGetValue(p.Id, out var start) || start != p.StartTime)))) continue;
                     var saved = new Saved(p.StartTime, ProcessPriorityClass.Normal, false);
                     p.PriorityClass = ProcessPriorityClass.BelowNormal;
                     _background[p.Id] = saved;
-                    if (SetEco(p, true)) _background[p.Id] = saved with { Eco = true };
+                    if (SetEco(p, true)) _background[p.Id] = saved = saved with { Eco = true };
+                    // Navigateurs et lecteurs vidéo gardent leur part de la carte : une vidéo regardée pendant la partie doit rester fluide.
+                    if (!NotGames.Contains(p.ProcessName) && GpuShare.Lower(p)) _background[p.Id] = saved with { Gpu = true };
                     added++;
                 }
                 catch { _skipped.Add(p.Id); /* processus protégé ou terminé : ignoré */ }
             }
         }
-        if (added > 0)
+        if (added > 0 && !TrialBackground)
         {
             _status = $"Jeu détecté · {_gameName}" + FocusStatus + (_timerSet ? " · minuteur 0,5 ms" : "")
                 + (NoIdleMode.Active ? " · ⚠ processeur jamais en veille" : "") + Fmt.Agree(_background.Count, $" · {_background.Count} application(s) de fond en retrait");
-            Log.Info($"Super Boost en jeu : {added} application(s) de fond en priorité basse et mode efficacité.");
+            Log.Info($"Super Boost en jeu : {added} application(s) de fond en priorité basse et mode efficacité, {_background.Values.Count(b => b.Gpu)} aussi derrière le jeu sur la carte graphique.");
         }
         return added;
     }
@@ -392,9 +413,10 @@ public sealed partial class GameBooster
                 using var p = Process.GetProcessById(pid);
                 if (p.StartTime != saved.Start) { _background.Remove(pid); continue; }
                 if (p.PriorityClass == ProcessPriorityClass.BelowNormal) p.PriorityClass = saved.Priority;
-                if (_applied == BoostAction.Background && p.PriorityClass != saved.Priority) continue;
-                if (saved.Eco && (_applied != BoostAction.Background || HasPolicy(p, 1, 1))) ClearEco(p);
-                if (_applied == BoostAction.Background && saved.Eco && !HasPolicy(p, 0, 0)) continue;
+                if (saved.Gpu) GpuShare.Reset(p);
+                if (TrialBackground && p.PriorityClass != saved.Priority) continue;
+                if (saved.Eco && (!TrialBackground || HasPolicy(p, 1, 1))) ClearEco(p);
+                if (TrialBackground && saved.Eco && !HasPolicy(p, 0, 0)) continue;
                 _background.Remove(pid);
                 restored++;
             }
@@ -402,7 +424,7 @@ public sealed partial class GameBooster
             catch { }
         }
         _skipped.Clear();
-        if (restored > 0) Log.Info($"En jeu : {restored} application(s) de fond rendue(s) à leur état d'origine.");
+        if (restored > 0 && !TrialBackground) Log.Info($"En jeu : {restored} application(s) de fond rendue(s) à leur état d'origine.");
         return _background.Count == 0;
     }
 

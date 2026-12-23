@@ -17,6 +17,8 @@ public static class AppPaths
     public static string BoostState => Path.Combine(Root, "boost_state.json");
     public static string TweaksState => Path.Combine(Root, "tweaks_state.json");
     public static string PictureState => Path.Combine(Root, "picture_state.json");
+    /// <summary>Ce que le Super Boost adaptatif a mesuré dans chaque jeu.</summary>
+    public static string BoostMemory => Path.Combine(Root, "boost_memoire.json");
     public static string LatencyState => Path.Combine(Root, "latency_state.json");
     public static string Covers => Path.Combine(Root, "covers");
     public static string Mods => Path.Combine(Root, "mods");

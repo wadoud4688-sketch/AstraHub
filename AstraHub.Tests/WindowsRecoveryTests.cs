@@ -46,7 +46,7 @@ public sealed class WindowsRecoveryTests
         }
         finally
         {
-            Log.Redirect = null;
+            Log.Redirect = TestLog.Default;
             root.DeleteSubKeyTree(key, false);
             Directory.Delete(dir, true);
         }

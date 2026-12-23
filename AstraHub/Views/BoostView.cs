@@ -25,7 +25,11 @@ public sealed class BoostView : UserControl
     private readonly TextBlock _advice = Dim("", 12.5);
     private readonly TextBlock _overlap = Dim("", 12.5);
     private readonly Option _adaptive;
-    private readonly StackPanel _manual = new();
+    private readonly Border _servicesCard, _appsCard, _gamesCard;
+    private readonly Option _power;
+    private readonly TextBlock _gamesCount = new();
+    private readonly StackPanel _games = new();
+    private readonly TextBlock _heat = Dim("", 12.5);
     private readonly UniformGrid _stats = new() { Rows = 1, Columns = 4, Margin = new Thickness(0, 14, -12, 14) };
     private readonly List<Option> _options = new();
     private readonly HashSet<Option> _eligible = new();
@@ -81,10 +85,10 @@ public sealed class BoostView : UserControl
         options.ToolTip = null;
 
         // ── Listes ──
-        var services = Card(Header("Services en pause", _svcCount), _services.Tweak(w => w.Margin = new Thickness(0, 6, 0, 0)), new Thickness(0, 0, 0, 12));
-        services.ToolTip = "Arrêtés pendant le boost s'ils tournent, puis redémarrés. Leur type de démarrage n'est jamais modifié.";
-        var apps = Card(Header("Applications fermées", _appCount), _apps.Tweak(w => w.Margin = new Thickness(0, 6, 0, 0)), new Thickness(0, 0, 0, 12));
-        apps.ToolTip = "Nom du processus. Fermées pendant le boost, relancées ensuite si l'option est active.";
+        _servicesCard = Card(Header("Services en pause", _svcCount), _services.Tweak(w => w.Margin = new Thickness(0, 6, 0, 0)), new Thickness(0, 0, 0, 12));
+        _servicesCard.ToolTip = "Arrêtés pendant le boost s'ils tournent, puis redémarrés. Leur type de démarrage n'est jamais modifié.";
+        _appsCard = Card(Header("Applications fermées", _appCount), _apps.Tweak(w => w.Margin = new Thickness(0, 6, 0, 0)), new Thickness(0, 0, 0, 12));
+        _appsCard.ToolTip = "Nom du processus. Fermées pendant le boost, relancées ensuite si l'option est active.";
 
         // ── Hardcore ──
         _hardcore = new CheckBox { Style = Res<Style>("Switch") };
@@ -103,19 +107,21 @@ public sealed class BoostView : UserControl
             "Windows protège moins le noyau contre les logiciels malveillants et les pilotes vulnérables. Un redémarrage est nécessaire pour activer ou annuler cette modification.");
 
         // Puissance de la carte : même carte hardcore, interrupteur de l'option avec sa confirmation.
-        var power = new Option("\uE945", "Puissance maximale de la carte", null, "", () => Opt.GpuPower, v => Opt.GpuPower = v, ConfirmGpuPower);
-        var powerSwitch = (CheckBox)((DockPanel)power.Root.Child).Children[1];
-        ((DockPanel)power.Root.Child).Children.Remove(powerSwitch);
+        _power = new Option("\uE945", "Puissance maximale de la carte", null, "", () => Opt.GpuPower, v => Opt.GpuPower = v, ConfirmGpuPower);
+        _power.Changed += RefreshState;
+        var dock = (DockPanel)_power.Root.Child;
+        var powerSwitch = (CheckBox)dock.Children[1];
+        dock.Children.Remove(powerSwitch);
         powerSwitch.LayoutTransform = null;
         powerSwitch.Margin = new Thickness(0);
         var gpuPower = Hardcore("\uE945", "Hardcore · Puissance maximale de la carte",
             Dim("Augmente la limite de puissance. La consommation et la température peuvent monter sans gain de FPS."), powerSwitch,
-            "Utilise la limite maximale autorisée par AMD pendant le boost, puis rétablit la valeur précédente. Une charge de 100 % ne prouve pas que cette limite est atteinte.");
+            "Utilise la limite maximale autorisée par AMD, puis rétablit la valeur précédente. En mode adaptatif, elle est essayée quand la carte est au maximum, gardée seulement si le gain est prouvé, et rendue si le point chaud atteint 100 °C.");
         gpuPower.Margin = new Thickness(0, 12, 0, 0);
 
-        var right = _manual;
-        right.Children.Add(services);
-        right.Children.Add(apps);
+        var right = new StackPanel();
+        right.Children.Add(_servicesCard);
+        right.Children.Add(_appsCard);
         right.Children.Add(hardcore);
         right.Children.Add(gpuPower);
         var lower = new Grid();
@@ -129,13 +135,17 @@ public sealed class BoostView : UserControl
         var page = new StackPanel { Margin = new Thickness(0, 0, 10, 16) };
         page.Children.Add(_hero);
         _adaptive = new Option("\uE9D9", "Super Boost adaptatif", "par jeu",
-            "Compare temporairement les options cochées, une à la fois, sur cette machine. Deux essais doivent confirmer le gain. Désactivez ce mode pour retrouver les réglages manuels.",
+            "Pendant la partie, chaque option cochée est coupée et remise par blocs de quelques secondes, au même endroit du jeu. Elle est gardée seulement si le gain se répète, puis posée dès le début des parties suivantes. Désactivez ce mode pour retrouver les réglages manuels.",
             () => Opt.Adaptive, value => Opt.Adaptive = value);
         _adaptive.Changed += RefreshCounts;
         page.Children.Add(Card(Label("Mode de fonctionnement"), _adaptive.Root, new Thickness(0, 14, 0, 0)));
+        _gamesCard = Card(Header("Ce qui a été prouvé dans vos jeux", _gamesCount), _games, new Thickness(0, 14, 0, 0));
+        page.Children.Add(_gamesCard);
         page.Children.Add(_stats);
         var advice = new StackPanel();
         advice.Children.Add(_advice);
+        _heat.SetResourceReference(TextBlock.ForegroundProperty, "Warn");
+        advice.Children.Add(_heat.Tweak(t => t.Margin = new Thickness(0, 6, 0, 0)));
         advice.Children.Add(_overlap.Tweak(t => t.Margin = new Thickness(0, 6, 0, 0)));
         page.Children.Add(Card(Label("Prochaine partie"), advice.Tweak(t => t.Margin = new Thickness(0, 6, 0, 0)), new Thickness(0, 0, 0, 14)));
         page.Children.Add(lower);
@@ -191,11 +201,12 @@ public sealed class BoostView : UserControl
         bool adaptive = App.Boost.NeedsRestore ? App.Boost.Adaptive : Opt.Adaptive;
         _adaptive.Root.IsEnabled = !App.Boost.NeedsRestore && !_effect.Running && !_busy;
         _test.Visibility = adaptive ? Visibility.Collapsed : Visibility.Visible;
-        _manual.IsEnabled = !adaptive;
+        _servicesCard.IsEnabled = _appsCard.IsEnabled = !adaptive;
+        RefreshGames(adaptive);
         foreach (var option in _options)
             option.Root.IsEnabled = !adaptive || (!App.Boost.NeedsRestore && _eligible.Contains(option));
         _optCount.Text = adaptive ? $"{_eligible.Count(o => o.On)} / {_eligible.Count}" : $"{_options.Count(o => o.On)} / {_options.Count}";
-        _overlap.Text = adaptive ? "Seuls l’alimentation du jeu, le retrait des applications et le plan secteur sont testés. Aucun service arrêté, aucune application fermée."
+        _overlap.Text = adaptive ? "Aucun service arrêté, aucune application fermée. La puissance de la carte graphique est essayée seulement si vous activez l’option."
             : Overlap(App.Latency.IsActive && App.Settings.Latency.GameFocus, Opt.GameFocus, Opt.BackgroundEco);
         _overlap.Visibility = _overlap.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         bool on = App.Boost.IsActive;
@@ -224,6 +235,72 @@ public sealed class BoostView : UserControl
             _hero.SetMeta(("Rien n'est modifié sur le PC. Activez-le avant de jouer, ou laissez les profils de jeu le faire.", false));
     }
 
+    private static void Tell(TextBlock target, string? text)
+    {
+        target.Text = text ?? "";
+        target.Visibility = string.IsNullOrEmpty(text) ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    // ───────────── Ce que le mode adaptatif a prouvé ─────────────
+    private string _shownGames = "";
+
+    private void RefreshGames(bool adaptive)
+    {
+        var games = GameBooster.Memory.Games();
+        _gamesCard.Visibility = adaptive && games.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (_gamesCard.Visibility != Visibility.Visible) return;
+        string key = string.Join("|", games.Take(6).Select(g => $"{g.Key}{g.Entry.At:O}"));
+        if (key == _shownGames) return;
+        _shownGames = key;
+        _gamesCount.Text = $"{games.Count}";
+        _games.Children.Clear();
+        foreach (var (_, entry) in games.Take(6)) _games.Children.Add(GameRow(entry));
+    }
+
+    internal static UIElement GameRow(BoostMemory.Entry entry)
+    {
+        var lines = entry.Lines.Select(BoostMemory.Evidence).OfType<AdaptiveTrial.Evidence>().ToList();
+        var kept = lines.Where(e => e.Answer == AdaptiveTrial.Answer.Kept).ToList();
+        var open = lines.Count(e => e.Answer == AdaptiveTrial.Answer.Open);
+        var name = new TextBlock { Text = entry.Name, FontSize = 13, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
+        var limit = Dim(string.Join(" · ", new[] { entry.Limit, $"{entry.At:dd/MM}" }.Where(t => t.Length > 0)));
+        var tags = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+        foreach (var e in kept) tags.Children.Add(Pill($"{AdaptiveTrial.Name(e.Action)}  {AdaptiveTrial.Percent(e)}", "Good"));
+        if (open > 0) tags.Children.Add(Pill($"{open} à finir de mesurer", "TextDim"));
+        if (kept.Count == 0 && open == 0) tags.Children.Add(Pill("aucun gain, rien n’est changé", "TextDim"));
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.4, GridUnitType.Star) });
+        grid.Children.Add(new StackPanel { Children = { name, limit }, VerticalAlignment = VerticalAlignment.Center });
+        Grid.SetColumn(tags, 1);
+        grid.Children.Add(tags);
+        var tip = string.Join("\n", lines.Select(e => $"{AdaptiveTrial.Name(e.Action)} : {(e.Answer switch { AdaptiveTrial.Answer.Kept => "gardé", AdaptiveTrial.Answer.Dropped => "écarté, gain non prouvé", _ => "pas encore tranché" })} ({AdaptiveTrial.Percent(e)}, {e.Fps.Count} comparaisons)"));
+        var row = new Border { BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(0, 8, 0, 8), Child = grid, Background = System.Windows.Media.Brushes.Transparent, ToolTip = tip.Length > 0 ? tip : null };
+        row.SetResourceReference(Border.BorderBrushProperty, "Stroke");
+        return row;
+    }
+
+    private static Border Pill(string text, string color)
+    {
+        var label = new TextBlock { Text = text, FontSize = 11.5, FontWeight = FontWeights.SemiBold };
+        label.SetResourceReference(TextBlock.ForegroundProperty, color);
+        var tag = new Border { CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1), Padding = new Thickness(9, 2, 9, 3), Margin = new Thickness(6, 2, 0, 2), Child = label };
+        tag.SetResourceReference(Border.BorderBrushProperty, "Stroke");
+        return tag;
+    }
+
+    /// <summary>Point chaud à la limite pendant la partie : aucun réglage logiciel ne rattrape un refroidissement insuffisant, il faut le dire.</summary>
+    internal static string Heat(PlaySession? session)
+    {
+        if (session?.Perf is not { } p || !p.Signals.Hotspot.Sustained(p.Minutes) || p.Signals.PeakHotspot is not double peak) return "";
+        var hot = p.Signals.Hotspot;
+        string text = $"{session.Name} · point chaud de la carte à 105 °C ou plus pendant {100d * hot.Alerts / hot.Samples:0} % de la partie, {peak:0} °C au plus haut. Arrivée à sa limite, une carte baisse sa fréquence pour se protéger.";
+        if (p.Power.EndOffset is int extra and > 0) text += $" Sa limite de puissance est à +{extra} % : la remettre à 0 la refroidit.";
+        return text + (p.GpuTempMax is double core && peak - core >= 35
+            ? $" La puce reste pourtant à {core:0} °C : un tel écart vient souvent du contact avec le radiateur, à faire vérifier."
+            : " Vérifiez aussi la poussière et l’aération du boîtier.");
+    }
+
     // ───────────── Effet mesuré ─────────────
     internal static string Advice(PlaySession? session)
     {
@@ -241,6 +318,7 @@ public sealed class BoostView : UserControl
     {
         var sum = _effect.Compute();
         _advice.Text = sum.Latest?.Perf?.AdaptiveNote is { } note ? $"Dernière partie · {note}" : Advice(sum.Latest);
+        Tell(_heat, Heat(sum.Latest));
         _stats.Children.Clear();
         string none = sum.With + sum.Without == 0 ? "aucune partie mesurée pour l'instant"
             : sum.With == 0 ? "jouez une partie avec le Super Boost" : sum.Without == 0 ? "jouez une partie sans le Super Boost" : "jouez un même jeu avec et sans";

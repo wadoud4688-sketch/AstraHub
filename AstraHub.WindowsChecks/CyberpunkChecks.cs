@@ -37,7 +37,7 @@ internal static class CyberpunkChecks
                 var live = App.Perf.AdaptiveReading?.Value;
                 if (i % 6 == 3)
                     Console.WriteLine($"{App.GameBoost.Status} · {live?.Frames?.Fps:F1} FPS · CPU {live?.Cpu:F0} GPU {live?.Gpu:F0} % · {App.Perf.Problem}");
-                if (App.GameBoost.MeasuredBoost || App.GameBoost.Status.Contains("aucun réglage retenu")) break;
+                if (App.GameBoost.MeasuredBoost || App.GameBoost.AdaptiveStatus.Contains("aucun réglage")) break;
             }
         }
         finally

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using AstraHub.Core;
 using AstraHub.Services;
 
 internal static class BoostParticipantChecks
@@ -24,6 +25,9 @@ internal static class BoostParticipantChecks
             if (GameBooster.ProbeProcess(pid, start, BoostAction.None) != true ||
                 GameBooster.ProbeProcess(pid, start.AddMinutes(-1), BoostAction.None) != null)
                 throw new InvalidOperationException("Identité du processus mal vérifiée");
+            // Part de la carte graphique : baissée puis rendue, une classe choisie par le programme n'est pas touchée.
+            if (GpuShare.Read(child) == 2 && (!GpuShare.Lower(child) || GpuShare.Read(child) != 1 || GpuShare.Lower(child) || !GpuShare.Reset(child) || GpuShare.Read(child) != 2))
+                throw new InvalidOperationException("Part de la carte graphique mal rendue");
         }
         finally { child.StandardInput.Close(); }
         if (!child.WaitForExit(5000)) throw new InvalidOperationException("Le processus témoin ne se termine pas");

@@ -313,6 +313,35 @@ public class LatencyService
         return LastReport;
     }
 
+    /// <summary>
+    /// Début de partie : les réglages du pilote sont relus. Une mise à jour d'Adrenalin, HYPR-RX ou un profil les remet parfois
+    /// comme avant alors que Latency s'affiche actif : ils sont reposés. Rend ce qui a été corrigé, null s'il n'y avait rien.
+    /// </summary>
+    internal string? Recheck()
+    {
+        // Apply et Restore tiennent ce verrou en attendant celui du suivi de partie : ne jamais attendre ici.
+        if (!Monitor.TryEnter(_gate)) return null;
+        try
+        {
+            if (_state is not { } st) return null;
+            var o = Opt;
+            var wanted = new (bool On, AmdSetting Setting, int Value, string Name, Func<int, string> Text)[]
+            {
+                (o.AntiLagOn, AmdSetting.AntiLag, 1, "Radeon Anti-Lag", OnOff),
+                (o.AfmfOff, AmdSetting.FluidMotion, 0, "AMD Fluid Motion Frames", OnOff),
+                (o.VSyncOff, AmdSetting.VSyncMode, 0, "Synchronisation verticale", VSyncText),
+                (o.EnhancedSyncOff, AmdSetting.EnhancedSync, 0, "Enhanced Sync", OnOff),
+                (o.ChillOff, AmdSetting.Chill, 0, "Radeon Chill", OnOff),
+            };
+            var fixedUp = new List<string>();
+            foreach (var w in wanted.Where(w => w.On))
+                if (Amd.Read(w.Setting).Any(v => v.Value != w.Value) && SetAmd(st, w.Setting, w.Value, w.Text) is var line && line.Contains('✓')) fixedUp.Add(w.Name);
+            return fixedUp.Count == 0 ? null : "réglages perdus depuis l’activation, reposés avant la partie (" + string.Join(", ", fixedUp) + ")";
+        }
+        catch (Exception e) { Log.Error("Latency / contrôle avant la partie", e); return null; }
+        finally { Monitor.Exit(_gate); }
+    }
+
     private string SetAmd(LatencyState st, AmdSetting setting, int wanted, Func<int, string> describe)
     {
         var values = Amd.Read(setting);

@@ -30,84 +30,115 @@ public class AdaptiveTrialTests
         Assert.False(service.NeedsRestore);
     }
 
-    static AdaptiveTrial Trial() => new([BoostAction.Focus]);
-    static void Block(AdaptiveTrial trial, double fps = 100, double low = 70, double cpu = 65, double gpu = 77)
+    /// <summary>Partie simulee : bruit de mesure realiste, gain reel de chaque reglage choisi par le test.</summary>
+    sealed class Game(int seed, double gpu = 99, double cpu = 60)
     {
-        for (int i = 0; i < 6; i++) trial.Observe(new(fps, low, cpu, gpu));
-    }
-
-    [Theory]
-    [InlineData(105, 70)]
-    [InlineData(100, 75)]
-    public void RequiresTwoWinsAndRestoresOnRegression(double fps, double low)
-    {
-        var t = Trial();
-        for (int i = 0; i < 2; i++)
+        readonly Random _random = new(seed);
+        public double Gpu = gpu, Fps = 120, Low = 90;
+        public Dictionary<BoostAction, (double Fps, double Low)> Gain = [];
+        double Noise(double sigma) => 1 + sigma * Math.Sqrt(-2 * Math.Log(1 - _random.NextDouble())) * Math.Cos(2 * Math.PI * _random.NextDouble());
+        public void Play(AdaptiveTrial trial, int seconds)
         {
-            Block(t);
-            Assert.Equal(BoostAction.Focus, t.Desired);
-            Block(t, fps, low);
-            Assert.False(t.Confirmed);
-            Assert.Equal(BoostAction.None, t.Desired);
+            for (int i = 0; i < seconds && !trial.Finished; i++)
+            {
+                double fps = Fps * Noise(.012), low = Low * Noise(.03);
+                foreach (var action in trial.Desired)
+                    if (Gain.TryGetValue(action, out var g)) { fps *= 1 + g.Fps; low *= 1 + g.Low; }
+                trial.Observe(new(fps, Math.Min(low, fps), cpu, Gpu));
+            }
         }
-        Block(t);
-        Assert.True(t.Confirmed);
-        Assert.Equal(BoostAction.Focus, t.Desired);
-        t.Observe(new(70, 50, 50, 70));
-        Assert.False(t.Confirmed);
-        Assert.Equal(BoostAction.None, t.Desired);
-        Assert.Equal(BoostAction.None, Trial().Desired);
-    }
-
-    [Theory]
-    [InlineData(105, 63, 100, 105, 63)]
-    [InlineData(101, 71, 100, 101, 71)]
-    [InlineData(105, 70, 96, 105, 70)]
-    [InlineData(105, 70, 100, 100, 70)]
-    [InlineData(105, 70, 100, 100, 75)]
-    public void RejectsNoiseTradeoffsAndDrift(double fps, double low, double reference, double second, double low2)
-    {
-        var t = Trial();
-        Block(t); Block(t, fps, low); Block(t, reference); Block(t, second, low2); Block(t);
-        Assert.True(t.Finished);
-        Assert.False(t.Confirmed);
-        Assert.Equal(BoostAction.None, t.Desired);
     }
 
     [Fact]
-    public void MissingSensorCancelsAndGpuPressureDefers()
+    public void RealGainIsKeptAndStaysOnDuringTheNextTrial()
     {
-        var t = Trial();
-        Block(t, gpu: 99);
-        Assert.Equal(BoostAction.None, t.Desired);
-        Assert.Contains("GPU", t.Diagnosis);
-        Block(t);
-        Assert.Equal(BoostAction.Focus, t.Desired);
-        t.Observe(new(100, 70, 50, double.NaN));
-        Assert.Equal(BoostAction.None, t.Desired);
+        var trial = new AdaptiveTrial([BoostAction.Focus, BoostAction.Plan]);
+        var game = new Game(1, gpu: 80) { Gain = { [BoostAction.Focus] = (.04, .04) } };
+        while (trial.Decided.Count == 0) game.Play(trial, 1);
+        Assert.Equal(AdaptiveTrial.Answer.Kept, trial.Decided[0].Answer);
+        Assert.InRange(trial.Decided[0].Gain, 2, 6);
+        Assert.Contains(BoostAction.Focus, trial.Desired);
+        game.Play(trial, 60);
+        Assert.Equal(BoostAction.Plan, trial.Trying);
+        Assert.Contains(BoostAction.Focus, trial.Desired);
     }
 
     [Fact]
-    public void CpuPressureReordersWithoutCombiningOptions()
+    public void NoiseAloneIsAlmostNeverKept()
     {
-        var t = new AdaptiveTrial([BoostAction.Focus, BoostAction.Background, BoostAction.Plan]);
-        Block(t, cpu: 95);
-        Assert.Equal(BoostAction.Background, t.Desired);
-        t.Reject("indisponible");
-        Assert.Equal(BoostAction.None, t.Desired);
-        Block(t);
-        Assert.Equal(BoostAction.Plan, t.Desired);
+        int kept = 0;
+        for (int seed = 0; seed < 300; seed++)
+        {
+            var trial = new AdaptiveTrial([BoostAction.Focus]);
+            new Game(seed).Play(trial, 900);
+            if (trial.Decided.Any(e => e.Answer == AdaptiveTrial.Answer.Kept)) kept++;
+        }
+        Assert.InRange(kept, 0, 9);
     }
 
     [Theory]
-    [InlineData(129.27,123.01,128.78,122.51,128.53,122.32)]
-    [InlineData(128.53,122.32,128.25,122.43,128.44,122.25)]
-    [InlineData(128.44,122.25,127.94,121.90,127.72,121.50)]
-    public void CyberpunkReferencePairsDoNotJustifyBoost(double a, double al, double b, double bl, double c, double cl)
+    [InlineData(-.03, -.03)]
+    [InlineData(.03, -.08)]
+    [InlineData(-.03, .08)]
+    public void LossOnEitherSideIsNeverKept(double fps, double low)
     {
-        var t = Trial();
-        Block(t,a,al); Block(t,b,bl); Block(t,c,cl);
-        Assert.True(t.Finished);
-        Assert.Equal(BoostAction.None, t.Desired);
+        for (int seed = 0; seed < 40; seed++)
+        {
+            var trial = new AdaptiveTrial([BoostAction.Focus]);
+            new Game(seed) { Gain = { [BoostAction.Focus] = (fps, low) } }.Play(trial, 900);
+            Assert.DoesNotContain(BoostAction.Focus, trial.Desired);
+            Assert.DoesNotContain(trial.Decided, e => e.Answer == AdaptiveTrial.Answer.Kept);
+        }
+    }
+
+    [Fact]
+    public void CardSettingsWaitForABusyCard()
+    {
+        var trial = new AdaptiveTrial([BoostAction.GpuPower]);
+        var game = new Game(3, gpu: 70);
+        game.Play(trial, 120);
+        Assert.Equal(BoostAction.None, trial.Trying);
+        Assert.Empty(trial.Desired);
+        game.Gpu = 99;
+        game.Play(trial, 120);
+        Assert.Equal(BoostAction.GpuPower, trial.Trying);
+        var both = new AdaptiveTrial([BoostAction.Plan, BoostAction.GpuPower]);
+        new Game(3).Play(both, 20);
+        Assert.Equal(BoostAction.GpuPower, both.Trying);
+    }
+
+    [Fact]
+    public void SceneChangeIsNotCountedAndAPauseKeepsTheEvidence()
+    {
+        var trial = new AdaptiveTrial([BoostAction.Focus]);
+        for (int block = 0; block < 30; block++)
+            for (int i = 0; i < AdaptiveTrial.Rest + AdaptiveTrial.Measure; i++)
+                trial.Observe(new(block % 4 < 2 ? 100 : 130, 80, 60, 99));
+        Assert.All(trial.All, e => Assert.All(e.Fps, v => Assert.InRange(Math.Abs(v), 0, .3)));
+
+        var steady = new AdaptiveTrial([BoostAction.Focus]);
+        new Game(5).Play(steady, 70);
+        int pairs = steady.All.Single().Fps.Count;
+        Assert.InRange(pairs, 1, AdaptiveTrial.MinPairs);
+        steady.Observe(new(double.NaN, 0, 0, 0));
+        Assert.Empty(steady.Desired);
+        Assert.Equal(pairs, steady.All.Single().Fps.Count);
+        steady.Remove(BoostAction.Focus);
+        Assert.True(steady.Finished);
+        Assert.Empty(steady.All);
+    }
+
+    // Trois reprises du meme passage de Cyberpunk 2077 : aucun effet reel, rien ne doit etre garde.
+    [Fact]
+    public void CyberpunkReferencePairsDoNotJustifyBoost()
+    {
+        (double, double)[] runs = [(129.27, 123.01), (128.78, 122.51), (128.53, 122.32), (128.25, 122.43), (128.44, 122.25), (127.94, 121.90), (127.72, 121.50)];
+        var trial = new AdaptiveTrial([BoostAction.Focus]);
+        for (int i = 0; i < 2000 && !trial.Finished; i++)
+        {
+            var (fps, low) = runs[i / 8 % runs.Length];
+            trial.Observe(new(fps, low, 65, 77));
+        }
+        Assert.DoesNotContain(trial.Decided, e => e.Answer == AdaptiveTrial.Answer.Kept);
     }
 }

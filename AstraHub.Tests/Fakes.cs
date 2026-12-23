@@ -82,6 +82,8 @@ namespace AstraHub.Services
     }
     record PcProfile(string Cpu) { public static PcProfile Current => new(""); }
     static class RamCleaner { public static string[] Critical => []; }
+    class PlaySession { public string Key = "", Name = ""; public DateTime Start; public PerfReport? Perf; }
+    class PerfReport { public double Minutes, Fps, LatencyMs; public string? Display, FrameGenOn; public bool Latency; }
     record Card(string Key, string Target, int Value, int Max);
     static class Amd
     {

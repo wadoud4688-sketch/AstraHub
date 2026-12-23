@@ -57,7 +57,7 @@ public sealed class RecoveryTests : IDisposable
     }
     public void Dispose()
     {
-        Log.Redirect = null;
+        Log.Redirect = TestLog.Default;
         Directory.Delete(root, true);
     }
 

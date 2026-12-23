@@ -29,7 +29,9 @@ public sealed class LatencyView : UserControl
     private readonly UniformGrid _stats = new() { Rows = 1, Columns = 4, Margin = new Thickness(0, 14, -12, 14) };
     private readonly Dictionary<string, Option> _byKey = new();
     private readonly List<Option> _windows = new(), _amd = new();
-    private readonly TextBlock _winCount = new(), _amdCount = new();
+    private readonly TextBlock _winCount = new(), _amdCount = new(), _gamesCount = new();
+    private readonly StackPanel _games = new();
+    private readonly Border _gamesCard;
     private readonly TextBlock _amdNote;
     private readonly PerfEffect _effect;
     private bool _busy;
@@ -128,6 +130,8 @@ public sealed class LatencyView : UserControl
         var page = new StackPanel { Margin = new Thickness(0, 0, 10, 16) };
         page.Children.Add(_hero);
         page.Children.Add(_stats);
+        _gamesCard = Card(Header("Où part la latence dans vos jeux", _gamesCount), _games, new Thickness(0, 0, 0, 12));
+        page.Children.Add(_gamesCard);
         page.Children.Add(lower);
         Content = new ScrollViewer { Content = page, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false };
 
@@ -202,6 +206,46 @@ public sealed class LatencyView : UserControl
         _stats.Children.Add(GameView.Stat("Écran", _live.Screen, _live.ScreenDetail,
             _live.Screen == "…" || _live.Screen == "—" ? null : _live.ScreenMax ? (PerfGrade.Level.Good, "Au maximum") : (PerfGrade.Level.Mid, "Plus possible"),
             "Fréquence actuelle de l'écran principal, lue en direct."));
+        RefreshGames();
+    }
+
+    // ───────────── Jeu par jeu ─────────────
+    private string _shownGames = "";
+
+    private void RefreshGames()
+    {
+        var rows = LatencyAdvice.Games(App.Play.Sessions, 5);
+        _gamesCard.Visibility = rows.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        string key = string.Join("|", rows.Select(r => $"{r.Name}{r.When:O}"));
+        if (key == _shownGames) return;
+        _shownGames = key;
+        _gamesCount.Text = $"{rows.Count}";
+        _games.Children.Clear();
+        foreach (var r in rows) _games.Children.Add(GameRow(r));
+    }
+
+    internal static UIElement GameRow(LatencyAdvice.Row r)
+    {
+        bool clear = r.Result.Case == LatencyAdvice.Case.Clear;
+        string color = clear ? "Good" : "Warn";
+        var ms = new TextBlock { Text = $"{r.Perf.LatencyMs:0.0} ms", FontSize = 17, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center };
+        ms.SetResourceReference(TextBlock.ForegroundProperty, color);
+        var name = new TextBlock { Text = r.Name, FontSize = 13, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
+        var facts = Dim(string.Join(" · ", new[] { $"{r.Perf.Fps:0} FPS", r.Perf.Display ?? "", $"{r.When:dd/MM}" }.Where(t => t.Length > 0)));
+        var title = new TextBlock { Text = r.Result.Title, FontSize = 12.5, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
+        title.SetResourceReference(TextBlock.ForegroundProperty, color);
+        var grid = new Grid();
+        foreach (var width in new[] { new GridLength(92), new GridLength(1, GridUnitType.Star), new GridLength(2.1, GridUnitType.Star) }) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = width });
+        var who = new StackPanel { Children = { name, facts }, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 16, 0) };
+        var what = new StackPanel { Children = { title, Dim(r.Result.Advice, 12) }, VerticalAlignment = VerticalAlignment.Center };
+        Grid.SetColumn(who, 1);
+        Grid.SetColumn(what, 2);
+        grid.Children.Add(ms);
+        grid.Children.Add(who);
+        grid.Children.Add(what);
+        var row = new Border { BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(0, 9, 0, 9), Child = grid };
+        row.SetResourceReference(Border.BorderBrushProperty, "Stroke");
+        return row;
     }
 
     [DllImport("ntdll.dll")] private static extern int NtQueryTimerResolution(out uint coarsest, out uint finest, out uint current);
