@@ -769,7 +769,7 @@ public partial class EmulatorsView : UserControl
         var w = App.EmuWatch;
         AutoManageText.Text = !App.Settings.Emu.AutoManage
             ? "Désactivée : les nouveaux jeux et émulateurs apparaissent quand vous ouvrez cet onglet ou cliquez sur « Détecter »."
-            : "Nouveaux émulateurs, dossiers de jeux et jeux repérés seuls (dossiers surveillés en continu, recherche complète toutes les 15 min) ; jaquette préparée et notification à chaque ajout."
+            : "Nouveaux émulateurs, dossiers de jeux et jeux repérés seuls (dossiers surveillés en continu, tout le PC fouillé toutes les 15 min et dès qu'un dossier disparaît) ; jaquette préparée et notification à chaque ajout."
               + (w.LastCheck == default ? "" : $" Dernière vérification à {w.LastCheck:HH:mm} : {w.LastReport}.");
         AutoBestToggle.IsChecked = App.Settings.Emu.AutoBest;
         OptimizeToggle.IsChecked = App.Settings.Emu.Optimize;
@@ -860,7 +860,13 @@ public partial class EmulatorsView : UserControl
             _libraryDirty = true;
             _ = BuildLibraryAsync();
             if (found.Count > 0) App.Toast($"{found.Count} émulateur{(found.Count > 1 ? "s" : "")} trouvé{(found.Count > 1 ? "s" : "")} : {string.Join(", ", found.Select(f => f.Name))}.");
-            else if (!silent) App.Toast("Aucun nouvel émulateur trouvé. Utilisez « Ajouter un émulateur » pour en indiquer un.");
+            else if (_emulators.Count == 0 && !silent) App.Toast("Aucun émulateur trouvé. Utilisez « Ajouter un émulateur » pour en indiquer un.");
+            // Les jeux aussi, où qu'ils soient sur le PC : l'onglet se met à jour quand la recherche se termine.
+            if (!silent && _emulators.Count > 0)
+            {
+                DetectButton.Content = "Recherche des jeux…";
+                App.Toast(await App.EmuWatch.SearchNowAsync());
+            }
         }
         catch (Exception ex)
         {
@@ -926,8 +932,8 @@ public partial class EmulatorsView : UserControl
         DetailIcon.Source = new CoverConverter().Convert(_current.IconPath, typeof(object), null!, System.Globalization.CultureInfo.CurrentCulture) as System.Windows.Media.ImageSource;
         string hint = EmulatorService.HintFor(_current);
         HintText.Text = "{rom} est remplacé par le chemin du jeu choisi." + (hint.Length > 0 ? " " + hint : "");
-        FoldersList.ItemsSource = _current.RomFolders.ToList();
-        NoFolders.Visibility = _current.RomFolders.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        FoldersList.ItemsSource = _current.RomFolders.Concat(_current.RomFiles).ToList();
+        NoFolders.Visibility = _current.RomFolders.Count + _current.RomFiles.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void Field_LostFocus(object sender, RoutedEventArgs e)
@@ -972,7 +978,10 @@ public partial class EmulatorsView : UserControl
         var dlg = new OpenFolderDialog { Title = $"Dossier contenant les jeux pour {_current.Name}", Multiselect = true };
         if (dlg.ShowDialog() != true) return;
         foreach (string folder in dlg.FolderNames)
+        {
+            _current.IgnoredFolders.RemoveAll(i => EmulatorService.IsSameOrInside(i, folder) || EmulatorService.IsSameOrInside(folder, i));
             if (!_current.RomFolders.Contains(folder, StringComparer.OrdinalIgnoreCase)) _current.RomFolders.Add(folder);
+        }
         Save();
         RefreshDetail();
         _ = ScanAsync();
@@ -982,6 +991,9 @@ public partial class EmulatorsView : UserControl
     {
         if (_current == null || (sender as FrameworkElement)?.DataContext is not string folder) return;
         _current.RomFolders.Remove(folder);
+        _current.RomFiles.Remove(folder);
+        // Retiré par l'utilisateur : la recherche automatique ne le remet pas.
+        if (!_current.IgnoredFolders.Contains(folder, StringComparer.OrdinalIgnoreCase)) _current.IgnoredFolders.Add(folder);
         Save();
         RefreshDetail();
         _ = ScanAsync();
@@ -990,19 +1002,27 @@ public partial class EmulatorsView : UserControl
     private void OpenFolder_Click(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.DataContext is not string folder) return;
+        if (File.Exists(folder))
+        {
+            Admin.OpenInBackground(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), $"/select,\"{folder}\"", null);
+            return;
+        }
         if (!Directory.Exists(folder)) { App.Toast("Ce dossier n'existe plus.", true); return; }
         Admin.OpenInBackground(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), $"\"{folder}\"", null);
     }
 
     // ───────────── Jeux ─────────────
-    /// <summary>Actualiser : cherche aussi les dossiers de jeux déplacés ou nouveaux (ceux de l'émulateur et les dossiers « ROM »).</summary>
+    /// <summary>
+    /// Actualiser : cherche aussi les dossiers de jeux nouveaux (ceux de l'émulateur et les dossiers « ROM »), et sur tout le PC
+    /// si l'émulateur n'a aucun jeu ou si l'un de ses dossiers a disparu.
+    /// </summary>
     private async void Rescan_Click(object sender, RoutedEventArgs e)
     {
         var emu = _current;
         if (emu == null) return;
         RomsTitle.Text = "Jeux — recherche des dossiers…";
         var found = await Task.Run(() => EmuImport.Folders(emu).Concat(EmulatorService.SuggestRomFolders(emu)).ToList());
-        var added = found.Where(f => !emu.RomFolders.Any(r => EmulatorService.IsSameOrInside(f, r))).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var added = found.Where(f => !emu.RomFolders.Any(r => EmulatorService.IsSameOrInside(f, r)) && !EmulatorService.Ignored(emu, f)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         if (added.Count > 0)
         {
             emu.RomFolders.AddRange(added);
@@ -1010,6 +1030,13 @@ public partial class EmulatorsView : UserControl
             RefreshDetail();
             App.Toast(added.Count == 1 ? "Dossier de jeux ajouté : " + added[0] : $"{added.Count} dossiers de jeux ajoutés.");
         }
+        await ScanAsync();
+        if (emu != _current || _roms.Count > 0 && !emu.RomFolders.Any(RomFinder.Gone)) return;
+        RomsTitle.Text = "Jeux — recherche sur tout le PC…";
+        string result = await App.EmuWatch.SearchNowAsync();
+        App.Toast(result);
+        if (emu != _current) return;
+        RefreshDetail();
         await ScanAsync();
     }
 
@@ -1039,7 +1066,8 @@ public partial class EmulatorsView : UserControl
         NoRoms.Visibility = shown.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         if (_current == null) return;
         NoRoms.Text = _roms.Count > 0 ? "Aucun jeu ne correspond à la recherche."
-            : _current.RomFolders.Count == 0 ? "Ajoutez un dossier de ROM ci-dessus pour voir vos jeux ici."
+            : _current.RomFolders.Count + _current.RomFiles.Count == 0 ? $"Aucun jeu {_current.Platform} trouvé sur ce PC. Copiez-en un où vous voulez, AstraHub le trouvera ; ou ajoutez son dossier ci-dessus."
+            : _current.RomFolders.FirstOrDefault(RomFinder.Gone) is { } gone ? $"Le dossier {gone} n'existe plus. AstraHub cherche ses jeux sur tout le PC et les suit s'ils ont été déplacés ; s'ils n'y sont plus, remettez-les dans n'importe quel dossier."
             : EmulatorService.ExtensionSet(_current).Count == 0 && _current.Family != "rpcs3" ? "Indiquez les extensions de vos jeux (par exemple .iso .chd) pour les lister."
             : $"Aucun fichier {_current.Extensions} dans les dossiers indiqués.";
         if (_roms.Count >= EmulatorService.MaxRoms) NoRoms.Text = $"Liste limitée aux {EmulatorService.MaxRoms} premiers jeux.";

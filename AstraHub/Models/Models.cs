@@ -305,6 +305,10 @@ public class Emulator : Observable
     public string Family { get; set; } = "";
     public string IconPath { get; set; } = "";
     public List<string> RomFolders { get; set; } = new();
+    /// <summary>Jeux suivis un par un (fichier, ou dossier d'un jeu PS3), rangés dans un dossier fourre-tout qu'on ne suit pas en entier.</summary>
+    public List<string> RomFiles { get; set; } = new();
+    /// <summary>Dossiers et jeux retirés par l'utilisateur : jamais rajoutés tout seuls.</summary>
+    public List<string> IgnoredFolders { get; set; } = new();
     public bool BoostOnLaunch { get; set; }
 
     [JsonIgnore] public int RomCount { get => _romCount; set { if (Set(ref _romCount, value)) Raise(nameof(Summary)); } }
@@ -380,8 +384,20 @@ public class EmuOptions
     /// <summary>Jeux déjà vus (pour annoncer seulement les nouveaux).</summary>
     public List<string> KnownGames { get; set; } = new();
     public bool KnownInitialized { get; set; }
+    /// <summary>Dernier emplacement de chaque jeu : un fichier déplacé est retrouvé, un fichier disparu est signalé.</summary>
+    public Dictionary<string, EmuPlace> Places { get; set; } = new();
+    /// <summary>Jeux introuvables déjà signalés (une seule fois).</summary>
+    public List<string> Lost { get; set; } = new();
+    /// <summary>Emplacements disparus déjà cherchés sur tout le PC : ils ne relancent pas la recherche à chaque vérification.</summary>
+    public List<string> Searched { get; set; } = new();
     /// <summary>Résultats par jeu et par émulateur (clé du jeu|identifiant de l'émulateur).</summary>
     public Dictionary<string, EmuTrack> Tracks { get; set; } = new();
+}
+
+public class EmuPlace
+{
+    public string Path { get; set; } = "";
+    public long Size { get; set; }
 }
 
 public class EmuTrack

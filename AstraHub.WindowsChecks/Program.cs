@@ -125,6 +125,7 @@ internal static class Program
         if (args is ["--couch"]) { CouchChecks.Verify(); return; }
         if (args is ["--classic"]) { ClassicChecks.Verify(); return; }
         if (args is ["--ouverture"]) { OpeningChecks.Verify(); return; }
+        if (args is ["--jeux"]) { GameSearchChecks.Verify(); return; }
         if (args is ["--en-jeu"]) { InGameChecks.Verify(); return; }
         LaboChecks.Verify();
         if (args is ["--labo-trials"]) return;
@@ -190,6 +191,7 @@ internal static class Program
         ClassicChecks.Verify();
         OpeningChecks.Verify();
         CouchChecks.Verify();
+        GameSearchChecks.Verify();
         _ = AstraHub.Core.AppIcon.WindowIcon(AstraHub.Core.AppIcon.Build(AstraHub.Services.ThemeService.Get(AstraHub.Services.ThemeService.DefaultId)));
         GraphicsChecks.Verify();
         LibraryChecks.VerifyStartup();

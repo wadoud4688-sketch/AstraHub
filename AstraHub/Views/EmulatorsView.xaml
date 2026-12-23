@@ -77,7 +77,7 @@
                         </RadioButton>
                     </StackPanel>
                 </Border>
-                <Button x:Name="DetectButton" Style="{StaticResource GhostButton}" Content="Détecter" Click="Detect_Click" ToolTip="Cherche les émulateurs installés sur ce PC"/>
+                <Button x:Name="DetectButton" Style="{StaticResource GhostButton}" Content="Détecter" Click="Detect_Click" ToolTip="Cherche les émulateurs et tous les jeux présents sur ce PC, quel que soit leur dossier"/>
                 <Button x:Name="AddButton" Style="{StaticResource PrimaryButton}" Content="Ajouter un émulateur" Margin="10,0,0,0" Click="Add_Click"/>
             </StackPanel>
             <StackPanel>
@@ -398,7 +398,7 @@
                             <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="Ajouter un dossier" Padding="12,5" Click="AddFolder_Click" VerticalAlignment="Top"/>
                             <TextBlock Text="DOSSIERS DE ROM" Style="{StaticResource Label}" VerticalAlignment="Center"/>
                         </DockPanel>
-                        <TextBlock x:Name="NoFolders" Style="{StaticResource Dim}" FontSize="11.5" Text="Aucun dossier : ajoutez celui qui contient vos jeux pour cet émulateur."/>
+                        <TextBlock x:Name="NoFolders" Style="{StaticResource Dim}" FontSize="11.5" Text="Aucun dossier : AstraHub ajoute seul ceux où il trouve des jeux ; vous pouvez aussi en indiquer un."/>
                         <ItemsControl x:Name="FoldersList">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>

@@ -398,7 +398,7 @@ public static class DiskCleaner
         var list = new List<string>();
         try
         {
-            foreach (var e in App.Settings.Emulators) { list.AddRange(e.RomFolders); if (Path.GetDirectoryName(e.ExePath) is string d) list.Add(d); }
+            foreach (var e in App.Settings.Emulators) { list.AddRange(e.RomFolders); list.AddRange(e.RomFiles); if (Path.GetDirectoryName(e.ExePath) is string d) list.Add(d); }
             foreach (var g in App.Library.Snapshot()) if (ProcessUtil.IsSafeGameDir(g.InstallDir)) list.Add(g.InstallDir);
             list.AddRange(App.Settings.GameFolders);
         }
@@ -446,7 +446,7 @@ public static class DiskCleaner
                     if ((e.Attributes & (FileAttributes.ReparsePoint | FileAttributes.System | FileAttributes.Hidden | FileAttributes.Offline | Cloud)) != 0) continue;
                     if (e is DirectoryInfo) { Visit(e.FullName, false); continue; }
                     var f = (FileInfo)e;
-                    if (f.Length < minSize || Protected.Contains(f.Extension)) continue;
+                    if (f.Length < minSize || Protected.Contains(f.Extension) || untouchable.Contains(f.FullName, StringComparer.OrdinalIgnoreCase)) continue;
                     DateTime last = new[] { f.LastAccessTime, f.LastWriteTime, f.CreationTime, recent.GetValueOrDefault(f.Name) }.Max();
                     if (last < limit) result.Add(new OldFile(f.FullName, f.Length, last));
                 }

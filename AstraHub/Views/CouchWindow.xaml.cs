@@ -2097,31 +2097,30 @@ public partial class CouchWindow : Window
             }),
             ("\uE767", "Son des trophées PS3 : " + (o.TrophySound ? "oui" : "non"), () => { o.TrophySound = !o.TrophySound; App.SaveSettings(); if (o.TrophySound) UiSounds.Trophy(); OpenEmuSettings(); }),
             ("\uE72C", "Relire mes jeux", async () => { CloseMenu(); Note("Lecture des dossiers de jeux…"); await LoadEmuAsync(); Note("Jeux à jour."); }),
-            ("\uE721", "Chercher des émulateurs sur ce PC", () => _ = DetectEmulators()),
+            ("\uE721", "Chercher des émulateurs et des jeux sur ce PC", () => _ = DetectEmulators()),
             ("\uE72B", "Retour", OpenQuickMenu));
     }
 
     private async Task DetectEmulators()
     {
         CloseMenu();
-        Note("Recherche des émulateurs…");
+        Note("Recherche des émulateurs et des jeux…");
         try
         {
             var found = await Task.Run(() => EmulatorService.Detect(App.Settings.Emulators.ToList()));
             foreach (var emu in found) { await EmulatorService.EnsureIconAsync(emu); App.Settings.Emulators.Add(emu); }
             App.Settings.EmulatorsScanned = true;
             App.SaveSettings();
-            if (found.Count > 0)
+            // Les jeux aussi, où qu'ils soient sur le PC.
+            int revision = App.EmuWatch.Revision;
+            string games = App.Settings.Emulators.Count == 0 ? "" : await App.EmuWatch.SearchNowAsync();
+            if (found.Count > 0 || revision != App.EmuWatch.Revision)
             {
-                foreach (var emu in found)
-                    foreach (string folder in await Task.Run(() => EmulatorService.SuggestRomFolders(emu)))
-                        if (!emu.RomFolders.Contains(folder, StringComparer.OrdinalIgnoreCase)) emu.RomFolders.Add(folder);
-                App.SaveSettings();
                 await LoadEmuAsync();
                 int console = _shelves.FindIndex(x => x.Items.Any(i => i.Emu != null));
-                if (console >= 0) GoTo(console, 0, true);
+                if (found.Count > 0 && console >= 0) GoTo(console, 0, true);
             }
-            Note(found.Count == 0 ? "Aucun nouvel émulateur trouvé." : $"{found.Count} émulateur{(found.Count > 1 ? "s" : "")} : {string.Join(", ", found.Select(f => f.Name))}.");
+            Note(found.Count == 0 ? games.Length > 0 ? games : "Aucun émulateur trouvé." : $"{found.Count} émulateur{(found.Count > 1 ? "s" : "")} : {string.Join(", ", found.Select(f => f.Name))}. {games}");
         }
         catch (Exception ex) { Log.Error("Mode canapé : émulateurs", ex); Note(ex.Message); }
     }

@@ -21,6 +21,10 @@ Priorité actuelle à l’interface WPF. Le correctif Labo de Claude `bd85bce` e
 
 Deux fenêtres WPF accolées, avec derrière elles deux fenêtres Direct3D 11 pour les fonds animés (`Core/SceneWindow.cs`). Ne pas revenir à une fenêtre unique ni à un effet WPF en fond : la cadence tombe à 60 ou 140 images par seconde sur un écran à 280 Hz. Les menus de console sont dans `Views/ConsoleMenus.cs`, les shaders dans `Assets/scenes` (lancer `compiler.py` après une modification). Contrôle des clics : `AstraHub.WindowsChecks --couch`.
 
+## Recherche des jeux de console
+
+`Services/RomFinder.cs` cherche les jeux sur tout le PC (0,2 à 0,5 s mesurées sur un SSD) et ne retient qu’un fichier dont le contenu prouve la console. `EmuWatcher.FollowAsync` suit les dossiers déplacés, retire ceux qui ne servent plus et signale une fois un jeu introuvable. Un dossier retiré par l’utilisateur (`Emulator.IgnoredFolders`) ne revient jamais seul. Surveiller `RomFinder.WatchPoint(dossier)` et non le dossier de jeux lui-même : Windows refuse de déplacer un dossier dont un sous-dossier est surveillé. Contrôle : `AstraHub.WindowsChecks --jeux`.
+
 ## Avant une publication
 
 Pousser une branche `claude/integration-<version>` lance sur GitHub les tests, le rendu WPF, le parcours du véritable exécutable et la mise à jour depuis la version précédente, icône du Bureau comprise. Adapter les deux numéros de version dans `checks.yml` et `tools/Test-Migration.ps1`.

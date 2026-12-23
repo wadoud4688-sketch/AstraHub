@@ -75,6 +75,8 @@ public class EmulatorService
         { "Windows", "$Recycle.Bin", "System Volume Information", "ProgramData", "node_modules", ".git", "Temp", "Packages", "Microsoft", "WindowsApps", "Common Files" };
 
     public const int MaxRoms = 20000;
+    /// <summary>Profondeur des sous-dossiers lus dans un dossier de jeux.</summary>
+    public const int RomDepth = 5;
 
     // ───────────── Reconnaissance ─────────────
     /// <summary>Type d'émulateur d'après le nom de l'exécutable (« rpcs3.exe », « Dolphin.exe »…), ou null.</summary>
@@ -260,6 +262,7 @@ public class EmulatorService
             }
         }
         foreach (string parent in parents) Walk(parent, 1);
+        result.RemoveAll(f => Ignored(e, f));
         return result;
     }
 
@@ -272,6 +275,9 @@ public class EmulatorService
         string? real = DiscIds.IsoConsole(file);
         return real == null || real == id;
     }
+
+    /// <summary>Dossier ou jeu retiré par l'utilisateur : il n'est plus rajouté automatiquement.</summary>
+    public static bool Ignored(Emulator e, string path) => e.IgnoredFolders.ToList().Any(i => IsSameOrInside(path, i));
 
     /// <summary>Vrai si <paramref name="folder"/> est <paramref name="root"/> ou l'un de ses sous-dossiers.</summary>
     public static bool IsSameOrInside(string folder, string root)
@@ -296,8 +302,8 @@ public class EmulatorService
         var list = new List<RomEntry>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var extensions = ExtensionSet(e);
-        var options = new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 5, IgnoreInaccessible = true };
-        foreach (string folder in e.RomFolders)
+        var options = new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = RomDepth, IgnoreInaccessible = true };
+        foreach (string folder in e.RomFolders.ToList())
         {
             if (!Directory.Exists(folder)) continue;
             try
@@ -316,18 +322,35 @@ public class EmulatorService
                     {
                         // Jeu disque en dossier : <jeu>\PS3_GAME\PARAM.SFO
                         string ps3Game = Path.GetDirectoryName(sfo)!;
-                        if (!Path.GetFileName(ps3Game).Equals("PS3_GAME", StringComparison.OrdinalIgnoreCase)) continue;
-                        string gameDir = Path.GetDirectoryName(ps3Game)!;
-                        if (!File.Exists(Path.Combine(ps3Game, "USRDIR", "EBOOT.BIN")) || !seen.Add(gameDir)) continue;
-                        var info = ParamSfo.Read(sfo);
-                        list.Add(new RomEntry(info.GetValueOrDefault("TITLE", Path.GetFileName(gameDir)), "Jeu en dossier · " + info.GetValueOrDefault("TITLE_ID", Path.GetFileName(gameDir)), gameDir, 0));
+                        if (Path.GetFileName(ps3Game).Equals("PS3_GAME", StringComparison.OrdinalIgnoreCase)) AddPs3Folder(Path.GetDirectoryName(ps3Game)!);
                     }
             }
             catch (Exception ex) { Log.Error("Analyse des ROM de " + folder, ex); }
         }
 
+        // Jeux suivis un par un (rangés dans Téléchargements, sur le Bureau, à la racine d'un disque…).
+        foreach (string file in e.RomFiles.ToList())
+        {
+            try
+            {
+                if (Directory.Exists(file)) AddPs3Folder(file);
+                else if (!File.Exists(file)) continue;
+                else if (EmuImport.FamilyOf(e) == "shadps4") { foreach (var game in SceGames(Path.GetDirectoryName(file)!, vita: false)) if (seen.Add(game.Path)) list.Add(game); }
+                else if (extensions.Contains(Path.GetExtension(file)) && seen.Add(file)) list.Add(new RomEntry(CleanName(file), Path.GetFileName(file), file, new FileInfo(file).Length));
+            }
+            catch (Exception ex) { Log.Error("Lecture du jeu " + file, ex); }
+        }
+
+        void AddPs3Folder(string gameDir)
+        {
+            string sfo = Path.Combine(gameDir, "PS3_GAME", "PARAM.SFO");
+            if (!File.Exists(sfo) || !File.Exists(Path.Combine(gameDir, "PS3_GAME", "USRDIR", "EBOOT.BIN")) || !seen.Add(gameDir)) return;
+            var info = ParamSfo.Read(sfo);
+            list.Add(new RomEntry(info.GetValueOrDefault("TITLE", Path.GetFileName(gameDir)), "Jeu en dossier · " + info.GetValueOrDefault("TITLE_ID", Path.GetFileName(gameDir)), gameDir, 0));
+        }
+
         if (EmuImport.FamilyOf(e) is "shadps4" or "vita3k")
-            foreach (string folder in e.RomFolders.Concat(EmuImport.FamilyOf(e) == "vita3k" ? EmuImport.Vita3KAppDirs(e) : Array.Empty<string>()).Distinct(StringComparer.OrdinalIgnoreCase))
+            foreach (string folder in e.RomFolders.ToList().Concat(EmuImport.FamilyOf(e) == "vita3k" ? EmuImport.Vita3KAppDirs(e) : Array.Empty<string>()).Distinct(StringComparer.OrdinalIgnoreCase))
                 foreach (var game in SceGames(folder, EmuImport.FamilyOf(e) == "vita3k"))
                     if (seen.Add(game.Path)) list.Add(game);
 
@@ -458,6 +481,8 @@ public class EmulatorService
         }
         foreach (string f in dead.RomFolders)
             if (Directory.Exists(f) && !live.RomFolders.Any(x => x.Equals(f, StringComparison.OrdinalIgnoreCase))) live.RomFolders.Add(f);
+        live.RomFiles = live.RomFiles.Union(dead.RomFiles, StringComparer.OrdinalIgnoreCase).ToList();
+        live.IgnoredFolders = live.IgnoredFolders.Union(dead.IgnoredFolders, StringComparer.OrdinalIgnoreCase).ToList();
         // « Eden (Eden) » : nom pris parce que l'ancienne fiche s'appelait déjà « Eden ».
         if (live.Name.StartsWith(dead.Name + " (", StringComparison.OrdinalIgnoreCase) && live.Name.EndsWith(')')) live.Name = dead.Name;
         live.BoostOnLaunch |= dead.BoostOnLaunch;

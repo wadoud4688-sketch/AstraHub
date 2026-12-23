@@ -311,7 +311,7 @@ public class ConsoleShelf
 
 public static class EmuLibrary
 {
-    private static readonly Regex NotAGame = new(@"[\[(](upd(ate)?|dlc|patch|demo)[^\])]*[\])]", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    internal static readonly Regex NotAGame = new(@"[\[(](upd(ate)?|dlc|patch|demo)[^\])]*[\])]", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     /// <summary>
     /// Regroupe les jeux de tous les émulateurs : même console + même identifiant (ou même titre) = un seul jeu.
