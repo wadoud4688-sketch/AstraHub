@@ -296,7 +296,7 @@ public class BoostService
                         int again = 0;
                         foreach (string svc in st.StoppedServices)
                             if (ServiceControl.State(svc) == Native.SERVICE_RUNNING && ServiceControl.Stop(svc)) again++;
-                        if (again > 0) report.Add($"Services : ✓ {again} service(s) de nouveau arrêté(s) (ils avaient redémarré avec Windows)");
+                        if (again > 0) report.Add(Fmt.Agree(again, $"Services : ✓ {again} service(s) de nouveau arrêté(s) (ils avaient redémarré avec Windows)"));
                     }
                     LastReport = report;
                     Log.Info(string.Join(" | ", report));
@@ -411,7 +411,7 @@ public class BoostService
                     .Where(e => e.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                 foreach (string exe in exes)
                     SetReg(st, new RegValue("HKCU", @"Software\Microsoft\DirectX\UserGpuPreferences", exe, "GpuPreference=2;"));
-                return $"✓ GPU hautes performances pour {exes.Count} exécutable(s) de jeu";
+                return Fmt.Agree(exes.Count, $"✓ GPU hautes performances pour {exes.Count} exécutable(s) de jeu");
             });
 
             // 4 bis) Hardcore : limite de puissance de la carte AMD au maximum autorisé par AMD. C'est le seul réglage qui
@@ -452,7 +452,7 @@ public class BoostService
                     if (ServiceControl.Stop(svc.Name)) stopped++;
                     else { failed.Add(svc.Name); if (ServiceControl.State(svc.Name) == Native.SERVICE_RUNNING) st.StoppedServices.Remove(svc.Name); }
                 }
-                return $"✓ {stopped} service(s) arrêté(s)" + (failed.Count > 0 ? $" — refusé par Windows : {string.Join(", ", failed)}" : "");
+                return Fmt.Agree(stopped, $"✓ {stopped} service(s) arrêté(s)") + (failed.Count > 0 ? $" — refusé par Windows : {string.Join(", ", failed)}" : "");
             });
 
             // 6) Applications d'arrière-plan
@@ -481,7 +481,7 @@ public class BoostService
                         }
                     }
                 }
-                return $"✓ {closed} processus fermé(s)";
+                return Fmt.Agree(closed, $"✓ {closed} processus fermé(s)");
             });
 
             // 7) Mémoire
@@ -608,7 +608,7 @@ public class BoostService
                         string args = Path.GetFileName(path).Equals("OneDrive.exe", StringComparison.OrdinalIgnoreCase) ? "/background" : "";
                         if (Admin.StartUnelevated(path, args, Path.GetDirectoryName(path))) n++;
                     }
-                    return $"✓ {n} application(s) relancée(s)" + (store > 0 ? $", {store} appli(s) du Store laissée(s) à Windows, qui les relance à la demande" : "");
+                    return Fmt.Agree(n, $"✓ {n} application(s) relancée(s)") + (store > 0 ? Fmt.Agree(store, $", {store} appli(s) du Store laissée(s) à Windows, qui les relance à la demande") : "");
                 });
 
                 st.ClosedApps.Clear();

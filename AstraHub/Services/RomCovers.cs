@@ -195,8 +195,12 @@ public static class RomCovers
     private static string FileBase(CoverQuery q) => q.Console.Id.Replace(':', '-') + "-" + Fmt.ShortHash(q.Key);
 
     // ───────────── Recherche ─────────────
+    // Toute la recherche se fait hors du fil d'interface : comparer un titre aux 24 000 de la base Switch prenait 20 à 55 ms par
+    // jeu, autant d'à-coups à l'ouverture de l'onglet.
     /// <summary>Chemin de la jaquette officielle (téléchargée si besoin), ou null si elle est introuvable.</summary>
-    public static async Task<string?> ResolveAsync(CoverQuery q, bool force = false)
+    public static Task<string?> ResolveAsync(CoverQuery q, bool force = false) => Task.Run(() => Resolve(q, force));
+
+    private static async Task<string?> Resolve(CoverQuery q, bool force)
     {
         lock (Gate)
         {
@@ -304,7 +308,9 @@ public static class RomCovers
     }
 
     /// <summary>Jaquette en haute définition (GameTDB « coverHQ », environ 1 000 pixels de haut) pour la vue détaillée.</summary>
-    public static async Task<string?> ResolveHqAsync(CoverQuery q)
+    public static Task<string?> ResolveHqAsync(CoverQuery q) => Task.Run(() => ResolveHq(q));
+
+    private static async Task<string?> ResolveHq(CoverQuery q)
     {
         if (q.Console.Tdb == null || !App.Settings.DownloadCovers) return null;
         // Jaquette choisie à la main : c'est elle qu'on montre, jamais remplacée par celle de GameTDB.
@@ -343,7 +349,9 @@ public static class RomCovers
     /// Fiche du jeu dans la base GameTDB en français (téléchargée une fois par mois, lue seulement quand on ouvre la vue
     /// détaillée) ; le résumé est pris en français s'il existe, sinon en anglais.
     /// </summary>
-    public static async Task<GameSheet?> SheetAsync(CoverQuery q)
+    public static Task<GameSheet?> SheetAsync(CoverQuery q) => Task.Run(() => Sheet(q));
+
+    private static async Task<GameSheet?> Sheet(CoverQuery q)
     {
         if (q.Console.Tdb == null) return null;
         try
@@ -433,7 +441,9 @@ public static class RomCovers
     /// boîtier de la console. La face reste la jaquette déjà choisie ; seuls la tranche et le dos en sont tirés.
     /// Introuvable : recherché de nouveau après 30 jours.
     /// </summary>
-    public static async Task<(string? Spine, string? Back)> ResolveCaseAsync(CoverQuery q, bool force = false)
+    public static Task<(string? Spine, string? Back)> ResolveCaseAsync(CoverQuery q, bool force = false) => Task.Run(() => ResolveCase(q, force));
+
+    private static async Task<(string? Spine, string? Back)> ResolveCase(CoverQuery q, bool force)
     {
         var model = q.Console.Case;
         if (model == null || q.Console.Tdb == null) return (null, null);
@@ -662,7 +672,7 @@ public static class RomCovers
         string n = Norm(title);
         if (n.Length == 0) return Enumerable.Empty<IndexEntry>();
         var pattern = new Regex(@"(^| )" + Regex.Escape(n) + @"( |$)");
-        return index.Where(e => e.N != n && e.N.Length > n.Length && pattern.IsMatch(e.N) && (e.T.Contains('+') || e.T.Contains(" & ") || Regex.IsMatch(e.T, @"\b(Collection|Trilogy|Bundle|Pack)\b", RegexOptions.IgnoreCase)))
+        return index.Where(e => e.N != n && e.N.Length > n.Length && e.N.Contains(n, StringComparison.Ordinal) && pattern.IsMatch(e.N) && (e.T.Contains('+') || e.T.Contains(" & ") || Regex.IsMatch(e.T, @"\b(Collection|Trilogy|Bundle|Pack)\b", RegexOptions.IgnoreCase)))
             .OrderByDescending(e => RegionBonus(e.R, region)).ThenBy(e => e.N.Length);
     }
 
@@ -858,8 +868,14 @@ public static class RomCovers
         if (n.Length == 0) return null;
         IndexEntry? best = null;
         double bestScore = 0;
+        var words = n.Split(' ');
         foreach (var e in index)
         {
+            // Trop peu de mots en commun pour atteindre 0,8 : écarté sans découper le titre. Un mot commun est toujours contenu
+            // dans l'autre titre, donc ce compte n'est jamais inférieur au vrai : aucun bon résultat n'est perdu.
+            int common = 0;
+            foreach (string w in words) if (e.N.Contains(w, StringComparison.Ordinal)) common++;
+            if (2.0 * common / (words.Length + 1 + e.N.AsSpan().Count(' ')) < 0.8) continue;
             double s = Similarity(n, e.N);
             if (s < 0.8) continue;
             s += RegionBonus(e.R, region);

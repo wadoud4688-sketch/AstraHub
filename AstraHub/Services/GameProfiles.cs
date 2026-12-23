@@ -626,7 +626,7 @@ public static class GameProfiles
             state.Kept = -1;
             Save();
             Log.Info($"Profil {Name(p)} de {g.Name} : " + (changed.Count > 0 ? $"{changed.Count} réglage(s) changé(s) ({string.Join(", ", changed)})" : "réglages déjà à ce niveau") + (failed > 0 ? $", {failed} refusé(s)" : "") + ".");
-            return new(written, tweaks.Count, failed == 0 ? "" : $"{failed} réglage(s) de {g.Name} n'ont pas pu être écrits.", changed);
+            return new(written, tweaks.Count, failed == 0 ? "" : failed == 1 ? $"1 réglage de {g.Name} n'a pas pu être écrit." : $"{failed} réglages de {g.Name} n'ont pas pu être écrits.", changed);
         }
     }
 
@@ -754,7 +754,7 @@ public static class GameProfiles
         // Ce qui a vraiment changé, pour que l'effet du profil se voie.
         string game = running.Length > 0 ? "jeu déjà ouvert, ses réglages ne changent qu'au prochain lancement"
             : report.Total == 0 ? $"réglages de {g.Name} inconnus d'AstraHub"
-            : report.Changed is { Count: > 0 } c ? string.Join(", ", c.Take(4)) + (c.Count > 4 ? $" et {c.Count - 4} autre(s)" : "")
+            : report.Changed is { Count: > 0 } c ? string.Join(", ", c.Take(4)) + (c.Count > 4 ? Fmt.Agree(c.Count - 4, $" et {c.Count - 4} autre(s)") : "")
             : "réglages du jeu déjà à ce niveau";
         string driver = !tracked || !Amd.Available ? "" : AmdProfile.LastChanges.Count > 0 ? " · AMD : " + string.Join(", ", AmdProfile.LastChanges) : amd > 0 ? " · pilote AMD déjà réglé ainsi" : "";
         return $"Profil {Name(p)} : {game}{driver}.";

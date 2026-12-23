@@ -278,7 +278,7 @@ public partial class App : Application
             catch (Exception error) { Log.Fallback($"Alerte de démarrage indisponible ({error.GetType().Name})"); }
         }
         else if (!background)
-            MessageBox.Show($"Impossible d’ouvrir {path}.\n\nVérifie son contenu et les droits d’accès, puis relance AstraHub. Tes réglages et tes jeux sont conservés.",
+            MessageBox.Show($"Impossible d’ouvrir {path}.\n\nVérifiez son contenu et les droits d’accès, puis relancez AstraHub. Vos réglages et vos jeux sont conservés.",
                 "AstraHub", MessageBoxButton.OK, MessageBoxImage.Error);
         Shutdown(2);
     }

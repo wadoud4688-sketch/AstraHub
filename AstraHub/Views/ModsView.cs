@@ -525,7 +525,7 @@ public sealed class ModsView : UserControl
             if (mgr != _mgr || !IsVisible) return;
             if (adding != null) conflicts.RemoveAll(c => !c.Owners.Contains(adding));
             string details = conflicts.Count == 0 ? "Aucun fichier partagé." :
-                $"{conflicts.Count} fichier(s) partagé(s) · le dernier mod de chaque ligne l’emporte.\n\n" +
+                Fmt.Agree(conflicts.Count, $"{conflicts.Count} fichier(s) partagé(s)") + " · le dernier mod de chaque ligne l’emporte.\n\n" +
                 string.Join("\n\n", conflicts.Take(100).Select(c => c.Path + "\n" + string.Join(" → ", c.Owners.Select(m => m.Name)))) +
                 (conflicts.Count > 100 ? "\n\nAperçu limité aux 100 premiers fichiers." : "");
             if (adding == null && profile == null) { Dialogs.Info("Conflits des mods actifs", details); return; }
@@ -651,7 +651,7 @@ public sealed class ModsView : UserControl
     {
         if (_mgr == null) return;
         var files = _mgr.ListFiles(mod);
-        string text = string.Join("\n", files.Take(400)) + (files.Count > 400 ? $"\n… et {files.Count - 400} autre(s)" : "");
+        string text = string.Join("\n", files.Take(400)) + (files.Count > 400 ? Fmt.Agree(files.Count - 400, $"\n… et {files.Count - 400} autre(s)") : "");
         Dialogs.Info($"{mod.Name} — destination des fichiers dans le jeu", text.Length > 0 ? text : "Aucun fichier.");
     }
 

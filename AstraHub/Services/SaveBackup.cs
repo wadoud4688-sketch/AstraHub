@@ -371,7 +371,7 @@ public static class SaveBackup
                         entry.ExtractToFile(temp);
                         files.Add((temp, target, entry.LastWriteTime.LocalDateTime));
                     }
-                if (files.Count != v.Files) throw new InvalidDataException($"{files.Count} fichier(s) au lieu de {v.Files}");
+                if (files.Count != v.Files) throw new InvalidDataException(Fmt.Agree(files.Count, $"{files.Count} fichier(s) au lieu de {v.Files}"));
 
                 if (v.Fingerprint.StartsWith("v2:", StringComparison.Ordinal) &&
                     Recovery.Fingerprint(files.Select(f => { using var data = File.OpenRead(f.Temp); return (Encode(f.Target), Convert.ToHexString(SHA256.HashData(data))); })) != v.Fingerprint)

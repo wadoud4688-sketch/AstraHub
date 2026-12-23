@@ -156,7 +156,7 @@ public static class RegTweaks
             if (failed.Count > 0) state[setId] = failed; else state.Remove(setId);
             Store.Save(AppPaths.TweaksState, state);
             if (failed.Count > 0)
-                throw new InvalidOperationException($"{failed.Count} valeur(s) du registre refusée(s) par Windows : originaux gardés, réessayez plus tard.");
+                throw new InvalidOperationException(Fmt.Agree(failed.Count, $"{failed.Count} valeur(s) du registre refusée(s) par Windows : originaux gardés, réessayez plus tard."));
         }
     }
 }

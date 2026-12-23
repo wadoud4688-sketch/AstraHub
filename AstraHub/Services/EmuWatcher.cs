@@ -218,10 +218,10 @@ public sealed class EmuWatcher : IDisposable
                 if (settings.Emu.KnownInitialized)
                 {
                     report.Add($"{fresh.Count} nouveau{(fresh.Count > 1 ? "x" : "")} jeu{(fresh.Count > 1 ? "x" : "")}");
-                    string names = string.Join(", ", fresh.Take(3).Select(g => g.Title)) + (fresh.Count > 3 ? $" et {fresh.Count - 3} autre(s)" : "");
+                    string names = string.Join(", ", fresh.Take(3).Select(g => g.Title)) + (fresh.Count > 3 ? Fmt.Agree(fresh.Count - 3, $" et {fresh.Count - 3} autre(s)") : "");
                     int withArt = fresh.Count(g => g.HasArt);
                     App.Tray.Notify(fresh.Count == 1 ? "Nouveau jeu dans la bibliothèque" : $"{fresh.Count} nouveaux jeux dans la bibliothèque",
-                        names + (withArt == fresh.Count ? " — jaquette prête." : $" — {withArt} jaquette(s) trouvée(s) sur {fresh.Count}."));
+                        names + (withArt == fresh.Count ? " — jaquette prête." : Fmt.Agree(withArt, $" — {withArt} jaquette(s) trouvée(s) sur {fresh.Count}.")));
                 }
             }
             settings.Emu.KnownInitialized = true;
@@ -340,7 +340,7 @@ public sealed class EmuWatcher : IDisposable
                 {
                     report.AddRange(lines);
                     Log.Info("Recherche des jeux : " + text);
-                    if (!asked) App.Tray.Notify(moved.Count > 0 ? "Jeux déplacés" : news.Count > 1 ? "Jeux introuvables" : "Jeu introuvable", string.Join("\n", lines));
+                    if (!asked) App.Tray.Notify(moved.Count > 0 ? moved.Count > 1 ? "Jeux déplacés" : "Jeu déplacé" : news.Count > 1 ? "Jeux introuvables" : "Jeu introuvable", string.Join("\n", lines));
                 }
             }
         }

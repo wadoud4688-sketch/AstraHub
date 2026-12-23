@@ -28,6 +28,7 @@ internal static class GameSearchChecks
             App.Settings.DownloadCovers = false;
             App.Settings.GameFolders = [P("Vrac")];
             VerifyFormats();
+            VerifyCoverMatch();
             VerifyWatchPoints();
             VerifyFollow();
             Console.WriteLine("Recherche des jeux sur tout le PC, jeux déplacés et jeux introuvables vérifiés");
@@ -46,6 +47,25 @@ internal static class GameSearchChecks
             return P(path);
         }
         Emulator Emulator(string kind, string exe) => EmulatorService.Create(Put(exe, []), EmulatorService.Known.First(k => k.Name == kind));
+
+        // La recherche rapide de jaquettes doit choisir exactement le même jeu que la comparaison complète, titre par titre.
+        void VerifyCoverMatch()
+        {
+            string[] heads = ["Super Mario", "The Legend of Zelda", "Gran Turismo", "Final Fantasy", "God of War", "Metal Gear Solid", "Pokémon", "Kirby"];
+            string[] tails = ["", "2", "3", "III", "Galaxy", "Galaxy 2", "Galaxy + Galaxy 2", "Tears of the Kingdom", "Odyssey", "Remastered", "Ghost of Sparta", "Sword & Shield", "World Deluxe Edition"];
+            var index = (from h in heads from t in tails let title = (h + " " + t).Trim() select new IndexEntry { T = title, N = RomCovers.Norm(title), I = title, R = "PAL" }).ToList();
+            int found = 0;
+            foreach (string title in index.Select(e => e.T).Concat(["Zelda Tears of the Kingdom", "God of War : Ghost of Sparta", "Mario Galaxy 2", "Rien de connu", "Super Mario Galaxy Galaxy 2", ""]))
+            {
+                string n = RomCovers.Norm(title);
+                IndexEntry? expected = null;
+                double best = 0;
+                foreach (var e in index) if (n.Length > 0 && RomCovers.Similarity(n, e.N) is >= 0.8 and var s && s > best) { best = s; expected = e; }
+                Must(ReferenceEquals(expected, RomCovers.Match(index, title, "eu")), $"La recherche rapide de jaquettes ne choisit pas le bon jeu pour « {title} ».");
+                if (expected != null) found++;
+            }
+            Must(found >= index.Count, "Jaquettes de titres connus introuvables.");
+        }
 
         // Le contenu décide, pas l'extension.
         void VerifyFormats()

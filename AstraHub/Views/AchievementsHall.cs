@@ -115,10 +115,18 @@ internal sealed class AchievementsHall : UserControl
             _page.Visibility = any ? Visibility.Visible : Visibility.Hidden;
             _empty.Visibility = any ? Visibility.Collapsed : Visibility.Visible;
             if (!any) { ShowBackdrop(); return; }
+            // En plusieurs temps, pour que la page reste fluide pendant qu'elle se remplit.
             ShowHead();
+            await Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
             ShowLatest();
+            var cards = new List<Card>(games.Count);
+            foreach (var g in games)
+            {
+                if (cards.Count % 4 == 0) await Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
+                cards.Add(new Card(g, Open));
+            }
             foreach (var c in _all) c.Release();
-            _all = games.Select(g => new Card(g, Open)).ToList();
+            _all = cards;
             Arrange();
             ShowBackdrop();
             await LoadArt();

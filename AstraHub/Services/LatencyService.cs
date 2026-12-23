@@ -290,7 +290,7 @@ public class LatencyService
                     SetReg(st, new RegValue("HKLM", k, "TcpAckFrequency", 1));
                     SetReg(st, new RegValue("HKLM", k, "TCPNoDelay", 1));
                 }
-                return $"✓ désactivé sur {ifaces.Count} carte(s) : paquets TCP envoyés sans attente (jeux en ligne en TCP ; complet après redémarrage)";
+                return Fmt.Agree(ifaces.Count, $"✓ désactivé sur {ifaces.Count} carte(s) : paquets TCP envoyés sans attente (jeux en ligne en TCP ; complet après redémarrage)");
             });
 
             if (InGame) Step(report, "En jeu", () =>
@@ -377,7 +377,7 @@ public class LatencyService
                     if (ok) restored++;
                     if (active == plan) PowerPlan.SetActive(plan);
                 }
-                return restored > 0 ? $"✓ réglage d'origine rétabli ({restored} plan(s))" : gone > 0 ? "• plan temporaire supprimé entre-temps : rien à remettre" : "✗ refusé par Windows";
+                return restored > 0 ? Fmt.Agree(restored, $"✓ réglage d'origine rétabli ({restored} plan(s))") : gone > 0 ? "• plan temporaire supprimé entre-temps : rien à remettre" : "✗ refusé par Windows";
             });
 
             if (st.Amd.Count > 0) Step(report, "Pilote AMD", () =>
@@ -391,7 +391,7 @@ public class LatencyService
                     if (now == null || now.Value == b.Value) n++; else failed.Add(b.Setting.ToString());
                 }
                 allOk &= failed.Count == 0;
-                return failed.Count == 0 ? $"✓ {n} réglage(s) remis à leur valeur d'origine" : "✗ non restauré : " + string.Join(", ", failed);
+                return failed.Count == 0 ? Fmt.Agree(n, $"✓ {n} réglage(s) remis à {(n > 1 ? "leur" : "sa")} valeur d'origine") : "✗ non restauré : " + string.Join(", ", failed);
             });
 
             if (st.Registry.Count > 0) Step(report, "Windows", () =>
@@ -402,7 +402,7 @@ public class LatencyService
                     try { b.Restore(); n++; }
                     catch (Exception e) { allOk = false; Log.Error($"Restauration {b.Key}\\{b.Name}", e); }
                 }
-                return n == st.Registry.Count ? $"✓ {n} valeur(s) du registre remise(s) à l'état d'origine" : "✗ restauration partielle (droits administrateur requis ?)";
+                return n == st.Registry.Count ? Fmt.Agree(n, $"✓ {n} valeur(s) du registre remise(s) à l'état d'origine") : "✗ restauration partielle (droits administrateur requis ?)";
             });
 
             if (st.Refresh.Count > 0) Step(report, "Fréquence d'affichage", () =>
@@ -417,7 +417,7 @@ public class LatencyService
                     else failed++;
                 }
                 allOk &= failed == 0;
-                return failed > 0 ? $"✗ refusé par Windows sur {failed} écran(s)"
+                return failed > 0 ? Fmt.Agree(failed, $"✗ refusé par Windows sur {failed} écran(s)")
                     : done > 0 ? "✓ fréquence d'origine rétablie" : "• écran débranché entre-temps : rien à remettre";
             });
 

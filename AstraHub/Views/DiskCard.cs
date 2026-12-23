@@ -151,7 +151,7 @@ internal sealed class DiskCard
         var facts = new List<string>();
         if (h.PowerOnHours is long hours) facts.Add($"allumé {hours:N0} h");
         if (h.WrittenTB is double tb) facts.Add(tb >= 1 ? $"{tb:0.0} To écrits" : $"{tb * 1000:0} Go écrits");
-        if (h.MediaErrors is long errors) facts.Add(errors == 0 ? "aucune erreur de données" : $"{errors} erreur(s) de données");
+        if (h.MediaErrors is long errors) facts.Add(errors == 0 ? "aucune erreur de données" : Fmt.Agree(errors, $"{errors} erreur(s) de données"));
         if (h.SparePercent is int spare) facts.Add($"réserve de blocs {spare} %");
         if (h.Level > 0) facts.Insert(0, h.Detail);
         _footer.Text = facts.Count == 0 ? h.Detail : char.ToUpper(facts[0][0]) + string.Join("  ·  ", facts)[1..] + (h.Source.Length > 0 ? $"  —  {h.Source}" : "");

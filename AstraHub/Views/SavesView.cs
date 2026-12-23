@@ -231,7 +231,16 @@ public sealed class SavesView : UserControl
             var open = _rows.Where(r => r.Open).Select(r => r.Target.Key).ToHashSet();
             var rows = games.Where(g => !emulatorDirs.Contains(g.ExePath)).Select(SaveTarget.Of).Concat(emu.Select(SaveTarget.Of))
                 .Select(t => new SaveRow { Target = t, Open = open.Contains(t.Key) }).ToList();
-            await Task.Run(() => Parallel.ForEach(rows, new ParallelOptions { MaxDegreeOfParallelism = 4 }, r => { try { r.Read(); } catch (Exception e) { Log.Error("Sauvegardes de " + r.Name, e); } }));
+            await Task.Run(() => Parallel.ForEach(rows, new ParallelOptions { MaxDegreeOfParallelism = 4 }, r =>
+            {
+                try
+                {
+                    r.Read();
+                    // Pochette décodée ici et gardée en mémoire : l'affichage n'a plus qu'à la reprendre.
+                    if (r.Found || r.HasVersions) CoverArt.Thumbnail(r.CoverPath, 360);
+                }
+                catch (Exception e) { Log.Error("Sauvegardes de " + r.Name, e); }
+            }));
             _bytes = await Task.Run(() => SaveBackup.Totals().Bytes);
             _rows = rows.OrderByDescending(r => r.HasVersions ? r.Versions[0].Version.Created : DateTime.MinValue)
                 .ThenByDescending(r => App.Play.LastPlayed(r.Target.Key) ?? DateTime.MinValue).ThenBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
@@ -250,6 +259,8 @@ public sealed class SavesView : UserControl
     }
 
     // ───────────── Affichage ─────────────
+    private int _filling;
+
     private void Show()
     {
         ShowHero();
@@ -258,8 +269,19 @@ public sealed class SavesView : UserControl
         // Un jeu dont les sauvegardes ont disparu mais dont une archive existe reste visible : c'est là qu'on en a besoin.
         // Une recherche porte sur tous les jeux, trouvés ou non : chaque carte dit déjà où en sont ses sauvegardes.
         var rows = _rows.Where(r => q.Length > 0 ? r.Name.Contains(q, StringComparison.CurrentCultureIgnoreCase) : (r.Found || r.HasVersions) == found).ToList();
+        // Première ouverture : les cartes arrivent par petits groupes, entre deux images. Ensuite d'un seul coup : la liste ne doit
+        // pas raccourcir un instant, le défilement y perdrait sa place.
+        bool first = _listPanel.Children.Count == 0;
+        int turn = ++_filling;
         _listPanel.Children.Clear();
-        foreach (var r in rows) _listPanel.Children.Add(Card(r));
+        void Fill(int from, int count)
+        {
+            if (turn != _filling) return;
+            int to = Math.Min(rows.Count, from + count);
+            for (int i = from; i < to; i++) _listPanel.Children.Add(Card(rows[i]));
+            if (to < rows.Count) Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, () => Fill(to, count));
+        }
+        if (first) Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, () => Fill(0, 3)); else Fill(0, rows.Count);
         _emptyText.Text = q.Length > 0 ? "Aucun jeu ne correspond." : found ? "Aucune sauvegarde trouvée pour l'instant." : "Toutes les sauvegardes connues ont été trouvées.";
         _emptyText.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -469,7 +491,7 @@ public sealed class SavesView : UserControl
             _busy.Remove("*");
             Show();
         }
-        App.Toast($"{saved} jeu{(saved > 1 ? "x" : "")} mis à l'abri, {same} déjà à jour." + (failed.Count > 0 ? $" {failed.Count} échec(s) : {failed[0]}" : ""), failed.Count > 0);
+        App.Toast($"{saved} jeu{(saved > 1 ? "x" : "")} mis à l'abri, {same} déjà à jour." + (failed.Count > 0 ? Fmt.Agree(failed.Count, $" {failed.Count} échec(s)") + $" : {failed[0]}" : ""), failed.Count > 0);
     }
 
     private async void Restore(SaveRow.VersionRow v)

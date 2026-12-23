@@ -525,7 +525,7 @@ public sealed class DysonView : UserControl
             _progress.Value = 100;
             var found = await Task.Run(() => DiskCleaner.FindOld(DiskCleaner.UserFolders(), months, min, untouchable, stop));
             _old = found.Select(f => new OldRow { File = f }).ToList();
-            _hero.Title.Text = found.Count == 0 ? "Aucun fichier oublié" : $"{found.Count:N0} fichier(s) oublié(s)";
+            _hero.Title.Text = found.Count == 0 ? "Aucun fichier oublié" : Fmt.Agree(found.Count, $"{found.Count:N0} fichier(s) oublié(s)");
             _hero.Desc.Text = found.Count == 0 ? "Aucun fichier de cette taille n'est resté inutilisé aussi longtemps." : $"{Fmt.Bytes(found.Sum(f => f.Size))} au total. Choisissez ceux à mettre à la Corbeille.";
         });
         ShowOld();
@@ -563,7 +563,7 @@ public sealed class DysonView : UserControl
     private void RefreshOldTotal()
     {
         var picked = _old.Where(o => o.Checked).ToList();
-        _oldTotal.Text = picked.Count == 0 ? $"{_old.Count:N0} fichier(s), aucun coché" : $"{picked.Count:N0} coché(s) sur {_old.Count:N0} — {Fmt.Bytes(picked.Sum(o => o.File.Size))}";
+        _oldTotal.Text = picked.Count == 0 ? Fmt.Agree(_old.Count, $"{_old.Count:N0} fichier(s), aucun coché") : Fmt.Agree(picked.Count, $"{picked.Count:N0} coché(s)") + $" sur {_old.Count:N0} — {Fmt.Bytes(picked.Sum(o => o.File.Size))}";
         _oldTrash.IsEnabled = picked.Count > 0;
     }
 
@@ -572,8 +572,8 @@ public sealed class DysonView : UserControl
         if (_work != null) return;
         var picked = _old.Where(o => o.Checked).ToList();
         if (picked.Count == 0) return;
-        string names = string.Join("\n", picked.Take(12).Select(o => $"• {o.Name} — {o.SizeText}")) + (picked.Count > 12 ? $"\n… et {picked.Count - 12} autre(s)" : "");
-        if (!Dialogs.Confirm("Mettre à la Corbeille", $"{picked.Count} fichier(s), {Fmt.Bytes(picked.Sum(o => o.File.Size))} :\n\n{names}\n\nLa place sera libérée quand vous viderez la Corbeille.", "Mettre à la Corbeille")) return;
+        string names = string.Join("\n", picked.Take(12).Select(o => $"• {o.Name} — {o.SizeText}")) + (picked.Count > 12 ? Fmt.Agree(picked.Count - 12, $"\n… et {picked.Count - 12} autre(s)") : "");
+        if (!Dialogs.Confirm("Mettre à la Corbeille", Fmt.Agree(picked.Count, $"{picked.Count} fichier(s)") + $", {Fmt.Bytes(picked.Sum(o => o.File.Size))} :\n\n{names}\n\nLa place sera libérée quand vous viderez la Corbeille.", "Mettre à la Corbeille")) return;
         var moved = new List<OldRow>();
         await Run("Fichiers oubliés", "Déplacement vers la Corbeille…", async stop =>
         {
@@ -585,8 +585,8 @@ public sealed class DysonView : UserControl
                 var o = picked[i];
                 if (await Task.Run(() => DiskCleaner.ToRecycleBin(o.Path))) moved.Add(o);
             }
-            _hero.Title.Text = $"{moved.Count} fichier(s) dans la Corbeille";
-            _hero.Desc.Text = $"{Fmt.Bytes(moved.Sum(o => o.File.Size))} seront libérés quand la Corbeille sera vidée." + (moved.Count < picked.Count ? $" {picked.Count - moved.Count} fichier(s) laissé(s) (ouverts, protégés ou refusés)." : "");
+            _hero.Title.Text = Fmt.Agree(moved.Count, $"{moved.Count} fichier(s) dans la Corbeille");
+            _hero.Desc.Text = $"{Fmt.Bytes(moved.Sum(o => o.File.Size))} seront libérés quand la Corbeille sera vidée." + (moved.Count < picked.Count ? Fmt.Agree(picked.Count - moved.Count, $" {picked.Count - moved.Count} fichier(s) laissé(s) (ouverts, protégés ou refusés).") : "");
         });
         if (moved.Count > 0) Log.Info($"Dyson : {moved.Count} fichier(s) oublié(s) mis à la Corbeille ({Fmt.Bytes(moved.Sum(o => o.File.Size))}).");
         _old = _old.Except(moved).ToList();

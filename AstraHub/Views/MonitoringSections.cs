@@ -176,6 +176,8 @@ internal sealed class GpuSection : MonitoringSection
             if (!_meters.TryGetValue(name, out var meter)) { meter = _meters[name] = new Meter(name, "GreenGradient"); _engines.Children.Add(meter.Root); }
             meter.Set(percent, Percent(percent));
         }
+        // Windows ne liste un moteur que si un programme l'utilise : sans programme, il est à zéro, pas à sa dernière valeur.
+        foreach (var (name, meter) in _meters) if (!g.Engines.Any(e => e.Name == name)) meter.Set(0, Percent(0));
 
         var rest = s.Gpus.Where(x => !ReferenceEquals(x, g)).ToList();
         _othersCard.Visibility = rest.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -350,7 +352,14 @@ internal sealed class NetworkSection : MonitoringSection
 
     public override void Show(PcMonitor.Snapshot s)
     {
-        if (s.Network is not { } n) { _hero.Set("—", "Aucune connexion active."); _hero.Legend(0, null); _hero.Legend(1, null); return; }
+        if (s.Network is not { } n)
+        {
+            _hero.Set("—", "Aucune connexion active.");
+            _hero.Legend(0, null);
+            _hero.Legend(1, null);
+            foreach (var old in new[] { _received, _sent, _speed, _wifi, _address, _gateway, _dns }) old.Set(null);
+            return;
+        }
         _peakDown = Math.Max(_peakDown, n.Down); _peakUp = Math.Max(_peakUp, n.Up);
         _hero.Icon = n.Link.Wifi ? "\uE701" : "\uE839";
         _hero.Set(Bits(n.Down), $"{n.Link.Name}  ·  {n.Link.Description}");

@@ -85,7 +85,7 @@ public partial class SettingsView : UserControl
         string path = SteamPathBox.Text.Trim();
         if (path.Length == 0 || !Directory.Exists(path)) { SteamInfo.Text = "Steam introuvable : indiquez son dossier d'installation."; return; }
         var libs = SteamScanner.GetLibraries(path);
-        SteamInfo.Text = $"{libs.Count} bibliothèque(s) Steam : {string.Join("  ·  ", libs)}";
+        SteamInfo.Text = Fmt.Agree(libs.Count, $"{libs.Count} bibliothèque(s) Steam") + $" : {string.Join("  ·  ", libs)}";
     }
 
     private void RefreshFolders()
@@ -99,7 +99,7 @@ public partial class SettingsView : UserControl
     {
         App.SaveSettings();
         await App.Library.RescanAsync(App.Settings);
-        App.Toast($"Analyse terminée : {App.Library.Games.Count} jeu(x) dans la bibliothèque.");
+        App.Toast(Fmt.Agree(App.Library.Games.Count, $"Analyse terminée : {App.Library.Games.Count} jeu(x) dans la bibliothèque."));
     }
 
     // ───────────── Steam ─────────────

@@ -606,7 +606,7 @@ public sealed class GameView : UserControl
         else
         {
             _savesBody.Children.Add(Row(Glyph("", 14).Tweak(t => t.Margin = new Thickness(0, 0, 7, 0)), new TextBlock { Text = $"{latest.Created:d MMM, HH:mm}", FontSize = 13, FontWeight = FontWeights.SemiBold }));
-            _savesBody.Children.Add(Dim($"{latest.Files} fichier(s) · {Size(latest.Bytes)} · {latest.ReasonText}").Tweak(t => t.Margin = new Thickness(0, 3, 0, 0)));
+            _savesBody.Children.Add(Dim(Fmt.Agree(latest.Files, $"{latest.Files} fichier(s)") + $" · {Size(latest.Bytes)} · {latest.ReasonText}").Tweak(t => t.Margin = new Thickness(0, 3, 0, 0)));
             if (versions.Count > 1) _savesBody.Children.Add(Dim($"{versions.Count} copies gardées"));
         }
         var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 12, 0, 0) };

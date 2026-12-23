@@ -376,7 +376,7 @@ public sealed partial class GameBooster
         if (added > 0)
         {
             _status = $"Jeu détecté · {_gameName}" + FocusStatus + (_timerSet ? " · minuteur 0,5 ms" : "")
-                + (NoIdleMode.Active ? " · ⚠ processeur jamais en veille" : "") + $" · {_background.Count} application(s) de fond en retrait";
+                + (NoIdleMode.Active ? " · ⚠ processeur jamais en veille" : "") + Fmt.Agree(_background.Count, $" · {_background.Count} application(s) de fond en retrait");
             Log.Info($"Super Boost en jeu : {added} application(s) de fond en priorité basse et mode efficacité.");
         }
         return added;

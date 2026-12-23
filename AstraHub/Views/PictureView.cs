@@ -387,7 +387,7 @@ public sealed class PictureView : UserControl
             foreach (var plan in App.Picture.LastPlans)
                 meta.Add((plan.Screen, plan.Hdr == true ? "SDR · HDR en jeu" : plan.Sdr ? "SDR" : "HDR", null));
             int fixes = App.Picture.LastPlans.Sum(p => p.Checks.Count(c => c.State == 1));
-            meta.Add(fixes > 0 ? ($"{fixes} réglage(s) corrigé(s)", null, "Remis sur la référence par Auto IA (voir l'analyse)") : ("Aucune retouche", null, "Gamma, contraste, couleurs et blanc d'origine"));
+            meta.Add(fixes > 0 ? (Fmt.Agree(fixes, $"{fixes} réglage(s) corrigé(s)"), null, "Remis sur la référence par Auto IA (voir l'analyse)") : ("Aucune retouche", null, "Gamma, contraste, couleurs et blanc d'origine"));
             _hero.SetMeta(meta);
             return;
         }
@@ -574,8 +574,8 @@ public sealed class PictureView : UserControl
         if (sdr.Count > 0)
             _fidelityGames.Children.Add(CheckRow(new("Jeux", $"En SDR : {Names(sdr)}", 3, "HDR coupé dans leurs propres réglages : ils restent en SDR.")));
         if (unknown.Count > 0)
-            _fidelityGames.Children.Add(CheckRow(new("Jeux", $"{unknown.Count} jeu(x) en SDR par défaut", 3,
-                "leurs réglages ne parlent pas de HDR. Pour un jeu HDR, basculez le HDR pendant la partie (Win + Alt + B) : AstraHub retient ce choix pour ce jeu.")));
+            _fidelityGames.Children.Add(CheckRow(new("Jeux", Fmt.Agree(unknown.Count, $"{unknown.Count} jeu(x) en SDR par défaut"), 3,
+                (unknown.Count > 1 ? "leurs" : "ses") + " réglages ne parlent pas de HDR. Pour un jeu HDR, basculez le HDR pendant la partie (Win + Alt + B) : AstraHub retient ce choix pour ce jeu.")));
         var apps = PictureService.AppsHdr();
         _fidelityGames.Children.Add(CheckRow(new("Applis", apps.Count(a => a.Hdr) > 0 ? $"Applis en HDR (votre choix) : {string.Join(", ", apps.Where(a => a.Hdr).Select(a => a.Name))}" : "Applis en SDR exact", 3,
             "leur rendu prévu. Pour une appli vidéo ou photo HDR (Netflix, lecteur…), basculez le HDR une fois avec Win + Alt + B pendant qu'elle est au premier plan : Auto IA s'en souviendra à chaque ouverture.")));

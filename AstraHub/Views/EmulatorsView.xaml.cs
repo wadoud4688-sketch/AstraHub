@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using System.Windows.Media.Animation;
 using AstraHub.Controls;
 using AstraHub.Core;
@@ -137,11 +138,18 @@ public partial class EmulatorsView : UserControl
                 Parallel.ForEach(built, g => g.Warm());
                 return built;
             });
-            foreach (var g in games) g.Prepare();
+            // En plusieurs temps : une image peut s'afficher entre deux étapes.
+            for (int i = 0; i < games.Count; i++)
+            {
+                if (i % 6 == 5) await Dispatcher.Yield(DispatcherPriority.Background);
+                games[i].Prepare();
+            }
+            await Dispatcher.Yield(DispatcherPriority.Background);
             _games = games;
             _entrance = 0;
             BuildChips();
             ShowShelves();
+            await Dispatcher.Yield(DispatcherPriority.Background);
             PickHero(null);
             RefreshEmpty();
             LibStatus.Visibility = Visibility.Collapsed;

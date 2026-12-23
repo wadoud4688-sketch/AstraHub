@@ -744,8 +744,8 @@ public class PictureService : IDisposable
             }
             if (rampsRefused > 0) report.Add(faithful != null ? "✗ Windows a refusé de remettre la table gamma d'origine"
                 : "✗ Windows a refusé la table gamma (réglage trop éloigné de la normale) : rapprochez les curseurs du centre");
-            else if (rampsOk > 0) report.Add(faithful != null ? $"✓ table gamma d'origine sur {rampsOk} écran(s) : ni luminosité, ni contraste, ni gamma retouchés"
-                : $"✓ luminosité, contraste, gamma, ombres et température appliqués sur {rampsOk} écran(s)");
+            else if (rampsOk > 0) report.Add(faithful != null ? Fmt.Agree(rampsOk, $"✓ table gamma d'origine sur {rampsOk} écran(s) : ni luminosité, ni contraste, ni gamma retouchés")
+                : Fmt.Agree(rampsOk, $"✓ luminosité, contraste, gamma, ombres et température appliqués sur {rampsOk} écran(s)"));
 
             // 4) Écrans en SDR, saturation et nuance : pilote AMD (remis à l'origine sur un écran HDR, déjà corrigé)
             int amd = ApplyAmd(AmdSetting.Saturation, v.Saturation, st.Saturation, corrected, displays.Count)

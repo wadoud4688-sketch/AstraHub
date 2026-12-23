@@ -18,7 +18,7 @@ public class ModEntry : Observable
     public long SizeBytes { get; set; }
 
     [JsonIgnore]
-    public string Info => $"{FileCount} fichier(s) · {Fmt.Bytes(SizeBytes)} · cible : {(TargetSubDir.Length == 0 ? "racine du jeu" : TargetSubDir)}";
+    public string Info => Fmt.Agree(FileCount, $"{FileCount} fichier(s)") + $" · {Fmt.Bytes(SizeBytes)} · cible : {(TargetSubDir.Length == 0 ? "racine du jeu" : TargetSubDir)}";
 }
 
 public class DeployedFile
@@ -31,7 +31,7 @@ public class DeployedFile
 
 public sealed record ModProfile(string Name, List<string> Active)
 {
-    public override string ToString() => $"{Name}   ·   {Active.Count} mod(s) actif(s)";
+    public override string ToString() => $"{Name}   ·   " + Fmt.Agree(Active.Count, $"{Active.Count} mod(s) actif(s)");
 }
 
 internal sealed record ModConflict(string Path, List<ModEntry> Owners)
@@ -334,7 +334,7 @@ public class ModManager
         int restored = Undeploy();
         foreach (var m in State.Mods) m.Enabled = false;
         SaveState();
-        return $"État d'origine restauré ({restored} fichier(s) d'origine remis en place).";
+        return Fmt.Agree(restored, $"État d'origine restauré ({restored} fichier(s) d'origine remis en place).");
     }
 
     /// <summary>Retire tout ce qui est déployé puis recopie les mods actifs, dans l'ordre de la liste (le dernier l'emporte).</summary>
@@ -395,7 +395,7 @@ public class ModManager
         int overwritten = State.Deployed.Count(d => d.HadOriginal);
         return State.Deployed.Count == 0
             ? "Aucun mod actif : le jeu est dans son état d'origine."
-            : $"{State.Deployed.Count} fichier(s) déployé(s), dont {overwritten} remplaçant un fichier d'origine (sauvegardé).";
+            : Fmt.Agree(State.Deployed.Count, $"{State.Deployed.Count} fichier(s) déployé(s), dont {overwritten} remplaçant un fichier d'origine (sauvegardé).");
     }
 
     /// <summary>Supprime les fichiers déployés et remet les originaux. Retourne le nombre d'originaux restaurés.</summary>
@@ -441,7 +441,7 @@ public class ModManager
             try { File.Delete(file); } catch (Exception e) { Log.Error("Nettoyage des originaux", e); }
         CleanEmptyDirs(BackupDir);
         if (remaining.Count > 0)
-            throw new IOException($"{remaining.Count} fichier(s) n'ont pas pu être retirés (jeu en cours ou droits insuffisants). Fermez le jeu puis réessayez.");
+            throw new IOException((remaining.Count == 1 ? "1 fichier n'a pas pu être retiré" : $"{remaining.Count} fichiers n'ont pas pu être retirés") + " (jeu en cours ou droits insuffisants). Fermez le jeu puis réessayez.");
         return restored;
     }
 

@@ -199,6 +199,9 @@ public static class Log
 
 public static class Fmt
 {
+    /// <summary>Accorde un texte avec son nombre : « 1 fichier(s) oublié(s) » devient « 1 fichier oublié », « 3 jeu(x) » devient « 3 jeux ».</summary>
+    public static string Agree(long count, string text) => text.Replace("(s)", count > 1 ? "s" : "").Replace("(x)", count > 1 ? "x" : "");
+
     public static string Bytes(double bytes)
     {
         double a = Math.Abs(bytes);

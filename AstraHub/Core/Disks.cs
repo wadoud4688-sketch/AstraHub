@@ -158,7 +158,7 @@ public static class Disks
         {
             if ((warning & 0x02) != 0) { level = 1; problems.Add("température hors des limites du disque"); }
             if (used >= 90) { level = 1; problems.Add("durée de vie presque atteinte"); }
-            if (mediaErrors > 0) { level = 1; problems.Add($"{mediaErrors} erreur(s) de données enregistrée(s)"); }
+            if (mediaErrors > 0) { level = 1; problems.Add(Fmt.Agree(mediaErrors, $"{mediaErrors} erreur(s) de données enregistrée(s)")); }
         }
         string status = level == 0 ? "Bon" : level == 1 ? "À surveiller" : "Critique";
         string detail = problems.Count > 0 ? char.ToUpper(problems[0][0]) + string.Join(" ; ", problems)[1..] + "." : "Aucune alerte dans le journal du disque.";
@@ -192,7 +192,7 @@ public static class Disks
         }
         int level = failing ? 2 : reallocated > 0 || life <= 10 ? 1 : 0;
         string detail = failing ? "Le disque annonce une panne imminente (SMART)."
-            : reallocated > 0 ? $"{reallocated} secteur(s) réalloué(s)." : "Aucune alerte SMART.";
+            : reallocated is > 0 and long moved ? Fmt.Agree(moved, $"{moved} secteur(s) réalloué(s).") : "Aucune alerte SMART.";
         return new DiskHealth(level, level == 0 ? "Bon" : level == 1 ? "À surveiller" : "Critique", detail, life, temperature, null, hours, null, null, null, "attributs SMART");
     }
 }

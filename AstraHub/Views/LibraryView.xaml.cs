@@ -1,4 +1,5 @@
 ﻿using AstraHub.Controls;
+using AstraHub.Core;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
@@ -244,7 +245,7 @@ public partial class LibraryView : UserControl
     {
         await App.Library.RescanAsync(App.Settings);
         ApplySort(refresh: true);
-        App.Toast($"Analyse terminée : {App.Library.Games.Count} jeu(x) dans la bibliothèque.");
+        App.Toast(Fmt.Agree(App.Library.Games.Count, $"Analyse terminée : {App.Library.Games.Count} jeu(x) dans la bibliothèque."));
     }
 
     private void AddGame_Click(object sender, RoutedEventArgs e)

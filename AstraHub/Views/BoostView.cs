@@ -57,7 +57,7 @@ public sealed class BoostView : UserControl
             () => Opt.GameFocus, v => Opt.GameFocus = v, adaptive: true);
         Add("\uE890", "Applications de fond en retrait", "en jeu", "Réduit la priorité des applications éligibles et demande le mode efficacité. Comparez le 1 % low sur une même scène si des tâches de fond sollicitent le processeur. Les applications audio, de streaming et les anti-triches reconnus sont exclus.",
             () => Opt.BackgroundEco, v => Opt.BackgroundEco = v, adaptive: true);
-        Add("\uE74D", "Mémoire en attente vidée", "en jeu", "Vide le cache uniquement sous 1 Gio libre, avec au moins 1 Gio en attente et moins de 2 Gio au total entre les deux. Les relectures de fichiers peuvent provoquer des saccades. Désactivé par défaut. Administrateur requis.",
+        Add("\uE74D", "Mémoire en attente vidée", "en jeu", "Vide le cache uniquement sous 1 Go libre, avec au moins 1 Go en attente et moins de 2 Go au total entre les deux. Les relectures de fichiers peuvent provoquer des saccades. Désactivé par défaut. Administrateur requis.",
             () => Opt.StandbyPurge, v => Opt.StandbyPurge = v);
         Add("\uE7E8", "Plan « AstraHub Super Boost »", null, "Demande un état minimal du processeur de 100 %, le boost agressif et la désactivation du stationnement des cœurs et des économies PCIe et USB. La consommation peut augmenter. Le plan d’origine revient à la désactivation.",
             () => Opt.PowerPlan, v => Opt.PowerPlan = v, adaptive: true);

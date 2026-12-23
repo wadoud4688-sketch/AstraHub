@@ -398,7 +398,7 @@ public static class NetworkService
             + $"; Restart-NetAdapter -Name {Quote(link.Name)} -Confirm:$false";
         var (code, output) = Ps(script);
         Log.Info($"Réseau : économies d'énergie de {link.Name} désactivées ({string.Join(", ", settings.Select(s => s.Label))}) → code {code}.");
-        return code == 0 ? $"✓ {settings.Count} économie(s) d'énergie désactivée(s) : {string.Join(", ", settings.Select(s => s.Label))}." : "✗ " + output.Trim();
+        return code == 0 ? Fmt.Agree(settings.Count, $"✓ {settings.Count} économie(s) d'énergie désactivée(s)") + $" : {string.Join(", ", settings.Select(s => s.Label))}." : "✗ " + output.Trim();
     }
 
     public static string RestorePowerSaving()
