@@ -213,6 +213,21 @@ public class UpdateOptions
     public DateTime LastCheck { get; set; }
 }
 
+/// <summary>Annonce d'un nouveau BIOS pour la carte mère : AstraHub prévient, puis ouvre la page du fabricant.</summary>
+public class BiosOptions
+{
+    public bool Notify { get; set; } = true;
+    /// <summary>Version que l'utilisateur a ignorée, ou dont il a déjà ouvert la page.</summary>
+    public string Skipped { get; set; } = "";
+    /// <summary>Dernière version annoncée, et date avant laquelle elle ne l'est plus (« Plus tard »).</summary>
+    public string Told { get; set; } = "";
+    public DateTime Remind { get; set; }
+    public DateTime LastCheck { get; set; }
+    /// <summary>Carte mère du dernier passage, et le nom de sa page sur le site qui suit les BIOS.</summary>
+    public string Board { get; set; } = "";
+    public string Page { get; set; } = "";
+}
+
 /// <summary>Sauvegardes des jeux : copie automatique, dossier des archives, choix par jeu.</summary>
 public class SavesOptions
 {
@@ -487,6 +502,7 @@ public class AppSettings
     public PowerOptions Power { get; set; } = new();
     public SavesOptions Saves { get; set; } = new();
     public UpdateOptions Updates { get; set; } = new();
+    public BiosOptions Bios { get; set; } = new();
     /// <summary>Journal de jeu : parties notées sur ce PC.</summary>
     public bool Journal { get; set; } = true;
     /// <summary>Priorité réseau du jeu : paquets des jeux PC en cours marqués prioritaires (DSCP 46). Désactivée par défaut.</summary>

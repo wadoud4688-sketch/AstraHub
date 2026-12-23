@@ -131,7 +131,7 @@ public partial class GameSpotlight : UserControl
                 var wide = GameView.PanoramaImage(panorama);
                 if (wide == null && steam && SteamScanner.FindSteamPath(steamPath) is { } folder &&
                     SteamScanner.FindLocalArt(folder, id, "library_hero") is string file)
-                    wide = GameView.Load(file, 1200);
+                    wide = Backdrop.Unframe(GameView.Load(file, 1200));
                 var tone = colors && art != null ? CoverArt.TintOf(art) : null;
                 // Une jaquette monochrome ne doit pas masquer les couleurs du décor.
                 if (colors && tone == null && wide != null) tone = CoverArt.TintOf(wide);

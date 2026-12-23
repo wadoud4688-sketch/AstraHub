@@ -17,6 +17,7 @@ public static class UpdatePrompt
     private static Window? _open;
     private static UpdateInfo? _pending;
     private static bool _pendingAuto;
+    internal static bool IsOpen => _open != null;
 
     /// <summary>Fenêtre principale cachée (zone de notification) : notification, et la fenêtre attend son retour.</summary>
     public static void Show(UpdateInfo info, bool auto)

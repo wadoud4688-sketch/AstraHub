@@ -1699,7 +1699,7 @@ public partial class CouchWindow : Window
         bmp.EndInit();
         bmp.Freeze();
         // Converti au format d'affichage en mémoire native (pas de grand tableau .NET : pas de grand nettoyage mémoire qui figerait l'image).
-        var ready = new CachedBitmap(new FormatConvertedBitmap(bmp, PixelFormats.Pbgra32, null, 0), BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+        var ready = new CachedBitmap(new FormatConvertedBitmap(name == "library_hero.jpg" ? AstraHub.Views.Backdrop.Unframe(bmp) : bmp, PixelFormats.Pbgra32, null, 0), BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
         ready.Freeze();
         return ready;
     }

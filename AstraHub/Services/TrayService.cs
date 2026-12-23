@@ -141,9 +141,11 @@ public sealed class TrayService : IDisposable
         if (old != null && !ReferenceEquals(old, Drawing.SystemIcons.Application)) old.Dispose();
     }
 
-    public void Notify(string title, string text, bool error = false)
+    /// <summary><paramref name="click"/> : ce que fait un clic sur la notification.</summary>
+    public void Notify(string title, string text, bool error = false, Action? click = null)
     {
         _hintVisible = false;   // une autre notification remplace le rappel : son clic ne désactive rien
+        _click = click;
         _icon?.ShowBalloonTip(3500, title, text, error ? Forms.ToolTipIcon.Warning : Forms.ToolTipIcon.Info);
     }
 
@@ -157,10 +159,12 @@ public sealed class TrayService : IDisposable
     }
 
     private bool _hintVisible;
+    private Action? _click;
 
-    /// <summary>Clic sur une notification : sur le rappel « AstraHub reste ouvert », il ne s'affichera plus.</summary>
+    /// <summary>Clic sur une notification : son action, s'il y en a une ; sur le rappel « AstraHub reste ouvert », il ne s'affichera plus.</summary>
     private void OnBalloonClicked()
     {
+        if (_click is { } run) { _click = null; run(); return; }
         if (!_hintVisible) return;
         _hintVisible = false;
         App.Settings.TrayHint = false;

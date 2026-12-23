@@ -167,17 +167,20 @@ internal static class LibraryChecks
             if (library.Spotlight.Selected != last) throw new Exception("Clignotement pendant le survol");
             Pump(System.Threading.Tasks.Task.WhenAll(firstHover, finalHover));
             if (library.Spotlight.Selected != games[5]) throw new Exception("Mauvaise carte au survol");
-            Pump(System.Threading.Tasks.Task.Delay(350));
-            if (library.Spotlight.Outgoing.IsVisible || library.Spotlight.Outgoing.Background != null ||
-                library.Spotlight.LastScene.Source != null || library.Spotlight.PosterShift.X != 0)
-                throw new Exception("Décor précédent retenu après transition");
+            // Le fondu dure 165 ms, mais les images peuvent tarder sur un PC occupé : attendu 2 s au plus, puis c'est une vraie retenue.
+            bool Held() => library.Spotlight.Outgoing.IsVisible || library.Spotlight.Outgoing.Background != null ||
+                library.Spotlight.LastScene.Source != null || library.Spotlight.PosterShift.X != 0;
+            var fade = System.Diagnostics.Stopwatch.StartNew();
+            while (Held() && fade.ElapsedMilliseconds < 2000) Pump(System.Threading.Tasks.Task.Delay(25));
+            if (Held()) throw new Exception("Décor précédent retenu après transition");
+            long faded = fade.ElapsedMilliseconds;
             library.OpenGame(games[2]);
             Flush();
             if (library.Spotlight.Selected != null) throw new Exception("Bandeau retenu derrière la fiche");
             library.CloseGame();
             Flush();
             if (!library.Spotlight.IsVisible) throw new Exception("Bandeau absent au retour");
-            Console.WriteLine("Immersion : filtre, déplacement, ouverture et retour vérifiés.");
+            Console.WriteLine($"Immersion : filtre, déplacement, ouverture et retour vérifiés. Décor précédent rendu en {faded} ms.");
             CheckLargeLibrary(window, Flush);
             Console.WriteLine("Bibliothèque après veille : recherche, défilement, fiche et actualisation vérifiés");
         }

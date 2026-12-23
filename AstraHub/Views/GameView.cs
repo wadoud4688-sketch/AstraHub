@@ -289,7 +289,7 @@ public sealed class GameView : UserControl
     {
         BitmapSource? h = PanoramaImage(panorama), l = null; bool blur = false;
         string? heroFile = h == null && isSteam ? SteamScanner.FindLocalArt(steam, appId, "library_hero") : null;
-        if (heroFile != null) h = Load(heroFile, 1600);
+        if (heroFile != null) h = Backdrop.Unframe(Load(heroFile, 1600));
         if (h == null && cover.Length > 0 && File.Exists(cover)) { h = Load(cover, 600); blur = true; }   // sans image large : la pochette, floutée
         string? logoFile = isSteam ? SteamScanner.FindLocalArt(steam, appId, "logo") : null;
         if (logoFile != null) l = Load(logoFile, 760);

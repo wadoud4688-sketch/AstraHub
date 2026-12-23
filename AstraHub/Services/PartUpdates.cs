@@ -11,13 +11,20 @@ namespace AstraHub.Services;
 public enum PartState { Checking, UpToDate, Newer, Failed, Manual }
 
 /// <summary>Ce qu'une source officielle annonce pour un composant : phrase prête à afficher, date de sortie si elle est connue, page à ouvrir.</summary>
-public sealed record PartUpdate(PartState State, string Text = "", string When = "", string Url = "", string Tip = "");
+public sealed record PartUpdate(PartState State, string Text = "", string When = "", string Url = "", string Tip = "")
+{
+    /// <summary>La nouvelle version seule, pour ne l'annoncer qu'une fois.</summary>
+    public string Version { get; init; } = "";
+    /// <summary>Site indépendant qui a donné l'information ; vide : le fabricant lui-même.</summary>
+    public string By { get; init; } = "";
+}
 
 /// <summary>
 /// Nouvelles versions des composants, demandées aux sources officielles : site d'AMD (pilote graphique), Windows Update (Windows),
 /// Samsung (micrologiciel des SSD) et ASUS (BIOS). AstraHub ne télécharge et n'installe rien ici : il prévient, et ouvre la page
-/// officielle. Seul le modèle du composant est envoyé. MSI, Gigabyte et ASRock refusent les programmes sur leur site : pour leurs
-/// cartes mères, AstraHub le dit et propose la page au lieu d'annoncer une version qu'il n'a pas pu lire.
+/// officielle. Seul le modèle du composant est envoyé. MSI, Gigabyte et ASRock refusent les programmes sur leur site : leurs BIOS
+/// sont suivis par un site indépendant, nommé à l'écran (<see cref="BiosWatch"/>). Carte absente de ce site : AstraHub propose la
+/// page du fabricant au lieu d'annoncer une version qu'il n'a pas pu lire.
 /// </summary>
 public sealed class PartUpdates
 {
@@ -56,20 +63,37 @@ public sealed class PartUpdates
         if (sheet.Gpus.FirstOrDefault(g => !Checkup.IsIntegrated(g))?.Name.Trim() is { } card && AmdSite.ProductPage(card) is { } page)
             Start(Gpu, async ct => AmdSite.InstalledVersion(card) is { } have ? FromAmd(await AmdSite.ReleasesAsync(card, ct), have, page) : null);
         Start(Windows, async ct => FromWindows(await App.Drivers.WindowsOffersAsync().WaitAsync(TimeSpan.FromMinutes(3), ct)));
-        if (sheet.Bios.Length > 0) Start(Bios, ct => BiosAsync(sheet.Board, sheet.Bios, ct));
+        _ = StartBios(sheet);
         foreach (var d in disks.Where(d => d.Firmware.Length > 0 && d.Model.Contains("Samsung", StringComparison.OrdinalIgnoreCase)))
             Start(Disk(d), async _ => FromSamsung(await SamsungAsync(), d.Firmware));
     }
 
-    private void Start(string key, Func<CancellationToken, Task<PartUpdate?>> ask)
+    private Task _bios = Task.CompletedTask;
+    private bool _biosRead;
+
+    private Task StartBios(PcSheet sheet)
+    {
+        if (sheet.Bios.Length == 0) return Task.CompletedTask;
+        lock (_next) return _bios = Start(Bios, ct => BiosAsync(sheet.Board, sheet.Bios, ct)) ?? _bios;
+    }
+
+    /// <summary>Réponse sur le BIOS, demandée si celle d'avant date de plus de 6 heures. Null : pas de réponse, ou aucune source.</summary>
+    internal async Task<PartUpdate?> BiosNowAsync(PcSheet sheet)
+    {
+        await StartBios(sheet);
+        return _biosRead ? Of(Bios) : null;
+    }
+
+    /// <summary>Null : la réponse d'avant est encore valable, ou en route.</summary>
+    private Task? Start(string key, Func<CancellationToken, Task<PartUpdate?>> ask)
     {
         lock (_next)
         {
-            if (_next.TryGetValue(key, out var next) && DateTime.UtcNow < next) return;
+            if (_next.TryGetValue(key, out var next) && DateTime.UtcNow < next) return null;
             _next[key] = DateTime.UtcNow + Fresh;
         }
         _parts.TryAdd(key, new PartUpdate(PartState.Checking));
-        _ = Task.Run(async () =>
+        return Task.Run(async () =>
         {
             try
             {
@@ -153,12 +177,41 @@ public sealed class PartUpdates
     }
 
     // ───────────── BIOS ─────────────
-    private static async Task<PartUpdate?> BiosAsync(string board, string bios, CancellationToken ct)
+    private async Task<PartUpdate?> BiosAsync(string board, string bios, CancellationToken ct)
     {
+        _biosRead = false;
         if (BiosPage(board) is not { } site) return null;
-        if (site.Maker != "ASUS") return new PartUpdate(PartState.Manual, $"Vérifier le BIOS sur le site de {site.Maker}", Url: site.Page,
-            Tip: $"{site.Maker} ne laisse pas les programmes consulter son site. Comparez la version affichée là-bas avec la vôtre ({bios}) ; l'installation reste entre vos mains.");
+        if (site.Maker != "ASUS")
+        {
+            var byHand = new PartUpdate(PartState.Manual, $"Vérifier le BIOS sur le site de {site.Maker}", Url: site.Page,
+                Tip: $"{site.Maker} ne laisse pas les programmes consulter son site. Comparez la version affichée là-bas avec la vôtre ({bios}) ; l'installation reste entre vos mains.");
+            try
+            {
+                var o = App.Settings.Bios;
+                // La page de la carte est retrouvée une fois pour toutes dans le plan du site ; ensuite, une seule page est lue.
+                if (o.Board != board || o.Page.Length == 0)
+                {
+                    string? name = BiosWatch.PageName(await Http.GetStringAsync(BiosWatch.Site + "sitemap.xml", ct), site.Maker, site.Model);
+                    if (name == null) { _biosRead = true; return byHand; }
+                    (o.Board, o.Page) = (board, name);
+                    App.SaveSettings();
+                }
+                using var answer = await Http.GetAsync(BiosWatch.Site + "mb/" + o.Page, ct);
+                if (answer.StatusCode == System.Net.HttpStatusCode.NotFound) o.Page = "";   // page renommée : à retrouver au prochain passage
+                var releases = BiosWatch.Releases(await answer.EnsureSuccessStatusCode().Content.ReadAsStringAsync(ct));
+                _biosRead = true;
+                return BiosWatch.Compare(site.Maker, board, bios, releases, site.Page) ?? byHand;
+            }
+            catch (Exception e) when (e is HttpRequestException or OperationCanceledException or InvalidDataException or JsonException)
+            {
+                // Sans réponse, le lien reste utile : la carte mère garde sa ligne, et la question sera reposée.
+                Log.Info($"BIOS : {BiosWatch.Source} n'a pas pu être lu ({e.GetBaseException().Message})");
+                lock (_next) _next[Bios] = DateTime.UtcNow + Retry;
+                return byHand;
+            }
+        }
         string json = await Http.GetStringAsync("https://www.asus.com/support/api/product.asmx/GetPDBIOS?website=global&model=" + Uri.EscapeDataString(site.Model), ct);
+        _biosRead = true;
         return FromAsus(json, bios, site.Page) ?? new PartUpdate(PartState.Manual, "Vérifier le BIOS sur le site d'ASUS", Url: site.Page, Tip: $"ASUS ne donne pas la liste des BIOS de ce modèle. Votre version : {bios}.");
     }
 
@@ -191,6 +244,6 @@ public sealed class PartUpdates
         if (best.Version == 0) return null;
         if (best.Version <= installed) return new PartUpdate(PartState.UpToDate, "BIOS à jour");
         return new PartUpdate(PartState.Newer, $"BIOS {best.Version} disponible", Day(DateTime.TryParseExact(best.Date, "yyyy/MM/dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : null), page,
-            "Ouvre la page officielle d'ASUS. AstraHub ne télécharge jamais de BIOS.");
+            "Ouvre la page officielle d'ASUS. AstraHub ne télécharge jamais de BIOS.") { Version = best.Version.ToString(CultureInfo.InvariantCulture) };
     }
 }

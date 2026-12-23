@@ -42,6 +42,14 @@
                                        Text="Lit la dernière version publiée dans les releases GitHub d'AstraHub. Rien sur vous n'est envoyé. Le setup téléchargé est vérifié par son empreinte SHA-256 avant d'être lancé."/>
                         </StackPanel>
                     </DockPanel>
+                    <DockPanel Margin="0,16,0,0">
+                        <CheckBox x:Name="BiosToggle" DockPanel.Dock="Right" Style="{StaticResource Switch}" Click="BiosToggle_Click"/>
+                        <StackPanel>
+                            <TextBlock Text="Prévenir quand un nouveau BIOS sort" FontWeight="SemiBold"/>
+                            <TextBlock Style="{StaticResource Dim}" Margin="0,0,16,0" TextWrapping="Wrap"
+                                       Text="Une fois par jour, jamais pendant une partie. AstraHub vous emmène ensuite sur la page du fabricant et n'installe jamais de BIOS lui-même. Cartes ASUS : ASUS répond directement. Cartes MSI, Gigabyte et ASRock : leurs sites refusent les programmes, la liste vient de FlashMyBoard, un site indépendant. Seul le modèle de la carte mère est envoyé."/>
+                        </StackPanel>
+                    </DockPanel>
                 </StackPanel>
             </Border>
 

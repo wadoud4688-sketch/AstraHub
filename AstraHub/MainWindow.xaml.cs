@@ -228,7 +228,7 @@ public partial class MainWindow : Window
         };
         // Mesures du système au rythme de ce qui est vu : fenêtre active, en arrière-plan (jeu devant), ou cachée.
         // L'icône des modes ne s'anime que fenêtre au premier plan : rien ne tourne derrière un jeu.
-        Activated += (_, _) => { App.UpdateMonitoring(); UpdateModeBars(); };
+        Activated += (_, _) => { App.UpdateMonitoring(); UpdateModeBars(); Dispatcher.BeginInvoke(new Action(BiosPrompt.ShowPending)); };
         Deactivated += (_, _) => { App.UpdateMonitoring(); UpdateModeBars(); };
         IsVisibleChanged += (_, _) => { UpdateModeBars(); if (IsVisible) UpdatePrompt.ShowPending(); };
         IsVisibleChanged += (_, _) => App.UpdateMonitoring();
@@ -310,6 +310,7 @@ public partial class MainWindow : Window
             if (_late is { } late) ShowToast(late.Message, late.Error);
             _late = null;
             UpdatePrompt.ShowPending();
+            BiosPrompt.ShowPending();
         };
         _boot = boot;
         ((Grid)Frame.Child).Children.Add(boot);

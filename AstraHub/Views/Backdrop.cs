@@ -248,13 +248,58 @@ internal sealed class Backdrop : Grid
         string steam = "";
         if (isSteam) try { steam = SteamScanner.FindSteamPath(App.Settings.SteamPath) ?? ""; } catch { }
         var image = GameView.PanoramaImage(panorama);
-        if (image == null && isSteam && SteamScanner.FindLocalArt(steam, appId, "library_hero") is string wide) image = GameView.Load(wide, width);
+        if (image == null && isSteam && SteamScanner.FindLocalArt(steam, appId, "library_hero") is string wide) image = Unframe(GameView.Load(wide, width));
         var small = image == null && cover.Length > 0 && File.Exists(cover) ? GameView.Load(cover, tint ? 96 : width / 2) : null;
         if (small != null) image = tint ? Soft(small) : small;
         var (logo, dark) = isSteam && SteamScanner.FindLocalArt(steam, appId, "logo") is string file && GameView.Load(file, logoWidth) is { } raw ? Trim(raw) : (null, false);
         var hue = image == null || !tint || !App.Settings.Couch.GameColors ? null : CoverArt.TintOf(image) ?? CoverArt.TintOf(image, allowMuted: true);
         var (focus, left, light) = image == null ? (.5, false, 0) : Look(image);
         return new(image, logo, hue?.Main ?? Color.FromRgb(0x7C, 0x5C, 0xFF), dark) { Focus = small != null ? .5 : focus, BrightLeft = left, Bright = light };
+    }
+
+    /// <summary>
+    /// Retire la bande unie que certaines images ont le long d'un bord (Cyberpunk 2077 : 24 pixels noirs en bas) : étendue à
+    /// toute la fenêtre, on croirait que l'image s'arrête avant la page. Seule une bande au bord net est retirée ; une image qui
+    /// s'assombrit peu à peu, ou un fond uni voulu, reste entière. À appeler hors du fil d'interface.
+    /// </summary>
+    internal static BitmapSource? Unframe(BitmapSource? image)
+    {
+        if (image == null || image.PixelWidth < 64 || image.PixelHeight < 64) return image;
+        BitmapSource px = image.Format.BitsPerPixel == 32 ? image : new FormatConvertedBitmap(image, PixelFormats.Bgr32, null, 0);
+        int w = px.PixelWidth, h = px.PixelHeight;
+        // En haut et en bas, le bord de la bande peut être découpé (toits, herbe) ; sur les côtés, seule une barre droite compte.
+        int bottom = Band(h, w, i => new Int32Rect(0, h - 1 - i, w, 1), h / 25, .7), top = Band(h, w, i => new Int32Rect(0, i, w, 1), h / 25, .7);
+        int left = Band(w, h, i => new Int32Rect(i, 0, 1, h), 6, .85), right = Band(w, h, i => new Int32Rect(w - 1 - i, 0, 1, h), 6, .85);
+        if (bottom + top + left + right == 0) return image;
+        var cut = new CachedBitmap(new CroppedBitmap(image, new Int32Rect(left, top, w - left - right, h - top - bottom)), BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+        cut.Freeze();
+        return cut;
+
+        // Épaisseur à retirer depuis un bord : des lignes d'une même couleur, puis l'image, qui commence en quelques lignes.
+        int Band(int depth, int length, Func<int, Int32Rect> line, int reach, double enough)
+        {
+            var row = new byte[length * 4];
+            var first = new byte[3];
+            // Part des points qui s'écartent de la couleur du bord.
+            double Away(int i, int gap)
+            {
+                var at = line(i);
+                px.CopyPixels(at, row, at.Width * 4, 0);
+                if (i == 0) for (int c = 0; c < 3; c++) { var one = new byte[length]; for (int k = 0; k < length; k++) one[k] = row[k * 4 + c]; Array.Sort(one); first[c] = one[length / 2]; }
+                int n = 0;
+                for (int k = 0; k < row.Length; k += 4)
+                    if (Math.Max(Math.Abs(row[k] - first[0]), Math.Max(Math.Abs(row[k + 1] - first[1]), Math.Abs(row[k + 2] - first[2]))) > gap) n++;
+                return (double)n / length;
+            }
+            int flat = 0, limit = depth * 15 / 100;
+            while (flat < limit && Away(flat, 14) < .015) flat++;
+            if (flat < 2 || flat == limit) return 0;
+            var share = new double[Math.Max(reach, 6) + 1];
+            for (int k = 0; k < share.Length; k++) share[k] = Away(flat + k, 26);
+            double most = share.Max();
+            // Seuil serré : les pointes d'un bord découpé doivent partir avec la bande.
+            return most < enough ? 0 : flat + Array.FindIndex(share, s => s >= most * .995);
+        }
     }
 
     /// <summary>

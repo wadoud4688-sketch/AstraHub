@@ -491,6 +491,8 @@ public partial class App : Application
             try { MouseBattery.Start(); } catch (Exception ex) { Log.Error("Batterie de la souris", ex); }
         }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
         Updates.Found += AstraHub.Views.UpdatePrompt.OnFound;
+        BiosWatch.Found += AstraHub.Views.BiosPrompt.OnFound;
+        BiosWatch.Start();
         Engine.StartMaintenance();
         // Les analyses peuvent attendre le premier rendu, la protection reste immédiate.
         if (background) Engine.StartScans(background: true);

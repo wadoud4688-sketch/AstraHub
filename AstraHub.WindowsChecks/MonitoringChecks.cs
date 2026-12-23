@@ -207,9 +207,61 @@ internal static class MonitoringChecks
         Must(PartUpdates.BiosPage("MSI B650 GAMING PLUS WIFI (MS-7E26)") is { Maker: "MSI", Page: "https://www.msi.com/Motherboard/B650-GAMING-PLUS-WIFI/support" } && PartUpdates.BiosPage("ASUSTeK ROG STRIX B650E-F") is { Maker: "ASUS", Model: "ROG STRIX B650E-F" }
             && PartUpdates.BiosPage("MSI MS-17K4") is { Page: "https://www.msi.com/support" } && PartUpdates.BiosPage("Dell 0XYZ") == null, "Page du BIOS incorrecte.");
 
+        VerifyBios();
+
         Must(PartUpdates.FromWindows([]).State == PartState.UpToDate, "Windows à jour mal reconnu.");
         var windows = PartUpdates.FromWindows([new("Aperçu cumulatif (KB5079999)", new DateTime(2027, 1, 28), true), new("Mise à jour cumulative (KB5078888)", new DateTime(2027, 1, 13), false)]);
         Must(windows is { State: PartState.Newer } && windows.Text == "Mise à jour KB5078888 disponible (et 1 autre)" && windows.When == $"{new DateTime(2027, 1, 13):dd/MM/yyyy}", "Mise à jour de Windows mal annoncée : " + windows.Text);
+    }
+
+    /// <summary>BIOS suivis par FlashMyBoard : bonne carte, bonne écriture des versions, et aucune annonce sans certitude.</summary>
+    private static void VerifyBios()
+    {
+        const string root = "https://flashmyboard.com/mb/", msiBoard = "MSI B650 GAMING PLUS WIFI (MS-7E26)";
+        string map = string.Concat(new[] { "MSI_B650_GAMING_PLUS", "MSI_B650_GAMING_PLUS_WIFI", "Gigabyte_X570_UD_(rev._1.0)", "Gigabyte_X570_UD_(rev._1.1)", "Gigabyte_B650_Gaming_X_Ax_V2_(rev._1.3)", "ASRock_B760M_Pro_RS%2FD4" }.Select(n => $"<url><loc>{root}{n}</loc></url>\n"));
+        Must(BiosWatch.PageName(map, "MSI", "B650 GAMING PLUS WIFI") == "MSI_B650_GAMING_PLUS_WIFI" && BiosWatch.PageName(map, "MSI", "B650 Gaming Plus") == "MSI_B650_GAMING_PLUS"
+            && BiosWatch.PageName(map, "Gigabyte", "B650 GAMING X AX V2") == "Gigabyte_B650_Gaming_X_Ax_V2_(rev._1.3)" && BiosWatch.PageName(map, "ASRock", "B760M Pro RS/D4") == "ASRock_B760M_Pro_RS%2FD4", "Page de la carte mère non trouvée.");
+        Must(BiosWatch.PageName(map, "Gigabyte", "X570 UD") == null && BiosWatch.PageName(map, "MSI", "B650") == null, "Une révision ou une carte voisine a été prise pour celle du PC.");
+
+        // Les données de la page arrivent en deux morceaux, coupés n'importe où.
+        string list = "x:{\"bios_versions\":[" + string.Join(",", new[] { ("7E26v1P1(Beta version)", "2027-02-01"), ("7E26v1O4", "2026-09-09"), ("7E26v1O2", "2026-07-08"), ("7E26v1N", "2026-06-02"), ("7E26v1N2", "2026-03-23"), ("7E26v1M6(Beta version)", "2025-10-28") }
+            .Select(v => $"{{\"description\":\"- \\\"AGESA\\\" [x]\",\"id\":1,\"release_date\":\"{v.Item2}\",\"version\":\"{v.Item1}\"}}")) + "],\"name\":\"y\"}";
+        string Part(string s) => $"<script>self.__next_f.push([1,{System.Text.Json.JsonSerializer.Serialize(s)}])</script>";
+        var all = BiosWatch.Releases("<script>self.__next_f.push([0])</script>" + Part(list[..90]) + Part(list[90..]));
+        Must(all.Count == 6 && all[0].Beta && all[1] == new BiosWatch.Release("7E26v1O4", new DateTime(2026, 9, 9), false), "Liste des BIOS mal lue.");
+        PartUpdate? Msi(string have, string board = msiBoard) => BiosWatch.Compare("MSI", board, have, all, "page");
+        Must(Msi("1.O2") is { State: PartState.Newer, Version: "7E26v1O4", Url: "page", By: "FlashMyBoard" } news && news.Text == "BIOS 7E26v1O4 disponible" && news.When == $"{new DateTime(2026, 9, 9):dd/MM/yyyy}", "Nouveau BIOS MSI non annoncé.");
+        Must(Msi("1.N0") is { State: PartState.Newer } && Msi("1.N2") is { State: PartState.Newer } && Msi("1.M6") is { State: PartState.Newer }, "Ancien BIOS MSI mal reconnu.");
+        Must(Msi("1.O4") is { State: PartState.UpToDate } && Msi("1.P1") is { State: PartState.UpToDate }, "BIOS à jour, ou bêta plus récente, annoncé comme ancien.");
+        Must(Msi("1.Z9") is { State: PartState.Manual, Version: "" } && Msi("1.O2", "MSI PRO X (MS-7D99)") == null, "Annonce sans certitude : version absente de la liste, ou liste d'une autre carte.");
+        Must(BiosWatch.Compare("ASRock", "ASRock X", "P4.60", [new("4.70", new DateTime(2026, 12, 16), false), new("4.60", new DateTime(2026, 10, 19), false)], "") is { State: PartState.Newer }
+            && BiosWatch.Compare("Gigabyte", "Gigabyte X", "F41C", [new("F41c", new DateTime(2026, 8, 18), false), new("F40", new DateTime(2025, 10, 29), false)], "") is { State: PartState.UpToDate }, "BIOS ASRock ou Gigabyte mal comparé.");
+        bool broken = false;
+        try { BiosWatch.Releases("<html>page refaite</html>"); } catch (System.IO.InvalidDataException) { broken = true; }
+        Must(broken, "Une page illisible doit être dite illisible, pas « à jour ».");
+
+        var now = new DateTime(2026, 12, 23, 20, 0, 0);
+        var o = new AstraHub.Models.BiosOptions();
+        Must(BiosWatch.Due(o, now) && !BiosWatch.Due(new() { LastCheck = now.AddHours(-23) }, now) && BiosWatch.Due(new() { LastCheck = now.AddHours(-25) }, now) && !BiosWatch.Due(new() { Notify = false }, now), "Une recherche par jour non respectée.");
+        Must(BiosWatch.Wanted(o, "B", now) && !BiosWatch.Wanted(new() { Skipped = "B" }, "B", now) && !BiosWatch.Wanted(new() { Told = "B", Remind = now.AddDays(7) }, "B", now)
+            && BiosWatch.Wanted(new() { Told = "B", Remind = now.AddDays(-1) }, "B", now) && BiosWatch.Wanted(new() { Told = "A", Skipped = "A", Remind = now.AddDays(7) }, "B", now), "Annonce répétée, ou version suivante oubliée.");
+
+        // La fenêtre d'annonce, avec une carte longue : tout le texte tient, et le bouton nomme le fabricant.
+        foreach (var update in new[] { Msi("1.O2")!, new PartUpdate(PartState.Newer, "BIOS 4004 disponible", "21/09/2026", "page") { Version = "4004" } })
+        {
+            var sheet = PcSheet.LoadAsync().Result with { Board = update.By.Length > 0 ? msiBoard : "ASUSTeK ROG STRIX B650E-F GAMING WIFI", Bios = "1.O2", BiosDate = new DateTime(2026, 7, 1) };
+            var win = BiosPrompt.Build(update, sheet);
+            win.ShowActivated = false;
+            win.WindowStartupLocation = WindowStartupLocation.Manual;
+            win.Left = win.Top = -30000;
+            win.Show();
+            Pump(80);
+            var texts = All<TextBlock>(win).Select(t => t.Text).ToList();
+            Must(texts.Any(t => t.EndsWith("a publié un nouveau BIOS")) && texts.Contains(update.Version) && texts.Contains("1.O2") && texts.Any(t => t.Contains("FlashMyBoard")) == (update.By.Length > 0), "Fenêtre du nouveau BIOS incomplète.");
+            Must(All<Button>(win).Any(b => Equals(b.Content, update.By.Length > 0 ? "Ouvrir le site de MSI" : "Ouvrir le site d'ASUS")), "Bouton vers le fabricant absent.");
+            win.Close();
+            Pump(400);
+        }
     }
 
     private static IEnumerable<T> All<T>(DependencyObject root) where T : DependencyObject

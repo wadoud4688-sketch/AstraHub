@@ -107,8 +107,12 @@ Performances → Monitoring montre en direct ce que Windows et le pilote graphiq
 - **Programmes** : les dix plus gourmands, par processeur, mémoire, carte graphique ou disque.
 - **Composants** : la fiche du PC, à copier d'un clic, sans nom de PC ni numéro de série. Une ligne verte prévient quand une
   nouvelle version existe, avec sa date : pilote Radeon (site d'AMD), Windows (Windows Update), micrologiciel des SSD Samsung,
-  BIOS des cartes mères ASUS. Un clic ouvre la page officielle : rien n'est téléchargé ni installé ici, et seul le modèle du
-  composant est envoyé. MSI, Gigabyte et ASRock refusent les programmes sur leur site : AstraHub propose alors le lien.
+  BIOS de la carte mère. Un clic ouvre la page officielle : rien n'est téléchargé ni installé ici, et seul le modèle du
+  composant est envoyé. ASUS donne lui-même ses BIOS ; MSI, Gigabyte et ASRock refusent les programmes sur leur site, leurs
+  sorties viennent donc de [FlashMyBoard](https://flashmyboard.com), un site indépendant, nommé à l'écran.
+- **Nouveau BIOS annoncé** : une fois par jour, jamais pendant une partie, AstraHub regarde s'il en existe un plus récent, vous
+  prévient, puis ouvre la page du fabricant. « Plus tard » le rappelle une semaine après, « Ignorer cette version » n'en
+  parle plus. Réglages → Mises à jour pour le couper.
 
 Les courbes gardent jusqu'à 15 minutes. Rien n'est mesuré quand l'onglet n'est pas à l'écran.
 **Limite honnête :** Windows ne donne à aucun programme les ventilateurs du boîtier, les tensions et les températures de

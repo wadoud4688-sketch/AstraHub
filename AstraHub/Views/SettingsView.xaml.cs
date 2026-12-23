@@ -29,6 +29,7 @@ public partial class SettingsView : UserControl
         var u = App.Settings.Updates;
         UpdateAutoToggle.IsChecked = u.Auto;
         UpdateCheckToggle.IsChecked = u.Check;
+        BiosToggle.IsChecked = App.Settings.Bios.Notify;
         bool busy = App.Updates.Busy;
         UpdateButton.IsEnabled = !busy;
         if (busy) UpdateSpin.BeginAnimation(RotateTransform.AngleProperty, new System.Windows.Media.Animation.DoubleAnimation(0, 360, TimeSpan.FromSeconds(0.9)) { RepeatBehavior = System.Windows.Media.Animation.RepeatBehavior.Forever });
@@ -51,6 +52,7 @@ public partial class SettingsView : UserControl
 
     private void UpdateAuto_Click(object sender, RoutedEventArgs e) { App.Settings.Updates.Auto = UpdateAutoToggle.IsChecked == true; App.SaveSettings(); }
     private void UpdateCheckAuto_Click(object sender, RoutedEventArgs e) { App.Settings.Updates.Check = UpdateCheckToggle.IsChecked == true; App.SaveSettings(); }
+    private void BiosToggle_Click(object sender, RoutedEventArgs e) { App.Settings.Bios.Notify = BiosToggle.IsChecked == true; App.SaveSettings(); }
 
     private void Refresh()
     {
