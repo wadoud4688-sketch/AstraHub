@@ -44,8 +44,23 @@ public static class CpuTemp
         return s == null ? "" : new StreamReader(s).ReadToEnd();
     }
 
-    /// <summary>Lance la lecture (si la licence est acceptée). Sans effet si elle tourne déjà.</summary>
-    public static void Start() => StartCore(retry: false);
+    // Mesures en jeu, onglet Monitoring, contrôle technique : chacun demande la température quand il en a besoin.
+    // Le module s'arrête quand plus personne ne la demande, jamais sous les pieds d'un autre.
+    private static readonly HashSet<string> Users = new();
+
+    /// <summary>Demande la température pour <paramref name="user"/> et lance le module (si la licence est acceptée).</summary>
+    public static void Start(string user)
+    {
+        lock (Gate) Users.Add(user);
+        StartCore(retry: false);
+    }
+
+    /// <summary>Licence tout juste acceptée : le module démarre si quelqu'un attend la température.</summary>
+    public static void Retry()
+    {
+        lock (Gate) if (Users.Count == 0) return;
+        StartCore(retry: false);
+    }
 
     /// <param name="retry">Relance après un arrêt inattendu : 3 au plus d'affilée. Un démarrage voulu (mesures
     /// rallumées, licence acceptée) repart de zéro, sinon la température disparaîtrait après quelques parties.</param>
@@ -77,10 +92,13 @@ public static class CpuTemp
         }
     }
 
-    public static void Stop()
+    /// <summary><paramref name="user"/> n'a plus besoin de la température : le module s'arrête s'il était le dernier.</summary>
+    public static void Stop(string user)
     {
         lock (Gate)
         {
+            Users.Remove(user);
+            if (Users.Count > 0) return;
             try { if (_helper is { HasExited: false }) { _helper.StandardInput.Close(); if (!_helper.WaitForExit(1500)) _helper.Kill(); } } catch { }
             _helper = null;
             Value = null;
@@ -135,6 +153,25 @@ public static class CpuTemp
     private static readonly List<FileStream> Held = new();
     private static unsafe IntPtr Slot(IntPtr obj, int i) => ((IntPtr*)*(IntPtr*)obj)[i];
 
+    /// <summary>
+    /// Le module AMD demande à Windows le nom du poste de travail (NetWkstaGetInfo) et renonce s'il ne l'obtient pas. Or
+    /// netapi32 charge pour cela wkscli.dll d'une façon que le blindage refuse (voir <see cref="Shield.Harden"/>) : de la
+    /// version 2.23 à la 2.30, la température ne s'affichait plus. Chargée ici d'avance depuis System32, elle est trouvée
+    /// et le blindage reste entier.
+    /// </summary>
+    internal static bool Prepare() => LoadLibraryExW("wkscli.dll", IntPtr.Zero, 0x800) != IntPtr.Zero;
+
+    /// <summary>Le pilote de mesure d'AMD (AMDRyzenMasterDriverV…) est enregistré dans Windows.</summary>
+    private static bool DriverInstalled()
+    {
+        try
+        {
+            using var services = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services");
+            return services?.GetSubKeyNames().Any(n => n.StartsWith("AMDRyzenMasterDriver", StringComparison.OrdinalIgnoreCase)) == true;
+        }
+        catch { return false; }
+    }
+
     /// <summary>Boucle du processus de mesure : une ligne « T 45.25 » par seconde sur la sortie, « E message » en cas d'échec.</summary>
     public static unsafe int RunHelper(string[] args)
     {
@@ -154,6 +191,7 @@ public static class CpuTemp
                 Held.Add(fs);
                 if (!SHA256.HashData(fs).AsSpan().SequenceEqual(SHA256.HashData(Embedded(f)))) { Say("E Module AMD modifié : non chargé"); return 1; }
             }
+            Prepare();
             IntPtr h = LoadLibraryExW(Path.Combine(Dir, "Platform.dll"), IntPtr.Zero, 0x100 | 0x800);   // dossier de la DLL | System32
             if (h == IntPtr.Zero)
             {
@@ -165,7 +203,10 @@ public static class CpuTemp
             if (gp == IntPtr.Zero) { Say("E Module AMD incomplet"); return 1; }
             IntPtr platform = ((delegate* unmanaged<IntPtr>)gp)();
             if (platform == IntPtr.Zero || ((delegate* unmanaged[Thiscall]<IntPtr, IntPtr, byte, byte>)Slot(platform, 0))(platform, IntPtr.Zero, 0) == 0)
-            { Say("E Pilote AMD absent : installez AMD Software (Adrenalin) ou Ryzen Master"); return 1; }
+            {
+                Say(DriverInstalled() ? "E Le module AMD n'a pas pu s'ouvrir, son pilote est pourtant installé" : "E Pilote AMD absent : installez AMD Software (Adrenalin) ou Ryzen Master");
+                return 1;
+            }
             IntPtr mgr = ((delegate* unmanaged[Thiscall]<IntPtr, IntPtr>)Slot(platform, 2))(platform);
             IntPtr cpu = IntPtr.Zero;
             for (int s = 2; s <= 3 && cpu == IntPtr.Zero; s++)

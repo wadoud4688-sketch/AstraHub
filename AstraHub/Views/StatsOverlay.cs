@@ -235,7 +235,7 @@ public sealed class StatsOverlay : Window
         App.Settings.Stats.AmdLicense = true;
         App.SaveSettings();
         Log.Info("Licence du module de mesure AMD acceptée.");
-        CpuTemp.Start();
+        CpuTemp.Retry();
         return true;
     }
 

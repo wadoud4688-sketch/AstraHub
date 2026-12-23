@@ -13,6 +13,8 @@ public partial class App : Application
     public static SystemMonitor Sys { get; } = new();
     public static DiskMonitor Disk { get; } = new();
     public static PowerMonitor Power { get; } = new();
+    /// <summary>Mesures détaillées de l'onglet Monitoring.</summary>
+    public static PcMonitor Pc { get; } = new();
     /// <summary>Journal de jeu.</summary>
     public static PlayTracker Play { get; } = new();
     /// <summary>Mises à jour d'AstraHub.</summary>
@@ -98,13 +100,16 @@ public partial class App : Application
 
     public static MainWindow? Shell => Current?.MainWindow as MainWindow;
 
-    /// <summary>Le Tableau de bord (seul affichage des disques) est à l'écran.</summary>
+    /// <summary>L'accueil est à l'écran : sa barre montre les disques et la consommation.</summary>
     public static bool DashboardVisible { get; set; }
+    /// <summary>L'onglet Monitoring est à l'écran.</summary>
+    public static bool MonitoringVisible { get; set; }
 
     /// <summary>
     /// Cadence des mesures du système selon ce que l'utilisateur voit : chaque seconde fenêtre active, toutes les
     /// 5 secondes fenêtre ouverte derrière (un jeu au premier plan), arrêtées fenêtre réduite ou dans la zone de
-    /// notification. Les disques ne sont mesurés que pendant l'affichage du Tableau de bord.
+    /// notification. Les disques et la consommation ne sont mesurés que si l'accueil ou le Monitoring est affiché. Le
+    /// Monitoring laissé ouvert sur un second écran pendant une partie reste vivant : une mesure toutes les 2 secondes.
     /// </summary>
     public static void UpdateMonitoring()
     {
@@ -117,10 +122,11 @@ public partial class App : Application
         AstraHub.Controls.CoverArt.SetBackground(background);
         w.SetBackground(background);
         if (shown) w.Unpark();
-        int rate = !shown ? 0 : w.IsActive ? 1000 : 5000;
+        int rate = !shown ? 0 : w.IsActive ? 1000 : MonitoringVisible ? 2000 : 5000;
         Sys.SetInterval(rate);
-        Disk.SetInterval(DashboardVisible ? rate : 0);
-        Power.SetInterval(DashboardVisible ? rate : 0);
+        Disk.SetInterval(DashboardVisible || MonitoringVisible ? rate : 0);
+        Power.SetInterval(DashboardVisible || MonitoringVisible ? rate : 0);
+        Pc.SetInterval(MonitoringVisible ? rate : 0);
         AstraHub.Controls.TiltCover.CouchOnly = couch;
         AstraHub.Controls.TiltCover.Paused = rate != 1000 && !couch;   // vitrine immobile quand AstraHub n'est pas au premier plan
     }
@@ -552,7 +558,7 @@ public partial class App : Application
                     Admin.StartUnelevated(Environment.ProcessPath!, "--gardien-image", Path.GetDirectoryName(Environment.ProcessPath));
             });
             Step("gardien", Guard.Dispose);
-            Step("mesures", () => { Sys.Dispose(); Disk.Dispose(); Power.Dispose(); });
+            Step("mesures", () => { Sys.Dispose(); Disk.Dispose(); Power.Dispose(); Pc.Dispose(); });
             Step("pilotes", () => { if (DriverInstance.IsValueCreated) Drivers.Dispose(); });
             Step("émulateurs", EmuWatch.Dispose);
             Step("AMD", Amd.Shutdown);

@@ -12,13 +12,13 @@ internal static class LibraryChecks
 {
     internal static void VerifyStartup()
     {
-        var home = new DashboardView();
-        if (home.PsuCombo.Items.Count != 0) throw new InvalidOperationException("Alimentation chargée avant ouverture");
+        var power = new PcOverview();
+        if (power.PsuCombo.Items.Count != 0) throw new InvalidOperationException("Alimentation chargée avant ouverture");
         for (int i = 0; i < 3; i++)
-            home.PowerSettingsButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
-        if (home.PsuCombo.Items.Count != 16 || home.RatingCombo.Items.Count != 6 ||
-            home.PsuCombo.SelectedIndex < 0 || home.RatingCombo.SelectedIndex < 0 ||
-            home.PowerSettings.Visibility != Visibility.Visible || home.PriceBox.Text.Length == 0)
+            power.PowerSettingsButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        if (power.PsuCombo.Items.Count != 16 || power.RatingCombo.Items.Count != 6 ||
+            power.PsuCombo.SelectedIndex < 0 || power.RatingCombo.SelectedIndex < 0 ||
+            power.PowerSettings.Visibility != Visibility.Visible || power.PriceBox.Text.Length == 0)
             throw new InvalidOperationException("Réglages d’alimentation incomplets ou dupliqués");
 
         var date = new DateTime(2026, 1, 1);

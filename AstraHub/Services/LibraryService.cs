@@ -571,6 +571,34 @@ public static class IconExtractor
         return true;
     }
 
+    /// <summary>Icône de 48 px d'un exécutable, prête pour l'interface ; null s'il n'en a pas.</summary>
+    /// <remarks>Une à la fois : la liste d'images de Windows ne répond pas toujours à plusieurs fils ensemble.</remarks>
+    public static Task<BitmapSource?> LoadAsync(string exePath)
+    {
+        var tcs = new TaskCompletionSource<BitmapSource?>();
+        var t = new Thread(() =>
+        {
+            try
+            {
+                BitmapSource? icon;
+                lock (OneAtATime)
+                {
+                    var info = new Native.SHFILEINFO();
+                    icon = Native.SHGetFileInfoW(exePath, 0, ref info, (uint)Marshal.SizeOf<Native.SHFILEINFO>(), Native.SHGFI_SYSICONINDEX) == IntPtr.Zero
+                        ? null : Extract(info.iIcon, Native.SHIL_EXTRALARGE);
+                }
+                tcs.SetResult(icon);
+            }
+            catch (Exception e) { Log.Error("Icône de " + exePath, e); tcs.SetResult(null); }
+        });
+        t.SetApartmentState(ApartmentState.STA);
+        t.IsBackground = true;
+        t.Start();
+        return tcs.Task;
+    }
+
+    private static readonly object OneAtATime = new();
+
     private static BitmapSource? Extract(int index, int listKind)
     {
         Guid iid = typeof(Native.IImageList).GUID;

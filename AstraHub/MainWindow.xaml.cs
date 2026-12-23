@@ -391,7 +391,7 @@ public partial class MainWindow : Window
     private static string HubOf(string page) => page switch
     {
         "library" or "emulators" or "mods" or "sauvegardes" or "journal" or "succes" => "games",
-        "boost" or "latency" or "smartlatency" or "mesures" => "perf",
+        "boost" or "latency" or "smartlatency" or "mesures" or "monitoring" => "perf",
         "picture" or "audio" => "media",
         "dyson" or "reseau" or "drivers" or "security" => "care",
         _ => page,
@@ -410,6 +410,13 @@ public partial class MainWindow : Window
             if (game != null && view is ModsView mods) mods.SelectGame(game);
             if (view is LibraryView library) { if (game != null) library.OpenGame(game); else library.CloseGame(); }
         }
+    }
+
+    /// <summary>Onglet Monitoring, sur une de ses pages (« cpu », « gpu », « ram », « disques »…).</summary>
+    public void OpenMonitoring(string section)
+    {
+        Navigate("monitoring");
+        if (_pages.TryGetValue("perf", out var page) && page is HubView hub && hub.Open("monitoring") is MonitoringView view) view.Open(section);
     }
 
     private static HubView Hub(string key, params HubTab[] tabs) => new(key, tabs);
@@ -433,7 +440,8 @@ public partial class MainWindow : Window
                     new HubTab("boost", "\uE945", "Super Boost", () => new BoostView()),
                     new HubTab("latency", "\uEC4A", "Latency", () => new LatencyView()),
                     new HubTab("smartlatency", "\uE945", "Latency intelligent", () => new SmartLatencyView()),
-                    new HubTab("mesures", "\uE9D9", "Mes performances", () => new PerformanceView())),
+                    new HubTab("mesures", "\uE9D9", "Mes performances", () => new PerformanceView()),
+                    new HubTab("monitoring", "\uE9D2", "Monitoring", () => new MonitoringView())),
                 "media" => Hub("media",
                     new HubTab("picture", "\uE7F4", "Dolby Vision", () => new PictureView()),
                     new HubTab("audio", "\uE767", "Dolby Atmos", () => new AudioView())),

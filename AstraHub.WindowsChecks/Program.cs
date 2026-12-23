@@ -35,6 +35,7 @@ internal static class Program
     {
         // Les essais ont leur propre journal : celui de l'utilisateur ne doit jamais recevoir leurs lignes.
         AstraHub.Core.Log.Redirect = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"astrahub-controles-{Environment.ProcessId}.log");
+        if (args is [MonitoringChecks.ShieldArg]) { Environment.Exit(MonitoringChecks.Shielded()); return; }
         if (args is ["--network-loopback"])
         {
             long? rtt = AstraHub.Services.NetworkSession.Probe(System.Net.IPAddress.Loopback).GetAwaiter().GetResult();
@@ -126,6 +127,7 @@ internal static class Program
         if (args is ["--classic"]) { ClassicChecks.Verify(); return; }
         if (args is ["--ouverture"]) { OpeningChecks.Verify(); return; }
         if (args is ["--jeux"]) { GameSearchChecks.Verify(); return; }
+        if (args is ["--monitoring"]) { MonitoringChecks.Verify(); return; }
         if (args is ["--en-jeu"]) { InGameChecks.Verify(); return; }
         LaboChecks.Verify();
         if (args is ["--labo-trials"]) return;
@@ -192,6 +194,7 @@ internal static class Program
         OpeningChecks.Verify();
         CouchChecks.Verify();
         GameSearchChecks.Verify();
+        MonitoringChecks.Verify();
         _ = AstraHub.Core.AppIcon.WindowIcon(AstraHub.Core.AppIcon.Build(AstraHub.Services.ThemeService.Get(AstraHub.Services.ThemeService.DefaultId)));
         GraphicsChecks.Verify();
         LibraryChecks.VerifyStartup();

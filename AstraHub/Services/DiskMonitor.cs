@@ -27,7 +27,7 @@ public sealed class DiskMonitor : IDisposable
     private int _interval;
     private DateTime _lastHealth;
 
-    /// <summary>Cadence des mesures (0 : arrêtées). Seul le Tableau de bord affiche les disques.</summary>
+    /// <summary>Cadence des mesures (0 : arrêtées). Seuls l'accueil et le Monitoring affichent les disques.</summary>
     public void SetInterval(int ms)
     {
         if (_timer == null || ms == _interval) return;

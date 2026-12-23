@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using AstraHub.Core;
 using Microsoft.Win32;
 
@@ -20,8 +19,9 @@ public sealed class SystemMonitor : IDisposable
     private Timer? _timer;
     private int _busy;
     private long _prevIdle, _prevKernel, _prevUser;
-    private PerformanceCounterCategory? _gpuCategory;
-    private Dictionary<string, CounterSample> _gpuPrev = new();
+    private PdhQuery? _gpuQuery;
+    private IntPtr _gpuCounter;
+    private readonly Dictionary<int, double> _engines = new();
     private bool _gpuUnavailable;
 
     public void Start() => _timer ??= new Timer(Tick, null, Timeout.Infinite, Timeout.Infinite);
@@ -72,28 +72,23 @@ public sealed class SystemMonitor : IDisposable
         if (_gpuUnavailable) return null;
         try
         {
-            if (_gpuCategory == null)
+            if (_gpuQuery == null)
             {
-                if (!PerformanceCounterCategory.Exists("GPU Engine")) { _gpuUnavailable = true; return null; }
-                _gpuCategory = new PerformanceCounterCategory("GPU Engine");
+                _gpuQuery = new PdhQuery();
+                _gpuCounter = _gpuQuery.Add(@"\GPU Engine(*)\Utilization Percentage");
+                if (_gpuCounter == IntPtr.Zero) { _gpuUnavailable = true; _gpuQuery.Dispose(); return null; }
             }
-            var data = _gpuCategory.ReadCategory();
-            if (!data.Contains("Utilization Percentage")) return 0;
-            var now = new Dictionary<string, CounterSample>();
-            var perEngine = new Dictionary<string, double>();
-            foreach (InstanceData inst in data["Utilization Percentage"]!.Values)
+            _engines.Clear();
+            if (!_gpuQuery.Collect()) return 0;
+            _gpuQuery.Each(_gpuCounter, (instance, value) =>
             {
-                now[inst.InstanceName] = inst.Sample;
-                if (!_gpuPrev.TryGetValue(inst.InstanceName, out var old)) continue;
-                double v = CounterSample.Calculate(old, inst.Sample);
-                if (double.IsNaN(v) || v <= 0) continue;
-                // pid_1234_luid_0x…_0x…_phys_0_eng_0_engtype_3D → clé = adaptateur + moteur
-                int i = inst.InstanceName.IndexOf("luid_", StringComparison.Ordinal);
-                string key = i >= 0 ? inst.InstanceName[i..] : inst.InstanceName;
-                perEngine[key] = perEngine.GetValueOrDefault(key) + v;
-            }
-            _gpuPrev = now;
-            return perEngine.Count == 0 ? 0 : Math.Clamp(perEngine.Values.Max(), 0, 100);
+                if (value <= 0) return;
+                // pid_1234_luid_0x…_0x…_phys_0_eng_0_engtype_3D → clé = adaptateur + moteur, tous programmes confondus
+                int i = instance.IndexOf("luid_");
+                int key = string.GetHashCode(i >= 0 ? instance[i..] : instance);
+                _engines[key] = _engines.GetValueOrDefault(key) + value;
+            });
+            return _engines.Count == 0 ? 0 : Math.Clamp(_engines.Values.Max(), 0, 100);
         }
         catch (Exception e)
         {

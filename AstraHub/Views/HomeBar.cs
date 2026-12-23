@@ -9,7 +9,7 @@ using static AstraHub.Views.PerfParts;
 
 namespace AstraHub.Views;
 
-/// <summary>Barre du bas de l'accueil : l'état du PC en cinq cases, en direct. Un clic mène au détail, plus bas dans la page.</summary>
+/// <summary>Barre du bas de l'accueil : l'état du PC en cinq cases, en direct. Un clic ouvre le détail dans l'onglet Monitoring.</summary>
 internal sealed class HomeBar : Border
 {
     public sealed class Cell
@@ -57,18 +57,19 @@ internal sealed class HomeBar : Border
     public Cell Power { get; }
     public Cell Disks { get; }
 
-    public HomeBar(Action gauges, Action power, Action disks)
+    /// <param name="open">Ouvre l'onglet Monitoring sur une de ses pages.</param>
+    public HomeBar(Action<string> open)
     {
         CornerRadius = new CornerRadius(18);
         BorderThickness = new Thickness(1);
         MinHeight = 74;
         SetResourceReference(BackgroundProperty, "Card");
         SetResourceReference(BorderBrushProperty, "Stroke");
-        Cpu = new("\uE950", "Processeur", true, gauges);
-        Gpu = new("\uE7F4", "Carte graphique", false, gauges);
-        Ram = new("\uE964", "Mémoire", false, gauges);
-        Power = new("\uE945", "Alimentation", false, power);
-        Disks = new("\uEDA2", "Stockage", false, disks);
+        Cpu = new("\uE950", "Processeur", true, () => open("cpu"));
+        Gpu = new("\uE7F4", "Carte graphique", false, () => open("gpu"));
+        Ram = new("\uE964", "Mémoire", false, () => open("ram"));
+        Power = new("\uE945", "Alimentation", false, () => open("ensemble"));
+        Disks = new("\uEDA2", "Stockage", false, () => open("disques"));
         var cells = new UniformGrid { Rows = 1, Margin = new Thickness(0, 4, 0, 4) };
         foreach (var c in new[] { Cpu, Gpu, Ram, Power, Disks }) { c.Root.MinHeight = 62; cells.Children.Add(c.Root); }
         SizeChanged += (_, e) =>

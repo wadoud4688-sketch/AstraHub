@@ -66,6 +66,9 @@ public class Sparkline : FrameworkElement
     public Brush Stroke { get; set; } = Brushes.White;
     public int Capacity { get; set; } = 60;
 
+    /// <summary>Remplace la courbe par des mesures déjà connues.</summary>
+    public void Fill(IEnumerable<double> values) { _values.Clear(); foreach (double v in values) Push(v); }
+
     public void Push(double value)
     {
         _values.Enqueue(Math.Clamp(value, 0, 100));

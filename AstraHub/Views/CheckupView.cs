@@ -67,14 +67,13 @@ public sealed class CheckupView : UserControl
             string cpuStatus = "";
             try
             {
-                bool wasRunning = CpuTemp.Running;
-                if (!wasRunning) CpuTemp.Start();
+                CpuTemp.Start("contrôle");
                 for (int i = 0; i < 40 && CpuTemp.Running && CpuTemp.Value == null; i++) await Task.Delay(100);
                 cpuTemp = CpuTemp.Value;
                 cpuStatus = CpuTemp.Status;
-                if (!wasRunning && CpuTemp.Running) CpuTemp.Stop();
             }
             catch (Exception e) { Log.Error("Contrôle / température du processeur", e); }
+            finally { CpuTemp.Stop("contrôle"); }
             string playing = App.Play.Current;
             var results = await Task.Run(() => Checkup.Run(games, boost, cpuTemp, cpuStatus, playing));
             _last = DateTime.Now;

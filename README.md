@@ -86,6 +86,7 @@ Options de ligne de commande : `--no-elevate` démarre sans demander l'élévati
 ## Fonctions et périmètre réel
 
 ### Libérateur de RAM
+Petit bouton balai de la carte Mémoire, dans Performances → Monitoring ; clic droit pour le nettoyage profond.
 Réduit le *working set* des processus (`EmptyWorkingSet`) et affiche la RAM utilisée avant/après, mesurée
 par Windows. Jamais touchés : processus système critiques, compositeur d'écran, audio, antivirus, fenêtre
 active, jeux lancés par AstraHub et tout processus provenant d'un dossier de jeu de la bibliothèque.
@@ -93,6 +94,22 @@ Le « nettoyage profond » purge en plus la liste de veille (cache de fichiers).
 
 **Limite honnête :** Windows gère déjà bien la mémoire. Les pages libérées sont rechargées quand les
 programmes en ont besoin ; le gain est réel juste avant de lancer un jeu gourmand, pas un gain permanent.
+
+### Monitoring
+Performances → Monitoring montre en direct ce que Windows et le pilote graphique mesurent, sans pilote ajouté :
+
+- **Vue d'ensemble** : processeur, mémoire, carte graphique, alimentation et disques.
+- **Processeur** : charge, température (AMD, administrateur), fréquence réelle, puissance, chaque cœur et ses threads, temps
+  passé dans Windows et les pilotes.
+- **Carte graphique** : charge, températures, puissance, fréquences, ventilateurs, tension, mémoire, moteurs (3D, calcul, vidéo).
+- **Mémoire** : répartition exacte, mémoire promise aux programmes et sa limite, compression, fichier d'échange, barrettes.
+- **Stockage** et **Réseau** : débits en courbe, temps de réponse des disques, lien, adresses.
+- **Programmes** : les dix plus gourmands, par processeur, mémoire, carte graphique ou disque.
+- **Composants** : la fiche du PC, à copier d'un clic, sans nom de PC ni numéro de série.
+
+Les courbes gardent jusqu'à 15 minutes. Rien n'est mesuré quand l'onglet n'est pas à l'écran.
+**Limite honnête :** Windows ne donne à aucun programme les ventilateurs du boîtier, les tensions et les températures de
+la carte mère sans un pilote tiers. AstraHub n'en installe pas et ne les affiche donc pas.
 
 ### Bibliothèque et lanceur
 - **Steam** : chemin lu dans le registre, bibliothèques dans `libraryfolders.vdf`, jeux dans les
@@ -1523,8 +1540,8 @@ retouché garde vos valeurs (« Réinitialiser ce thème » revient aux valeurs 
   officielle, mais ne télécharge pas ces pilotes à votre place.
 - Installer un pilote demande les droits administrateur ; un redémarrage peut être nécessaire. Retour
   arrière : Gestionnaire de périphériques → Propriétés du composant → Pilote → Restaurer le pilote.
-### État du SSD (tableau de bord) — version 1.0.21
-Une carte par disque fixe, sous les jauges du tableau de bord :
+### État du SSD — version 1.0.21
+Une carte par disque fixe, dans Performances → Monitoring :
 
 - **État** : Bon / À surveiller / Critique, d'après les alertes du disque lui-même (réserve de blocs sous le
   seuil du fabricant, fiabilité dégradée, lecture seule, température hors limites, erreurs de données, usure).

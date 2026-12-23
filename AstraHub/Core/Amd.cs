@@ -21,6 +21,13 @@ public enum AmdSetting
 /// <summary>Limite de puissance d'une carte dédiée (en % d'écart à la valeur d'usine) et plage autorisée par AMD.</summary>
 public record AmdPower(string Key, string Target, int Value, int Min, int Max);
 
+/// <summary>
+/// Relevé complet d'une carte graphique par son pilote. Toute valeur que la carte ne donne pas est null. Fréquences en MHz,
+/// températures en °C, puissance en watts, ventilateur en tours/min ou en %, mémoire en octets, tension en millivolts.
+/// </summary>
+public sealed record GpuReading(string Name, bool Integrated, double? Usage, double? Temp, double? Hotspot, int? Clock, int? MemoryClock, double? Watts, bool WholeCard,
+    int? FanRpm, int? FanPercent, long? MemoryUsed, long MemoryTotal, string MemoryType, int? Millivolts);
+
 /// <summary>Valeur lue sur une cible (écran ou carte graphique) qui prend en charge le réglage.</summary>
 public record AmdValue(string Key, string Target, int Value, int Min, int Max);
 
@@ -360,6 +367,52 @@ public static unsafe class Amd
             finally { Release(list); Release(services); }
             return best;
         }
+    }
+
+    // Suite de IADLXGPUMetrics, vérifiée carte en main : fréquence mémoire (6), ventilateur (11, tr/min), mémoire (12, Mo), tension (13, mV).
+    // IADLXGPU : taille de la mémoire (11, Mo) et son type (12, « GDDR6 »).
+    private const int MetricMemoryClock = 6, MetricFan = 11, MetricMemory = 12, MetricVoltage = 13, GpuMemorySize = 11, GpuMemoryType = 12;
+
+    /// <summary>Tous les capteurs de chaque carte AMD, circuit intégré au processeur compris. Lecture seule ; vide sans pilote AMD.</summary>
+    public static List<GpuReading> ReadCards()
+    {
+        var cards = new List<GpuReading>();
+        lock (Gate)
+        {
+            Init();
+            if (_system == IntPtr.Zero) return cards;
+            IntPtr services = IntPtr.Zero, list = IntPtr.Zero;
+            try
+            {
+                if (GetObj(_system, SysGetPerformance, out services) != 0 || services == IntPtr.Zero) return cards;
+                if (GetObj(_system, SysGetGpus, out list) != 0 || list == IntPtr.Zero) return cards;
+                uint count = ((delegate* unmanaged[Stdcall]<IntPtr, uint>)Slot(list, ListSize))(list);
+                for (uint i = 0; i < count && i < 16; i++)
+                {
+                    IntPtr gpu = IntPtr.Zero, m = IntPtr.Zero;
+                    try
+                    {
+                        if (((delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr*, int>)Slot(list, ListAt))(list, i, &gpu) != 0 || gpu == IntPtr.Zero) continue;
+                        bool integrated = GetInt(gpu, GpuType, out int type) && type == 1;
+                        if (GetObj(services, PmCurrentGpu, gpu, out m) != 0 || m == IntPtr.Zero) continue;
+                        int? Whole(int slot, int max) => GetInt(m, slot, out int v) && v > 0 && v <= max ? v : null;
+                        double raw = 0;
+                        double? usage = ((delegate* unmanaged[Stdcall]<IntPtr, double*, int>)Slot(m, MetricUsage))(m, &raw) == 0 && raw is >= 0 and <= 100 ? raw : null;
+                        double? board = GetDouble(m, MetricBoardPower);
+                        GetInt(gpu, GpuMemorySize, out int total);
+                        cards.Add(new GpuReading(GetString(gpu, GpuName), integrated, usage, GetDouble(m, MetricTemp), GetDouble(m, MetricHotspot),
+                            Whole(MetricClock, 10000), Whole(MetricMemoryClock, 20000), board ?? (integrated ? null : GetDouble(m, MetricPower)), board != null,
+                            // Zéro est une vraie valeur : les ventilateurs s'arrêtent au repos.
+                            !integrated && GetInt(m, MetricFan, out int rpm) && rpm is >= 0 and < 10000 ? rpm : null, null,
+                            Whole(MetricMemory, 1 << 20) is int mb ? (long)mb << 20 : null, (long)Math.Max(0, total) << 20, GetString(gpu, GpuMemoryType), Whole(MetricVoltage, 3000)));
+                    }
+                    finally { Release(m); Release(gpu); }
+                }
+            }
+            catch (Exception e) { Log.Error("ADLX / relevé complet", e); }
+            finally { Release(list); Release(services); }
+        }
+        return cards;
     }
 
     // IADLXGPU1 (ADLX 1.2) : PCIBusType (19), PCIBusLaneWidth (20). IADLXGPU : PNPString (9).

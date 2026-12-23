@@ -355,7 +355,7 @@ public static partial class Checkup
             level = Math.Max(level, m.Load >= 85 ? 1 : 0);
             try
             {
-                var top = Process.GetProcesses().Select(p => { try { return (p.ProcessName, p.WorkingSet64); } catch { return ("", 0L); } })
+                var top = Process.GetProcesses().Select(p => { using (p) try { return (p.ProcessName, p.WorkingSet64); } catch { return ("", 0L); } })
                     .Where(p => p.Item1.Length > 0 && p.Item1 != "Memory Compression").GroupBy(p => p.Item1)
                     .Select(g => (Name: g.Key, Bytes: g.Sum(x => x.Item2))).OrderByDescending(p => p.Bytes).Take(3).ToList();
                 text.Append(" Les plus gourmands : " + string.Join(", ", top.Select(t => $"{t.Name} ({t.Bytes / (double)(1L << 30):0.0} Go)")) + ". Fermez ce qui ne sert pas avant de jouer.");

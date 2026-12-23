@@ -627,7 +627,7 @@ public sealed class GameStats : IDisposable
         }
         _trace = t;
         Problem = "";
-        CpuTemp.Start();
+        CpuTemp.Start("mesures");
         Log.Info("Mesure des images démarrée.");
         return true;
     }
@@ -639,7 +639,7 @@ public sealed class GameStats : IDisposable
         _trace = null;
         _probe?.Dispose();
         _probe = null;
-        CpuTemp.Stop();
+        CpuTemp.Stop("mesures");
         Last = null;
         AdaptiveReading = null;
         Log.Info("Mesure des images arrêtée.");

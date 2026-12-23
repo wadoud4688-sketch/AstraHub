@@ -25,6 +25,12 @@ public sealed class PowerMonitor : IDisposable
         public bool Complete => Cpu != null && (!HasGpu || Gpu != null);
         /// <summary>Puissance fournie par l'alimentation au PC (W).</summary>
         public double Load => Battery ?? (Cpu ?? 0) + (Gpu ?? 0) + Rest;
+        /// <summary>Au moins une vraie mesure : avant, il n'y a rien à montrer.</summary>
+        public bool Known => Battery != null || Cpu != null || Gpu != null;
+        /// <summary>Charge en watts ; « ≥ » quand un composant n'est pas mesuré.</summary>
+        public string LoadText => !Known ? "—" : (Battery == null && !Complete ? "≥ " : "") + $"{Load:0}";
+        /// <summary>Plus de 90 % de la puissance de l'alimentation (0 : inconnue).</summary>
+        public bool TooHigh(int psu) => psu > 0 && Load > psu * 0.9;
     }
 
     public event Action<Snapshot>? Updated;
@@ -52,7 +58,7 @@ public sealed class PowerMonitor : IDisposable
             return _sample;
         }
     }
-    /// <summary>Plus forte charge vue depuis l'ouverture d'AstraHub (pendant l'affichage du Tableau de bord).</summary>
+    /// <summary>Plus forte charge vue depuis l'ouverture d'AstraHub (pendant l'affichage de l'accueil ou du Monitoring).</summary>
     public double Peak { get; private set; }
 
     private Timer? _timer;
@@ -64,7 +70,7 @@ public sealed class PowerMonitor : IDisposable
 
     public void Start() => _timer ??= new Timer(Tick, null, Timeout.Infinite, Timeout.Infinite);
 
-    /// <summary>Cadence des mesures (0 : arrêtées). Seul le Tableau de bord les affiche.</summary>
+    /// <summary>Cadence des mesures (0 : arrêtées). Seuls l'accueil et le Monitoring les affichent.</summary>
     public void SetInterval(int ms)
     {
         if (_timer == null || ms == _interval) return;

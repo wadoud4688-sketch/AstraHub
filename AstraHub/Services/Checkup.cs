@@ -66,7 +66,7 @@ public static partial class Checkup
         var bootTask = Task.Run(BootTimes);
         var drivers = Safe(DriverService.Installed) ?? new();
         var startup = Safe(StartupEntries) ?? new();
-        var processes = Safe(() => System.Diagnostics.Process.GetProcesses().Select(p => { try { return p.ProcessName; } catch { return ""; } }).ToList()) ?? new();
+        var processes = Safe(() => System.Diagnostics.Process.GetProcesses().Select(p => { using (p) try { return p.ProcessName; } catch { return ""; } }).ToList()) ?? new();
         var programs = Safe(InstalledPrograms) ?? new();
         var native = Safe(HdrDisplays.PreferredModes) ?? new();
         bool? secureBoot = Safe(SecureBootOn);
@@ -239,7 +239,7 @@ public static partial class Checkup
     {
         const string id = "ram", glyph = "", title = "Mémoire à sa vitesse prévue";
         if (modules.Count == 0) return new CheckResult(id, glyph, title, -1, "—", "Le BIOS ne décrit pas les barrettes de mémoire (SMBIOS).");
-        string kind = modules[0].Type switch { 0x18 => "DDR3", 0x1A => "DDR4", 0x22 => "DDR5", 0x1E => "LPDDR4", 0x23 => "LPDDR5", 0x1D => "LPDDR3", _ => "mémoire" };
+        string kind = MemoryKind(modules[0].Type);
         bool soldered = modules[0].Type is 0x1D or 0x1E or 0x23;
         int configured = modules.Where(m => m.Configured > 0).Select(m => m.Configured).DefaultIfEmpty(0).Min();
         int? rated = modules.Select(m => RatedSpeed(m.Part, m.Type)).Where(r => r != null).Max();
@@ -331,7 +331,7 @@ public static partial class Checkup
     }
 
     /// <summary>Structures SMBIOS : type, zone formatée, chaînes.</summary>
-    private static IEnumerable<(int Type, byte[] Data, string[] Strings)> Structures(byte[] raw)
+    internal static IEnumerable<(int Type, byte[] Data, string[] Strings)> Structures(byte[] raw)
     {
         if (raw.Length < 8) yield break;
         int end = Math.Min(raw.Length, 8 + BitConverter.ToInt32(raw, 4));
@@ -348,6 +348,9 @@ public static partial class Checkup
             p = i + 2;
         }
     }
+
+    /// <summary>Type de mémoire du SMBIOS, en clair.</summary>
+    internal static string MemoryKind(int type) => type switch { 0x18 => "DDR3", 0x1A => "DDR4", 0x22 => "DDR5", 0x1E => "LPDDR4", 0x23 => "LPDDR5", 0x1D => "LPDDR3", _ => "mémoire" };
 
     public static List<MemModule> ParseMemory(byte[] raw)
     {
@@ -449,14 +452,20 @@ public static partial class Checkup
     }
 
     /// <summary>Liaison PCIe de la carte (propriétés PciDevice de Windows : largeur 10/12, vitesse 9/11), ou null.</summary>
-    public static PcieLink? ReadLink(GpuAdapter card)
+    /// <summary>Exemplaires de cette carte réellement branchés sur le bus PCI.</summary>
+    internal static List<string> PciIds(GpuAdapter card)
     {
         const int Enumerator = 0x1, Present = 0x100;
-        if (CM_Get_Device_ID_List_SizeW(out int len, "PCI", Enumerator | Present) != 0 || len <= 0) return null;
+        if (CM_Get_Device_ID_List_SizeW(out int len, "PCI", Enumerator | Present) != 0 || len <= 0) return new();
         var buf = new char[len];
-        if (CM_Get_Device_ID_ListW("PCI", buf, len, Enumerator | Present) != 0) return null;
+        if (CM_Get_Device_ID_ListW("PCI", buf, len, Enumerator | Present) != 0) return new();
         string prefix = $@"PCI\VEN_{card.Vendor:X4}&DEV_{card.Device:X4}";
-        string? id = new string(buf).Split('\0').FirstOrDefault(s => s.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+        return new string(buf).Split('\0').Where(s => s.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).ToList();
+    }
+
+    public static PcieLink? ReadLink(GpuAdapter card)
+    {
+        string? id = PciIds(card).FirstOrDefault();
         if (id == null || CM_Locate_DevNodeW(out int dev, id, 0) != 0) return null;
         int? width = PciProp(dev, 10), maxWidth = PciProp(dev, 12), gen = PciProp(dev, 9), maxGen = PciProp(dev, 11);
         if (width is not > 0 || maxWidth is not > 0) return null;
@@ -509,6 +518,27 @@ public static partial class Checkup
     private static unsafe void Release(IntPtr obj) { if (obj != IntPtr.Zero) ((delegate* unmanaged<IntPtr, uint>)Slot(obj, 2))(obj); }
 
     /// <summary>Cartes graphiques (IDXGIFactory1::EnumAdapters1, IDXGIAdapter1::GetDesc1).</summary>
+    [StructLayout(LayoutKind.Sequential)] private struct KmtOpen { public uint LuidLow; public int LuidHigh; public uint Handle; }
+    [StructLayout(LayoutKind.Sequential)] private struct KmtQuery { public uint Handle; public int Type; public IntPtr Data; public uint Size; }
+    [DllImport("gdi32.dll")] private static extern int D3DKMTOpenAdapterFromLuid(ref KmtOpen open);
+    [DllImport("gdi32.dll")] private static extern int D3DKMTQueryAdapterInfo(ref KmtQuery query);
+    [DllImport("gdi32.dll")] private static extern int D3DKMTCloseAdapter(ref uint handle);
+
+    /// <summary>
+    /// Écran virtuel (diffusion, écran sans fil) : Windows le présente à DXGI comme une seconde carte, avec le nom et la mémoire
+    /// de la vraie. Seul le noyau graphique le distingue (KMTQAITYPE_ADAPTERTYPE, bit IndirectDisplayDevice).
+    /// </summary>
+    private static unsafe bool IsVirtualDisplay(uint luidLow, int luidHigh)
+    {
+        var open = new KmtOpen { LuidLow = luidLow, LuidHigh = luidHigh };
+        if (D3DKMTOpenAdapterFromLuid(ref open) != 0) return false;
+        uint type = 0;
+        var query = new KmtQuery { Handle = open.Handle, Type = 15, Data = (IntPtr)(&type), Size = 4 };
+        bool read = D3DKMTQueryAdapterInfo(ref query) == 0;
+        D3DKMTCloseAdapter(ref open.Handle);
+        return read && (type & 1 << 6) != 0;
+    }
+
     public static unsafe List<GpuAdapter> Adapters()
     {
         var list = new List<GpuAdapter>();
@@ -525,6 +555,7 @@ public static partial class Checkup
                 {
                     if (((delegate* unmanaged<IntPtr, byte*, int>)Slot(adapter, 10))(adapter, d) < 0) continue;
                     // DXGI_ADAPTER_DESC1 : Description[128], VendorId 256, DeviceId 260, DedicatedVideoMemory 272, AdapterLuid 296, Flags 304
+                    if (IsVirtualDisplay(*(uint*)(d + 296), *(int*)(d + 300))) continue;
                     string name = new string((char*)d, 0, 128).Split('\0')[0].Trim();
                     list.Add(new GpuAdapter(name, *(int*)(d + 256), *(int*)(d + 260), (long)*(ulong*)(d + 272), *(uint*)(d + 296), *(int*)(d + 300), (*(uint*)(d + 304) & 2) != 0));
                 }
