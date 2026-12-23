@@ -1048,11 +1048,17 @@ public partial class CouchWindow : Window
 
     // ───────────── Jeu choisi ─────────────
     private int _shown;
+    private long _shownAt;
+    /// <summary>Défilement rapide : le jeu précédent n'avait pas fini d'apparaître.</summary>
+    private bool _passing;
 
     private void ShowCurrent()
     {
         if (Current is not { } item) return;
         int token = ++_shown;
+        long now = Environment.TickCount64;
+        _passing = now - _shownAt < 340;
+        _shownAt = now;
         Where.Text = (item.Emu?.Console.Name ?? item.Game!.StoreName).ToUpper();
         Dot.Fill = item.Emu?.AccentBrush ?? _dot;
         GameTitle.Text = item.Name;
@@ -1076,9 +1082,13 @@ public partial class CouchWindow : Window
         else
         {
             ShowBox(item);
-            Info.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0.15, 1, TimeSpan.FromMilliseconds(300))));
-            InfoShift.BeginAnimation(TranslateTransform.XProperty, F(new DoubleAnimation(22, 0, TimeSpan.FromMilliseconds(340)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } }));
-            BoxHost.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0.1, 1, TimeSpan.FromMilliseconds(320))));
+            // Relancée à chaque jeu d'un défilement rapide, l'apparition n'avançait jamais : le titre restait presque invisible.
+            if (!_passing)
+            {
+                Info.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0.15, 1, TimeSpan.FromMilliseconds(300))));
+                InfoShift.BeginAnimation(TranslateTransform.XProperty, F(new DoubleAnimation(22, 0, TimeSpan.FromMilliseconds(340)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } }));
+                BoxHost.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0.1, 1, TimeSpan.FromMilliseconds(320))));
+            }
         }
         // Fond et état des sauvegardes : après un court arrêt sur le jeu, pas pendant un défilement rapide.
         _ = Task.Delay(220).ContinueWith(_ => Dispatcher.BeginInvoke(() =>
@@ -1583,7 +1593,7 @@ public partial class CouchWindow : Window
         Sharpen(item, item.Game.CoverPath);
     }
 
-    private readonly Dictionary<string, BitmapSource> _sharp = new();
+    private readonly RecentCache<BitmapSource> _sharp = new(12);   // une trentaine de Mo au plus
 
     /// <summary>
     /// Jaquette en grande taille, lue hors du fil d'interface : le défilement ne s'arrête jamais pour décoder une image.
@@ -1594,10 +1604,11 @@ public partial class CouchWindow : Window
     {
         if (!_sharp.TryGetValue(path, out var big))
         {
+            // Jeu seulement traversé pendant un défilement rapide : sa grande jaquette n'est pas lue pour rien.
+            if (_passing) { await Task.Delay(120); if (Current != item || Instance != this) return; }
             try { big = await Task.Run(() => Displayable(CoverArt.Load(path, 900))); }
             catch (Exception ex) { Log.Error("Mode canapé : jaquette en grand", ex); return; }
             if (big == null) return;
-            if (_sharp.Count >= 12) _sharp.Clear();   // une douzaine de jaquettes prêtes, une trentaine de Mo au plus
             _sharp[path] = big;
         }
         if (Current == item && !_sheet) Box.Source = big;
@@ -1617,7 +1628,7 @@ public partial class CouchWindow : Window
 
     private bool _backFlip;
     /// <summary>Grandes images Steam déjà lues (les 6 dernières ; null : le jeu n'en a pas).</summary>
-    private readonly Dictionary<string, BitmapSource?> _heroes = new();
+    private readonly RecentCache<BitmapSource?> _heroes = new(6);
 
     /// <summary>
     /// Grande image d'ambiance du jeu, celle que Steam affiche en haut de sa page dans la bibliothèque (library_hero),
@@ -1648,7 +1659,7 @@ public partial class CouchWindow : Window
         ready.Freeze();
         return ready;
     }
-    private readonly Dictionary<string, BitmapSource> _blurred = new();
+    private readonly RecentCache<BitmapSource> _blurred = new(60);
 
     /// <summary>Fond flouté du jeu choisi. Il est préparé hors du fil d'interface : le fabriquer ici coûtait 9 à 14 ms, soit
     /// 3 à 5 images perdues en plein défilement sur un écran 280 Hz.</summary>
@@ -1678,7 +1689,6 @@ public partial class CouchWindow : Window
             string app = steam.SteamAppId;
             try { back = await Task.Run(() => Hero(app)); }
             catch (Exception ex) { Log.Error("Mode canapé : image Steam", ex); back = null; }
-            if (_heroes.Count >= 6) _heroes.Remove(_heroes.Keys.First());
             _heroes[app] = back;
         }
         if (back != null) return (back, true);
@@ -1689,7 +1699,7 @@ public partial class CouchWindow : Window
             string? path = item.Emu == null && item.Game is { CoverIsIcon: false } g ? g.CoverPath : null;
             try { back = await Task.Run(() => (emu ?? CoverArt.Load(path, 220)) is { } source ? Blur(source) : null); }
             catch (Exception ex) { Log.Error("Mode canapé : fond flouté", ex); back = null; }
-            if (back != null) { if (_blurred.Count > 60) _blurred.Clear(); _blurred[item.Key] = back; }
+            if (back != null) _blurred[item.Key] = back;
         }
         return (back, false);
     }
@@ -1828,8 +1838,14 @@ public partial class CouchWindow : Window
         else Box.Shine(0);
     }
 
+    private (string, bool, bool, bool)? _legend;
+
     private void ShowLegend()
     {
+        // Mêmes boutons que la dernière fois : rien à refaire (elle est gardée en texture).
+        var state = (_pad.Kind, _sheet, Home, _homeAt < 0);
+        if (_legend == state) return;
+        _legend = state;
         bool ps = _pad.Kind == "playstation", pad = _pad.Kind.Length > 0;
         Legend.Children.Clear();
         void Add(string xbox, string sony, string key, string text)

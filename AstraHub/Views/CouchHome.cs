@@ -105,7 +105,7 @@ public partial class CouchWindow
     private sealed class TileArt
     {
         private readonly BlockingCollection<(string Key, string? Path, BitmapSource? Cover, int Size, Action<BitmapSource> Done)> _todo = new();
-        private readonly ConcurrentDictionary<string, BitmapSource> _done = new();
+        private readonly RecentCache<BitmapSource> _done = new(40);   // une quarantaine de tuiles, 1 Mo chacune en 1440p
         private Thread? _worker;
 
         public void Get(string key, string? path, BitmapSource? cover, int size, Action<BitmapSource> done, out BitmapSource? ready)
@@ -132,7 +132,6 @@ public partial class CouchWindow
                     if (!_done.TryGetValue(key, out var art))
                     {
                         if ((path == null ? null : CoverArt.Load(path, size)) is not { } source && (source = cover) == null) continue;
-                        if (_done.Count >= 40) _done.Clear();   // une quarantaine de tuiles, 1 Mo chacune en 1440p
                         _done[key] = art = CoverMark.Tile(source, size);
                     }
                     done(art);
