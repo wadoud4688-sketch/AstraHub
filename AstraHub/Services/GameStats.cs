@@ -29,6 +29,9 @@ public class PerfReport
     public bool Latency { get; set; }
     /// <summary>Mode d'affichage le plus vu (« Bascule immédiate », « VSync », « Composée par Windows »).</summary>
     public string Display { get; set; } = "";
+    /// <summary>Images par seconde quand la vue bouge vite, avec Radeon Boost et sans (<see cref="MotionGain"/>) ; null : non mesuré.</summary>
+    public MotionResult? MotionOn { get; set; }
+    public MotionResult? MotionOff { get; set; }
     /// <summary>Saccades : images bien plus longues que leurs voisines (plus de 2,5 fois la médiane et 10 ms de plus).</summary>
     public int Stutters { get; set; }
     /// <summary>
@@ -101,6 +104,7 @@ public class PerfReport
             Boost = b.Boost, AdaptiveNote = b.AdaptiveNote ?? a.AdaptiveNote,
             Latency = b.Latency, Display = b.Display.Length > 0 ? b.Display : a.Display,
             Stutters = a.Stutters + b.Stutters, Normal = a.Normal + b.Normal, StutterCauses = causes,
+            MotionOn = MotionResult.Merge(a.MotionOn, b.MotionOn), MotionOff = MotionResult.Merge(a.MotionOff, b.MotionOff),
             Settings = b.Settings ?? a.Settings, FrameGen = b.FrameGen ?? a.FrameGen,
             SettingsChanged = a.SettingsChanged || b.SettingsChanged || GameConfig.Differs(a.Settings, b.Settings) || GameConfig.Differs(a.FrameGen, b.FrameGen),
             FrameGenOn = b.FrameGenOn ?? a.FrameGenOn,
@@ -236,10 +240,12 @@ public sealed class GameStats : IDisposable
         public readonly Dictionary<string, double> OtherTop = new();
         /// <summary>Réglages du jeu au début de la partie (lus en arrière-plan).</summary>
         public volatile GameConfig.Print? Start;
+        public readonly MotionGain Motion = new(Stopwatch.Frequency);
     }
     private readonly Dictionary<string, Acc> _acc = new();
     private readonly object _gate = new();
     private StutterProbe? _probe;
+    private MotionProbe? _motion;
 
     /// <summary>
     /// Ajoute les images d'une seconde : temps moyen, histogramme, latence, et saccades — image de plus de 2,5 fois la
@@ -413,6 +419,10 @@ public sealed class GameStats : IDisposable
                     try { sec = (_probe ??= new StutterProbe()).Sample(pids, freshCpu ? _cpu : -1, _gpu, CpuTemp.Value, _gpuTemp, _gpuHot, pid); } catch (Exception e) { Log.Error("Sonde des saccades", e); }
                 }
                 else if (_probe != null) { _probe.Dispose(); _probe = null; }
+                List<MotionGain.Slot> moves = [];
+                if (games.Any(g => g.Key.StartsWith("pc:")))
+                    try { moves = (_motion ??= new MotionProbe()).Take(pid); } catch (Exception e) { Log.Error("Mouvement de la vue", e); }
+                else if (_motion != null) { _motion.Dispose(); _motion = null; }
                 int fg = ProcessUtil.ForegroundAppPid();
                 lock (_gate)
                     foreach (var g in games)
@@ -428,6 +438,12 @@ public sealed class GameStats : IDisposable
                         // Hors du jeu (autre fenêtre au premier plan) : ni mesures ni saccades, le jeu tourne souvent au ralenti.
                         if (fg != 0 && fg != gp && !g.Pids.Contains(fg) && _probe?.Related(fg, gp) != true) { acc.AwaySeconds++; continue; }
                         int hitches = Feed(acc, got);
+                        if (_motion != null && g.Key.StartsWith("pc:"))
+                        {
+                            if (_motion.Changed) acc.Motion.Forget();
+                            acc.Motion.Add(moves, _motion.Boost);
+                            acc.Motion.Judge((from, to) => _trace.Starts(gp, from, to));
+                        }
                         // Mesurer les coïncidences avant tout classement pour éviter un biais circulaire.
                         if (sec != null) acc.Pressure = acc.Pressure.Observe(sec, hitches > 0);
                         string cause = hitches > 0 && sec != null ? StutterProbe.Cause(sec) : "unknown";
@@ -508,6 +524,8 @@ public sealed class GameStats : IDisposable
         Acc? acc;
         lock (_gate) { _acc.Remove(s.Key, out acc); }
         if (acc == null || Build(acc) is not { } report) return null;
+        if (report.MotionOn != null) Log.Info($"Vue en mouvement avec Radeon Boost ({s.Name}) : {acc.Motion.Describe(true)}.");
+        if (report.MotionOff != null) Log.Info($"Vue en mouvement sans Radeon Boost ({s.Name}) : {acc.Motion.Describe(false)}.");
         try
         {
             var end = GameConfig.Read(s.Key);
@@ -613,6 +631,7 @@ public sealed class GameStats : IDisposable
             Signals = acc.Signals,
             Pressure = acc.Pressure,
             Power = acc.Power,
+            MotionOn = acc.Motion.Result(true), MotionOff = acc.Motion.Result(false),
         };
     }
 
@@ -646,6 +665,8 @@ public sealed class GameStats : IDisposable
         _trace = null;
         _probe?.Dispose();
         _probe = null;
+        _motion?.Dispose();
+        _motion = null;
         CpuTemp.Stop("mesures");
         Last = null;
         AdaptiveReading = null;

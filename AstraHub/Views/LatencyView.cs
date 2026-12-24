@@ -33,7 +33,9 @@ public sealed class LatencyView : UserControl
     private readonly StackPanel _games = new();
     private readonly Border _gamesCard;
     private readonly TextBlock _amdNote;
-    private readonly Border _padCard;
+    private readonly Border _padCard, _motionCard;
+    private readonly StackPanel _motion = new();
+    private readonly TextBlock _motionCount = new();
     private readonly StackPanel _clicks = new();
     private readonly TextBlock _clickStatus = Dim("", 12.5), _clickCount = new();
     private readonly TextBlock _clickText;
@@ -154,6 +156,12 @@ public sealed class LatencyView : UserControl
             + "comparez les tests d'un même jeu, faits avec la même action.\n\nWindows copie le centre de l'écran le temps du test ; l'image est réduite et comparée en mémoire, jamais enregistrée. Aucun clic n'est simulé et rien n'est écrit dans le jeu.";
         ToolTipService.SetShowDuration(clickCard, 30000);
         page.Children.Add(clickCard);
+        // ── Radeon Boost : affiché quand l'option est activée ou déjà mesurée ──
+        _motionCard = Card(Header("Radeon Boost en mouvement", _motionCount), _motion, new Thickness(0, 0, 0, 12));
+        _motionCard.ToolTip = "Radeon Boost n'agit que quand la vue bouge vite. Pendant vos parties, AstraHub compare chaque mouvement rapide aux moments immobiles juste avant et juste après, avec les images comptées par Windows. "
+            + "Les parties sans Radeon Boost servent de témoin.\n\nSeule la vitesse de la souris ou du joystick droit est relevée : ni les clics, ni le clavier. Les millisecondes sont estimées à partir des images gagnées.";
+        ToolTipService.SetShowDuration(_motionCard, 30000);
+        page.Children.Add(_motionCard);
         // ── Manette Xbox en Bluetooth : affiché seulement quand elle est reliée ainsi ──
         _padCard = Card(Header("Manette", null), PadRow(), new Thickness(0, 0, 0, 12));
         _padCard.Visibility = Visibility.Collapsed;
@@ -185,7 +193,7 @@ public sealed class LatencyView : UserControl
 
     private static bool ConfirmBoost() => Dialogs.Confirm("Radeon Boost",
         "Le pilote AMD baisse la finesse de l'image pendant vos mouvements rapides :\n\n"
-        + "• Gain : plus d'images par seconde en mouvement, donc moins de latence. Il change selon le jeu et n'est pas encore mesuré.\n"
+        + "• Gain : plus d'images par seconde en mouvement, donc moins de latence. Il change selon le jeu : AstraHub le mesure tout seul pendant vos parties et l'affiche ici.\n"
         + "• Contrepartie : image moins nette quand la vue bouge vite, surtout sur les bords.\n"
         + "• Seulement dans les jeux prévus par AMD, sans effet ailleurs.\n"
         + "• Radeon Chill reste coupé, et Latency intelligent passe avant s'il est activé.\n\n"
@@ -246,6 +254,35 @@ public sealed class LatencyView : UserControl
             _live.Screen == "…" || _live.Screen == "—" ? null : _live.ScreenMax ? (PerfGrade.Level.Good, "Au maximum") : (PerfGrade.Level.Mid, "Plus possible"),
             "Fréquence actuelle de l'écran principal, lue en direct."));
         RefreshGames();
+        ShowMotion(App.Play.Sessions, Opt.RadeonBoost && !Opt.SmartCap && App.Latency.IsActive);
+    }
+
+    // ───────────── Radeon Boost en mouvement ─────────────
+    /// <param name="waiting">Radeon Boost est activé : on dit quoi faire tant que rien n'est mesuré.</param>
+    internal void ShowMotion(IEnumerable<PlaySession> sessions, bool waiting)
+    {
+        var rows = sessions.Where(s => s.Perf is { MotionOn: not null } or { MotionOff: not null }).GroupBy(s => s.Key)
+            .Select(g => g.OrderByDescending(s => s.Start).Take(10).ToList()).Where(g => g.Any(s => s.Perf!.MotionOn != null)).OrderByDescending(g => g[0].Start).Take(5).ToList();
+        _motionCard.Visibility = rows.Count > 0 || waiting ? Visibility.Visible : Visibility.Collapsed;
+        ((UIElement)_motionCount.Parent).Visibility = rows.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        _motionCount.Text = $"{rows.Count}";
+        _motion.Children.Clear();
+        foreach (var g in rows) _motion.Children.Add(MotionRow(g));
+        if (rows.Count == 0 && waiting)
+            _motion.Children.Add(Line("…", "Accent", "Radeon Boost", "activé", "Jouez normalement, il n'y a rien à faire", "Text",
+                "AstraHub compare vos images par seconde quand la vue bouge vite et quand elle est immobile. Le résultat s'affiche ici à la fin de la partie."));
+    }
+
+    /// <param name="game">Parties d'un même jeu, la plus récente d'abord.</param>
+    private static UIElement MotionRow(List<PlaySession> game)
+    {
+        var on = game.Select(s => s.Perf!.MotionOn).Aggregate(MotionResult.Merge)!;
+        var off = game.Select(s => s.Perf!.MotionOff).Aggregate(MotionResult.Merge);
+        var last = game.First(s => s.Perf!.MotionOn != null);
+        var v = MotionGain.Read(on, off, last.Perf!.FullMs);
+        string color = v.Sure switch { 1 => "Good", -1 => "Bad", 0 => "Warn", _ => "Text" };
+        string value = v.Sure is null ? "…" : v.Sure == 0 ? "≈ 0 ms" : v.Ms != 0 ? $"≈ {(v.Ms < 0 ? "−" : "+")}{Math.Abs(v.Ms):0} ms" : $"{(v.Percent < 0 ? "−" : "+")}{Math.Abs(v.Percent):0} %";
+        return Line(value, color, last.Name, $"{last.Perf.Fps:0} FPS en moyenne · {last.Start:dd/MM}", v.Head, color, v.Advice);
     }
 
     // ───────────── Du clic à l'écran ─────────────

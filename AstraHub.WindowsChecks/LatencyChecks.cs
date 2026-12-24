@@ -24,6 +24,54 @@ internal static class LatencyChecks
         VerifyClickTime();
         VerifyFull();
         VerifyPad();
+        VerifyMotion();
+    }
+
+    /// <summary>Radeon Boost en mouvement : état du pilote, vitesse de la vue, journal. La souris est écoutée, jamais bougée.</summary>
+    static void VerifyMotion()
+    {
+        var card = new[] { 0x300 };
+        Dictionary<string, string> Own(string name, string value) => new() { [name] = value };
+        Check(MotionProbe.State(true, false, new Dictionary<string, string>(), card) == true && MotionProbe.State(false, false, new Dictionary<string, string>(), card) == false, "état général de Radeon Boost");
+        Check(MotionProbe.State(true, false, Own("Bst_PFEnable", "0x0300::0;;0x1200::1;;"), card) == false && MotionProbe.State(false, false, Own("Bst_PFEnable", "0x0300::1;;"), card) == true, "profil du jeu ignoré");
+        Check(MotionProbe.State(true, true, new Dictionary<string, string>(), card) == null && MotionProbe.State(true, false, Own("Chil_PFEnable", "0x0300::1;;"), card) == null
+            && MotionProbe.State(true, true, Own("Chil_PFEnable", "0x0300::0;;"), card) == true, "mesure faite pendant que Chill agit");
+
+        Check(MoveWatch.TurnsView(false, 0, 0, false) && MoveWatch.TurnsView(true, 900, 0, false), "vue tournée par la souris non reconnue");
+        Check(!MoveWatch.TurnsView(true, 900, 300, true) && !MoveWatch.TurnsView(true, 0, 0, false) && MoveWatch.TurnsView(true, 0, 0, true), "pointeur de menu pris pour la vue");
+        Check(MoveWatch.Stick(0, 0) == 0 && MoveWatch.Stick(5000, 2000) == 0 && MoveWatch.Stick(32767, 0) >= MotionGain.Fast && MoveWatch.Stick(0, -32768) >= MotionGain.Fast
+            && MoveWatch.Stick(12000, 0) is > MotionGain.Still and < MotionGain.Fast, "joystick mal lu");
+
+        // Écoute réelle, puis reprise par le test au clic : une seule écoute de la souris existe à la fois.
+        using var me = Process.GetCurrentProcess();
+        for (int i = 0; i < 3; i++)
+        {
+            using (var watch = new MoveWatch())
+            {
+                System.Threading.Thread.Sleep(700);
+                var slots = watch.Take();
+                Check(watch.Error.Length == 0 && slots.Count is >= 5 and <= 14, $"relevés de la vue : {slots.Count} {watch.Error}");
+                Check(slots.Zip(slots.Skip(1)).All(p => p.First.To == p.Second.From && p.First.From < p.First.To) && watch.Take().Count <= 1, "relevés qui se chevauchent");
+            }
+            using var click = new ClickWatch();
+            Check(click.Error.Length == 0, "test au clic impossible après l'écoute de la vue : " + click.Error);
+        }
+        using (var watch = new MoveWatch())
+        {
+            var before = me.TotalProcessorTime;
+            System.Threading.Thread.Sleep(3000);
+            me.Refresh();
+            double used = (me.TotalProcessorTime - before).TotalMilliseconds / 30;
+            Console.WriteLine($"Écoute de la vue : {used:0.00} % d'un cœur, {watch.Take().Count} relevés en 3 s.");
+            Check(used < 5, $"écoute de la vue trop lourde : {used:0.0} % d'un cœur");
+        }
+
+        var on = new MotionResult { Moves = 60, Percent = 18, Margin = 2 };
+        var first = new PerfReport { Minutes = 10, Fps = 100, MotionOn = on };
+        var both = PerfReport.Merge(first, new PerfReport { Minutes = 10, Fps = 100, MotionOff = new() { Moves = 40, Percent = -3, Margin = 1 } });
+        var back = JsonSerializer.Deserialize<PerfReport>(JsonSerializer.Serialize(both))!;
+        Check(back.MotionOn is { Moves: 60, Percent: 18 } && back.MotionOff is { Moves: 40, Percent: -3 }, "mesure perdue dans le journal");
+        Check(JsonSerializer.Deserialize<PerfReport>("{\"Fps\":100}")!.MotionOn == null, "ancien journal illisible");
     }
 
     static void VerifyPad()
