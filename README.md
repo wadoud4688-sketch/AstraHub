@@ -201,8 +201,9 @@ désactivation, qui remet tout comme avant.
 
 - **Du clic à l'écran** : vous cliquez 20 fois dans votre jeu, AstraHub chronomètre jusqu'à la première image qui réagit,
   génération d'images du jeu comprise, puis compare avec vos tests précédents. Rien n'est enregistré ni modifié.
-- **Limite d'images intelligente** (pilote AMD, en jeu) : quand la carte graphique sature, une limite par Radeon
+- **Latency intelligent** (pilote AMD, en jeu, à activer dans son onglet) : quand la carte graphique sature, une limite par Radeon
   Chill juste sous ce qu'elle tient retire la file d'images ; elle suit la scène et reste sous la fréquence de l'écran.
+  Ses essais font baisser les images par seconde une trentaine de secondes : le mode Latency ne le lance jamais seul.
 - **Pilote AMD (ADLX)** : Virtual Super Resolution coupé, Radeon Anti-Lag activé, synchronisation verticale
   « toujours désactivée », Enhanced Sync et Chill variable coupés ; FreeSync coupé en option (déconseillé). Ce sont
   les réglages globaux d'Adrenalin ; un profil propre à un jeu dans Adrenalin garde la priorité.

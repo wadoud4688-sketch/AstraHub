@@ -373,7 +373,7 @@ public sealed class LatencyView : UserControl
         if (!App.Latency.IsActive) { Opt.SmartCap = true; App.SaveSettings(); ShowSmart(); Toggle(); return; }
         await Task.Run(() => App.Latency.SetSmart(on));
         ShowSmart();
-        App.Toast(on ? "Latency intelligent activé : Chill réglé en continu pendant vos parties." : "Latency intelligent désactivé : Chill, Anti-Lag et profils AMD des jeux remis comme avant.");
+        App.Toast(on ? "Latency intelligent activé. Pendant ses essais, environ 30 secondes, les images par seconde baissent." : "Latency intelligent désactivé : Chill, Anti-Lag et profils AMD des jeux remis comme avant.");
         RefreshCurrent();
     }
 
@@ -388,7 +388,8 @@ public sealed class LatencyView : UserControl
             + "un réglage qui coûte des images est donc écarté de lui-même. Il recommence quand la scène change, et laisse Anti-Lag quand la carte n'est pas saturée. "
             + "Si un jeu a son propre profil dans AMD Software qui règle Chill, Anti-Lag ou Boost, AstraHub lui donne une copie de ce profil sans ces trois réglages "
             + "(tous les autres restent), prise tout de suite par le pilote ; le profil d'origine revient à l'identique quand Latency intelligent ou le mode Latency est coupé. "
-            + "Avec la génération d'images, Chill compte les images rendues, AstraHub en tient compte.";
+            + "Avec la génération d'images, Chill compte les images rendues, AstraHub en tient compte. "
+            + "À savoir : pendant ses essais, environ 30 secondes, les images par seconde baissent.";
         if (!_testing) _hero.Status.Text = on && active && _smartStatus.Length > 0 ? _smartStatus : "";
     }
 

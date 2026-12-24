@@ -116,7 +116,7 @@ internal static class ClickTester
             Method = ClickTest.Current, Key = play.Key ?? process, Game = play.Name ?? process, Date = DateTime.Now,
             Ms = Math.Round(sum.Ms, 1), Margin = Math.Round(sum.Margin, 1), Clicks = sum.Count,
             Fps = Math.Round(calm.Fps), UsualMs = Math.Round(calm.LatencyMs, 1), Latency = App.Latency.IsActive,
-            FrameGen = config.FrameGenOn, Settings = config.Settings,
+            FrameGen = config.FrameGenOn, Settings = config.Settings, Display = calm.Display,
             Recomposed = during?.Display.StartsWith("Composée") == true && !calm.Display.StartsWith("Composée"),
         }, "");
     }
@@ -144,6 +144,7 @@ internal static class ClickTester
     private static IEnumerable<ClickTest> Valid(IEnumerable<ClickTest> all) => all.Where(t => t.Method == ClickTest.Current);
 
     private static bool Generated(ClickTest t) => !string.IsNullOrEmpty(t.FrameGen);
+    private static bool Composed(ClickTest t) => t.Display?.StartsWith("Composée") == true;
     private static bool Driver(ClickTest t) => t.FrameGen?.Contains("AFMF", StringComparison.OrdinalIgnoreCase) == true;
 
     /// <summary>Conditions du test, en clair.</summary>
@@ -153,23 +154,29 @@ internal static class ClickTester
     }.Where(f => f.Length > 0));
 
     /// <summary>
-    /// Comparaison avec un autre test du même jeu : le dernier fait avec d'autres réglages, sinon le précédent. L'écart n'est
-    /// annoncé que s'il dépasse les marges des deux tests.
+    /// Comparaison avec un autre test du même jeu : d'abord le dernier où seul le mode Latency change
+    /// (c'est lui que le test sert à juger), sinon un test plus ancien avec d'autres réglages graphiques, sinon un autre état,
+    /// sinon le précédent. L'écart n'est annoncé que s'il dépasse les marges des deux tests.
     /// </summary>
     internal static string Compare(ClickTest t, IEnumerable<ClickTest> all)
     {
         var others = Valid(all).Where(o => o != t && o.Key == t.Key).OrderByDescending(o => o.Date).ToList();
         bool Other(ClickTest o) => Generated(o) != Generated(t) || o.Latency != t.Latency;
-        if ((others.FirstOrDefault(Other) ?? others.FirstOrDefault(o => o.Date < t.Date)) is not { } last)
-            return Generated(t) ? "Refaites le test sans la génération d'images du jeu pour voir ce qu'elle vous coûte." : "";
+        bool Tuned(ClickTest o) => o.Date < t.Date && !Other(o) && GameConfig.Differs(o.Settings, t.Settings);
+        bool OnlyLatency(ClickTest o) => o.Latency != t.Latency && Generated(o) == Generated(t) && !GameConfig.Differs(o.Settings, t.Settings);
+        if ((others.FirstOrDefault(OnlyLatency) ?? others.FirstOrDefault(Tuned) ?? others.FirstOrDefault(Other) ?? others.FirstOrDefault(o => o.Date < t.Date)) is not { } last)
+            return $"Refaites le test avec Latency {(t.Latency ? "coupé" : "activé")}, sans rien changer dans le jeu, pour voir ce qu'il vous fait gagner.";
         var what = new List<string>();
         if (Generated(last) != Generated(t)) what.Add(Generated(last) ? "avec la génération d'images" : "sans la génération d'images");
         if (last.Latency != t.Latency) what.Add(last.Latency ? "avec Latency" : "sans Latency");
         if (what.Count == 0) what.Add(GameConfig.Differs(last.Settings, t.Settings) ? "autres réglages du jeu" : "mêmes réglages");
         string which = $"le test du {last.Date:dd/MM à HH:mm} ({string.Join(", ", what)})";
-        if (ClickLatency.Gap(t.Ms, t.Margin, last.Ms, last.Margin) is not double gap) return $"Pas d'écart sûr avec {which}.";
         string fps = Math.Abs(t.Fps - last.Fps) >= Math.Max(3, last.Fps * 0.03) ? $", et {Math.Abs(t.Fps - last.Fps):0} FPS de {(t.Fps > last.Fps ? "plus" : "moins")}" : "";
-        return $"{Math.Abs(gap):0.0} ms de {(gap < 0 ? "moins" : "plus")} que {which}{fps}.";
+        // Une image recomposée par Windows arrive plus tard : l'écart ne vient alors pas seulement du réglage changé.
+        string path = Composed(t) != Composed(last) && t.Display != null && last.Display != null
+            ? $" Windows recomposait l'image pendant {(Composed(t) ? "ce test" : "l'autre")}, ce qui l'a rallongé." : "";
+        return (ClickLatency.Gap(t.Ms, t.Margin, last.Ms, last.Margin) is double gap
+            ? $"{Math.Abs(gap):0.0} ms de {(gap < 0 ? "moins" : "plus")} que {which}{fps}." : $"Pas d'écart sûr avec {which}{fps}.") + path;
     }
 
     /// <summary>Dernier test de chaque jeu dans chaque état (génération d'images, Latency), le plus récent d'abord.</summary>

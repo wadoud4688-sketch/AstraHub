@@ -101,6 +101,14 @@ Heure donnée par Windows comparée aux événements d’affichage du noyau, sur
 
 Premier essai réel (Cyberpunk 2077, 24/12, génération d’images FSR 4, 102 FPS) : la première version annonçait 110 ms ± 19 en mélangeant deux réactions du jeu, 6 tirs entre 53 et 66 ms et 14 entre 110 et 152 ms. Second essai au calme, 126 FPS : mêmes deux groupes, 7 tirs entre 42 et 59 ms et 13 entre 89 et 154 ms. La première réaction est donc souvent ratée par la comparaison de l’image entière. Les tirs rapides donnent 61 ms à 102 FPS et 51 ms à 126 FPS, soit la même attente de 6,2 à 6,5 images affichées. Le suivi par pavés et le refus des délais étalés viennent de là. Capture pendant le jeu : 98 FPS contre 102 sans, affichage inchangé (bascule immédiate), aucune image sautée.
 
+Troisième essai avec le suivi par pavés, mêmes réglages du jeu, 131 FPS : 50,8 ms ± 2,4, 19 clics gardés sur 21, délais de 40 à 58 ms, 161 pavés dans la première réaction. C’est la valeur des tirs bien vus de l’essai précédent. La mesure habituelle affichait 7,9 ms. Capture : 124 FPS contre 131 sans.
+
+Quatrième essai, même endroit, génération d’images coupée : 47,7 ms ± 2,1 à 62 FPS. L’écart de 3,1 ms reste dans les marges (3,2) : la génération d’images n’allonge pas nettement le délai ici et double les images affichées. À nuancer : sans elle, l’image de ce jeu en fenêtré sans bordure était recomposée par Windows, alors qu’elle allait droit à l’écran avec elle. Le mode d’affichage est maintenant gardé avec chaque test, et la comparaison prévient quand il diffère. Dans tous les essais, le délai vaut un peu plus de trois vraies images : la voie la plus prometteuse est de monter les vraies images par seconde.
+
+Cinquième essai, génération d’images remise, FSR 4 passé de « Qualité » à « Équilibré » : 45,0 ms ± 1,7 à 147 FPS, contre 50,8 ms ± 2,4 à 131 FPS. Soit 5,8 ms de moins (marge de l’écart : 2,9) et 16 FPS de plus, un essai par réglage. Le délai vaut toujours 3,3 vraies images.
+
+Sixième essai, retour à « Qualité », mode Latency activé : 52,1 ms ± 2,4 et 117 FPS pendant les clics, contre 50,8 ms ± 2,4 et 124 FPS sans. Aucun gain mesurable. Latency intelligent a essayé trois limites par Radeon Chill pendant les 32 premières secondes, a fait descendre le jeu à 73 FPS et n’en a gardé aucune : il ne se lance plus avec le mode Latency, il faut l’activer dans son onglet. L’autorisation du minuteur de Windows ne compte qu’après un redémarrage, elle n’est donc pas jugée ici.
+
 Limites : ni la souris elle-même ni le temps de réaction de la dalle ne sont comptés, et le début de l’animation du jeu l’est ; seuls des tests du même jeu, avec la même action, se comparent. Les images ajoutées par le pilote AMD (AFMF) ne passent pas par Windows et ne sont pas vues.
 
 `--clic` contrôle la chaîne sur la vraie carte graphique avec des images fabriquées ; `--clic 8` suit le vrai écran pendant 8 secondes, en lecture seule, et n’affiche que des durées et des comptes.

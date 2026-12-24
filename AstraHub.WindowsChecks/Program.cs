@@ -45,6 +45,7 @@ internal static class Program
         if (args is ["--network-session"]) { NetworkSessionChecks.Verify().GetAwaiter().GetResult(); return; }
         if (args is ["--participant-child"]) { Console.ReadLine(); return; }
         if (args is ["--faux-jeu", ..]) { Environment.Exit(FakeGameBench.Run(args[1..])); return; }
+        if (args is ["--latency"]) { ClickChecks.VerifyWords(); Console.WriteLine("Latency : textes et réglages corrects."); return; }   // ni fenêtre, ni carte graphique
         if (args is ["--clic", ..]) { if (args.Length > 1) Environment.Exit(ClickChecks.Live(int.Parse(args[1]))); ClickChecks.Verify(); return; }
         if (args is ["--boost-participants"]) { BoostParticipantChecks.Verify(); return; }
         if (args is ["--adaptive-cyberpunk"])

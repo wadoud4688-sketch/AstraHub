@@ -98,7 +98,7 @@ public sealed class SmartLatencyView : UserControl
             else
             {
                 await Task.Run(() => App.Latency.SetSmart(on));
-                App.Toast(on ? "Latency intelligent activé : Chill réglé en continu pendant vos parties."
+                App.Toast(on ? "Latency intelligent activé. Pendant ses essais, environ 30 secondes, les images par seconde baissent."
                     : "Latency intelligent désactivé : Chill, Anti-Lag et profils AMD des jeux remis comme avant.");
             }
         }
@@ -125,7 +125,8 @@ public sealed class SmartLatencyView : UserControl
         if (on)
             _hero.SetMeta((cap.Status.Length > 0 ? cap.Status : "En attente d'une partie : Chill est réglé dès qu'un jeu est au premier plan et que la carte graphique sature.", false));
         else
-            _hero.SetMeta((latency ? "Chill n'est pas réglé pendant les parties ; Anti-Lag reste." : "Activer Latency intelligent active aussi le mode Latency.", false));
+            _hero.SetMeta(((latency ? "Chill n'est pas réglé pendant les parties ; Anti-Lag reste." : "Activer Latency intelligent active aussi le mode Latency.")
+                + " Ses essais font baisser les images par seconde, environ 30 secondes.", false));
 
         _stats.Children.Clear();
         string ms(double v) => double.IsNaN(v) || v <= 0 ? "—" : $"{v:0.0} ms".Replace('.', ',');

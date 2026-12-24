@@ -286,9 +286,10 @@ public class LatencyOptions
     public bool FreeSyncOff { get; set; }
     /// <summary>
     /// Latency intelligent : Radeon Chill réglé en continu sur la latence totale la plus basse quand la carte graphique
-    /// sature ; un profil AMD Software de jeu qui impose Chill est libéré tant que c'est activé.
+    /// sature ; un profil AMD Software de jeu qui impose Chill est libéré tant que c'est activé. Coupé par défaut : ses essais
+    /// font baisser les images par seconde une trentaine de secondes, il ne démarre que si l'utilisateur l'active lui-même.
     /// </summary>
-    public bool SmartCap { get; set; } = true;
+    public bool SmartCap { get; set; }
     public bool VsrOff { get; set; } = true;
     public bool AntiLagOn { get; set; } = true;
     /// <summary>AMD Fluid Motion Frames (génération d'images du pilote) coupé : elle retient une image, donc ajoute de la latence.</summary>
@@ -371,6 +372,8 @@ public class ClickTest
     public string? Settings { get; set; }
     /// <summary>La capture a fait passer le jeu par une étape de Windows en plus : délai un peu allongé.</summary>
     public bool Recomposed { get; set; }
+    /// <summary>Chemin de l'image jusqu'à l'écran, hors capture ; null : test d'avant cette information.</summary>
+    public string? Display { get; set; }
     /// <summary>Méthode de calcul ; 0 : première version, qui mélangeait deux réactions du jeu.</summary>
     public int Method { get; set; }
     internal const int Current = 2;
@@ -591,7 +594,7 @@ public class AppSettings
         }
         // 2.20 : Super Boost et Latency revus d'après des mesures en jeu (une seule fois, ensuite les choix restent libres).
         // Coupés : vidage de la mémoire (sans gain quand elle ne manque pas, risque de saccades), FreeSync et fréquence
-        // variable de Windows coupés (aucun gain, déchirures). Ajoutée : la limite d'images intelligente.
+        // variable de Windows coupés (aucun gain, déchirures).
         if (Revision < 1)
         {
             Revision = 1;
@@ -599,7 +602,13 @@ public class AppSettings
             Boost.StandbyPurge = false;
             Latency.FreeSyncOff = false;
             Latency.WindowsVrrOff = false;
-            Latency.SmartCap = true;
+        }
+        // 2.33 : le mode Latency ne lance plus Latency intelligent tout seul. Mesuré dans Cyberpunk 2077 le 24/12 : de 118 à 73 FPS
+        // pendant ses essais, pour n'en garder aucun. Il se réactive dans son onglet.
+        if (Revision < 2)
+        {
+            Revision = 2;
+            Latency.SmartCap = false;
         }
         if (FirstRunDone) return;
         FirstRunDone = true;

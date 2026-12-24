@@ -14,7 +14,7 @@ namespace AstraHub.Services;
 /// <item>mode adaptatif : le plan d'alimentation est essayé, mesuré, et gardé seulement si le gain est prouvé
 /// dans ce jeu ;</item>
 /// <item>vide la liste de mémoire « en attente » quand la mémoire libre devient trop basse (option, coupée par défaut) ;</item>
-/// <item>mode Latency : limite d'images intelligente quand la carte graphique sature (<see cref="SmartCap"/>).</item>
+/// <item>Latency intelligent, si l'utilisateur l'a activé : limite d'images quand la carte graphique sature (<see cref="SmartCap"/>).</item>
 /// </list>
 /// Tout est rendu à la fin de la partie ou à l'arrêt du Super Boost. Rien n'est écrit sur disque : ces réglages ne vivent
 /// que le temps des processus concernés (un redémarrage de l'application ou de Windows les efface de toute façon).

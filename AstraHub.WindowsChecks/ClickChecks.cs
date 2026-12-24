@@ -38,16 +38,52 @@ internal static class ClickChecks
         Fps = fps, UsualMs = 8.6, Latency = latency, FrameGen = generated ? "dans le jeu (FSR4)" : "", Settings = "a",
     };
 
-    static void VerifyWords()
+    /// <summary>
+    /// Latency ne lance jamais les essais de limite d'images tout seul : coupés une fois à la mise à jour, puis le choix de
+    /// l'utilisateur reste. FirstRunDone : aucun disque n'est parcouru.
+    /// </summary>
+    static void VerifyDefaults()
     {
+        Check(!new AppSettings().Latency.SmartCap, "Latency intelligent activé à l'installation");
+        foreach (int revision in new[] { 0, 1 })
+        {
+            var settings = new AppSettings { FirstRunDone = true, Revision = revision };
+            (settings.Latency.SmartCap, settings.Latency.MouseAccelOff, settings.Latency.UsbAwake) = (true, true, false);
+            settings.EnsureDefaults();
+            Check(!settings.Latency.SmartCap, $"Mise à jour depuis la révision {revision} : essais toujours lancés");
+            Check(settings.Latency is { MouseAccelOff: true, UsbAwake: false, AntiLagOn: true }, "Un autre réglage de Latency a changé");
+            settings.Latency.SmartCap = true;
+            settings.EnsureDefaults();
+            Check(settings.Latency.SmartCap, "Le choix de l'utilisateur est perdu au démarrage suivant");
+        }
+    }
+
+    internal static void VerifyWords()
+    {
+        VerifyDefaults();
         ClickTest with = Sample(27.4, true, true, 0), without = Sample(16.2, false, true, 1, 74), again = Sample(16.9, false, true, 2, 74);
         var all = new List<ClickTest> { with, without, again };
-        Check(ClickTester.Compare(with, [with]).StartsWith("Refaites le test sans"), "Premier test avec génération d'images : pas de conseil");
+        Check(ClickTester.Compare(with, [with]).StartsWith("Refaites le test avec Latency coupé"), "Premier test, Latency activé : " + ClickTester.Compare(with, [with]));
         Check(ClickTester.Compare(with, all).StartsWith("10,5 ms de plus") && ClickTester.Compare(with, all).Contains("sans la génération d'images"), ClickTester.Compare(with, all));
         string gain = ClickTester.Compare(without, all);
         Check(gain.StartsWith("11,2 ms de moins") && gain.Contains("avec la génération d'images") && gain.Contains("48 FPS de moins"), gain);
         Check(ClickTester.Compare(again, [without, again]).StartsWith("Pas d'écart sûr"), ClickTester.Compare(again, [without, again]));
-        Check(ClickTester.Compare(without, [without]) == "", "Comparaison sans autre test");
+        // Latency est jugé en premier, à réglages du jeu identiques, même si un autre test est plus récent.
+        ClickTest off = Sample(33, true, false, -1);
+        string judged = ClickTester.Compare(with, [.. all, off]);
+        Check(judged.StartsWith("5,6 ms de moins") && judged.Contains("sans Latency"), judged);
+        Check(ClickTester.Compare(off, [off]).StartsWith("Refaites le test avec Latency activé"), ClickTester.Compare(off, [off]));
+        // Même état, réglages graphiques changés : c'est ce test-là qui sert de repère, même si un autre état a été testé entre les deux.
+        ClickTest tuned = Sample(22, true, true, 3, 150);
+        tuned.Settings = "b";
+        string better = ClickTester.Compare(tuned, [.. all, tuned]);
+        Check(better.StartsWith("5,4 ms de moins") && better.Contains("autres réglages du jeu") && better.Contains("28 FPS de plus"), better);
+        // Cyberpunk 2077, 24/12 : sans génération d'images, Windows recomposait l'image du jeu.
+        ClickTest direct = Sample(50.8, true, false, 4, 131), composed = Sample(47.7, false, false, 5, 62);
+        (direct.Margin, composed.Margin) = (2.4, 2.1);
+        (direct.Display, composed.Display) = ("Bascule immédiate", "Composée par Windows");
+        string unfair = ClickTester.Compare(composed, [direct, composed]);
+        Check(unfair.StartsWith("Pas d'écart sûr") && unfair.Contains("69 FPS de moins") && unfair.Contains("recomposait l'image pendant ce test"), unfair);
         Check(ClickTester.Latest([.. all, new ClickTest { Key = "pc:demo", Ms = 110, Date = again.Date.AddDays(1) }], 6).SequenceEqual([again, with]), "Un test de l'ancienne méthode est encore montré");
         Check(ClickTester.Latest(all, 6).SequenceEqual([again, with]), "Un seul résultat par état attendu");
         Check(ClickTester.Sentence(with).Contains("n'en voit que 8,6"), ClickTester.Sentence(with));
