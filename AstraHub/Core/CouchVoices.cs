@@ -2,7 +2,7 @@ namespace AstraHub.Core;
 
 /// <summary>
 /// Sons de l'affichage habituel du mode canapé, synthétisés par AstraHub : en stéréo, avec la résonance d'une petite pièce. Ils se
-/// mêlent au lieu de se couper. Le déplacement est un « toc » crémeux, grave et feutré, sans aucun écho : on l'entend à chaque jeu. Le lancement
+/// mêlent au lieu de se couper. Le déplacement est un « toc » de clavier crémeux, sans aucun écho : on l'entend à chaque jeu. Le lancement
 /// monte pendant que le logo s'envole et se pose avec lui (<see cref="Landing"/>).
 /// </summary>
 internal static class CouchVoices
@@ -18,8 +18,8 @@ internal static class CouchVoices
     {
         switch (kind)
         {
-            case UiSounds.Kind.Move: { var s = new Studio(.13); s.Cream(349.2); return s.Mix(0); }
-            case UiSounds.Kind.Left: { var s = new Studio(.13); s.Cream(311.1); return s.Mix(0); }
+            case UiSounds.Kind.Move: { var s = new Studio(.13); s.Cream(1); return s.Mix(0); }
+            case UiSounds.Kind.Left: { var s = new Studio(.13); s.Cream(.89); return s.Mix(0); }
             case UiSounds.Kind.Shelf:
             {
                 var s = new Studio(.85);
@@ -84,27 +84,32 @@ internal static class CouchVoices
             _right[at] += v * Math.Sin(angle) * full;
         }
 
+        // Résonances d'une touche posée sur du bois : hauteur (Hz), durée (s), force. Les graves durent, les aigus s'éteignent aussitôt.
+        private static readonly (double Freq, double Fade, double Gain)[] Key = [(118, .024, .55), (212, .026, .62), (338, .018, .42), (545, .010, .22), (905, .005, .10)];
+
         /// <summary>
-        /// Le « toc » des déplacements, comme une touche de clavier feutrée : la note tombe un peu en partant, une octave en dessous lui
-        /// donne du corps, un souffle de feutre remplace le clic, et tout s'éteint en un dixième de seconde.
+        /// Le « toc » des déplacements, comme une touche de clavier bien amortie : cinq résonances graves, un souffle de feutre au lieu
+        /// du clic, rien de brillant, et le silence après un vingtième de seconde.
         /// </summary>
-        public void Cream(double f)
+        public void Cream(double pitch)
         {
-            const double length = .115;
+            const double length = .11;
             uint seed = 0x2545F491;
-            double phase = 0, felt = 0, felt2 = 0, soft = 0;
+            double phase = 0, felt = 0, felt2 = 0, slow = 0, soft = 0, soft2 = 0;
             for (int i = 0; i < (int)(length * Rate); i++)
             {
-                double t = (double)i / Rate;
-                phase += f * (1 + .20 * Math.Exp(-t / .007)) / Rate;
-                double p = Math.Tau * phase;
-                double body = Math.Sin(p) * Math.Exp(-t / .022) * .36 + Math.Sin(p / 2) * Math.Exp(-t / .019) * .17 + Math.Sin(p * 2) * Math.Exp(-t / .008) * .06;
+                double t = (double)i / Rate, v = 0;
+                phase += pitch * (1 + .10 * Math.Exp(-t / .006)) / Rate;
+                foreach (var (f, fade, gain) in Key) v += gain * Math.Sin(Math.Tau * f * phase) * Math.Exp(-t / fade);
                 seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5;
-                felt += .16 * (seed / 2147483648.0 - 1 - felt);
-                felt2 += .05 * (felt - felt2);
-                double attack = t < .004 ? .5 - .5 * Math.Cos(Math.PI * t / .004) : 1, end = Math.Min(1, (length - t) / .015);
-                soft += .30 * ((body + (felt - felt2) * Math.Exp(-t / .006) * .16) * attack * end - soft);   // rien de brillant
-                Add(i, soft, 0);
+                felt += .181 * (seed / 2147483648.0 - 1 - felt);
+                felt2 += .181 * (felt - felt2);
+                slow += .031 * (felt2 - slow);
+                v += (felt2 - slow) * .55 * Math.Exp(-t / .0045);
+                double attack = t < .0022 ? .5 - .5 * Math.Cos(Math.PI * t / .0022) : 1, end = Math.Min(1, (length - t) / .02);
+                soft += .269 * (v * attack * end - soft);
+                soft2 += .269 * (soft - soft2);
+                Add(i, soft2 * .64, 0);
             }
         }
 
