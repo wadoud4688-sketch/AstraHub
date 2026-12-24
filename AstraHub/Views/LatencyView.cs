@@ -269,8 +269,8 @@ public sealed class LatencyView : UserControl
         _motion.Children.Clear();
         foreach (var g in rows) _motion.Children.Add(MotionRow(g));
         if (rows.Count == 0 && waiting)
-            _motion.Children.Add(Line("…", "Accent", "Radeon Boost", "activé", "Jouez normalement, il n'y a rien à faire", "Text",
-                "AstraHub compare vos images par seconde quand la vue bouge vite et quand elle est immobile. Il faut aussi une partie du même jeu sans Radeon Boost, pour comparer."));
+            _motion.Children.Add(Line("…", "Accent", "Radeon Boost", "activé", "Jouez normalement", "Text",
+                "AstraHub mesure tout seul. Il lui faut une partie avec Radeon Boost et une partie du même jeu sans, dans l'ordre que vous voulez."));
     }
 
     /// <param name="game">Parties d'un même jeu, la plus récente d'abord.</param>
