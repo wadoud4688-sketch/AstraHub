@@ -42,6 +42,7 @@ internal static class ClickTester
             if (test != null)
             {
                 var list = App.Settings.Stats.Clicks;
+                list.RemoveAll(t => t.Method != ClickTest.Current);
                 list.Add(test);
                 if (list.Count > 40) list.RemoveRange(0, list.Count - 40);
                 App.SaveSettings();
@@ -85,12 +86,12 @@ internal static class ClickTester
         var measuring = App.Perf.MeasureAsync(15, null, link.Token);
         double Elapsed() => (Stopwatch.GetTimestamp() - began) / (double)freq;
         Say($"Cliquez une fois par seconde, souris immobile : 0/{ClickLatency.Wanted}");
-        while (series.Delays.Count < ClickLatency.Wanted && Elapsed() < MostSeconds && screen.Error.Length == 0)
+        while (series.Kept.Count < ClickLatency.Wanted && Elapsed() < MostSeconds && screen.Error.Length == 0)
         {
             await Task.Delay(40, ct);
             if (series.Received == 0 && Elapsed() > SilentSeconds) break;
             if (!series.Next(Stopwatch.GetTimestamp())) continue;
-            Say($"Cliquez une fois par seconde, souris immobile : {series.Delays.Count}/{ClickLatency.Wanted}"
+            Say($"Cliquez une fois par seconde, souris immobile : {series.Kept.Count}/{ClickLatency.Wanted}"
                 + (series.Dropped > 0 ? Fmt.Agree(series.Dropped, $" · {series.Dropped} écarté(s)") : ""));
         }
         double lasted = Elapsed();
@@ -99,19 +100,20 @@ internal static class ClickTester
         var during = await measuring;
         ct.ThrowIfCancellationRequested();
 
-        var sum = ClickLatency.Sum(series.Delays);
-        Log.Info($"Du clic à l'écran ({process}) : {sum.Ms:0.0} ms ± {sum.Margin:0.0}, {sum.Count} clics gardés sur {series.Received} (souris bougée {series.Shaken}, image agitée {series.Moving}, sans réaction {series.Nothing}, sans image {series.Blind}), "
+        var answer = ClickLatency.Resolve(series.Kept, lasted * 1000 / Math.Max(1, series.Images));
+        var sum = ClickLatency.Sum(answer.Delays);
+        Log.Info($"Du clic à l'écran ({process}) : {sum.Ms:0.0} ms ± {sum.Margin:0.0}, {sum.Count} clics gardés sur {series.Received} ({series.Kept.Count} avec réaction, {(answer.Partial ? "première réaction trop rarement vue" : $"{answer.First} pavés en premier")} [{answer.Trace}], souris bougée {series.Shaken}, image agitée {series.Moving}, sans réaction {series.Nothing}, sans image {series.Blind}), "
             + $"{series.Images / lasted:0} images vues par seconde ({series.Grouped} groupées), {calm.Fps:0} → {during?.Fps ?? 0:0} FPS, {calm.LatencyMs:0.0} → {during?.LatencyMs ?? 0:0.0} ms, {calm.Display} → {during?.Display ?? "?"}"
-            + (sum.Count > 0 ? ", délais " + string.Join(" ", series.Delays.Select(d => $"{d:0}")) : ""));
+            + (sum.Count > 0 ? ", délais " + string.Join(" ", answer.Delays.Select(d => $"{d:0}")) : ""));
         if (screen.Error.Length > 0) return (null, $"Test interrompu : {screen.Error}.");
-        if (!sum.Reliable) return (null, Why(sum, series.Received, series.Shaken, series.Moving, series.Nothing, series.Blind));
+        if (!sum.Reliable) return (null, Why(series.Kept.Count, series.Received, series.Shaken, series.Moving, series.Nothing, series.Blind));
 
         var play = App.Play.Running().FirstOrDefault(r => r.Pids.Contains(pid));
         if (play.Key == null && App.Play.Running() is [var only]) play = only;   // jeu ouvert par un lanceur : autre processus, même partie
         var config = GameConfig.Read(play.Key ?? "");
         return (new ClickTest
         {
-            Key = play.Key ?? process, Game = play.Name ?? process, Date = DateTime.Now,
+            Method = ClickTest.Current, Key = play.Key ?? process, Game = play.Name ?? process, Date = DateTime.Now,
             Ms = Math.Round(sum.Ms, 1), Margin = Math.Round(sum.Margin, 1), Clicks = sum.Count,
             Fps = Math.Round(calm.Fps), UsualMs = Math.Round(calm.LatencyMs, 1), Latency = App.Latency.IsActive,
             FrameGen = config.FrameGenOn, Settings = config.Settings,
@@ -120,12 +122,12 @@ internal static class ClickTester
     }
 
     /// <summary>Pourquoi le test n'a rien donné, et quoi changer.</summary>
-    internal static string Why(ClickLatency.Series sum, int received, int shaken, int moving, int nothing, int blind)
+    internal static string Why(int kept, int received, int shaken, int moving, int nothing, int blind)
     {
         if (received == 0) return "Aucun clic reçu. Si le jeu est lancé en administrateur, ouvrez AstraHub en administrateur aussi.";
-        if (sum.Count >= ClickLatency.Enough) return $"Résultat trop irrégulier pour être annoncé ({sum.Ms:0} ms ± {sum.Margin:0}). Choisissez une action immédiate, comme un tir, et recommencez.";
+        if (kept >= ClickLatency.Enough) return "Le jeu ne réagit pas toujours au même moment : aucun chiffre sûr à annoncer. Choisissez une action immédiate et toujours pareille, comme un tir de pistolet, puis recommencez.";
         int most = Math.Max(Math.Max(shaken, moving), Math.Max(nothing, blind));
-        string start = Fmt.Agree(sum.Count, $"Pas assez de clics exploitables ({sum.Count} gardé(s) sur {received}). ");
+        string start = Fmt.Agree(kept, $"Pas assez de clics exploitables ({kept} gardé(s) sur {received}). ");
         if (most == 0) return start + $"Il en faut au moins {ClickLatency.Enough}, un par seconde.";
         return start + (most == blind ? "Windows ne montrait pas assez d'images de ce jeu."
             : most == nothing ? "L'image ne réagissait pas assez vite au clic : prenez une action immédiate, comme un tir."
@@ -137,6 +139,9 @@ internal static class ClickTester
         + (t.UsualMs > 0 ? $" La mesure habituelle n'en voit que {t.UsualMs:0.0}." : "")
         + (t.Recomposed ? " La capture a ajouté une étape de Windows dans ce jeu : comparez seulement ces tests entre eux." : "")
         + (Driver(t) ? " Les images ajoutées par le pilote (AFMF) ne sont pas vues : le vrai délai est plus long." : "");
+
+    /// <summary>Tests faits avec la méthode actuelle : ceux d'une méthode corrigée depuis ne sont ni montrés ni comparés.</summary>
+    private static IEnumerable<ClickTest> Valid(IEnumerable<ClickTest> all) => all.Where(t => t.Method == ClickTest.Current);
 
     private static bool Generated(ClickTest t) => !string.IsNullOrEmpty(t.FrameGen);
     private static bool Driver(ClickTest t) => t.FrameGen?.Contains("AFMF", StringComparison.OrdinalIgnoreCase) == true;
@@ -153,7 +158,7 @@ internal static class ClickTester
     /// </summary>
     internal static string Compare(ClickTest t, IEnumerable<ClickTest> all)
     {
-        var others = all.Where(o => o != t && o.Key == t.Key).OrderByDescending(o => o.Date).ToList();
+        var others = Valid(all).Where(o => o != t && o.Key == t.Key).OrderByDescending(o => o.Date).ToList();
         bool Other(ClickTest o) => Generated(o) != Generated(t) || o.Latency != t.Latency;
         if ((others.FirstOrDefault(Other) ?? others.FirstOrDefault(o => o.Date < t.Date)) is not { } last)
             return Generated(t) ? "Refaites le test sans la génération d'images du jeu pour voir ce qu'elle vous coûte." : "";
@@ -168,6 +173,6 @@ internal static class ClickTester
     }
 
     /// <summary>Dernier test de chaque jeu dans chaque état (génération d'images, Latency), le plus récent d'abord.</summary>
-    internal static List<ClickTest> Latest(IEnumerable<ClickTest> all, int count) => all
+    internal static List<ClickTest> Latest(IEnumerable<ClickTest> all, int count) => Valid(all)
         .GroupBy(t => (t.Key, Generated(t), t.Latency)).Select(g => g.MaxBy(t => t.Date)!).OrderByDescending(t => t.Date).Take(count).ToList();
 }

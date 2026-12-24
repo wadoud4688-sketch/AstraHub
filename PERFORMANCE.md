@@ -92,11 +92,14 @@ Le contrôle `dotnet run --project AstraHub.WindowsChecks -c Release -- --labo-t
 La latence habituelle d’AstraHub part du début du calcul d’une image et s’arrête à son affichage. Elle ne voit ni l’attente entre le clic et le jeu, ni l’image gardée en réserve par la génération d’images. Le test « Du clic à l’écran » (onglet Latency) mesure le trajet complet dans un vrai jeu :
 
 1. heure du clic gauche donnée par Raw Input, sans simuler de clic ;
-2. images affichées suivies avec la copie d’écran de Windows (Desktop Duplication) : le centre de l’écran est réduit par la carte graphique, comparé en mémoire et jamais enregistré ;
-3. première image qui change nettement plus que ce que la scène faisait pendant les 750 ms d’avant ; un clic donné pendant que l’image ou la souris bougeait est écarté ;
-4. moyenne de 20 clics sans les 10 % extrêmes, avec sa marge à 95 %. Sous 10 clics, ou avec une marge trop large, aucun chiffre n’est donné. Un écart entre deux tests n’est annoncé que s’il dépasse leurs marges.
+2. images affichées suivies avec la copie d’écran de Windows (Desktop Duplication) : l’écran, sans son quart du haut ni son quart de gauche, est réduit par la carte graphique, comparé en mémoire et jamais enregistré ;
+3. l’image est suivie par pavés de 32 pixels : pour chaque clic, AstraHub note quand chaque pavé change nettement plus que pendant les 600 ms d’avant. Un clic donné pendant que la vue ou la souris bougeait est écarté ;
+4. les clics sont rapprochés : seuls comptent les pavés qui réagissent à au moins un clic sur deux et au même moment. La première réaction régulière donne le délai. Si une réaction plus rapide n’est visible que pour une partie des clics, aucun chiffre n’est donné ;
+5. moyenne de 20 clics sans les 10 % extrêmes, avec sa marge à 95 %. Sous 10 clics, avec une marge de plus de 12 % ou des délais étalés, aucun chiffre n’est donné. Un écart entre deux tests n’est annoncé que s’il dépasse leurs marges.
 
 Heure donnée par Windows comparée aux événements d’affichage du noyau, sur 481 images : 0,6 ms après l’affichage réel, à 0,1 ms près. C’est donc bien l’affichage qui est chronométré. Coût de la capture à 60 images par seconde : 1 % d’un cœur, aucune image sautée.
+
+Premier essai réel (Cyberpunk 2077, 24/12, génération d’images FSR 4, 102 FPS) : la première version annonçait 110 ms ± 19 en mélangeant deux réactions du jeu, 6 tirs entre 53 et 66 ms et 14 entre 110 et 152 ms. Second essai au calme, 126 FPS : mêmes deux groupes, 7 tirs entre 42 et 59 ms et 13 entre 89 et 154 ms. La première réaction est donc souvent ratée par la comparaison de l’image entière. Les tirs rapides donnent 61 ms à 102 FPS et 51 ms à 126 FPS, soit la même attente de 6,2 à 6,5 images affichées. Le suivi par pavés et le refus des délais étalés viennent de là. Capture pendant le jeu : 98 FPS contre 102 sans, affichage inchangé (bascule immédiate), aucune image sautée.
 
 Limites : ni la souris elle-même ni le temps de réaction de la dalle ne sont comptés, et le début de l’animation du jeu l’est ; seuls des tests du même jeu, avec la même action, se comparent. Les images ajoutées par le pilote AMD (AFMF) ne passent pas par Windows et ne sont pas vues.
 

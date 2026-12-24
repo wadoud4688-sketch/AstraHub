@@ -371,6 +371,9 @@ public class ClickTest
     public string? Settings { get; set; }
     /// <summary>La capture a fait passer le jeu par une étape de Windows en plus : délai un peu allongé.</summary>
     public bool Recomposed { get; set; }
+    /// <summary>Méthode de calcul ; 0 : première version, qui mélangeait deux réactions du jeu.</summary>
+    public int Method { get; set; }
+    internal const int Current = 2;
 }
 
 /// <summary>Test comparatif : même jeu, même scène, sans puis avec le mode.</summary>

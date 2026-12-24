@@ -20,20 +20,21 @@ internal static class ClickChecks
         // Un éclair de 128 pixels au centre d'une image noire, réduit et relu par la vraie carte graphique.
         var shots = ScreenWatch.SelfCheck(2560, 1440, 128, 200);
         Check(shots.Count == 3, $"Images comparées : {shots.Count}");
-        Check(shots[0].Change < 0.5 && shots[2].Change < 0.5, "Une image identique est vue comme différente");
-        Check(shots[1].Change > 150, $"Éclair au centre mal vu : {shots[1].Change:0.0}");
+        Check(shots[0].Cells.Max() == 0 && shots[2].Cells.Max() == 0, "Une image identique est vue comme différente");
+        int lit = shots[1].Cells.Count(c => c == 255);
+        Check(shots[1].Cells.Length == 60 * 33 && lit is >= 16 and <= 25 && shots[1].Cells.Count(c => c > 0) <= 25, $"Éclair de 4 × 4 pavés mal vu : {lit}");
         Check(shots.Select(s => s.Time).SequenceEqual([2L, 3, 4]), "Ordre des images");
         var small = ScreenWatch.SelfCheck(1920, 1080, 48, 255);
-        Check(small[1].Change > ClickLatency.Floor * 2, $"Petit éclair invisible : {small[1].Change:0.0}");
+        Check(small[1].Cells.Count(c => c > ClickLatency.Floor * 2) >= ClickLatency.Least, $"Petit éclair invisible : {small[1].Cells.Max()}");
         VerifyWords();
         // L'écoute de la souris s'ouvre et se ferme proprement, plusieurs fois de suite.
         for (int i = 0; i < 3; i++) { using var mouse = new ClickWatch(); Check(mouse.Error.Length == 0, mouse.Error); }
-        Console.WriteLine($"Du clic à l'écran : éclair vu à {shots[1].Change:0} sur 255, petit éclair à {small[1].Change:0}, souris écoutée puis rendue.");
+        Console.WriteLine($"Du clic à l'écran : éclair vu sur {lit} pavés, petit éclair sur {small[1].Cells.Count(c => c > 0)}, souris écoutée puis rendue.");
     }
 
     internal static ClickTest Sample(double ms, bool generated, bool latency, double hours, double fps = 122) => new()
     {
-        Key = "pc:demo", Game = "Cyberpunk 2077", Date = new DateTime(2026, 12, 24, 14, 0, 0).AddHours(hours), Ms = ms, Margin = 2, Clicks = 20,
+        Method = ClickTest.Current, Key = "pc:demo", Game = "Cyberpunk 2077", Date = new DateTime(2026, 12, 24, 14, 0, 0).AddHours(hours), Ms = ms, Margin = 2, Clicks = 20,
         Fps = fps, UsualMs = 8.6, Latency = latency, FrameGen = generated ? "dans le jeu (FSR4)" : "", Settings = "a",
     };
 
@@ -47,13 +48,14 @@ internal static class ClickChecks
         Check(gain.StartsWith("11,2 ms de moins") && gain.Contains("avec la génération d'images") && gain.Contains("48 FPS de moins"), gain);
         Check(ClickTester.Compare(again, [without, again]).StartsWith("Pas d'écart sûr"), ClickTester.Compare(again, [without, again]));
         Check(ClickTester.Compare(without, [without]) == "", "Comparaison sans autre test");
+        Check(ClickTester.Latest([.. all, new ClickTest { Key = "pc:demo", Ms = 110, Date = again.Date.AddDays(1) }], 6).SequenceEqual([again, with]), "Un test de l'ancienne méthode est encore montré");
         Check(ClickTester.Latest(all, 6).SequenceEqual([again, with]), "Un seul résultat par état attendu");
         Check(ClickTester.Sentence(with).Contains("n'en voit que 8,6"), ClickTester.Sentence(with));
         with.FrameGen = "AFMF du pilote";
         Check(ClickTester.Sentence(with).Contains("AFMF"), "Images du pilote non signalées");
-        Check(ClickTester.Why(default, 0, 0, 0, 0, 0).StartsWith("Aucun clic"), "Aucun clic non expliqué");
-        Check(ClickTester.Why(ClickLatency.Sum([20, 21]), 12, 0, 9, 1, 0).Contains("L'image bougeait"), "Image agitée non expliquée");
-        Check(ClickTester.Why(ClickLatency.Sum([20, 21]), 12, 9, 0, 1, 0).Contains("La souris bougeait"), "Souris bougée non expliquée");
+        Check(ClickTester.Why(0, 0, 0, 0, 0, 0).StartsWith("Aucun clic"), "Aucun clic non expliqué");
+        Check(ClickTester.Why(2, 12, 0, 9, 1, 0).Contains("L'image bougeait"), "Image agitée non expliquée");
+        Check(ClickTester.Why(2, 12, 9, 0, 1, 0).Contains("La souris bougeait"), "Souris bougée non expliquée");
     }
 
     /// <summary>Capture du vrai écran, en lecture seule : durées et comptes seulement.</summary>
@@ -87,7 +89,7 @@ internal static class ClickChecks
             double period = Ms((long)timing.RefreshPeriod);
             var phase = seen.Select(s => { double p = Ms(s.Shot.Time - (long)timing.VBlank) % period; return p < 0 ? p + period : p; }).Order().ToList();
             Console.WriteLine($"Balayage de l'écran {period:0.000} ms ; heure des images dans le balayage : {phase[phase.Count / 10]:0.00} / {phase[phase.Count / 2]:0.00} / {phase[phase.Count * 9 / 10]:0.00} ms");
-            Console.WriteLine($"Changement : médiane {seen.Select(s => s.Shot.Change).Order().ElementAt(seen.Count / 2):0.0}, max {seen.Max(s => s.Shot.Change):0.0}");
+            Console.WriteLine($"Pavés qui changent par image : {seen.Average(s => s.Shot.Cells.Count(c => c > ClickLatency.Floor)):0.0} sur {seen[0].Shot.Cells.Length}");
         }
         return 0;
     }

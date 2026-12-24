@@ -6,8 +6,9 @@ namespace AstraHub.Core;
 
 /// <summary>
 /// Suit les images qui arrivent à l'écran, avec la copie d'écran de Windows (Desktop Duplication, celle des logiciels de
-/// capture) : l'heure de chacune, et combien elle diffère de la précédente. Rien n'est lu ni écrit dans le jeu. Seul le centre
-/// de l'écran est gardé, réduit à une quarantaine de pavés de large et en mémoire vive : aucune image n'est enregistrée.
+/// capture) : l'heure de chacune, et ce qui a changé depuis la précédente. Rien n'est lu ni écrit dans le jeu. L'écran est
+/// suivi sans son quart du haut ni son quart de gauche (viseur, arme et munitions sont dans le reste), réduit à une soixantaine
+/// de pavés de large, en mémoire vive : aucune image n'est enregistrée.
 /// Les images inventées par le jeu (FSR, XeSS) sont vues comme les autres ; celles du pilote (AFMF) ne passent pas par Windows.
 /// </summary>
 internal sealed unsafe class ScreenWatch : IDisposable
@@ -22,7 +23,6 @@ internal sealed unsafe class ScreenWatch : IDisposable
     private int _left, _topEdge, _width, _height, _cellsX, _cellsY;
     private ushort[] _now = [], _before = [];
     private bool _known;
-    private readonly int[] _top = new int[12];
     private Thread? _thread;
     private volatile bool _closing;
 
@@ -91,8 +91,8 @@ internal sealed unsafe class ScreenWatch : IDisposable
 
     private void Prepare(int screenWidth, int screenHeight)
     {
-        (_width, _height) = (screenWidth / 2 & ~31, screenHeight / 2 & ~31);
-        (_left, _topEdge) = ((screenWidth - _width) / 2, (screenHeight - _height) / 2);
+        (_width, _height) = (screenWidth * 3 / 4 & ~31, screenHeight * 3 / 4 & ~31);
+        (_left, _topEdge) = (screenWidth - _width, screenHeight - _height);
         (_cellsX, _cellsY) = ((_width >> Level) / Block, (_height >> Level) / Block);
         _now = new ushort[_cellsX * _cellsY * 3];
         _before = new ushort[_now.Length];
@@ -141,7 +141,7 @@ internal sealed unsafe class ScreenWatch : IDisposable
         catch (Exception e) { if (!_closing) Error = Explain(e.HResult); }
     }
 
-    /// <summary>Centre de l'image réduit par la carte graphique, puis demandé en lecture ; le jeu n'attend jamais.</summary>
+    /// <summary>Partie suivie de l'image, réduite par la carte graphique, puis demandée en lecture ; le jeu n'attend jamais.</summary>
     private void Copy(IntPtr image, long time, int merged)
     {
         Guid textureId = new("6f15aaf2-d208-4e89-9ab4-489535d34f9c");
@@ -180,7 +180,12 @@ internal sealed unsafe class ScreenWatch : IDisposable
             _first = (_first + 1) % Ring;
             _pending--;
             wait = false;
-            if (_known) Seen?.Invoke(new(time, ClickLatency.Change(_now, _before, Block * Block, _top), merged));
+            if (_known)
+            {
+                var cells = new byte[_cellsX * _cellsY];
+                ClickLatency.Diff(_now, _before, Block * Block, cells);
+                Seen?.Invoke(new(time, cells, merged));
+            }
             _known = true;
             (_now, _before) = (_before, _now);
         }
