@@ -1,0 +1,4 @@
+LIBRARY AstraBarre
+EXPORTS
+    DllGetClassObject PRIVATE
+    DllCanUnloadNow PRIVATE

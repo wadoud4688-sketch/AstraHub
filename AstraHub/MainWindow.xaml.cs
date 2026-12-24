@@ -394,7 +394,7 @@ public partial class MainWindow : Window
     {
         "library" or "emulators" or "mods" or "sauvegardes" or "journal" or "succes" => "games",
         "boost" or "latency" or "smartlatency" or "mesures" or "monitoring" => "perf",
-        "picture" or "audio" => "media",
+        "picture" or "audio" or "esthetique" => "media",
         "dyson" or "reseau" or "drivers" or "security" => "care",
         _ => page,
     };
@@ -446,7 +446,8 @@ public partial class MainWindow : Window
                     new HubTab("monitoring", "\uE9D2", "Monitoring", () => new MonitoringView())),
                 "media" => Hub("media",
                     new HubTab("picture", "\uE7F4", "Dolby Vision", () => new PictureView()),
-                    new HubTab("audio", "\uE767", "Dolby Atmos", () => new AudioView())),
+                    new HubTab("audio", "\uE767", "Dolby Atmos", () => new AudioView()),
+                    new HubTab("esthetique", "\uE771", "Esthétique", () => new LooksView())),
                 "care" => Hub("care",
                     new HubTab("dyson", "", "Dyson", () => new DysonView(), "VacuumIcon"),
                     new HubTab("controle", "\uE95E", "Contrôle", () => new CheckupView()),

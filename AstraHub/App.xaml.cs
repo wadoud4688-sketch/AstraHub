@@ -52,6 +52,8 @@ public partial class App : Application
     public static AdBlockService AdBlock { get; } = new();
     public static PopupGuard Guard { get; } = new();
     public static PictureService Picture { get; } = new();
+    /// <summary>Barre des tâches transparente ou floue.</summary>
+    public static TaskbarLook Taskbar { get; } = new();
     public static LatencyService Latency { get; } = new();
     /// <summary>Mesures en jeu : images, processeur, carte graphique.</summary>
     public static GameStats Perf { get; } = new();
@@ -398,6 +400,7 @@ public partial class App : Application
         else RecoveredBoost = Boost.RecoverIfNeeded();
         // Profil d'image : réappliqué ou annulé selon l'option ; le mode latence persiste toujours.
         try { Picture.Start(); } catch (Exception ex) { Log.Error("Démarrage du service d'image", ex); }
+        Taskbar.Start();
         Latency.Load();
         // Profil de lancement interrompu par une coupure : pilote AMD remis comme avant la partie.
         _ = Task.Run(() => { try { AmdProfile.RestoreAny(); } catch (Exception ex) { Log.Error("Profil AMD au démarrage", ex); } });
@@ -548,6 +551,7 @@ public partial class App : Application
             Step("super boost en jeu", GameBoost.Stop);
             Step("priorité réseau du jeu", NetworkService.StopGamePriority);
             Step("restauration", RestoreEverything);
+            Step("barre des tâches", Taskbar.Dispose);
             Step("affichage en jeu", Views.StatsOverlay.CloseOverlay);
             Step("mesures en jeu", Perf.Dispose);
             Step("journal", Play.Dispose);

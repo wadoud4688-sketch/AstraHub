@@ -272,6 +272,19 @@ public class PictureOptions
     public Dictionary<string, bool> HdrApps { get; set; } = new();
 }
 
+/// <summary>Barre des tâches de Windows (page Esthétique).</summary>
+public class TaskbarOptions
+{
+    /// <summary>normal, transparent ou flou (voir TaskbarLook).</summary>
+    public string Look { get; set; } = "normal";
+    public string Color { get; set; } = "#000000";
+    /// <summary>Force de la teinte, en pourcentage.</summary>
+    public int Tint { get; set; }
+    /// <summary>La barre redevient normale quand une fenêtre est agrandie.</summary>
+    public bool OnlyOnDesktop { get; set; }
+    public bool KeepAfterExit { get; set; } = true;
+}
+
 public class LatencyOptions
 {
     /// <summary>Pendant la partie : jeu prioritaire et jamais bridé, applications de fond en retrait.</summary>
@@ -498,6 +511,7 @@ public class AppSettings
     public CouchOptions Couch { get; set; } = new();
     public StatsOptions Stats { get; set; } = new();
     public PictureOptions Picture { get; set; } = new();
+    public TaskbarOptions Taskbar { get; set; } = new();
     public DysonOptions Dyson { get; set; } = new();
     public PowerOptions Power { get; set; } = new();
     public SavesOptions Saves { get; set; } = new();
