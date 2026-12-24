@@ -85,7 +85,14 @@ internal static class LatencyChecks
         Check(Count(new()) == 0 && Count(new() { ["Dlg_PFEnable"] = "" }) == 0, "profil vide");
         Check(Count(cyberpunk, seen: true, o: new LatencyOptions { AntiLagOn = false, VSyncOff = false }) == 0, "option coupée par l'utilisateur appliquée quand même");
         Check(cyberpunk.Keys.Where(k => LatencyService.Replaces(all, k)).Order().SequenceEqual(new[] { "Chil_PFEnable", "Dlg_PFEnable", "TurboSync", "VSyncControl" }), "réglages retirés de la copie");
-        Check(!LatencyService.Replaces(all, "Bst_PFEnable"), "Radeon Boost choisi pour un jeu retiré sans Latency intelligent");
+        Check(!LatencyService.Replaces(all, "Bst_PFEnable") && !LatencyService.BoostWanted(all), "Radeon Boost touché alors que l'option est coupée");
+        var boost = new LatencyOptions { RadeonBoost = true };
+        var off = new Dictionary<string, string>(diablo) { ["Bst_PFEnable"] = "0x0300::0;;", ["Bst_MaxScale"] = "0x0300::67;;" };
+        Check(Count(off) == 0 && LatencyService.Against(boost, off, new[] { card }, false).SequenceEqual(new[] { "Radeon Boost coupé" }), "Boost coupé par le profil du jeu non vu");
+        Check(LatencyService.Replaces(boost, "Bst_PFEnable") && !LatencyService.Replaces(boost, "Bst_MaxScale"), "finesse de Radeon Boost choisie dans Adrenalin perdue");
+        Check(Count(new(off) { ["Bst_PFEnable"] = "0x0300::1;;" }, o: boost) == 0 && Count(off, o: new LatencyOptions { RadeonBoost = true, SmartCap = true }) == 0, "Radeon Boost demandé pour rien ou contre Latency intelligent");
+        foreach (var setting in new[] { AmdSetting.RadeonBoost, AmdSetting.Chill, AmdSetting.SuperResolution })
+            Console.WriteLine($"Pilote AMD, lecture seule · {setting} : {(Amd.Read(setting) is { Count: > 0 } values ? string.Join(" · ", values.Select(v => $"{v.Target} = {v.Value}")) : "non pris en charge")}.");
         Check(AmdGameProfile.Values("0", new[] { card }).SequenceEqual(new[] { 0 }) && AmdGameProfile.Values("0x0300::140;;0x1200::75;;", new[] { chip }).SequenceEqual(new[] { 75 }), "lecture d'une valeur");
         // Libération faite avant la 2.33 : elle venait de Latency intelligent.
         Check(JsonSerializer.Deserialize<AmdGameProfile.State>("{\"Games\":[],\"Written\":\"A\"}")!.Smart, "ancienne libération mal reconnue");

@@ -94,6 +94,8 @@ public sealed class LatencyView : UserControl
             () => Opt.EnhancedSyncOff, v => Opt.EnhancedSyncOff = v);
         Add(_amd, "ChillOff", "\uE916", "Radeon Chill désactivé", null, "Chill « variable » baisse le nombre d'images quand vous bougez peu, ce qui allonge le délai : il est coupé. Latency intelligent utilise Chill autrement, en limite fixe (minimum = maximum), seulement pendant les parties où la carte graphique sature.",
             () => Opt.ChillOff, v => Opt.ChillOff = v);
+        Add(_amd, "RadeonBoost", "\uE945", "Radeon Boost", "image", "Quand vous bougez vite la vue, le pilote baisse la finesse de l'image pour calculer plus d'images : la latence descend avec. Contrepartie : image moins nette en mouvement, surtout sur les bords. Seulement dans les jeux prévus par AMD (Cyberpunk 2077 en fait partie), sans effet ailleurs. Coupé par défaut. Remis comme avant à la désactivation.",
+            () => Opt.RadeonBoost, v => { Opt.RadeonBoost = v; Task.Run(App.Latency.BoostChanged); }, ConfirmBoost);
 
         var winCard = Card(Header("Windows et écran", _winCount, Glyph("\uE770", 13).Tweak(g => g.SetResourceReference(TextBlock.ForegroundProperty, "TextDim"))),
             Options(_windows.Select(o => (UIElement)o.Root).ToList(), 2), new Thickness(0, 0, 0, 12));
@@ -173,13 +175,22 @@ public sealed class LatencyView : UserControl
         RefreshCurrent();
     }
 
-    private void Add(List<Option> list, string key, string glyph, string title, string? when, string description, Func<bool> get, Action<bool> set)
+    private void Add(List<Option> list, string key, string glyph, string title, string? when, string description, Func<bool> get, Action<bool> set, Func<bool>? confirmOn = null)
     {
-        var o = new Option(glyph, title, when, description, get, set);
+        var o = new Option(glyph, title, when, description, get, set, confirmOn);
         o.Changed += RefreshState;
         list.Add(o);
         _byKey[key] = o;
     }
+
+    private static bool ConfirmBoost() => Dialogs.Confirm("Radeon Boost",
+        "Le pilote AMD baisse la finesse de l'image pendant vos mouvements rapides :\n\n"
+        + "• Gain : plus d'images par seconde en mouvement, donc moins de latence. Il change selon le jeu et n'est pas encore mesuré.\n"
+        + "• Contrepartie : image moins nette quand la vue bouge vite, surtout sur les bords.\n"
+        + "• Seulement dans les jeux prévus par AMD, sans effet ailleurs.\n"
+        + "• Radeon Chill reste coupé, et Latency intelligent passe avant s'il est activé.\n\n"
+        + "Ce n'est pas de l'overclocking. Tout revient comme avant quand vous coupez l'option ou le mode Latency.",
+        "Activer");
 
     private static bool ConfirmNoIdle() => Dialogs.Confirm("Mode hardcore Latency",
         "Processeur jamais en veille pendant vos parties :\n\n"

@@ -297,6 +297,11 @@ public class LatencyOptions
     public bool VSyncOff { get; set; } = true;
     public bool EnhancedSyncOff { get; set; } = true;
     public bool ChillOff { get; set; } = true;
+    /// <summary>
+    /// Radeon Boost pendant le mode : le pilote baisse la finesse de l'image quand la vue bouge vite, pour plus d'images par
+    /// seconde. Coupé par défaut : c'est un choix d'image, et seuls les jeux prévus par AMD en profitent.
+    /// </summary>
+    public bool RadeonBoost { get; set; }
     public bool WindowsVrrOff { get; set; }
     public bool WindowedOptimizations { get; set; } = true;
     public bool Multimedia { get; set; } = true;

@@ -98,11 +98,13 @@ public class LatencyService
         Opt.SmartCap = on;
         App.SaveSettings();
         if (!IsActive) return;
+        if (on && Opt.RadeonBoost) BoostChanged();   // rendu d'abord : Chill ne s'active pas avec lui
         if (on) App.GameBoost.Start("latency");
         App.GameBoost.SetCap(on);
         if (on) return;
         AmdGameProfile.Restore(smartOnly: true);
-        App.GameBoost.Align();   // partie en cours : son profil ne doit pas repasser devant le mode Latency
+        if (Opt.RadeonBoost) BoostChanged();
+        else App.GameBoost.Align();   // partie en cours : son profil ne doit pas repasser devant le mode Latency
     }
 
     // ───────────── État actuel (affiché dans l'onglet) ─────────────
@@ -120,7 +122,10 @@ public class LatencyService
     // ───────────── Profil AMD Software du jeu ─────────────
     /// <summary>Réglages d'un profil de jeu que le mode remplace par les siens, selon les options choisies.</summary>
     internal static bool Replaces(LatencyOptions o, string name) => o.AntiLagOn && name == "Dlg_PFEnable" || o.ChillOff && name.StartsWith("Chil_")
-        || o.VSyncOff && name == "VSyncControl" || o.EnhancedSyncOff && name == "TurboSync";
+        || o.VSyncOff && name == "VSyncControl" || o.EnhancedSyncOff && name == "TurboSync" || BoostWanted(o) && name == "Bst_PFEnable";
+
+    /// <summary>Radeon Boost et Chill s'excluent dans le pilote : Latency intelligent, qui règle Chill, passe avant.</summary>
+    internal static bool BoostWanted(LatencyOptions o) => o.RadeonBoost && !o.SmartCap;
 
     /// <summary>
     /// Ce que le profil AMD Software d'un jeu impose contre le mode Latency. « Synchronisation désactivée sauf si le jeu la
@@ -133,6 +138,7 @@ public class LatencyService
         if (o.AntiLagOn && Of("Dlg_PFEnable").Contains(0)) list.Add("Anti-Lag coupé");
         if (o.ChillOff && Of("Chil_PFEnable").Any(v => v != 0)) list.Add("Chill activé");
         if (o.EnhancedSyncOff && Of("TurboSync").Any(v => v != 0)) list.Add("Enhanced Sync activé");
+        if (BoostWanted(o) && Of("Bst_PFEnable").Contains(0)) list.Add("Radeon Boost coupé");
         if (o.VSyncOff && Of("VSyncControl").Any(v => v >= 2 || v == 1 && vsyncSeen)) list.Add("synchronisation verticale permise");
         return list;
     }
@@ -205,6 +211,7 @@ public class LatencyService
             ["VSyncOff"] = AmdText(AmdSetting.VSyncMode, VSyncText),
             ["EnhancedSyncOff"] = AmdText(AmdSetting.EnhancedSync, OnOff),
             ["ChillOff"] = AmdText(AmdSetting.Chill, OnOff),
+            ["RadeonBoost"] = AmdText(AmdSetting.RadeonBoost, OnOff) + (Opt is { RadeonBoost: true, SmartCap: true } ? " (Latency intelligent passe avant)" : ""),
         };
         string vrr = DirectXSetting("VRROptimizeEnable"), swap = DirectXSetting("SwapEffectUpgradeEnable");
         d["WindowsVrrOff"] = vrr == "0" ? "désactivée" : vrr == "1" ? "activée" : "réglage Windows par défaut";
@@ -249,6 +256,7 @@ public class LatencyService
             if (o.VSyncOff) Step(report, "Synchronisation verticale", () => SetAmd(st, AmdSetting.VSyncMode, 0, VSyncText));
             if (o.EnhancedSyncOff) Step(report, "Enhanced Sync", () => SetAmd(st, AmdSetting.EnhancedSync, 0, OnOff));
             if (o.ChillOff) Step(report, "Radeon Chill", () => SetAmd(st, AmdSetting.Chill, 0, OnOff));
+            if (BoostWanted(o)) Step(report, "Radeon Boost", () => BoostOn(st));
 
             if (o.WindowsVrrOff) Step(report, "Fréquence variable de Windows", () => SetDirectX(st, "VRROptimizeEnable", "0", "désactivée"));
             if (o.WindowedOptimizations) Step(report, "Optimisations des jeux fenêtrés", () => SetDirectX(st, "SwapEffectUpgradeEnable", "1", "activées"));
@@ -386,12 +394,49 @@ public class LatencyService
             var fixedUp = new List<string>();
             foreach (var w in wanted.Where(w => w.On))
                 if (Amd.Read(w.Setting).Any(v => v.Value != w.Value) && SetAmd(st, w.Setting, w.Value, w.Text) is var line && line.Contains('✓')) fixedUp.Add(w.Name);
+            if (BoostWanted(o) && Amd.Read(AmdSetting.RadeonBoost).Any(v => v.Value == 0) && BoostOn(st).Contains('✓')) fixedUp.Add("Radeon Boost");
             string? lost = fixedUp.Count == 0 ? null : "réglages perdus depuis l’activation, reposés avant la partie (" + string.Join(", ", fixedUp) + ")";
             string? own = AlignProfile(pid);
             return lost == null ? own : own == null ? lost : lost + " ; " + own;
         }
         catch (Exception e) { Log.Error("Latency / contrôle avant la partie", e); return null; }
         finally { Monitor.Exit(_gate); }
+    }
+
+    /// <summary>
+    /// Radeon Boost, sans rien faire perdre : le pilote coupe Chill de lui-même quand Boost s'active, Chill est donc coupé et
+    /// enregistré avant. Radeon Super Resolution pourrait être coupé de la même façon : Boost n'est alors pas touché.
+    /// </summary>
+    private string BoostOn(LatencyState st)
+    {
+        if (Amd.Read(AmdSetting.SuperResolution).Any(v => v.Value != 0)) return "• laissé coupé : Radeon Super Resolution est activé, les deux peuvent s'exclure";
+        if (Amd.Read(AmdSetting.RadeonBoost).Any(v => v.Value == 0) && Amd.Read(AmdSetting.Chill).Any(v => v.Value != 0)) SetAmd(st, AmdSetting.Chill, 0, OnOff);
+        return SetAmd(st, AmdSetting.RadeonBoost, 1, OnOff);
+    }
+
+    /// <summary>Option Radeon Boost changée pendant que le mode est actif : l'effet se voit à l'image, il suit tout de suite.</summary>
+    public void BoostChanged()
+    {
+        lock (_gate)
+        {
+            if (_state is not { } st) return;
+            if (BoostWanted(Opt)) Log.Info("Latency · Radeon Boost : " + BoostOn(st));
+            else
+            {
+                // Chill n'a été coupé que pour Boost quand son option est coupée : il revient après lui.
+                foreach (var b in st.Amd.Where(b => b.Setting == AmdSetting.RadeonBoost || b.Setting == AmdSetting.Chill && !Opt.ChillOff)
+                    .OrderBy(b => b.Setting == AmdSetting.Chill).ToList())
+                {
+                    Amd.Write(b.Setting, b.Value, b.Key);
+                    if (Amd.Read(b.Setting).FirstOrDefault(x => x.Key == b.Key) is { } now && now.Value != b.Value) { Log.Info($"Latency · {b.Setting} : remise refusée par le pilote."); continue; }
+                    st.Amd.Remove(b);
+                }
+                Persist();
+                Log.Info("Latency · Radeon Boost remis comme avant.");
+            }
+        }
+        App.GameBoost.Align();   // partie en cours : son profil AMD Software suit aussi
+        Changed?.Invoke();
     }
 
     private string SetAmd(LatencyState st, AmdSetting setting, int wanted, Func<int, string> describe)

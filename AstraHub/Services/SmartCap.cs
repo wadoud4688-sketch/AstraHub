@@ -213,7 +213,7 @@ public sealed class SmartCap
         var chill = Amd.Read(AmdSetting.ChillMax).Where(v => keys.Contains(v.Key)).ToList();
         if (chill.Count == 0) { _off = true; Status = Amd.Available ? "Chill indisponible sur cette carte" : ""; return true; }
         if (Amd.Read(AmdSetting.RadeonBoost).Any(v => keys.Contains(v.Key) && v.Value != 0))
-        { _off = true; Status = "Chill non réglé : Radeon Boost est activé dans Adrenalin"; return true; }
+        { _off = true; Status = "Chill non réglé : Radeon Boost est activé, les deux s'excluent"; return true; }
         _keys = chill.Select(v => v.Key).ToList();
         FreeGameProfile();
         int hz = GameScreenHz();

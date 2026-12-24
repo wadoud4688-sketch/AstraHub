@@ -12,8 +12,10 @@ public enum AmdSetting
     ImageSharpening, Sharpness, AnisotropicOn, AnisotropicLevel, TessellationMode, TessellationLevel,
     /// <summary>Radeon Chill : FPS minimum et maximum (égaux, ils font une limite d'images).</summary>
     ChillMin, ChillMax,
-    /// <summary>Radeon Boost : lecture seule (exclusif avec Chill).</summary>
+    /// <summary>Radeon Boost : image moins fine pendant les mouvements rapides, pour plus d'images par seconde. Exclusif avec Chill.</summary>
     RadeonBoost,
+    /// <summary>Radeon Super Resolution : réglage global, lecture seule (exclusif avec Radeon Boost sur certaines cartes).</summary>
+    SuperResolution,
     /// <summary>AMD Fluid Motion Frames (génération d'images du pilote) : réglage global, cible « global ».</summary>
     FluidMotion
 }
@@ -137,7 +139,7 @@ public static unsafe class Amd
     private const int DisplayName = 6, DisplayUniqueId = 13, GpuName = 7, GpuUniqueId = 18;
     private const int DsGetDisplays = 4, DsGetFreeSync = 9, DsGetVsr = 10, DsGetCustomColor = 16;
     private const int S3GetAntiLag = 3, S3GetChill = 4, S3GetBoost = 5, S3GetImageSharpening = 6, S3GetEnhancedSync = 7, S3GetVSync = 8,
-        S3GetAnisotropic = 12, S3GetTessellation = 13;
+        S3GetAnisotropic = 12, S3GetTessellation = 13, S3GetSuperResolution = 14;
 
     private static bool IsDisplaySetting(AmdSetting s) => s is AmdSetting.FreeSync or AmdSetting.Vsr or AmdSetting.Saturation or AmdSetting.Hue;
 
@@ -151,6 +153,7 @@ public static unsafe class Amd
             Init();
             if (_system == IntPtr.Zero) return;
             if (setting == AmdSetting.FluidMotion) { ForGlobalFluidMotion(visit); return; }
+            if (setting == AmdSetting.SuperResolution) { ForGlobalSuperResolution(visit); return; }
             bool display = IsDisplaySetting(setting);
             IntPtr services = IntPtr.Zero, list = IntPtr.Zero, displayServices = IntPtr.Zero;
             try
@@ -235,6 +238,20 @@ public static unsafe class Amd
         }
         catch (Exception e) { Log.Error("ADLX / AFMF", e); }
         finally { Release(fmf); Release(s31); Release(s3); }
+    }
+
+    /// <summary>Radeon Super Resolution : réglage global du pilote (IsSupported 3, IsEnabled 4).</summary>
+    private static void ForGlobalSuperResolution(Visitor visit)
+    {
+        IntPtr s3 = IntPtr.Zero, rsr = IntPtr.Zero;
+        try
+        {
+            if (GetObj(_system, SysGet3DServices, out s3) != 0 || s3 == IntPtr.Zero) return;
+            if (GetObj(s3, S3GetSuperResolution, out rsr) != 0 || rsr == IntPtr.Zero) return;
+            visit("global", "Radeon Super Resolution", rsr);
+        }
+        catch (Exception e) { Log.Error("ADLX / RSR", e); }
+        finally { Release(rsr); Release(s3); }
     }
 
     // Mesures (IPerformanceMonitoring.h) : services de suivi, puis relevé d'une carte.
@@ -673,7 +690,9 @@ public static unsafe class Amd
         // IADLX3DChill : GetFPSRange (5), GetMinFPS (6), GetMaxFPS (7), SetMinFPS (9), SetMaxFPS (10)
         AmdSetting.ChillMin => (3, 6, 9, 5),
         AmdSetting.ChillMax => (3, 7, 10, 5),
-        AmdSetting.RadeonBoost => (3, 4, -1, -1),   // jamais écrit
+        // IADLX3DBoost : GetResolutionRange (5), GetResolution (6), SetEnabled (7), SetResolution (8, jamais écrit : la finesse choisie dans Adrenalin est gardée)
+        AmdSetting.RadeonBoost => (3, 4, 7, -1),
+        AmdSetting.SuperResolution => (3, 4, -1, -1),   // jamais écrit
         AmdSetting.VSyncMode => (3, 5, 6, -1),
         AmdSetting.Hue => (3, 5, 6, 4),
         AmdSetting.Saturation => (7, 9, 10, 8),
