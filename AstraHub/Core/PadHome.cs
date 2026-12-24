@@ -139,9 +139,10 @@ internal sealed class PadHome : IDisposable
             _xinput.Clear();
             _joy.Clear();
             for (int i = 0; i < 4; i++) if (XInputGetStateEx(i, out _) == 0) _xinput.Add(i);
-            joyConfigChanged(0);   // relit les manettes branchées depuis
+            bool sony = SonyPad.Present();
+            if (sony) joyConfigChanged(0);   // relit les manettes branchées depuis
             var caps = new byte[728];
-            for (int i = 0; i < 16; i++)
+            for (int i = 0; sony && i < 16; i++)
                 if (joyGetDevCapsW(i, caps, caps.Length) == 0 && BitConverter.ToUInt16(caps, 0) == 0x054C /*Sony*/) _joy.Add(i);
         }
         bool any = false, down = false;

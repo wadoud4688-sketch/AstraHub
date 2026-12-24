@@ -27,6 +27,7 @@ internal static class ClickChecks
         var small = ScreenWatch.SelfCheck(1920, 1080, 48, 255);
         Check(small[1].Cells.Count(c => c > ClickLatency.Floor * 2) >= ClickLatency.Least, $"Petit éclair invisible : {small[1].Cells.Max()}");
         VerifyWords();
+        LatencyChecks.Verify();
         // L'écoute de la souris s'ouvre et se ferme proprement, plusieurs fois de suite.
         for (int i = 0; i < 3; i++) { using var mouse = new ClickWatch(); Check(mouse.Error.Length == 0, mouse.Error); }
         Console.WriteLine($"Du clic à l'écran : éclair vu sur {lit} pavés, petit éclair sur {small[1].Cells.Count(c => c > 0)}, souris écoutée puis rendue.");

@@ -417,9 +417,44 @@ internal static unsafe class FakeGameBench
                 case "coeurs":      // applications de fond tenues sur les deux derniers cœurs
                     foreach (var p in s.Back) ok &= on ? SetProcessDefaultCpuSets(p.Handle, LastCores(4), 4) : SetProcessDefaultCpuSets(p.Handle, null, 0);
                     break;
+                case "mesures":     // ce qu'AstraHub fait lui-même pendant une partie : trace des images, sonde des saccades, capteurs
+                case "trace": case "sonde":   // la trace seule, ou les relevés seuls
+                    if (on) Own.Start(s.Game.Id, one); else Own.Stop();
+                    break;
                 default: throw new Exception("réglage inconnu " + one);
             }
         return ok;
+    }
+
+    /// <summary>Mesures en jeu d'AstraHub, au même rythme et avec les mêmes classes que <see cref="GameStats"/>, sur le faux jeu.</summary>
+    static class Own
+    {
+        static readonly object Gate = new();
+        static FrameTrace? _trace; static StutterProbe? _probe; static Timer? _timer; static GameStats? _stats; static int _tick;
+        internal static readonly List<double> Cost = new();
+        internal static void Start(int pid, string part)
+        {
+            if (part != "sonde") { _trace = new FrameTrace(true); if (!_trace.Start()) throw new Exception("trace refusée : " + _trace.Error); }
+            if (part != "trace") _probe = new StutterProbe();
+            _stats = new GameStats(); _tick = 0;
+            _timer = new Timer(_ =>
+            {
+                if (!Monitor.TryEnter(Gate)) return;
+                try
+                {
+                    if (_timer == null) return;
+                    var sw = Stopwatch.StartNew();
+                    if (_trace != null) { _trace.Active(); _trace.Read(pid, 1.0); }
+                    if (++_tick % 2 == 0) { _stats!.ReadSensors(); _probe?.Sample(new HashSet<int> { pid }, 50, 90, pidGame: pid); }
+                    Cost.Add(sw.Elapsed.TotalMilliseconds);
+                }
+                finally { Monitor.Exit(Gate); }
+            }, null, 100, 500);
+        }
+        internal static void Stop()
+        {
+            lock (Gate) { _timer?.Dispose(); _timer = null; _trace?.Dispose(); _probe?.Dispose(); _trace = null; _probe = null; }
+        }
     }
 
     static double Mean(IEnumerable<double> v) => v.Average();
@@ -457,6 +492,7 @@ internal static unsafe class FakeGameBench
                 }
                 before = after;
             }
+        if (Own.Cost.Count > 0) { var c = Own.Cost.Order().ToList(); Console.WriteLine($"relevé d'AstraHub : {c[c.Count / 2]:0.0} ms en général, {c[(int)(c.Count * .95)]:0.0} ms au plus long, deux fois par seconde"); }
         Console.WriteLine($"== {scene}, fond {back} : sans réglage {Mean(all.Select(x => x.Fps)):0.0} FPS, 1 % low {Mean(all.Select(x => x.Low)):0.0}, délai {Mean(all.Select(x => x.Lat)):0.00} ms, fond carte {Mean(all.Select(x => x.Oth.Gpu)) / take * 1000:0} images/s");
         foreach (var (k, v) in res)
             Console.WriteLine($"{k,-18} FPS {100 * Mean(v.F),5:+0.0;-0.0} % (±{200 * Err(v.F):0.0})  1 % bas {100 * (Pct(pool[k].On, .99) / Pct(pool[k].Off, .99) - 1),5:+0.0;-0.0} %  0,2 % bas {100 * (Pct(pool[k].On, .998) / Pct(pool[k].Off, .998) - 1),5:+0.0;-0.0} %  délai {Mean(v.M),5:+0.00;-0.00} ms (±{2 * Err(v.M):0.00})  fond : cpu x{Mean(oth[k].C):0.00}, carte x{Mean(oth[k].G):0.00}  [{classes[k]}]{(refused.Contains(k) ? " REFUSÉ" : "")}");

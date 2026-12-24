@@ -105,6 +105,17 @@ public sealed partial class GameBooster
         }
     }
 
+    /// <summary>Latency intelligent coupé en pleine partie : le profil AMD du jeu est vérifié pour le mode Latency seul.</summary>
+    internal void Align()
+    {
+        lock (_gate) if (_gamePid != 0 && LatencyOn) Recheck(_gamePid, _gameName);
+    }
+
+    private static void Recheck(int pid, string name)
+    {
+        if (App.Latency.Recheck(pid) is { } repaired) Log.Info($"Latency · {name} : {repaired}.");
+    }
+
     private BoostService? _owner;
     private BoostService Owner => _owner ?? App.Boost;
     public void Start(string owner = "boost", BoostService? service = null)
@@ -171,7 +182,7 @@ public sealed partial class GameBooster
             // Jeu déjà boosté : on le garde tant qu'il tourne (même s'il n'est plus au premier plan, Alt+Tab).
             if (_gamePid != 0 && !Alive(_gamePid, _game?.Start))
             {
-                Log.Info($"Super Boost en jeu : fin de {_gameName}" + (_purges > 0 ? $" ({_purges} vidage(s) de mémoire en attente)" : "") + ".");
+                Log.Info($"En jeu : fin de {_gameName}" + (_purges > 0 ? $" ({_purges} vidage(s) de mémoire en attente)" : "") + ".");
                 ReleaseAll();
                 changed = true;
             }
@@ -206,7 +217,7 @@ public sealed partial class GameBooster
                     catch { }
                 EndAdaptive();
                 RestoreGame();
-                Log.Info($"Super Boost en jeu : {from} a passé la main à {to}, qui reçoit le boost.");
+                Log.Info($"En jeu : {from} a passé la main à {to}, qui reçoit le boost.");
                 BoostGame(fg, to);
                 _gameDir = dir;   // le dossier où tourne le lanceur reste celui du jeu
                 changed = true;
@@ -223,7 +234,7 @@ public sealed partial class GameBooster
                 if (WantPurge) PurgeIfLow();
             }
         }
-        catch (Exception e) { EndAdaptive(); Log.Error("Super Boost en jeu", e); }
+        catch (Exception e) { EndAdaptive(); Log.Error("En jeu", e); }
         finally
         {
             Pace();
@@ -322,6 +333,7 @@ public sealed partial class GameBooster
                 // délai entre l'entrée et l'image. Sur Windows 11, effet sur le jeu seulement si les demandes globales
                 // sont autorisées (réglage posé par Latency, actif après un redémarrage).
                 _timerSet = NtSetTimerResolution(5000, true, out _) == 0;
+                if (_timerSet) CouchBoost.KeepTimer(true);
             }
             bool noIdle = WantNoIdle && NoIdleMode.Enable();
             // Aucune économie d'énergie pour le jeu, même en arrière-plan. La priorité reste celle du jeu : la priorité
@@ -331,16 +343,17 @@ public sealed partial class GameBooster
             _gameName = name;
             _game = saved;
             _purges = 0;
-            _status = $"Jeu détecté · {name}" + FocusStatus + (_timerSet ? " · minuteur 0,5 ms" : "") + (noIdle ? " · ⚠ processeur jamais en veille" : "");
+            _status = $"Jeu détecté · {name}" + FocusStatus + TimerStatus + (noIdle ? " · ⚠ processeur jamais en veille" : "");
             Log.Info($"En jeu · {name} (PID {pid})" + FocusStatus + (_timerSet ? ", minuteur 0,5 ms" : "") + ".");
         }
-        catch (Exception e) { Log.Info($"Super Boost en jeu : {name} non modifiable ({e.Message})."); _gamePid = pid; _gameName = name; _game = null; }
+        catch (Exception e) { Log.Info($"En jeu : {name} non modifiable ({e.Message})."); _gamePid = pid; _gameName = name; _game = null; }
         // Avant Latency intelligent, qui change lui-même Chill et Anti-Lag pendant la partie.
-        if (LatencyOn && App.Latency.Recheck() is { } repaired) Log.Info($"Latency · {name} : {repaired}.");
+        if (LatencyOn) Recheck(pid, name);
         if (WantCap) Cap.Start(pid, name);
     }
 
     // ───────────── Applications de fond ─────────────
+    private string TimerStatus => !_timerSet ? "" : App.Latency.TimerPending ? " · minuteur 0,5 ms après redémarrage de Windows" : " · minuteur 0,5 ms";
     private string FocusStatus => !WantFocus ? "" : _game?.Eco == true ? " · économie désactivée" : " · alimentation laissée telle quelle";
 
     internal static bool NeedsScan(HashSet<int> live, HashSet<int> skipped, int game, ICollection<int> background)
@@ -387,9 +400,9 @@ public sealed partial class GameBooster
         }
         if (added > 0)
         {
-            _status = $"Jeu détecté · {_gameName}" + FocusStatus + (_timerSet ? " · minuteur 0,5 ms" : "")
+            _status = $"Jeu détecté · {_gameName}" + FocusStatus + TimerStatus
                 + (NoIdleMode.Active ? " · ⚠ processeur jamais en veille" : "") + Fmt.Agree(_background.Count, $" · {_background.Count} application(s) de fond en retrait");
-            Log.Info($"Super Boost en jeu : {added} application(s) de fond derrière le jeu (priorité basse).");
+            Log.Info($"En jeu : {added} application(s) de fond derrière le jeu (priorité basse).");
         }
         return added;
     }
@@ -436,7 +449,7 @@ public sealed partial class GameBooster
         EndAdaptive();
         RestoreBackground();
         RestoreGame();
-        if (_timerSet) { NtSetTimerResolution(5000, false, out _); _timerSet = false; }
+        if (_timerSet) { NtSetTimerResolution(5000, false, out _); _timerSet = false; CouchBoost.KeepTimer(false); }
         NoIdleMode.Restore();   // jamais de processeur bloqué éveillé hors partie
         Cap.Stop();             // Radeon Chill et Anti-Lag remis comme avant la limite
         _gamePid = 0;
@@ -534,7 +547,7 @@ public sealed partial class GameBooster
             _lastPurge = DateTime.Now;
             LastPurgeUtc = DateTime.UtcNow;
             _purges++;
-            Log.Info($"Super Boost en jeu : mémoire en attente vidée ({Fmt.Bytes(standby)}, il restait {Fmt.Bytes(free)} de libre).");
+            Log.Info($"En jeu : mémoire en attente vidée ({Fmt.Bytes(standby)}, il restait {Fmt.Bytes(free)} de libre).");
         }
     }
 

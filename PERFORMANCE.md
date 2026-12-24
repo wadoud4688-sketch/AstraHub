@@ -756,3 +756,15 @@ Le chronomètre de démarrage s’arrête quand le texte d’accueil devient acc
 Sur deux relances, le contrôle vérifie aussi l’activation du rendu logiciel dans les paramètres, sa persistance et le retour au réglage par défaut. Il s’applique au binaire compilé dans les pull requests et sur main, puis au binaire autonome avant publication. Les machines et pilotes varient entre exécutions. Les mesures sont indicatives. Les erreurs de navigation, la disparition du processus et les exceptions non gérées font échouer le contrôle.
 
 Les tests WPF complémentaires chargent des jaquettes synthétiques, vérifient le cache partagé de 48 Mio estimés, et contrôlent l’arrêt et la reprise de l’animation 3D. Ce plafond concerne les références gardées par le cache. Les vues visibles peuvent conserver des images supplémentaires. La charge GPU et la fluidité sur écran à fréquence élevée restent à mesurer sur machine physique.
+
+## 24/12/2026 : ce qu'AstraHub coûte lui-même, et ses modules étrangers
+
+- Mesures en jeu d'AstraHub (trace des images, sonde des saccades, capteurs) sur le faux jeu, seize fils occupés, trois séries :
+  -0,9 à -1,4 % d'images (± 0,7 à 2,3), +0,06 à +0,09 ms (± 0,06 à 0,16). Un relevé dure 3 à 4 ms, deux fois par seconde.
+  Baisser la priorité de lecture n'apporte rien de mesurable : non gardé.
+- La lecture des disques passait par les catégories de compteurs de .NET, qui font charger par Windows tous les modules de
+  compteurs du PC : plus de soixante modules dans AstraHub (téléphonie, impression, recherche, .NET Framework). Elle lit
+  maintenant les compteurs du noyau : aucun module étranger, mêmes valeurs (actif, Mo/s, temps d'accès, watts comparés).
+- Plantage du 24/12 à 16:13 (débordement de mémoire, relevé dans l'interface joystick de Windows, 3 s après la fermeture du jeu) :
+  non reproduit, cause non prouvée. Les deux suspects sont retirés : ces modules, et l'interface joystick quand aucune manette
+  PlayStation n'est branchée. 40 s de relectures simultanées sous le tas de contrôle de Windows : aucun défaut, avant comme après.

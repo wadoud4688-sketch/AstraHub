@@ -322,8 +322,9 @@ internal static class SensorChecks
             StutterProbe.VideoUsage(new(), totals, null, 42) != null ||
             StutterProbe.VideoUsage(new() { ["small"] = 4000 }, totals, null, 42) != 97.5)
             throw new InvalidOperationException("Capacité VRAM ou attribution de carte incorrecte");
-        if (StutterProbe.VolumeMs([("D:", .2), ("C:", .001), ("_Total", .15)], "c:") != 1 ||
-            StutterProbe.VolumeMs([("D:", .2)], "C:") != -1) throw new InvalidOperationException("Volume étranger retenu");
+        var disk = new AstraHub.Core.Disks.DiskTimes(0, 0, 0, 0, uint.MaxValue, 0);   // le compteur d'accès repasse par zéro
+        if (new AstraHub.Core.Disks.DiskTimes(0, 0, 100_000, 0, 9, 1).AccessMs(disk) != 1 || disk.AccessMs(disk) != 0 ||
+            new AstraHub.Core.Disks.DiskTimes(1000, 500, 0, 7_500_000, 1, 10_000_000).Since(disk) is not (25, 1000, 500)) throw new InvalidOperationException("Compteurs de disque mal lus");
         var idle = new SystemSecond(null, -1, 40, null, 0, 0, null, 0, null, 0);
         var busy = idle with { VramPercent = 99, RamAvailPercent = 3, DiskMeasured = true, DiskLatencyMs = 100, GameReadMBps = 3 };
         if (StutterProbe.Cause(idle with { GameHardFaults = 600 }) != "unknown" ||

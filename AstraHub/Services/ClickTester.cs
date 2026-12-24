@@ -38,6 +38,7 @@ internal static class ClickTester
         var run = _run = new CancellationTokenSource();
         try
         {
+            CouchBoost.Exact(true);   // réduit derrière le jeu, AstraHub serait ralenti par Windows et la mesure avec lui
             var (test, text) = await Task.Run(() => Measure(run.Token));
             if (test != null)
             {
@@ -53,7 +54,7 @@ internal static class ClickTester
         }
         catch (OperationCanceledException) { Say("Test arrêté."); }
         catch (Exception e) { Say("Test interrompu : " + e.Message); Log.Error("Du clic à l'écran", e); }
-        finally { _run = null; run.Dispose(); Changed?.Invoke(); }
+        finally { CouchBoost.Exact(false); _run = null; run.Dispose(); Changed?.Invoke(); }
     }
 
     private static async Task<(ClickTest? Test, string Text)> Measure(CancellationToken ct)
@@ -102,7 +103,7 @@ internal static class ClickTester
 
         var answer = ClickLatency.Resolve(series.Kept, lasted * 1000 / Math.Max(1, series.Images));
         var sum = ClickLatency.Sum(answer.Delays);
-        Log.Info($"Du clic à l'écran ({process}) : {sum.Ms:0.0} ms ± {sum.Margin:0.0}, {sum.Count} clics gardés sur {series.Received} ({series.Kept.Count} avec réaction, {(answer.Partial ? "première réaction trop rarement vue" : $"{answer.First} pavés en premier")} [{answer.Trace}], souris bougée {series.Shaken}, image agitée {series.Moving}, sans réaction {series.Nothing}, sans image {series.Blind}), "
+        Log.Info($"Du clic à l'écran ({process}) : {sum.Ms:0.0} ms ± {sum.Margin:0.0}, {sum.Count} clics gardés sur {series.Received} ({series.Kept.Count} avec réaction, {(answer.Partial ? "première réaction trop rarement vue" : $"{answer.First} pavés en premier")} [{answer.Trace}], souris bougée {series.Shaken}, image agitée {series.Moving}, sans réaction {series.Nothing}, sans image {series.Blind}{(double.IsNaN(mouse.Late) ? "" : $", message de souris {mouse.Late:0.0} ms après le bouton")}), "
             + $"{series.Images / lasted:0} images vues par seconde ({series.Grouped} groupées), {calm.Fps:0} → {during?.Fps ?? 0:0} FPS, {calm.LatencyMs:0.0} → {during?.LatencyMs ?? 0:0.0} ms, {calm.Display} → {during?.Display ?? "?"}"
             + (sum.Count > 0 ? ", délais " + string.Join(" ", answer.Delays.Select(d => $"{d:0}")) : ""));
         if (screen.Error.Length > 0) return (null, $"Test interrompu : {screen.Error}.");

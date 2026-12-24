@@ -108,7 +108,7 @@ public sealed class SmartLatencyView : UserControl
 
     private async void RestoreProfiles()
     {
-        await Task.Run(AmdGameProfile.Restore);
+        await Task.Run(() => AmdGameProfile.Restore());
         App.Toast(AmdGameProfile.Released().Count == 0 ? "Profils AMD Software remis comme avant AstraHub." : "Profils AMD : remise non vérifiée, voir le journal.", AmdGameProfile.Released().Count > 0);
         Refresh();
     }
@@ -169,7 +169,7 @@ public sealed class SmartLatencyView : UserControl
         _profiles.Children.Clear();
         _profiles.Children.Add(Dim(released.Count == 0
             ? "Aucun profil libéré. Si un jeu a son propre profil dans AMD Software qui règle Chill, Anti-Lag ou Boost, Latency intelligent lui donne une copie sans ces trois réglages pendant que c'est activé."
-            : "Ces jeux utilisent une copie de leur profil AMD Software sans Chill, Anti-Lag ni Boost ; tous leurs autres réglages restent. Le profil d'origine revient à l'identique quand Latency intelligent ou le mode Latency est coupé.", 12)
+            : "Ces jeux utilisent une copie de leur profil AMD Software sans les réglages qui passaient devant Latency ; tous les autres restent. Le profil d'origine revient à l'identique quand le mode Latency est coupé.", 12)
             .Tweak(t => { t.Margin = new Thickness(0, 0, 0, 8); t.SetResourceReference(TextBlock.ForegroundProperty, "TextDim"); }));
         foreach (var g in released)
             _profiles.Children.Add(new TextBlock { Text = $"{System.IO.Path.GetFileNameWithoutExtension(g.Exe)}  ·  depuis le {g.At:dd'/'MM 'à' HH:mm}", FontSize = 12.5, Margin = new Thickness(0, 0, 0, 4) }

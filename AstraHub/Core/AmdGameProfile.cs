@@ -7,10 +7,9 @@ namespace AstraHub.Core;
 
 /// <summary>
 /// Profil d'un jeu dans AMD Software (zone « 3D_User » du pilote, fichier %LOCALAPPDATA%\ATI\ACE\APL\User.blb). Un profil
-/// de jeu qui règle Radeon Chill, Anti-Lag ou Boost passe avant les réglages généraux : le mode Latency ne peut alors pas
-/// régler Chill dans ce jeu. Latency intelligent rattache le jeu à une copie de son profil sans ces trois réglages ; la
-/// libération reste en place tant que Latency intelligent et le mode Latency sont actifs, et le fichier d'origine revient
-/// à l'octet près quand l'un des deux est coupé. Le pilote prend chaque changement quand il relit le fichier (User_Load),
+/// de jeu passe avant les réglages généraux : s'il coupe Anti-Lag ou active Chill, le mode Latency ne change rien dans ce
+/// jeu. Le jeu est alors rattaché à une copie de son profil sans les réglages en cause, tant que le mode Latency est actif ;
+/// le fichier d'origine revient à l'octet près quand il est coupé. Le pilote prend chaque changement quand il relit le fichier (User_Load),
 /// même en pleine partie (mesuré dans Diablo IV : Chill sans effet, puis réglé normalement après la relecture).
 /// Méthode mesurée sûre avec l'API ADL (d'autres appels vident les profils) : copie du fichier, chargement complet
 /// (User_Load), nouveau profil, entrée de garde qui garde le profil d'origine rattaché, jeu rattaché au nouveau profil ;
@@ -50,6 +49,8 @@ public static class AmdGameProfile
     {
         public List<Entry> Games { get; set; } = new();
         public string Written { get; set; } = "";
+        /// <summary>Libération faite pour Latency intelligent (le cas de toutes celles d'avant la 2.33) : rendue quand il est coupé.</summary>
+        public bool Smart { get; set; } = true;
     }
 
     private const string Area = "3D_User";
@@ -59,7 +60,31 @@ public static class AmdGameProfile
     private static string StatePath => System.IO.Path.Combine(AppPaths.Root, "amd_profile_state.json");
     private static readonly object Gate = new();
 
-    /// <summary>Réglages qui passent avant le mode Latency quand un profil de jeu les contient.</summary>
+    /// <summary>Réglages du profil AMD Software du jeu, tels que le pilote les garde (lecture seule). Vide : aucun profil.</summary>
+    public static Dictionary<string, string> Settings(string exe)
+    {
+        try
+        {
+            if (ADL2_Main_Control_Create(Alloc, 1, out var ctx) != 0) return new();
+            try { return Read(ctx, exe).GroupBy(p => p.Name).ToDictionary(g => g.Key, g => g.First().Value); }
+            finally { ADL2_Main_Control_Destroy(ctx); }
+        }
+        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException) { return new(); }
+    }
+
+    /// <summary>
+    /// Valeurs d'un réglage pour ces cartes : « 0x0300::1;;0x1200::0;; » donne une valeur par carte, un nombre seul vaut pour
+    /// toutes. Vide : le profil ne le fixe pas.
+    /// </summary>
+    internal static List<int> Values(string? raw, IReadOnlyCollection<int> cards)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return new();
+        if (int.TryParse(raw, out int alone)) return new() { alone };
+        return Regex.Matches(raw, @"0x([0-9a-fA-F]+)::(-?\d+)").Where(m => cards.Count == 0 || cards.Contains(Convert.ToInt32(m.Groups[1].Value, 16)))
+            .Select(m => int.Parse(m.Groups[2].Value)).ToList();
+    }
+
+    /// <summary>Réglages qui empêchent Latency intelligent de régler Chill quand un profil de jeu les contient.</summary>
     public static bool Locked(string name) => name.StartsWith("Chil_") || name == "Dlg_PFEnable" || name == "Bst_PFEnable";
 
     /// <summary>Réglages du profil AMD Software du jeu qui passent avant le mode Latency (lecture seule). Vide : aucun.</summary>
@@ -85,10 +110,11 @@ public static class AmdGameProfile
     }
 
     /// <summary>
-    /// Rattache le jeu à une copie de son profil sans Chill, Anti-Lag ni Boost. true si c'est fait et vérifié ; sinon le
-    /// fichier d'avant est remis et <paramref name="detail"/> dit pourquoi. Le pilote relit aussitôt le fichier.
+    /// Rattache le jeu à une copie de son profil sans les réglages désignés par <paramref name="drop"/>. true si c'est fait et
+    /// vérifié ; sinon le fichier d'avant est remis et <paramref name="detail"/> dit pourquoi. Le pilote relit aussitôt le fichier.
     /// </summary>
-    public static bool Release(string exe, out string detail)
+    /// <param name="smart">Pour Latency intelligent : rendu quand il est coupé, même si le mode Latency reste actif.</param>
+    public static bool Release(string exe, Func<string, bool> drop, bool smart, out string detail)
     {
         lock (Gate)
         {
@@ -99,7 +125,14 @@ public static class AmdGameProfile
             {
                 st = Store.Load<State>(StatePath);
                 if (st.Written.Length == 0 || !System.IO.File.Exists(Backup)) { RestoreLocked(); st = null; }
-                else if (st.Games.Any(g => g.Exe.Equals(exe, StringComparison.OrdinalIgnoreCase))) { detail = "déjà libéré"; return true; }
+                else if (st.Games.Any(g => g.Exe.Equals(exe, StringComparison.OrdinalIgnoreCase)))
+                {
+                    if (!Settings(exe).Keys.Any(drop)) { detail = "déjà libéré"; return true; }
+                    // Copie faite pour moins de réglages : tout est rendu, puis ce jeu reçoit une copie complète.
+                    RestoreLocked();
+                    if (System.IO.File.Exists(StatePath)) { detail = "remise du profil d'origine non vérifiée, rien n'est touché"; return false; }
+                    st = null;
+                }
                 else if (Hash(System.IO.File.ReadAllBytes(Blob)) != st.Written) { detail = "profils AMD modifiés dans AMD Software depuis la dernière libération, rien n'est touché"; return false; }
             }
             byte[] before = System.IO.File.ReadAllBytes(Blob);
@@ -108,7 +141,7 @@ public static class AmdGameProfile
             { detail = "profils AMD déjà modifiés par un essai précédent, rien n'est touché"; return false; }
             Directory.CreateDirectory(AppPaths.Root);
             if (st == null) System.IO.File.WriteAllBytes(Backup, before);
-            var pending = new State { Games = st?.Games ?? new(), Written = "" };
+            var pending = new State { Games = st?.Games ?? new(), Written = "", Smart = smart || st?.Smart == true };
             if (!Store.Save(StatePath, pending)) { if (st == null) Discard(); detail = "sauvegarde impossible, rien n'est touché"; return false; }
             if (ADL2_Main_Control_Create(Alloc, 1, out var ctx) != 0) { Undo(before, st); detail = "ADL indisponible"; return false; }
             string step = "chargement";
@@ -129,8 +162,8 @@ public static class AmdGameProfile
                 if (ADL2_ApplicationProfiles_User_Load(ctx) != 0 || !Same(false, false)) return Back(before, st, step, out detail);
                 var app = Find(ctx, exe);
                 var props = Read(ctx, exe);
-                if (app == null || !props.Any(p => Locked(p.Name))) { Undo(before, st); detail = "le profil du jeu ne règle pas Chill"; return false; }
-                var recs = props.Where(p => !Locked(p.Name)).Select(p =>
+                if (app == null || !props.Any(p => drop(p.Name))) { Undo(before, st); detail = "le profil du jeu ne fixe aucun de ces réglages"; return false; }
+                var recs = props.Where(p => !drop(p.Name)).Select(p =>
                 {
                     ADL2_ApplicationProfiles_PropertyType_Get(ctx, Area, p.Name, out int t);
                     return new Rec { Name = p.Name, Type = t == 3 ? 2 : 5, Value = p.Value };
@@ -143,7 +176,7 @@ public static class AmdGameProfile
                 step = "rattachement du jeu";
                 if (ADL2_ApplicationProfiles_ProfileApplicationX2_Assign(ctx, app.Value.File, app.Value.Path, "", "", Area, guid) != 0 || !Same(true, true)) return Back(before, st, step, out detail);
                 var now = Read(ctx, exe);
-                if (now.Count != recs.Length || now.Any(p => Locked(p.Name)) || now.Any(p => props.FirstOrDefault(o => o.Name == p.Name)?.Value != p.Value))
+                if (now.Count != recs.Length || now.Any(p => drop(p.Name)) || now.Any(p => props.FirstOrDefault(o => o.Name == p.Name)?.Value != p.Value))
                     return Back(before, st, "vérification du profil", out detail);
                 entry = new Entry { Exe = exe, File = app.Value.File, Path = app.Value.Path, Original = app.Value.Profile, Ours = guid, At = DateTime.Now };
             }
@@ -153,20 +186,25 @@ public static class AmdGameProfile
             pending.Written = Hash(System.IO.File.ReadAllBytes(Blob));
             Store.Save(StatePath, pending);
             Reload();
-            detail = Overrides(exe).Count == 0 ? "copie sans Chill, Anti-Lag ni Boost rattachée au jeu, prise par le pilote"
-                : "copie sans Chill, Anti-Lag ni Boost rattachée au jeu, pas encore prise par le pilote";
+            detail = !Settings(exe).Keys.Any(drop) ? "copie sans ces réglages rattachée au jeu, prise par le pilote"
+                : "copie sans ces réglages rattachée au jeu, pas encore prise par le pilote";
             return true;
         }
     }
 
     /// <summary>
-    /// Option ou mode Latency coupés, ou démarrage avec l'option coupée : chaque jeu libéré retrouve son profil d'origine.
+    /// Mode Latency coupé : chaque jeu libéré retrouve son profil d'origine.
     /// Fichier inchangé depuis AstraHub : remis à l'octet près. Modifié entre-temps dans AMD Software : chaque jeu est
     /// seulement rattaché de nouveau à son profil d'origine, les autres changements sont gardés.
     /// </summary>
-    public static void Restore()
+    /// <param name="smartOnly">Seulement ce qui a été libéré pour Latency intelligent.</param>
+    public static void Restore(bool smartOnly = false)
     {
-        lock (Gate) RestoreLocked();
+        lock (Gate)
+        {
+            if (smartOnly && System.IO.File.Exists(StatePath) && !Store.Load<State>(StatePath).Smart) return;
+            RestoreLocked();
+        }
     }
 
     private static void RestoreLocked()
@@ -227,7 +265,7 @@ public static class AmdGameProfile
     private static void Undo(byte[] before, State? st)
     {
         if (st == null) Discard();
-        else Store.Save(StatePath, new State { Games = st.Games.Where(g => g.Ours.Length > 0).ToList(), Written = Hash(before) });
+        else Store.Save(StatePath, new State { Games = st.Games.Where(g => g.Ours.Length > 0).ToList(), Written = Hash(before), Smart = st.Smart });
     }
 
     private static void Discard()

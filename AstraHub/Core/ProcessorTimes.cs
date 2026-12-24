@@ -19,6 +19,8 @@ internal sealed unsafe class ProcessorTimes
 
     /// <summary>Charge de chaque processeur logique (groupe × 64 + numéro) depuis le relevé précédent, en %.</summary>
     public Dictionary<int, double> Load { get; } = new();
+    /// <summary>Part passée par chacun à répondre au matériel et dans les pilotes (DPC et interruptions), en %.</summary>
+    public Dictionary<int, double> DriverLoad { get; } = new();
     public double Total { get; private set; }
     /// <summary>Part passée dans Windows et ses pilotes ; part passée à répondre au matériel (%).</summary>
     public double Kernel { get; private set; }
@@ -27,6 +29,7 @@ internal sealed unsafe class ProcessorTimes
     public void Read()
     {
         Load.Clear();
+        DriverLoad.Clear();
         long busy = 0, all = 0, kernel = 0, drivers = 0;
         int groups = GetActiveProcessorGroupCount();
         for (ushort g = 0; g < groups; g++)
@@ -47,7 +50,9 @@ internal sealed unsafe class ProcessorTimes
                         all += total;
                         busy += total - idle;
                         kernel += t.Kernel - old.Kernel - idle;
-                        drivers += t.Dpc - old.Dpc + t.Interrupt - old.Interrupt;
+                        long own = t.Dpc - old.Dpc + t.Interrupt - old.Interrupt;
+                        DriverLoad[id] = Math.Clamp(100.0 * own / total, 0, 100);
+                        drivers += own;
                     }
                 }
                 _before[id] = t;

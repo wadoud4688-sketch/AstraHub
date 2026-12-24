@@ -206,7 +206,8 @@ désactivation, qui remet tout comme avant.
   Ses essais font baisser les images par seconde une trentaine de secondes : le mode Latency ne le lance jamais seul.
 - **Pilote AMD (ADLX)** : Virtual Super Resolution coupé, Radeon Anti-Lag activé, synchronisation verticale
   « toujours désactivée », Enhanced Sync et Chill variable coupés ; FreeSync coupé en option (déconseillé). Ce sont
-  les réglages globaux d'Adrenalin ; un profil propre à un jeu dans Adrenalin garde la priorité.
+  les réglages globaux d'Adrenalin. Si le profil propre à un jeu dit le contraire, ce jeu utilise une copie de son
+  profil sans ce réglage tant que Latency est activé ; l'original revient ensuite à l'identique.
 - **Windows** : fréquence de rafraîchissement variable coupée en option (déconseillé), optimisations des jeux fenêtrés activées
   (les deux dans `DirectXUserGlobalSettings`), fréquence d'affichage au maximum, planificateur multimédia
   (réserve 10 %, réseau non bridé ; administrateur), accélération de la souris coupée (facultatif).
@@ -214,8 +215,8 @@ désactivation, qui remet tout comme avant.
   FreeSync coupé dans le pilote, la carte envoie une fréquence fixe et ce réglage n'a plus d'effet.
 - FreeSync n'ajoute pas de latence par lui-même : le couper n'est utile que sans synchronisation verticale
   et sans limite d'images, au prix de déchirures possibles.
-- Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
-  vaut que pour le processus qui la demande, pas pour le jeu).
+- **Minuteur de Windows** à 0,5 ms pendant la partie : les attentes des jeux sont plus précises. Sur Windows 11, il faut
+  un redémarrage du PC après la première activation.
 
 ### Version 2.32 — Mode canapé plus régulier et alerte de nouveau BIOS
 

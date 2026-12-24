@@ -104,7 +104,7 @@ public sealed class LatencyView : UserControl
         amdBody.Children.Add(Options(_amd.Select(o => (UIElement)o.Root).ToList(), 1));
         amdBody.Children.Add(_amdNote);
         var amdCard = Card(Header("Pilote Radeon", _amdCount, badge), amdBody, new Thickness(0));
-        amdCard.ToolTip = "Mêmes réglages que dans AMD Software: Adrenalin, écrits directement dans le pilote. Un profil créé pour un jeu précis dans Adrenalin garde la priorité sur ces réglages globaux.";
+        amdCard.ToolTip = "Mêmes réglages que dans AMD Software: Adrenalin, écrits directement dans le pilote. Si le profil d'un jeu dans Adrenalin dit le contraire, il passerait devant : tant que Latency est activé, ce jeu utilise une copie de son profil sans ce réglage. L'original revient à l'identique ensuite.";
         ToolTipService.SetShowDuration(amdCard, 30000);
 
         // ── Hardcore ──
@@ -324,7 +324,7 @@ public sealed class LatencyView : UserControl
     {
         try
         {
-            var (values, amd, status, live) = await Task.Run(() =>
+            var (values, amd, status, live, copies) = await Task.Run(() =>
             {
                 string timer = NtQueryTimerResolution(out _, out _, out uint cur) == 0 ? $"{cur / 10000.0:0.0#} ms".Replace('.', ',') : "—";
                 var modes = Screens.ActiveDevices().Select(Screens.GetMode).Where(m => m != null).ToList();
@@ -332,7 +332,7 @@ public sealed class LatencyView : UserControl
                 (string, string, string, bool) l = (timer, m0 == null ? "—" : $"{m0.Hz} Hz",
                     m0 == null ? "fréquence inconnue" : m0.Hz >= m0.MaxHz ? "lu en direct · maximum de l'écran" : $"lu en direct · {m0.MaxHz} Hz possibles",
                     m0 == null || m0.Hz >= m0.MaxHz);
-                return (App.Latency.Current(), Amd.Available, Amd.Status, l);
+                return (App.Latency.Current(), Amd.Available, Amd.Status, l, AmdGameProfile.Released().Select(g => System.IO.Path.GetFileNameWithoutExtension(g.Exe)).ToList());
             });
             _live = live;
             _smartStatus = values.TryGetValue("SmartCap", out string? smart) ? smart : "";
@@ -343,7 +343,7 @@ public sealed class LatencyView : UserControl
                 string v = values.TryGetValue(key, out string? found) ? found : "inconnu";
                 o.SetCurrent(v.Contains(" : ") ? v : noun + v);
             }
-            _amdNote.Text = amd ? "Appliqué au pilote, puis remis comme avant à la désactivation."
+            _amdNote.Text = amd ? "Appliqué au pilote, puis remis comme avant à la désactivation." + (copies.Count > 0 ? $" Profils de jeux suivis : {string.Join(", ", copies)}." : "")
                 : $"Indisponible sur ce PC ({status}) : ces réglages seront ignorés.";
             _amdNote.SetResourceReference(TextBlock.ForegroundProperty, amd ? "TextDim" : "Warn");
             RefreshStats();

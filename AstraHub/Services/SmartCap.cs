@@ -234,7 +234,7 @@ public sealed class SmartCap
     {
         string? exe = ProcessUtil.GetPath(_pid);
         if (exe == null || AmdGameProfile.Overrides(exe).Count == 0) return;
-        AmdGameProfile.Release(exe, out string detail);
+        AmdGameProfile.Release(exe, n => AmdGameProfile.Locked(n) || LatencyService.Replaces(App.Settings.Latency, n), smart: true, out string detail);
         Say($"{_name}, profil AMD Software du jeu : {detail}.");
     }
 

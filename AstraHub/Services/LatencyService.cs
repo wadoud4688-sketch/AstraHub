@@ -83,8 +83,8 @@ public class LatencyService
         // Arrêt brutal pendant une partie limitée : Radeon Chill et Anti-Lag retrouvent leurs valeurs d'avant la limite.
         SmartCap.Recover();
         if (File.Exists(AppPaths.LatencyState)) _state = Store.Load<LatencyState>(AppPaths.LatencyState);
-        // Profils AMD de jeux libérés par Latency intelligent : ils ne restent libérés que si le mode et l'option sont actifs.
-        if (_state == null || !Opt.SmartCap) AmdGameProfile.Restore();
+        // Profils AMD de jeux libérés : ils ne le restent que si le mode est actif (et Latency intelligent, pour les siens).
+        if (_state == null || !Opt.SmartCap) AmdGameProfile.Restore(smartOnly: _state != null);
         // Partie « en jeu » : elle ne vit qu'avec AstraHub, on la relance avec lui.
         if (_state != null && InGame) App.GameBoost.Start("latency");
     }
@@ -100,7 +100,9 @@ public class LatencyService
         if (!IsActive) return;
         if (on) App.GameBoost.Start("latency");
         App.GameBoost.SetCap(on);
-        if (!on) AmdGameProfile.Restore();
+        if (on) return;
+        AmdGameProfile.Restore(smartOnly: true);
+        App.GameBoost.Align();   // partie en cours : son profil ne doit pas repasser devant le mode Latency
     }
 
     // ───────────── État actuel (affiché dans l'onglet) ─────────────
@@ -111,6 +113,52 @@ public class LatencyService
         return string.Join(" · ", values.Select(v => values.Count > 1 ? $"{Short(v.Target)} : {describe(v.Value)}" : describe(v.Value)));
     }
 
+    /// <summary>L'autorisation du minuteur vient d'être posée : Windows 11 ne la lit qu'à son démarrage.</summary>
+    public bool TimerPending => _state is { } st && Environment.OSVersion.Version.Build >= 22000
+        && st.Registry.Any(b => b.Name == "GlobalTimerResolutionRequests") && st.AppliedAt > DateTime.Now - TimeSpan.FromMilliseconds(Environment.TickCount64);
+
+    // ───────────── Profil AMD Software du jeu ─────────────
+    /// <summary>Réglages d'un profil de jeu que le mode remplace par les siens, selon les options choisies.</summary>
+    internal static bool Replaces(LatencyOptions o, string name) => o.AntiLagOn && name == "Dlg_PFEnable" || o.ChillOff && name.StartsWith("Chil_")
+        || o.VSyncOff && name == "VSyncControl" || o.EnhancedSyncOff && name == "TurboSync";
+
+    /// <summary>
+    /// Ce que le profil AMD Software d'un jeu impose contre le mode Latency. « Synchronisation désactivée sauf si le jeu la
+    /// demande », la valeur ordinaire d'AMD, ne compte que si le jeu l'a vraiment demandée à sa dernière partie.
+    /// </summary>
+    internal static List<string> Against(LatencyOptions o, IReadOnlyDictionary<string, string> profile, IReadOnlyCollection<int> cards, bool vsyncSeen)
+    {
+        List<int> Of(string name) => AmdGameProfile.Values(profile.GetValueOrDefault(name), cards);
+        var list = new List<string>();
+        if (o.AntiLagOn && Of("Dlg_PFEnable").Contains(0)) list.Add("Anti-Lag coupé");
+        if (o.ChillOff && Of("Chil_PFEnable").Any(v => v != 0)) list.Add("Chill activé");
+        if (o.EnhancedSyncOff && Of("TurboSync").Any(v => v != 0)) list.Add("Enhanced Sync activé");
+        if (o.VSyncOff && Of("VSyncControl").Any(v => v >= 2 || v == 1 && vsyncSeen)) list.Add("synchronisation verticale permise");
+        return list;
+    }
+
+    /// <summary>
+    /// Début de partie : si le profil AMD Software du jeu contredit le mode, le jeu prend une copie de ce profil sans les
+    /// réglages en cause (<see cref="AmdGameProfile"/>), rendue à l'identique à la désactivation. null : rien à dire.
+    /// </summary>
+    private static string? AlignProfile(int pid)
+    {
+        // Latency intelligent s'en charge lui-même, avec ce qu'il faut en plus pour régler Chill.
+        if (Opt.SmartCap || !Amd.Available || ProcessUtil.GetPath(pid) is not { } exe) return null;
+        var profile = AmdGameProfile.Settings(exe);
+        if (profile.Count == 0) return null;
+        var cards = Amd.GameGpuKeys().Select(k => int.TryParse(k[(k.IndexOf(':') + 1)..], out int n) ? n : -1).ToHashSet();
+        var against = Against(Opt, profile, cards, VSyncSeen(exe));
+        if (against.Count == 0) return null;
+        AmdGameProfile.Release(exe, n => Replaces(Opt, n), smart: false, out string detail);
+        return $"son profil AMD Software passait devant Latency ({string.Join(", ", against)}) : {detail}";
+    }
+
+    /// <summary>La dernière partie mesurée de ce jeu utilisait la synchronisation verticale.</summary>
+    private static bool VSyncSeen(string exe) =>
+        App.Library.Snapshot().FirstOrDefault(g => g.ExePath.Equals(exe, StringComparison.OrdinalIgnoreCase) || g.Executables.Any(e => e.Equals(exe, StringComparison.OrdinalIgnoreCase))) is { } game
+        && App.Play.Sessions.Where(s => s.Key == "pc:" + game.Id && s.Perf != null).MaxBy(s => s.Start)?.Perf?.Display == "VSync";
+
     private static string Short(string name) => name.Replace("AMD ", "").Replace("(TM)", "").Trim();
     private static string OnOff(int v) => v != 0 ? "activé" : "désactivé";
     private static string VSyncText(int mode) => mode switch
@@ -118,9 +166,10 @@ public class LatencyService
         0 => "toujours désactivée", 1 => "désactivée sauf si le jeu la demande", 2 => "activée sauf si le jeu la refuse", _ => "toujours activée"
     };
 
-    public static string DirectXSetting(string name)
+    public static string DirectXSetting(string name) => DirectXPart(RegBackup.Capture("HKCU", DirectXKey, DirectXValue).Data ?? "", name);
+
+    private static string DirectXPart(string all, string name)
     {
-        string all = RegBackup.Capture("HKCU", DirectXKey, DirectXValue).Data ?? "";
         foreach (string part in all.Split(';', StringSplitOptions.RemoveEmptyEntries))
         {
             int eq = part.IndexOf('=');
@@ -172,7 +221,7 @@ public class LatencyService
         d["HardcoreNoIdle"] = NoIdleMode.Active ? "processeur jamais en veille (partie en cours)" : "repos normal du processeur";
         var timer = RegBackup.Capture("HKLM", KernelKey, "GlobalTimerResolutionRequests");
         d["TimerResolution"] = Environment.OSVersion.Version.Build < 22000 ? "Windows 10 : demande globale par défaut"
-            : timer.Existed && timer.Data == "1" ? "demandes globales autorisées" : "demandes globales non autorisées (réglage Windows 11 par défaut)";
+            : timer.Existed && timer.Data == "1" ? TimerPending ? "autorisé, actif dans les jeux au prochain redémarrage de Windows" : "demandes globales autorisées" : "demandes globales non autorisées (réglage Windows 11 par défaut)";
         d["UsbAwake"] = PowerPlan.GetActive() is Guid plan && PowerPlan.Read(plan, PowerPlan.Usb, PowerPlan.UsbSuspend) is var (ac, _)
             ? ac == 0 ? "veille USB désactivée" : "veille USB activée" : "inconnu";
         var ifaces = ConnectedInterfaces();
@@ -315,9 +364,10 @@ public class LatencyService
 
     /// <summary>
     /// Début de partie : les réglages du pilote sont relus. Une mise à jour d'Adrenalin, HYPR-RX ou un profil les remet parfois
-    /// comme avant alors que Latency s'affiche actif : ils sont reposés. Rend ce qui a été corrigé, null s'il n'y avait rien.
+    /// comme avant alors que Latency s'affiche actif : ils sont reposés. Le profil du jeu est vérifié ensuite. Rend ce qui a été
+    /// corrigé, null s'il n'y avait rien.
     /// </summary>
-    internal string? Recheck()
+    internal string? Recheck(int pid)
     {
         // Apply et Restore tiennent ce verrou en attendant celui du suivi de partie : ne jamais attendre ici.
         if (!Monitor.TryEnter(_gate)) return null;
@@ -336,7 +386,9 @@ public class LatencyService
             var fixedUp = new List<string>();
             foreach (var w in wanted.Where(w => w.On))
                 if (Amd.Read(w.Setting).Any(v => v.Value != w.Value) && SetAmd(st, w.Setting, w.Value, w.Text) is var line && line.Contains('✓')) fixedUp.Add(w.Name);
-            return fixedUp.Count == 0 ? null : "réglages perdus depuis l’activation, reposés avant la partie (" + string.Join(", ", fixedUp) + ")";
+            string? lost = fixedUp.Count == 0 ? null : "réglages perdus depuis l’activation, reposés avant la partie (" + string.Join(", ", fixedUp) + ")";
+            string? own = AlignProfile(pid);
+            return lost == null ? own : own == null ? lost : lost + " ; " + own;
         }
         catch (Exception e) { Log.Error("Latency / contrôle avant la partie", e); return null; }
         finally { Monitor.Exit(_gate); }
@@ -371,6 +423,29 @@ public class LatencyService
         return $"✓ {label} (prise en compte au prochain lancement d'un jeu)";
     }
 
+    /// <summary>
+    /// Réglages graphiques de Windows à remettre : seulement les nôtres, et seulement s'ils sont encore comme Latency les a
+    /// posés. Ce que l'utilisateur a changé entre-temps dans la même chaîne (HDR automatique…) est gardé.
+    /// </summary>
+    internal static string GiveBackDirectX(string now, string before)
+    {
+        foreach (var (name, ours) in new[] { ("VRROptimizeEnable", "0"), ("SwapEffectUpgradeEnable", "1") })
+        {
+            string was = DirectXPart(before, name);
+            if (DirectXPart(now, name) != ours || was == ours) continue;
+            now = was.Length > 0 ? MergeDirectX(now, name, was)
+                : string.Concat(now.Split(';', StringSplitOptions.RemoveEmptyEntries).Where(p => !p.Trim().StartsWith(name + "=", StringComparison.OrdinalIgnoreCase)).Select(p => p.Trim() + ";"));
+        }
+        return now;
+    }
+
+    private static void RestoreDirectX(RegBackup before)
+    {
+        string now = RegBackup.Capture("HKCU", DirectXKey, DirectXValue).Data ?? "", back = GiveBackDirectX(now, before.Data ?? "");
+        if (back.Length == 0 && !before.Existed) before.Restore();   // la valeur n'existait pas : retirée
+        else if (back != now) RegBackup.Write(new RegValue("HKCU", DirectXKey, DirectXValue, back));
+    }
+
     private void SetReg(LatencyState st, RegValue value)
     {
         st.Registry.Add(RegBackup.Capture(value.Hive, value.Key, value.Name));
@@ -388,7 +463,7 @@ public class LatencyService
             if (st == null) return report;
             bool allOk = true;
             App.GameBoost.Stop("latency");   // jeu, applications de fond et minuteur rendus (sauf ce que le Super Boost garde)
-            AmdGameProfile.Restore();        // profils AMD des jeux libérés par Latency intelligent : remis à l'identique
+            AmdGameProfile.Restore();        // profils AMD des jeux : remis à l'identique
 
             // Ancien format (une seule sauvegarde, versions 1.35-1.36) repris dans la liste.
             if (Guid.TryParse(st.UsbScheme, out Guid legacy) && !st.UsbPlans.Any(u => u.Scheme == legacy.ToString()))
@@ -428,7 +503,7 @@ public class LatencyService
                 int n = 0;
                 foreach (var b in Enumerable.Reverse(st.Registry))
                 {
-                    try { b.Restore(); n++; }
+                    try { if (b.Name == DirectXValue) RestoreDirectX(b); else b.Restore(); n++; }
                     catch (Exception e) { allOk = false; Log.Error($"Restauration {b.Key}\\{b.Name}", e); }
                 }
                 return n == st.Registry.Count ? Fmt.Agree(n, $"✓ {n} valeur(s) du registre remise(s) à l'état d'origine") : "✗ restauration partielle (droits administrateur requis ?)";

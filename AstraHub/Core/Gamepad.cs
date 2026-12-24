@@ -3,6 +3,38 @@ using System.Runtime.InteropServices;
 namespace AstraHub.Core;
 
 /// <summary>
+/// Une manette PlayStation est-elle branchée ? Demandé à Windows sans rien ouvrir. L'interface joystick, un ancien module de
+/// Windows chargé dans AstraHub, n'est appelée que si c'est le cas : le plantage du 24/12 a été relevé dedans, sans manette lue.
+/// </summary>
+internal static unsafe class SonyPad
+{
+    [StructLayout(LayoutKind.Sequential)] private struct Device { public IntPtr Handle; public uint Type; }
+    [DllImport("user32.dll")] private static extern uint GetRawInputDeviceList(Device* list, ref uint count, uint size);
+    [DllImport("user32.dll")] private static extern uint GetRawInputDeviceInfoW(IntPtr device, uint command, void* data, ref uint size);
+
+    public static bool Present()
+    {
+        uint count = 0;
+        if (GetRawInputDeviceList(null, ref count, (uint)sizeof(Device)) != 0 || count == 0) return false;
+        count += 8;   // un appareil peut arriver entre les deux appels
+        var devices = new Device[count];
+        uint got;
+        fixed (Device* p = devices) got = GetRawInputDeviceList(p, ref count, (uint)sizeof(Device));
+        if (got == uint.MaxValue) return true;   // la liste a encore grandi : on laisse la recherche se faire
+        uint* info = stackalloc uint[8];         // RID_DEVICE_INFO : taille, type, fabricant, produit, version, page et usage
+        for (int i = 0; i < got; i++)
+        {
+            if (devices[i].Type != 2 /*HID*/) continue;
+            uint size = 32;
+            info[0] = 32;
+            if (GetRawInputDeviceInfoW(devices[i].Handle, 0x2000000B /*RIDI_DEVICEINFO*/, info, ref size) is 0 or uint.MaxValue) continue;
+            if (info[2] == 0x054C && (info[5] & 0xFFFF) == 1 && info[5] >> 16 is 4 or 5) return true;
+        }
+        return false;
+    }
+}
+
+/// <summary>
 /// Manette : Xbox et compatibles par XInput (DS4Windows, DSX et Steam Input se présentent ainsi), sinon DualShock 4 /
 /// DualSense en direct par l'interface joystick de Windows. Les directions maintenues se répètent.
 /// </summary>
@@ -101,6 +133,7 @@ public sealed class Gamepad
         if (!_noXInput)
             try { for (int i = 0; i < 4; i++) if (XInputGetState(i, out _) == 0) return (i, -1, "xbox"); }
             catch (DllNotFoundException) { _noXInput = true; }
+        if (!SonyPad.Present()) return (-1, -1, "");
         if (refresh) joyConfigChanged(0);   // relit les manettes branchées depuis
         var caps = new byte[728];
         for (int i = 0; i < 16; i++)
