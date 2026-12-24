@@ -19,7 +19,7 @@ public sealed class TaskbarLook : IDisposable
 {
     public const string Normal = "normal", Clear = "transparent", Blur = "flou";
 
-    private const string WindowClass = "AstraHub.Barre", ModuleVersion = "1", ModuleFile = "AstraBarre.dll";
+    private const string WindowClass = "AstraHub.Barre", ModuleVersion = "3", ModuleFile = "AstraBarre.dll";
     private const uint AskState = 0x8001, CopyData = 0x4A;
     private const nint Order = 0x41535431;
     private static readonly Guid ModuleId = new("6C0C9B1E-5B0B-4C57-9B7E-2D4A61F0A3C8");

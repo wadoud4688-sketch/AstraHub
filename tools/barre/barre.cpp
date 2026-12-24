@@ -9,19 +9,27 @@
 #include <windows.h>
 #include <ocidl.h>
 #include <xamlOM.h>
+#include <initguid.h>
+#include <d2d1effects.h>
+#include <d2d1_1.h>
+#include <windows.graphics.effects.interop.h>
 #undef GetCurrentTime
 #include <winrt/base.h>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.UI.h>
 #include <winrt/Windows.UI.Core.h>
+#include <winrt/Windows.Graphics.Effects.h>
+#include <winrt/Windows.UI.Composition.h>
 #include <winrt/Windows.UI.Xaml.h>
+#include <winrt/Windows.UI.Xaml.Hosting.h>
 #include <winrt/Windows.UI.Xaml.Media.h>
 #include <winrt/Windows.UI.Xaml.Shapes.h>
 #include <list>
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace wf = winrt::Windows::Foundation;
 namespace wux = winrt::Windows::UI::Xaml;
@@ -31,7 +39,7 @@ using Fond = wux::Shapes::Rectangle;
 // {6C0C9B1E-5B0B-4C57-9B7E-2D4A61F0A3C8}
 static constexpr CLSID ModuleId = { 0x6c0c9b1e, 0x5b0b, 0x4c57, { 0x9b, 0x7e, 0x2d, 0x4a, 0x61, 0xf0, 0xa3, 0xc8 } };
 static constexpr wchar_t WindowClass[] = L"AstraHub.Barre";
-static constexpr wchar_t Version[] = L"1";
+static constexpr wchar_t Version[] = L"3";
 static constexpr ULONG_PTR Order = 0x41535431;      // « AST1 »
 static constexpr UINT AskState = WM_APP + 1;        // réponse : nombre de fonds trouvés
 
@@ -47,6 +55,76 @@ static std::mutex g_lock;
 static Command g_command{};
 static HWND g_window;
 
+// ───────────── Verre dépoli ─────────────
+// Le pinceau acrylique de Windows se replie ici sur une couleur unie. Le flou est donc composé à la main : ce qui est
+// derrière la barre, flouté (effet Direct2D exécuté par le compositeur), puis la teinte par-dessus.
+namespace wge = winrt::Windows::Graphics::Effects;
+namespace wuc = winrt::Windows::UI::Composition;
+namespace interop = ABI::Windows::Graphics::Effects;
+
+struct Effect : winrt::implements<Effect, wge::IGraphicsEffect, wge::IGraphicsEffectSource, interop::IGraphicsEffectD2D1Interop>
+{
+    CLSID id;
+    std::vector<wf::IPropertyValue> values;
+    std::vector<wge::IGraphicsEffectSource> sources;
+    winrt::hstring name;
+
+    Effect(REFCLSID clsid, std::vector<wf::IInspectable> const& properties, std::vector<wge::IGraphicsEffectSource> inputs) : id(clsid), sources(std::move(inputs))
+    {
+        for (auto& v : properties) values.push_back(v.as<wf::IPropertyValue>());
+    }
+
+    winrt::hstring Name() const { return name; }
+    void Name(winrt::hstring const& value) { name = value; }
+
+    HRESULT STDMETHODCALLTYPE GetEffectId(GUID* result) noexcept override { *result = id; return S_OK; }
+    HRESULT STDMETHODCALLTYPE GetNamedPropertyMapping(LPCWSTR, UINT*, interop::GRAPHICS_EFFECT_PROPERTY_MAPPING*) noexcept override { return E_INVALIDARG; }
+    HRESULT STDMETHODCALLTYPE GetPropertyCount(UINT* n) noexcept override { *n = UINT(values.size()); return S_OK; }
+    HRESULT STDMETHODCALLTYPE GetProperty(UINT i, ABI::Windows::Foundation::IPropertyValue** value) noexcept override
+    {
+        if (i >= values.size()) return E_BOUNDS;
+        winrt::copy_to_abi(values[i], *reinterpret_cast<void**>(value));
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE GetSource(UINT i, interop::IGraphicsEffectSource** source) noexcept override
+    {
+        if (i >= sources.size()) return E_BOUNDS;
+        winrt::copy_to_abi(sources[i], *reinterpret_cast<void**>(source));
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE GetSourceCount(UINT* n) noexcept override { *n = UINT(sources.size()); return S_OK; }
+};
+
+struct Glass : wux::Media::XamlCompositionBrushBaseT<Glass>
+{
+    wuc::Compositor compositor;
+    winrt::Windows::UI::Color tint;
+
+    Glass(wuc::Compositor const& c, winrt::Windows::UI::Color color) : compositor(c), tint(color) { }
+
+    void OnConnected()
+    {
+        if (CompositionBrush()) return;
+        auto blur = winrt::make<Effect>(CLSID_D2D1GaussianBlur, std::vector<wf::IInspectable>{
+            wf::PropertyValue::CreateSingle(12.0f), wf::PropertyValue::CreateUInt32(D2D1_GAUSSIANBLUR_OPTIMIZATION_BALANCED),
+            wf::PropertyValue::CreateUInt32(D2D1_BORDER_MODE_HARD) },
+            std::vector<wge::IGraphicsEffectSource>{ wuc::CompositionEffectSourceParameter(L"fond") });
+        auto color = winrt::make<Effect>(CLSID_D2D1Flood, std::vector<wf::IInspectable>{
+            wf::PropertyValue::CreateSingleArray({ tint.R / 255.0f, tint.G / 255.0f, tint.B / 255.0f, tint.A / 255.0f }) }, std::vector<wge::IGraphicsEffectSource>{});
+        auto both = winrt::make<Effect>(CLSID_D2D1Composite, std::vector<wf::IInspectable>{
+            wf::PropertyValue::CreateUInt32(D2D1_COMPOSITE_MODE_SOURCE_OVER) }, std::vector<wge::IGraphicsEffectSource>{ blur, color });
+        auto brush = compositor.CreateEffectFactory(both).CreateBrush();
+        // CreateHostBackdropBrush donne du noir dans la barre : c'est bien le fond du compositeur qu'il faut.
+        brush.SetSourceParameter(L"fond", compositor.CreateBackdropBrush());
+        CompositionBrush(brush);
+    }
+
+    void OnDisconnected()
+    {
+        if (auto brush = CompositionBrush()) { CompositionBrush(nullptr); brush.Close(); }
+    }
+};
+
 // ───────────── Un rectangle du fond ─────────────
 struct Part
 {
@@ -61,19 +139,14 @@ struct Part
 };
 static std::list<std::shared_ptr<Part>> g_parts;
 
-static Brush Make(const Command& c, bool stroke)
+static Brush Make(const Command& c, bool stroke, const Fond& shape)
 {
     winrt::Windows::UI::Color color{ BYTE(c.argb >> 24), BYTE(c.argb >> 16), BYTE(c.argb >> 8), BYTE(c.argb) };
     // Le fin trait du haut disparaît avec le fond, sinon une ligne reste seule à l'écran.
     if (stroke) return wux::Media::SolidColorBrush(winrt::Windows::UI::Color{ 0, 0, 0, 0 });
     if (Look(c.look) == Look::Clear) return wux::Media::SolidColorBrush(color);
-    wux::Media::AcrylicBrush glass;
-    glass.BackgroundSource(wux::Media::AcrylicBackgroundSource::HostBackdrop);
-    glass.TintColor(winrt::Windows::UI::Color{ 255, color.R, color.G, color.B });
-    glass.TintOpacity(color.A / 255.0);
-    glass.TintLuminosityOpacity(wf::IReference<double>(color.A / 255.0));
-    glass.FallbackColor(color);
-    return glass;
+    auto compositor = wux::Hosting::ElementCompositionPreview::GetElementVisual(shape).Compositor();
+    return winrt::make<Glass>(compositor, color);
 }
 
 static void Restore(Part& p, const Fond& shape)
@@ -93,10 +166,11 @@ static void Paint(Part& p, const Command& c)
 {
     auto shape = p.shape.get();
     if (!shape) return;
-    if (Look(c.look) != Look::Clear && Look(c.look) != Look::Blur) { Restore(p, shape); return; }
+    if (Look(c.look) == Look::Normal) { Restore(p, shape); return; }
+    auto brush = Make(c, p.stroke, shape);
     if (!p.ours) p.original = shape.ReadLocalValue(wux::Shapes::Shape::FillProperty());
     p.ours = true;
-    p.mine = Make(c, p.stroke);
+    p.mine = brush;
     p.busy = true;
     shape.Fill(p.mine);
     p.busy = false;

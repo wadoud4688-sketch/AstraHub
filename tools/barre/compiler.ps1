@@ -9,7 +9,7 @@ $bat = Join-Path $Travail 'compiler.cmd'
 @"
 @call "$vs\VC\Auxiliary\Build\vcvars64.bat" >nul
 @cd /d "$Travail"
-cl /nologo /std:c++20 /EHsc /O1 /MT /W4 /wd4100 /guard:cf /utf-8 /DUNICODE /D_UNICODE /LD "$PSScriptRoot\barre.cpp" /Fe:"$Sortie\AstraBarre.dll" /link /DEF:"$PSScriptRoot\barre.def" /IMPLIB:"$Travail\barre.lib" /guard:cf /Brepro windowsapp.lib ole32.lib oleaut32.lib user32.lib
+cl /nologo /std:c++20 /EHsc /O1 /MT /W4 /wd4100 /guard:cf /utf-8 /DUNICODE /D_UNICODE /LD "$PSScriptRoot\barre.cpp" /Fe:"$Sortie\AstraBarre.dll" /link /DEF:"$PSScriptRoot\barre.def" /IMPLIB:"$Travail\barre.lib" /guard:cf /Brepro windowsapp.lib dxguid.lib ole32.lib oleaut32.lib user32.lib
 "@ | Set-Content -Encoding ascii $bat
 & cmd /c $bat
 if ($LASTEXITCODE -ne 0) { throw 'Compilation impossible.' }
