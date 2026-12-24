@@ -693,16 +693,20 @@ public partial class CouchWindow : Window
         out_.Completed += (_, _) => EndIntro();
         _intro.BeginAnimation(OpacityProperty, out_);
 
-        // 4) L'écran se dévoile
-        Reveal(RevealAt);
+        // 4) L'écran se dévoile. Préparé juste avant : les jaquettes arrivées pendant l'éclair montent aussi.
+        var cue = Anim(1, 1, 0, RevealAt - 0.12);
+        cue.Completed += (_, _) => { if (_intro != null) Reveal(0.07); };
+        stage.BeginAnimation(OpacityProperty, cue);
     }
 
     private void Reveal(double at)
     {
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        // Tenu à sa valeur de départ pendant l'attente : rien ne se montre, puis disparaît, avant d'arriver.
+        DoubleAnimationBase Later(double from, double to, double delay, double length, IEasingFunction? curve = null) => From(from, to, (int)(length * 1000), curve ?? ease, (int)((at + delay) * 1000));
         void Slide(UIElement e, DependencyProperty property, double from, double to, double delay, double length)
         {
-            e.BeginAnimation(property, F(new DoubleAnimation(from, to, TimeSpan.FromSeconds(length)) { BeginTime = TimeSpan.FromSeconds(at + delay), EasingFunction = ease }));
+            e.BeginAnimation(property, Later(from, to, delay, length));
             _revealed.Add((e, property));
         }
         void Enter(FrameworkElement e, double dx, double dy, double delay, double length = 0.55)
@@ -712,7 +716,7 @@ public partial class CouchWindow : Window
             if (shift == null && (e.RenderTransform == null || e.RenderTransform.Value.IsIdentity && e.RenderTransform is not TransformGroup)) e.RenderTransform = shift = new TranslateTransform();
             if (shift != null && shift.IsFrozen) e.RenderTransform = shift = new TranslateTransform();
             Slide(e, OpacityProperty, 0, 1, delay, length * 0.8);
-            if (shift != null) { shift.BeginAnimation(TranslateTransform.XProperty, F(new DoubleAnimation(dx, 0, TimeSpan.FromSeconds(length)) { BeginTime = TimeSpan.FromSeconds(at + delay), EasingFunction = ease })); shift.BeginAnimation(TranslateTransform.YProperty, F(new DoubleAnimation(dy, 0, TimeSpan.FromSeconds(length)) { BeginTime = TimeSpan.FromSeconds(at + delay), EasingFunction = ease })); }
+            if (shift != null) { shift.BeginAnimation(TranslateTransform.XProperty, Later(dx, 0, delay, length)); shift.BeginAnimation(TranslateTransform.YProperty, Later(dy, 0, delay, length)); }
         }
         Enter(Header, 0, -36, 0);
         Enter(Info, -70, 0, 0.16, 0.7);
@@ -725,7 +729,7 @@ public partial class CouchWindow : Window
         if (!Wide || Current?.Emu != null) Enter(BoxHost, 0, 0, 0.22, 0.7);
         var pop = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.3 };
         foreach (var p in new[] { ScaleTransform.ScaleXProperty, ScaleTransform.ScaleYProperty })
-            BoxZoom.BeginAnimation(p, F(new DoubleAnimation(0.78, 1, TimeSpan.FromSeconds(0.75)) { BeginTime = TimeSpan.FromSeconds(at + 0.22), EasingFunction = pop }));
+            BoxZoom.BeginAnimation(p, Later(0.78, 1, 0.22, 0.75, pop));
         _ = Task.Delay(TimeSpan.FromSeconds(at + 0.6)).ContinueWith(_ => Dispatcher.BeginInvoke(() => Box.Shine(0)));
         _ = Task.Delay(TimeSpan.FromSeconds(at + 1)).ContinueWith(_ => Dispatcher.BeginInvoke(Sweep));
         // Les jaquettes montent une à une.
@@ -733,9 +737,8 @@ public partial class CouchWindow : Window
         {
             double delay = 0.3 + Math.Max(0, index - _index + 1) * 0.05;
             double y0 = Canvas.GetTop(v);
-            v.BeginAnimation(Canvas.TopProperty, F(new DoubleAnimation(y0 + (Home ? 14 : 120), y0, TimeSpan.FromSeconds(0.6)) { BeginTime = TimeSpan.FromSeconds(at + delay), EasingFunction = ease }));
-            var target = v.Opacity;
-            v.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0, index == _index ? 1 : Dim, TimeSpan.FromSeconds(0.45)) { BeginTime = TimeSpan.FromSeconds(at + delay) }));
+            v.BeginAnimation(Canvas.TopProperty, Later(y0 + (Home ? 14 : 120), y0, delay, 0.6));
+            v.BeginAnimation(OpacityProperty, Later(0, index == _index ? 1 : Dim, delay, 0.45));
         }
     }
 

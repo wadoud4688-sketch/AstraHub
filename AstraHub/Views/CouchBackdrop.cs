@@ -65,7 +65,7 @@ public sealed class CouchBackdrop : Canvas
     {
         double ratio = (double)art.Image.PixelWidth / art.Image.PixelHeight;
         double h = Math.Max(height * (art.Sharp ? part : 1), width / ratio), w = h * ratio;
-        return art.Sharp ? new Rect(-Math.Clamp(art.Focus * w - subject * width, 0, w - width), Math.Min(0, (height - h) * .3), w, h)
+        return art.Sharp ? new Rect(-Math.Clamp(art.Focus * w - subject * width, 0, Math.Max(0, w - width)), Math.Min(0, (height - h) * .3), w, h)
             : new Rect((width - w) / 2, (height - h) / 2, w, h);
     }
 

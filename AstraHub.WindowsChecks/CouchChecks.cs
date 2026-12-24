@@ -234,7 +234,7 @@ internal static class CouchChecks
         {
             if (shelves[shelf]!.GetType().GetProperty("Console")!.GetValue(shelves[shelf]) is not ConsoleDef console) continue;
             Call("GoTo", shelf, 0, true);
-            Pump(350);
+            Pump(console.Id == "gc" ? 700 : 350);   // le verre de l'affichage habituel s'allume en 0,35 s
             host.UpdateLayout();
             var strip = console.Id switch { "switch" => home, "gc" => wide, _ => usual };
             var covers = strip.Children.OfType<Grid>().Where(g => g.Tag != null).ToList();
