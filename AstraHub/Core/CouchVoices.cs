@@ -2,7 +2,7 @@ namespace AstraHub.Core;
 
 /// <summary>
 /// Sons de l'affichage habituel du mode canapé, synthétisés par AstraHub : en stéréo, avec la résonance d'une petite pièce. Ils se
-/// mêlent au lieu de se couper. Le déplacement garde le « toc » crémeux d'origine, un rien plus grave vers la gauche. Le lancement
+/// mêlent au lieu de se couper. Le déplacement est un « toc » crémeux, grave et feutré, sans aucun écho : on l'entend à chaque jeu. Le lancement
 /// monte pendant que le logo s'envole et se pose avec lui (<see cref="Landing"/>).
 /// </summary>
 internal static class CouchVoices
@@ -18,8 +18,8 @@ internal static class CouchVoices
     {
         switch (kind)
         {
-            case UiSounds.Kind.Move: { var s = new Studio(.26); s.Toc(740); return s.Mix(.16); }
-            case UiSounds.Kind.Left: { var s = new Studio(.26); s.Toc(698.5); return s.Mix(.16); }
+            case UiSounds.Kind.Move: { var s = new Studio(.13); s.Cream(349.2); return s.Mix(0); }
+            case UiSounds.Kind.Left: { var s = new Studio(.13); s.Cream(311.1); return s.Mix(0); }
             case UiSounds.Kind.Shelf:
             {
                 var s = new Studio(.85);
@@ -51,7 +51,7 @@ internal static class CouchVoices
                 var s = new Studio(.32);
                 s.Fall(150, 72, 0, .16, .30);
                 s.Note(220, 0, .06, .05, 0);
-                return s.Mix(.10);
+                return s.Mix(0);
             }
             case UiSounds.Kind.Launch:
             {
@@ -84,16 +84,27 @@ internal static class CouchVoices
             _right[at] += v * Math.Sin(angle) * full;
         }
 
-        /// <summary>Le « toc » des déplacements : rond, sans clic ni brillant.</summary>
-        public void Toc(double f)
+        /// <summary>
+        /// Le « toc » des déplacements, comme une touche de clavier feutrée : la note tombe un peu en partant, une octave en dessous lui
+        /// donne du corps, un souffle de feutre remplace le clic, et tout s'éteint en un dixième de seconde.
+        /// </summary>
+        public void Cream(double f)
         {
-            double low = 0;
-            for (int i = 0; i < (int)(.10 * Rate); i++)
+            const double length = .115;
+            uint seed = 0x2545F491;
+            double phase = 0, felt = 0, felt2 = 0, soft = 0;
+            for (int i = 0; i < (int)(length * Rate); i++)
             {
                 double t = (double)i / Rate;
-                double v = Math.Sin(Math.Tau * f * t) * Math.Exp(-t / .021) * .22 + Math.Sin(Math.Tau * f * 2 * t) * Math.Exp(-t / .008) * .035 + Math.Sin(Math.Tau * f / 2 * t) * Math.Exp(-t / .016) * .07;
-                low += .35 * (v * Math.Min(1, t / .005) - low);
-                Add(i, low, 0);
+                phase += f * (1 + .20 * Math.Exp(-t / .007)) / Rate;
+                double p = Math.Tau * phase;
+                double body = Math.Sin(p) * Math.Exp(-t / .022) * .36 + Math.Sin(p / 2) * Math.Exp(-t / .019) * .17 + Math.Sin(p * 2) * Math.Exp(-t / .008) * .06;
+                seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5;
+                felt += .16 * (seed / 2147483648.0 - 1 - felt);
+                felt2 += .05 * (felt - felt2);
+                double attack = t < .004 ? .5 - .5 * Math.Cos(Math.PI * t / .004) : 1, end = Math.Min(1, (length - t) / .015);
+                soft += .30 * ((body + (felt - felt2) * Math.Exp(-t / .006) * .16) * attack * end - soft);   // rien de brillant
+                Add(i, soft, 0);
             }
         }
 

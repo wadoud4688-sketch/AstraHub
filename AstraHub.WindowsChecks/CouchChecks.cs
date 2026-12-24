@@ -24,6 +24,7 @@ internal static class CouchChecks
     {
         VerifyCovers();
         VerifyWide();
+        VerifySharpArt();
         VerifyExits();
         VerifyScenes();
         VerifySounds();
@@ -310,6 +311,46 @@ internal static class CouchChecks
         Console.WriteLine("Mode canapé : affichage habituel vérifié.");
     }
 
+    /// <summary>Images fines de Steam : bonne adresse, une seule demande, l'image d'origine gardée quand Steam n'a pas mieux.</summary>
+    private static void VerifySharpArt()
+    {
+        void Must(bool ok, string what) { if (!ok) throw new InvalidOperationException("Images fines : " + what); }
+        const string cache = @"C:\Steam\appcache\librarycache\", hash = "6399de67cce3cecadce7900e03f6e09ff910a235";
+        Must(SharpArt.UrlOf(cache + @"1091500\" + hash + @"\library_capsule.jpg") == $"https://shared.steamstatic.com/store_item_assets/steam/apps/1091500/{hash}/library_capsule_2x.jpg", "adresse d'une jaquette récente");
+        Must(SharpArt.UrlOf(cache + @"730\library_600x900.jpg") == "https://cdn.cloudflare.steamstatic.com/steam/apps/730/library_600x900_2x.jpg", "adresse d'une jaquette ancienne");
+        Must(SharpArt.UrlOf(cache + @"730_library_hero.jpg") == "https://cdn.cloudflare.steamstatic.com/steam/apps/730/library_hero_2x.jpg", "adresse de l'ancien rangement");
+        Must(SharpArt.UrlOf(cache + @"730\library_hero_blur.jpg") == null && SharpArt.UrlOf(@"C:\Images\logo.png") == null, "image étrangère à Steam");
+
+        string root = Directory.CreateTempSubdirectory("astrahub-fines-").FullName;
+        byte[] Png(int w, int h)
+        {
+            var encoder = new PngBitmapEncoder { Frames = { BitmapFrame.Create(BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgra32, null, new byte[w * h * 4], w * 4)) } };
+            using var stream = new MemoryStream();
+            encoder.Save(stream);
+            return stream.ToArray();
+        }
+        string Local(string app)
+        {
+            string file = Path.Combine(Directory.CreateDirectory(Path.Combine(root, "librarycache", app)).FullName, "logo.png");
+            File.WriteAllBytes(file, Png(30, 20));
+            return file;
+        }
+        int asked = 0;
+        (SharpArt.FolderOverride, SharpArt.FetchOverride) = (Path.Combine(root, "hd"), url => { asked++; return System.Threading.Tasks.Task.FromResult(url.Contains("/42/") ? Png(60, 40) : url.Contains("/43/") ? null : Png(30, 20)); });
+        try
+        {
+            string good = Local("42"), missing = Local("43"), same = Local("44");
+            Must(SharpArt.Best(good) == good, "image d'origine d'abord");
+            Must(SharpArt.FetchAsync(good).Result && SharpArt.Best(good) != good && File.Exists(SharpArt.Best(good)), "image fine non gardée");
+            Must(!SharpArt.FetchAsync(good).Result && asked == 1, "image demandée deux fois");
+            Must(!SharpArt.FetchAsync(missing).Result && !SharpArt.FetchAsync(missing).Result && SharpArt.Best(missing) == missing && asked == 2, "image absente mal gérée");
+            Must(!SharpArt.FetchAsync(same).Result && SharpArt.Best(same) == same, "image pas plus fine acceptée");
+            Must(!SharpArt.FetchAsync(Path.Combine(root, "autre.png")).Result && asked == 3, "image inconnue demandée");
+        }
+        finally { (SharpArt.FolderOverride, SharpArt.FetchOverride) = (null, null); Directory.Delete(root, true); }
+        Console.WriteLine("Mode canapé : images fines de Steam vérifiées.");
+    }
+
     /// <summary>Menu du mode canapé : fermé, il rend aussitôt les boutons, s'estompe puis s'en va ; rouvert pendant ce temps, il reste.</summary>
     private static void VerifyExits()
     {
@@ -405,6 +446,13 @@ internal static class CouchChecks
                 int peak = sound.Max(v => Math.Abs((int)v));
                 if (peak is < 2000 or > 16000 || Math.Abs((int)sound[^1]) > 60) throw new InvalidOperationException($"{console} {kind} : niveau {peak}, fin {sound[^1]}");
             }
+        // Le déplacement s'entend à chaque jeu : il s'éteint net, sans écho.
+        foreach (var kind in new[] { UiSounds.Kind.Move, UiSounds.Kind.Left })
+        {
+            var sound = CouchVoices.Render(kind);
+            double Level(int from, int to) => Math.Sqrt(sound.Skip(from * 882 / 10).Take((to - from) * 882 / 10).Average(v => (double)v * v));
+            if (sound.Length > CouchVoices.Rate * 2 * .15 || Level(80, 110) > Level(0, 40) / 12) throw new InvalidOperationException($"Mode canapé {kind} : le son traîne");
+        }
         foreach (var kind in CouchVoices.Kinds)
         {
             var sound = CouchVoices.Render(kind);

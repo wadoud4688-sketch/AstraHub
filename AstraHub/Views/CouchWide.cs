@@ -113,6 +113,10 @@ public partial class CouchWindow
     /// <summary>Une jaquette de la rangée : elle grossit, s'écarte et glisse sans être redessinée ; sa lumière, à part, s'allume en douceur.</summary>
     private sealed class ReelCover : Grid
     {
+        /// <summary>L'image de la jaquette ; null pour une simple icône.</summary>
+        public ImageBrush? Art;
+        /// <summary>Le fichier montré : une version plus fine peut arriver ensuite.</summary>
+        public string File = "";
         public readonly ScaleTransform Zoom = new(1, 1);
         public readonly TranslateTransform Push = new(), Slide = new();
         public double PushTo;
@@ -125,11 +129,14 @@ public partial class CouchWindow
         public bool Hovered;
     }
 
+    /// <summary>Jaquettes construites avant et après le jeu choisi.</summary>
+    private const int ReelBefore = 8, ReelAfter = 9;
+
     private void ShowReel(bool all)
     {
         var items = _shelves[_shelf].Items;
         if (_raised is not ReelCover { On: true } last || !Equals(last.Tag, items[_index].Key)) StopSweep();
-        int from = Math.Max(0, _index - 8), to = Math.Min(items.Count - 1, _index + 9);
+        int from = Math.Max(0, _index - ReelBefore), to = Math.Min(items.Count - 1, _index + ReelAfter);
         foreach (int i in _visuals.Keys.Where(i => i < from || i > to).ToList()) { Reel.Children.Remove(_visuals[i]); _visuals.Remove(i); }
         for (int i = from; i <= to; i++)
         {
@@ -220,6 +227,7 @@ public partial class CouchWindow
     {
         if (!_resting) return;
         _resting = false;
+        StoryReader.Refresh();   // l'histoire a pu avancer pendant la partie
         if (Wide && _deckOn && !_launching) Breathe(true);
     }
 
@@ -303,7 +311,10 @@ public partial class CouchWindow
 
     private ReelCover MakeReelCover(Item item, int index)
     {
-        ImageSource? source = item.Emu?.Cover ?? (ImageSource?)((System.Windows.Data.IValueConverter)Application.Current.FindResource("Cover")).Convert(item.Game?.CoverPath ?? "", typeof(ImageSource), null!, null!);
+        // Déjà lue d'avance à sa taille : rien à décoder ici.
+        var wanted = ReelArtKey(item, ReelWidth);
+        _reelArt.TryGetValue(wanted.Key, out var ready);
+        ImageSource? source = ready ?? item.Emu?.Cover ?? (ImageSource?)((System.Windows.Data.IValueConverter)Application.Current.FindResource("Cover")).Convert(item.Game?.CoverPath ?? "", typeof(ImageSource), null!, null!);
         bool icon = item.Game?.CoverIsIcon == true || source == null;
         double aspect = icon ? ReelWidth / ReelHeight : Math.Clamp(source!.Width / source.Height, .5, 1.4);
         // Boîtes presque aux proportions de la rangée (PC, PS2…) : toutes de la même taille. Les autres (CD, cartouches) gardent les leurs.
@@ -327,7 +338,7 @@ public partial class CouchWindow
             words.Children.Add(name);
             picture.Child = words;
         }
-        else picture.Background = new ImageBrush(source) { Stretch = Stretch.UniformToFill };
+        else picture.Background = cover.Art = new ImageBrush(source) { Stretch = Stretch.UniformToFill };
         // Image et tranche de verre gardées ensemble en une texture.
         var card = new Grid { Children = { picture, new Image { Source = GlassLight.Bevel(width, height, ReelRound), Stretch = Stretch.Fill, Margin = new Thickness(-GlassLight.Around), IsHitTestVisible = false } } };
         Still(card, ReelRaise);
@@ -342,6 +353,8 @@ public partial class CouchWindow
             UiSounds.Play(_way < 0 ? UiSounds.Kind.Left : UiSounds.Kind.Move);
             GoTo(_shelf, index, false);
         };
+        cover.File = ready != null ? wanted.Path : item.Game?.CoverPath ?? "";
+        if (ready == null) _ = SharpenCover(item, cover);
         Canvas.SetLeft(cover, ReelLeft + index * ReelSlot);
         Canvas.SetTop(cover, ReelBottom - height);
         return cover;
@@ -374,9 +387,9 @@ public partial class CouchWindow
         Canvas.SetLeft(Gleam, left);
         Canvas.SetTop(Gleam, top);
         Gleam.Clip = new RectangleGeometry(new Rect(0, 0, w, h), r, r);
-        GleamShift.BeginAnimation(TranslateTransform.XProperty, From(-160, w + 10, 820, Glide, 90));
+        GleamShift.BeginAnimation(TranslateTransform.XProperty, From(-400, w - 40, 980, Glide, 60));
         var show = F(new DoubleAnimationUsingKeyFrames());
-        foreach (var (ms, value) in new[] { (0, 1.0), (760, 1.0), (910, 0.0) }) show.KeyFrames.Add(new LinearDoubleKeyFrame(value, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(ms))));
+        foreach (var (ms, value) in new[] { (0, 1.0), (900, 1.0), (1040, 0.0) }) show.KeyFrames.Add(new LinearDoubleKeyFrame(value, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(ms))));
         Gleam.BeginAnimation(OpacityProperty, show);
 
         const double m = GlassLight.Around;
@@ -445,6 +458,8 @@ public partial class CouchWindow
         LeadPlay.Content = item.Game?.IsRunning == true ? "En cours" : item.Last == default ? "Jouer" : "Reprendre";
         LeadPlay.IsEnabled = item.Game != null || copy != null;
         LeadMeta.Text = LeadLine(item);
+        FollowStory(item.Game);
+        ShowStory(item.Game?.Story);
         _details.Clear();
         if (item.Last != default) _details.Add(Capital(EmuGame.Ago(item.Last)));
         if (item.Game is { } pc && GameProfiles.Allowed(pc) && pc.Settings.Profile != LaunchProfile.None) _details.Add("Profil " + GameProfiles.Name(pc.Settings.Profile));
@@ -458,7 +473,7 @@ public partial class CouchWindow
             if (token != _shown || Instance != this) return;
         }
         SetLead(item, mark);
-        var parts = new FrameworkElement[] { LeadName, LeadMeta };
+        var parts = new FrameworkElement[] { LeadName, LeadMeta, LeadStory };
         for (int i = 0; i < parts.Length; i++)
         {
             var shift = (TranslateTransform)parts[i].RenderTransform;
@@ -466,6 +481,33 @@ public partial class CouchWindow
             parts[i].BeginAnimation(OpacityProperty, From(0, 1, 340, null, i * 70));
             shift.BeginAnimation(TranslateTransform.XProperty, From(54 * _way, 0, 620, null, i * 70));
         }
+        LeadBar.BeginAnimation(StoryBar.ShownProperty, passing ? null : From(0, 1, 900, null, 200));
+    }
+
+    /// <summary>La barre de l'histoire, sous la ligne du chapitre ; rien tant qu'aucune étape n'est finie.</summary>
+    private void ShowStory(Story? story)
+    {
+        LeadBar.Story = story;
+        LeadStory.Visibility = story is { Total: > 0, Done: > 0 } ? Visibility.Visible : Visibility.Collapsed;
+        LeadPercent.Text = story == null ? "" : $"{story.Percent}\u00A0%";
+    }
+
+    private Game? _storyOf;
+
+    /// <summary>L'histoire a avancé pendant la partie, ou sa lecture vient de finir : la ligne et la barre suivent.</summary>
+    private void FollowStory(Game? game)
+    {
+        if (_storyOf == game) return;
+        if (_storyOf != null) _storyOf.PropertyChanged -= StoryMoved;
+        _storyOf = game;
+        if (game != null) game.PropertyChanged += StoryMoved;
+    }
+
+    private void StoryMoved(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(Game.Story) || Current is not { } item || item.Game != sender) return;
+        LeadMeta.Text = LeadLine(item);
+        ShowStory(item.Game!.Story);
     }
 
     private static void Hold(UIElement element, double opacity)
@@ -497,7 +539,7 @@ public partial class CouchWindow
     private static readonly Effect DarkMark = Frozen(new DropShadowEffect { Color = Colors.White, ShadowDepth = 0, BlurRadius = 24, Opacity = .6 });
 
     /// <summary>
-    /// La ligne sous le titre : où en est l'histoire (le chapitre quand le jeu le donne, sinon le pourcentage) et le temps de jeu.
+    /// La ligne sous le titre : le chapitre en cours quand le jeu le donne et le temps de jeu ; le pourcentage est dans la barre, dessous.
     /// Sans progression sûre, la dernière partie ; pour un jeu de console, sa console.
     /// </summary>
     private static string LeadLine(Item item)
@@ -505,7 +547,7 @@ public partial class CouchWindow
         var parts = new List<string>();
         if (item.Emu is { } emu) parts.Add(emu.Console.Name);
         double total = App.Play.TotalMinutes(item.Key);
-        string story = item.Game?.Story is not { } s ? "" : s.Finished ? s.Text : s.Now.Length > 0 ? s.Now : s.Short.Length > 0 ? s.Short + " de l'histoire" : "";
+        string story = item.Game?.Story is not { } s ? "" : s.Finished ? s.Text : s.Now;
         if (story.Length > 0) parts.Add(story);
         if (total >= 1) parts.Add(LongTime(total));
         if (item.Last == default && total < 1) parts.Add("Jamais lancé");
@@ -551,6 +593,11 @@ public partial class CouchWindow
     {
         if (_shelves.Count == 0) return;
         var items = _shelves[_shelf].Items;
+        foreach (int step in new[] { ReelAfter + 1, -ReelBefore - 1, ReelAfter + 2, -ReelBefore - 2, ReelAfter + 3 })   // les prochaines jaquettes à construire
+        {
+            if (token != _shown || Instance != this || !Wide) return;
+            if (_index + step is var next && next >= 0 && next < items.Count) await ReelArt(items[next], ReelWidth);
+        }
         foreach (int step in new[] { 1, -1, 2, 3, -2, 4 })
         {
             if (token != _shown || Instance != this || !Wide) return;
@@ -558,6 +605,83 @@ public partial class CouchWindow
             if (at < 0 || at >= items.Count) continue;
             await MarkOf(items[at]);
             if (Math.Abs(step) == 1 && token == _shown) await ArtOf(items[at]);
+        }
+        await FetchSharp(items, token);
+    }
+
+    // ───────────── Images fines ─────────────
+
+    /// <summary>Jaquettes de la rangée, décodées à la taille exacte de l'écran.</summary>
+    private readonly RecentCache<BitmapSource> _reelArt = new(26);
+    private readonly SemaphoreSlim _reelDecoders = new(2);
+
+    /// <summary>Remplace l'image d'une jaquette par la même, plus fine. Lue hors du fil d'interface, au plus deux à la fois.</summary>
+    private async Task SharpenCover(Item item, ReelCover cover)
+    {
+        var (_, path, width) = ReelArtKey(item, cover.Width);
+        if (cover.Art == null || path.Length == 0 || path == cover.File && width <= 380) return;   // la même image, déjà à cette taille
+        if (await ReelArt(item, cover.Width) is not { } art || Instance != this) return;
+        cover.File = path;
+        cover.Art.ImageSource = art;
+    }
+
+    private (string Key, string Path, int Width) ReelArtKey(Item item, double shown)
+    {
+        string? path = item.Emu is { } emu ? RomCovers.Cached(emu.Key) : item.Game is { CoverIsIcon: false } g ? g.CoverPath : null;
+        if (string.IsNullOrEmpty(path)) return ("", "", 0);
+        string best = SharpArt.Best(path);
+        int width = (int)Math.Ceiling(shown * ReelRaise * Math.Max(1, _scale));
+        return (best + "|" + width, best, width);
+    }
+
+    private async Task<BitmapSource?> ReelArt(Item item, double shown)
+    {
+        var (key, path, width) = ReelArtKey(item, shown);
+        if (path.Length == 0) return null;
+        if (_reelArt.TryGetValue(key, out var art)) return art;
+        await _reelDecoders.WaitAsync();
+        try { art = await Task.Run(() => Displayable(CoverArt.Thumbnail(path, width))); }
+        catch (Exception ex) { Log.Error("Mode canapé : jaquette fine", ex); }
+        finally { _reelDecoders.Release(); }
+        if (art != null) _reelArt[key] = art;
+        return art;
+    }
+
+    /// <summary>
+    /// Arrêté sur un jeu : les images fines de Steam qui manquent sont téléchargées, d'abord les siennes, puis celles de ses voisins.
+    /// Chacune prend la place de l'ancienne dès qu'elle arrive. Rien pendant une partie.
+    /// </summary>
+    private async Task FetchSharp(List<Item> items, int token)
+    {
+        int here = _index;
+        bool Still() => token == _shown && Instance == this && Wide && !_resting && !_launching;
+        // Jamais pendant qu'on défile : changer une image redessine sa jaquette. Celles arrivées entre-temps se posent maintenant.
+        await Task.Delay(500);
+        foreach (var (i, visual) in _visuals.OrderBy(v => Math.Abs(v.Key - here)).ToList())
+        {
+            if (!Still()) return;
+            if (visual is not ReelCover shown || i >= items.Count || !Equals(items[i].Key, shown.Tag)) continue;
+            await SharpenCover(items[i], shown);
+            await Dispatcher.Yield(DispatcherPriority.Background);
+        }
+        string steam = await Task.Run(() => SteamScanner.FindSteamPath(App.Settings.SteamPath) ?? "");
+        foreach (var item in items.Select((it, i) => (it, Far: Math.Abs(i - here))).Where(x => x.Far <= 12).OrderBy(x => x.Far).Select(x => x.it))
+        {
+            if (!Still()) return;
+            if (item.Game is not { } game) continue;
+            string app = game.Source == GameSource.Steam ? game.SteamAppId : "", panorama = game.Panorama;
+            var cover = !game.CoverIsIcon && !game.CustomCover ? SharpArt.FetchAsync(game.CoverPath, app.Length > 0 ? "" : game.Name) : Task.FromResult(false);
+            var (hero, logo) = app.Length == 0 ? (null, null) : await Task.Run(() => (panorama.Length == 0 ? SteamScanner.FindLocalArt(steam, app, "library_hero") : null, SteamScanner.FindLocalArt(steam, app, "logo")));
+            var wide = SharpArt.FetchAsync(hero ?? "");
+            var mark = SharpArt.FetchAsync(logo ?? "");
+            bool newCover = await cover, newHero = await wide, newMark = await mark;
+            if (newHero) _heroes.Remove(item.Key);
+            if (newMark) _marks.Remove(item.Key);
+            if (!Still()) return;
+            if (newCover && _visuals.Values.OfType<ReelCover>().FirstOrDefault(c => Equals(c.Tag, item.Key)) is { } card) await SharpenCover(item, card);
+            if (Current != item) continue;
+            if (newHero && await ArtOf(item) is { } art && Still()) ShowArt(art, quiet: true);
+            if (newMark && await MarkOf(item) is { } better && Still() && LeadLogo.Visibility == Visibility.Visible) SetLead(item, better);
         }
     }
 
@@ -568,7 +692,8 @@ public partial class CouchWindow
     private int _artSlot, _artTurn;
 
     /// <summary>Le fond passe au jeu choisi : la nouvelle image arrive en fondu, un peu agrandie, et se pose lentement.</summary>
-    private void ShowArt(CouchArt? art)
+    /// <param name="quiet">La même image, plus fine : elle se fond sur l'ancienne sans bouger.</param>
+    private void ShowArt(CouchArt? art, bool quiet = false)
     {
         if (ReferenceEquals(art?.Image, _art?.Image)) return;
         _art = art;
@@ -583,9 +708,8 @@ public partial class CouchWindow
         var move = new TranslateTransform();
         var group = new TransformGroup { Children = { zoom, move } };
         const int settle = 2600;
-        zoom.BeginAnimation(ScaleTransform.ScaleXProperty, From(1.07, 1, settle));
-        zoom.BeginAnimation(ScaleTransform.ScaleYProperty, From(1.07, 1, settle));
-        move.BeginAnimation(TranslateTransform.XProperty, From(Root.ActualWidth * .02 * _way, 0, settle));   // moins que l'agrandissement ne déborde : jamais de bord visible
+        if (!quiet) foreach (var p in new[] { ScaleTransform.ScaleXProperty, ScaleTransform.ScaleYProperty }) zoom.BeginAnimation(p, From(1.07, 1, settle));
+        if (!quiet) move.BeginAnimation(TranslateTransform.XProperty, From(Root.ActualWidth * .02 * _way, 0, settle));   // moins que l'agrandissement ne déborde : jamais de bord visible
         var enter = From(0, 1, 460, Glide);
         enter.Completed += (_, _) => { if (turn == _artTurn) foreach (var back in Backs) back.Keep(slot); };
         foreach (var back in Backs) back.Show(slot, art, group, enter);

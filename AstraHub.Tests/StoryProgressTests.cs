@@ -77,7 +77,9 @@ public class StoryProgressTests
     [Fact]
     public void Liste_verifiee_a_la_main()
     {
-        Assert.Equal(new Story(4, 8), Steam("292030", Witcher.Append("GWENT_MASTER").Select((id, i) => (id, "", i is < 4 or 8)).ToArray()));
+        var story = Steam("292030", Witcher.Append("GWENT_MASTER").Select((id, i) => (id, "", i is < 4 or 8)).ToArray());
+        Assert.True(story is { Done: 4, Total: 8, Finished: false });
+        Assert.Equal(73, story!.Percent);   // Skellige finie : près des trois quarts du temps, pas la moitié
         // Le dernier succès ne se gagne qu'à la fin : une étape passée sans succès ne bloque pas la barre.
         Assert.True(Steam("292030", Witcher.Select(id => (id, "", id is "LILAC" or "PASSED_THE_TRIAL")).ToArray())!.Finished);
         // Une étape a disparu de la liste du jeu : plus rien d'affiché.

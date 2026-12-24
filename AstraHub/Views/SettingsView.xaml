@@ -112,7 +112,7 @@
                         <CheckBox x:Name="CoversToggle" DockPanel.Dock="Right" Style="{StaticResource Switch}" Click="CoversToggle_Click"/>
                         <StackPanel>
                             <TextBlock Text="Télécharger les pochettes manquantes" FontWeight="SemiBold"/>
-                            <TextBlock Style="{StaticResource Dim}" TextWrapping="Wrap" Margin="0,0,16,0" Text="Depuis le CDN public de Steam (celui d'Epic pour ses jeux), seulement si la pochette n'est pas déjà sur ce PC. Seul l'identifiant du jeu est transmis ; pour un jeu installé hors de Steam, son nom, afin de trouver le même jeu sur Steam."/>
+                            <TextBlock Style="{StaticResource Dim}" TextWrapping="Wrap" Margin="0,0,16,0" Text="Depuis le CDN public de Steam (celui d'Epic pour ses jeux), seulement si la pochette n'est pas déjà sur ce PC. Seul l'identifiant du jeu est transmis ; pour un jeu installé hors de Steam, son nom, afin de trouver le même jeu sur Steam. Le mode canapé y prend aussi les images fines des jeux regardés."/>
                         </StackPanel>
                     </DockPanel>
 

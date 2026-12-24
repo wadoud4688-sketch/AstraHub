@@ -17,6 +17,10 @@ public sealed class StoryBar : FrameworkElement
     public static readonly DependencyProperty FillProperty = Brush(nameof(Fill));
     public static readonly DependencyProperty FullProperty = Brush(nameof(Full));
 
+    /// <summary>Part déjà montrée, de 0 à 1 : la barre se remplit quand on arrive sur un jeu.</summary>
+    public static readonly DependencyProperty ShownProperty = DependencyProperty.Register(nameof(Shown), typeof(double), typeof(StoryBar), new FrameworkPropertyMetadata(1.0, FrameworkPropertyMetadataOptions.AffectsRender));
+    public double Shown { get => (double)GetValue(ShownProperty); set => SetValue(ShownProperty, value); }
+
     private static DependencyProperty Brush(string name) =>
         DependencyProperty.Register(name, typeof(Brush), typeof(StoryBar), new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
 
@@ -45,7 +49,7 @@ public sealed class StoryBar : FrameworkElement
         if (Story is not { Total: > 0 } story || ActualWidth < 4 || ActualHeight < 1) return;
         double width = ActualWidth, height = ActualHeight, round = height / 2;
         dc.DrawRoundedRectangle(Track, null, new Rect(0, 0, width, height), round, round);
-        if (story.Done > 0) dc.DrawRoundedRectangle(story.Finished ? Full : Fill, null, new Rect(0, 0, Math.Max(height, width * story.Share), height), round, round);
+        if (story.Done > 0) dc.DrawRoundedRectangle(story.Finished ? Full : Fill, null, new Rect(0, 0, Math.Max(height, width * story.Share * Math.Clamp(Shown, 0, 1)), height), round, round);
     }
 
     protected override AutomationPeer OnCreateAutomationPeer() => new Peer(this);

@@ -97,10 +97,11 @@
                     <Canvas IsHitTestVisible="False">
                         <Rectangle x:Name="RunLow" Opacity="0"/>
                         <Rectangle x:Name="RunHigh" Opacity="0"/>
-                        <Border x:Name="Gleam" Canvas.Left="49" Opacity="0">
-                            <Rectangle Width="150" HorizontalAlignment="Left">
+                        <!-- La bande penche : son rectangle est assez large pour qu'elle s'éteigne avant ses bords, du haut en bas -->
+                        <Canvas x:Name="Gleam" Canvas.Left="49" Opacity="0">
+                            <Rectangle Width="442" Height="386">
                                 <Rectangle.Fill>
-                                    <LinearGradientBrush StartPoint="0,0.38" EndPoint="1,0.62">
+                                    <LinearGradientBrush MappingMode="Absolute" StartPoint="146,147" EndPoint="296,239">
                                         <GradientStop Color="#00FFFFFF" Offset="0"/>
                                         <GradientStop Color="#30FFFFFF" Offset="0.36"/>
                                         <GradientStop Color="#70FFFFFF" Offset="0.5"/>
@@ -108,9 +109,9 @@
                                         <GradientStop Color="#00FFFFFF" Offset="1"/>
                                     </LinearGradientBrush>
                                 </Rectangle.Fill>
-                                <Rectangle.RenderTransform><TranslateTransform x:Name="GleamShift" X="-160"/></Rectangle.RenderTransform>
+                                <Rectangle.RenderTransform><TranslateTransform x:Name="GleamShift" X="-442"/></Rectangle.RenderTransform>
                             </Rectangle>
-                        </Border>
+                        </Canvas>
                     </Canvas>
                     <StackPanel x:Name="Keys" Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="43,0,0,32"/>
                     <TextBlock x:Name="Count" FontSize="30" Foreground="#F0F1F4" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,40,32"/>
@@ -169,6 +170,16 @@
                     <TextBlock x:Name="LeadMeta" FontSize="28" Foreground="#E6E7EA" TextTrimming="CharacterEllipsis" HorizontalAlignment="Left" Margin="15,26,0,0">
                         <TextBlock.RenderTransform><TranslateTransform/></TextBlock.RenderTransform>
                     </TextBlock>
+                    <!-- Où en est l'histoire : barre de verre et pourcentage. Absente si le jeu ne le dit pas. -->
+                    <StackPanel x:Name="LeadStory" Orientation="Horizontal" HorizontalAlignment="Left" Margin="15,13,0,-6" Visibility="Collapsed">
+                        <StackPanel.RenderTransform><TranslateTransform/></StackPanel.RenderTransform>
+                        <c:StoryBar x:Name="LeadBar" Width="282" Height="9" VerticalAlignment="Center" Margin="0,3,0,0">
+                            <c:StoryBar.Track><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#2EFFFFFF" Offset="0"/><GradientStop Color="#5CFFFFFF" Offset="1"/></LinearGradientBrush></c:StoryBar.Track>
+                            <c:StoryBar.Fill><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#FFFFFF" Offset="0"/><GradientStop Color="#FFFFFF" Offset="0.45"/><GradientStop Color="#C9CCD3" Offset="1"/></LinearGradientBrush></c:StoryBar.Fill>
+                            <c:StoryBar.Full><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#FFFFFF" Offset="0"/><GradientStop Color="#FFFFFF" Offset="0.45"/><GradientStop Color="#C9CCD3" Offset="1"/></LinearGradientBrush></c:StoryBar.Full>
+                        </c:StoryBar>
+                        <TextBlock x:Name="LeadPercent" FontSize="24" FontWeight="SemiBold" Foreground="White" Margin="18,0,0,0" VerticalAlignment="Center"/>
+                    </StackPanel>
                     <Button x:Name="LeadPlay" Click="Play_Click" Focusable="False" Cursor="Hand" Width="388" Height="80" HorizontalAlignment="Left" Margin="0,30,0,0" Template="{StaticResource GlassButton}">
                         <Button.RenderTransform><TranslateTransform/></Button.RenderTransform>
                     </Button>

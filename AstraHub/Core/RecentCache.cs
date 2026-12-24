@@ -15,6 +15,8 @@ internal sealed class RecentCache<T>(int capacity)
 
     public void Clear() { lock (_nodes) { _nodes.Clear(); _order.Clear(); } }
 
+    public void Remove(string key) { lock (_nodes) if (_nodes.Remove(key, out var node)) _order.Remove(node); }
+
     public bool TryGetValue(string key, [MaybeNullWhen(false)] out T value)
     {
         lock (_nodes)

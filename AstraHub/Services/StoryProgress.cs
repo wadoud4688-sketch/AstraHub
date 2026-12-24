@@ -118,6 +118,9 @@ internal static class StoryRules
         ["412020"] = Metro, ["1449560"] = Metro,   // Metro Exodus et son édition améliorée
     };
 
+    /// <summary>Minutes de chaque étape, relevées sur une partie complète filmée, pour les jeux dont les étapes sont très inégales.</summary>
+    private static readonly Dictionary<string, double[]> Lengths = new() { ["292030"] = [185, 521, 479, 249, 179, 192, 135, 26] };
+
     // Le texte entier doit être « Complete Act 2. » ou « Finish Episode 1: Chrysalis » : une condition en plus (difficulté, sans mourir…) l'écarte.
     private static readonly Regex Numbered = new(@"\A(?:complete|completed|finish|finished|beat|clear|cleared)\s+(?:season\s+(?<s>\d{1,2})\s+)?(?<u>chapter|act|episode)\s+(?<n>\d{1,2}|[ivx]{1,5})(?::\s*(?<t>[^.!:]{1,60}))?[.!]?\z",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture);
@@ -130,7 +133,7 @@ internal static class StoryRules
             var state = list.GroupBy(a => a.Id).ToDictionary(g => g.Key, g => g.Any(a => a.Won));
             // Une étape absente : le jeu a changé sa liste, le compte serait faux.
             if (steps.Any(s => !s.Split('|').All(state.ContainsKey))) return null;
-            return Count(steps, state.GetValueOrDefault, false);
+            return Count(steps, state.GetValueOrDefault, Lengths.GetValueOrDefault(appId));
         }
 
         var found = new Dictionary<(int Season, int Number), (bool Won, string Title)>();
@@ -163,10 +166,12 @@ internal static class StoryRules
     }
 
     /// <summary>Étapes faites ; « a|b » : l'une ou l'autre. La dernière faite, tout l'est.</summary>
-    private static Story Count(string[] steps, Func<string, bool> done, bool ended)
+    private static Story Count(string[] steps, Func<string, bool> done, double[]? minutes)
     {
         bool Passed(string step) => step.Split('|').Any(done);
-        return new(ended || Passed(steps[^1]) ? steps.Length : steps.Count(Passed), steps.Length);
+        bool ended = Passed(steps[^1]);
+        var passed = Enumerable.Range(0, steps.Length).Where(i => ended || Passed(steps[i])).ToList();
+        return new(passed.Count, steps.Length, Weight: minutes == null ? -1 : passed.Sum(i => minutes[i]) / minutes.Sum());
     }
 
     private static int Number(string text)

@@ -94,6 +94,7 @@ public partial class CouchWindow : Window
         SourceInitialized += (_, _) => { CouchScreen.Clear(this); CoverScreen(); };
         Loaded += async (_, _) =>
         {
+            StoryReader.Refresh();
             _input.Tick += (_, _) => _pad.Poll(IsActive);
             Fast(IsActive);
             if (!_fast) _input.Start();
@@ -120,6 +121,7 @@ public partial class CouchWindow : Window
             App.Launcher.GameStarted -= OnGameStarted;
             App.Launcher.Finished -= OnGameFinished;
             if (Instance == this) Instance = null;
+            FollowStory(null);
             Ambience.Set(null);
             UiSounds.Done();
             _tiles.Close();
@@ -1419,7 +1421,7 @@ public partial class CouchWindow : Window
         var emu = item.Emu?.Cover as BitmapSource;
         if (emu != null) return emu.IsFrozen ? emu : emu.CanFreeze ? (BitmapSource)emu.GetAsFrozen() : null;
         if (item.Game is not { CoverIsIcon: false } g || g.CoverPath.Length == 0) return null;
-        string path = g.CoverPath;
+        string path = SharpArt.Best(g.CoverPath);
         try { return await Task.Run(() => CoverArt.Load(path, 900)); }
         catch (Exception ex) { Log.Error("Mode canapé : jaquette", ex); return null; }
     }
@@ -1640,7 +1642,7 @@ public partial class CouchWindow : Window
         Box.Shape = null;
         Box.RimColor = null;
         Box.Source = image;
-        Sharpen(item, item.Game.CoverPath);
+        Sharpen(item, SharpArt.Best(item.Game.CoverPath));
     }
 
     private readonly RecentCache<BitmapSource> _sharp = new(12);   // une trentaine de Mo au plus
@@ -1687,6 +1689,7 @@ public partial class CouchWindow : Window
         _heroes.Clear();
         _blurred.Clear();
         _marks.Clear();
+        _reelArt.Clear();
         _tiles.Forget();
         if (_art != null) foreach (var back in Backs) back.Keep(_artSlot);
     }
@@ -1704,10 +1707,11 @@ public partial class CouchWindow : Window
         return image == null ? null : new CouchArt(image, AstraHub.Views.Backdrop.Look(image).Focus, true);
     }
 
-    /// <summary>Une image de la bibliothèque Steam (« library_hero », « logo ») lue dans son cache local, ou null. Jamais agrandie.</summary>
+    /// <summary>Une image de la bibliothèque Steam (« library_hero », « logo ») lue dans son cache local (ou sa version fine, si elle est là), ou null. Jamais agrandie.</summary>
     private static BitmapSource? SteamArt(string appId, string kind, int height)
     {
-        if (SteamScanner.FindLocalArt(SteamScanner.FindSteamPath(App.Settings.SteamPath), appId, kind) is not { } file) return null;
+        if (SteamScanner.FindLocalArt(SteamScanner.FindSteamPath(App.Settings.SteamPath), appId, kind) is not { } local) return null;
+        string file = SharpArt.Best(local);
         var uri = new Uri(file);
         var bmp = new BitmapImage();
         bmp.BeginInit();
@@ -1740,7 +1744,7 @@ public partial class CouchWindow : Window
         if (item.Game is { } game && !_heroes.TryGetValue(item.Key, out hero))
         {
             string app = game.Source == GameSource.Steam ? game.SteamAppId : "", panorama = game.Panorama;
-            int height = (int)Math.Ceiling(1080 * CouchBackdrop.ArtHeight * Math.Max(1, _scale));
+            int height = (int)Math.Ceiling(1080 * CouchBackdrop.ArtHeight * Math.Max(1, _scale) * .9);   // l'œil ne voit pas les 10 % qui manquent, la carte graphique si
             try { hero = await Task.Run(() => Hero(panorama, app, height)); }
             catch (Exception ex) { Log.Error("Mode canapé : grande image", ex); }
             _heroes[item.Key] = hero;
