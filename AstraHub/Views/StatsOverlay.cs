@@ -11,7 +11,7 @@ namespace AstraHub.Views;
 
 /// <summary>
 /// Affichage en jeu : une petite pastille aux couleurs du thème, dans un coin de l'écran du jeu. FPS, 1 % low,
-/// latence d'affichage, processeur et carte graphique (charge, température). Fenêtre transparente aux clics, jamais
+/// latence estimée du clic à l'écran, processeur et carte graphique (charge, températures). Fenêtre transparente aux clics, jamais
 /// active : elle ne vole ni le clavier ni la souris au jeu. Rien n'est injecté dans le jeu.
 /// </summary>
 public sealed class StatsOverlay : Window
@@ -21,8 +21,8 @@ public sealed class StatsOverlay : Window
     internal static bool VisibleInGame => _hud?.Visible == true || Instance?._shown == true;
 
     private readonly TextBlock _fps = Big(), _low = Value(), _lat = Value(), _cpu = Value(), _gpu = Value();
-    private readonly TextBlock _cpuT = Value(), _gpuT = Value(), _stut = Value();
-    private readonly UIElement _stutCell;
+    private readonly TextBlock _cpuT = Value(), _gpuT = Value(), _hot = Value(), _stut = Value();
+    private readonly UIElement _hotCell, _stutCell;
     private IntPtr _hwnd;
     private bool _shown;
 
@@ -94,6 +94,7 @@ public sealed class StatsOverlay : Window
         row.Children.Add(Cell("LATENCE", _lat));
         row.Children.Add(Cell("CPU", _cpu, _cpuT));
         row.Children.Add(Cell("GPU", _gpu, _gpuT));
+        row.Children.Add(_hotCell = Cell("HOTSPOT", _hot));
         row.Children.Add(_stutCell = Cell("SACCADES", _stut));
 
         Content = new Border
@@ -165,11 +166,13 @@ public sealed class StatsOverlay : Window
         var f = live.Frames!;
         _fps.Text = $"{f.Fps:0}";
         _low.Text = $"{f.Low1Fps:0}";
-        _lat.Text = double.IsNaN(f.LatencyMs) ? "—" : $"{f.LatencyMs:0.0} ms";
+        _lat.Text = FullLatency.Text(live.FullMs);
         _cpu.Text = $"{live.Cpu:0} %";
         _gpu.Text = live.Gpu is double g ? $"{g:0} %" : "—";
         Temp(_cpuT, live.CpuTemp, 85, 95);
         Temp(_gpuT, live.GpuTemp, 83, 90);
+        _hotCell.Visibility = live.GpuHotspot != null ? Visibility.Visible : Visibility.Collapsed;
+        Temp(_hot, live.GpuHotspot, GameHud.HotspotWarm, GameHud.HotspotHot, "Text");
         // Saccades de la partie : rouge pendant 4 s après la dernière.
         _stutCell.Visibility = live.Stutters >= 0 ? Visibility.Visible : Visibility.Collapsed;
         _stut.Text = live.Stutters.ToString();
@@ -179,10 +182,10 @@ public sealed class StatsOverlay : Window
         if (!_shown) { Opacity = 1; _shown = true; }
     });
 
-    private static void Temp(TextBlock t, double? c, double warm, double hot)
+    private static void Temp(TextBlock t, double? c, double warm, double hot, string calm = "TextDim")
     {
         t.Text = c is double v ? $"{v:0}°" : "";
-        t.Foreground = Res(c >= hot ? "Bad" : c >= warm ? "Warn" : "TextDim");
+        t.Foreground = Res(c >= hot ? "Bad" : c >= warm ? "Warn" : calm);
     }
 
     internal static System.Drawing.Rectangle ScreenBounds(nint game)

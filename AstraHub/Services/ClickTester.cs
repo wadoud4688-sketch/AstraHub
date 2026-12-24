@@ -42,10 +42,8 @@ internal static class ClickTester
             var (test, text) = await Task.Run(() => Measure(run.Token));
             if (test != null)
             {
-                var list = App.Settings.Stats.Clicks;
-                list.RemoveAll(t => t.Method != ClickTest.Current);
-                list.Add(test);
-                if (list.Count > 40) list.RemoveRange(0, list.Count - 40);
+                // Nouvelle liste : les mesures en jeu lisent l'ancienne depuis un autre fil.
+                var list = App.Settings.Stats.Clicks = Valid(App.Settings.Stats.Clicks).Append(test).TakeLast(40).ToList();
                 App.SaveSettings();
                 text = Sentence(test) + " " + Compare(test, list);
             }
@@ -137,7 +135,7 @@ internal static class ClickTester
     }
 
     internal static string Sentence(ClickTest t) => $"{t.Ms:0.0} ms du clic à l'écran (± {t.Margin:0.0}, {t.Clicks} clics)."
-        + (t.UsualMs > 0 ? $" La mesure habituelle n'en voit que {t.UsualMs:0.0}." : "")
+        + (t.UsualMs > 0 ? $" Windows seul n'en voit que {t.UsualMs:0.0}." : "")
         + (t.Recomposed ? " La capture a ajouté une étape de Windows dans ce jeu : comparez seulement ces tests entre eux." : "")
         + (Driver(t) ? " Les images ajoutées par le pilote (AFMF) ne sont pas vues : le vrai délai est plus long." : "");
 

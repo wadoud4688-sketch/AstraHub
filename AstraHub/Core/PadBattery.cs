@@ -152,8 +152,33 @@ public static class PadBattery
     private static DevPropKey _batteryKey = new() { Fmtid = new Guid("104EA319-6EE2-4701-BD47-8DDBF425BBE5"), Pid = 2 };
     private static DevPropKey _nameKey = new() { Fmtid = new Guid("A45C254E-DF1C-4EFD-8020-67D146A850E0"), Pid = 14 };
 
+    private static DevPropKey _connectedKey = new() { Fmtid = new Guid("83DA6326-97A6-4088-9453-A1923F573B29"), Pid = 15 };
+
     /// <summary>Charge en % d'une manette Bluetooth appairée, telle que Windows l'affiche, ou null.</summary>
     private static int? BluetoothPercent()
+    {
+        foreach (var (_, node, name) in BluetoothNodes())
+            if (System.Text.RegularExpressions.Regex.IsMatch(name, "controller|manette|gamepad", System.Text.RegularExpressions.RegexOptions.IgnoreCase)
+                && Property(node, ref _batteryKey) is { Length: >= 1 } level && level[0] <= 100) return level[0];
+        return null;
+    }
+
+    /// <summary>
+    /// Manette Xbox reliée en Bluetooth en ce moment. Une manette appairée mais éteinte reste dans la liste de Windows :
+    /// c'est la propriété « connecté » de l'appareil qui compte.
+    /// </summary>
+    internal static bool XboxOverBluetooth()
+    {
+        foreach (var (id, node, name) in BluetoothNodes())
+            if (XboxDevice(id, name) && Property(node, ref _connectedKey) is { Length: >= 1 } on && on[0] != 0) return true;
+        return false;
+    }
+
+    /// <summary>L'appareil lui-même (« BTHLE\DEV_… »), pas un de ses services.</summary>
+    internal static bool XboxDevice(string id, string name) => id.Contains(@"\DEV_", StringComparison.OrdinalIgnoreCase)
+        && name.StartsWith("Xbox", StringComparison.OrdinalIgnoreCase) && name.Contains("Controller", StringComparison.OrdinalIgnoreCase);
+
+    private static IEnumerable<(string Id, int Node, string Name)> BluetoothNodes()
     {
         foreach (string bus in new[] { "BTHLE", "BTHENUM" })
         {
@@ -164,12 +189,9 @@ public static class PadBattery
             foreach (string id in new string(buffer).Split('\0', StringSplitOptions.RemoveEmptyEntries))
             {
                 if (CM_Locate_DevNodeW(out int node, id, 0) != 0) continue;
-                string name = Property(node, ref _nameKey) is { } n ? System.Text.Encoding.Unicode.GetString(n).TrimEnd('\0') : "";
-                if (!System.Text.RegularExpressions.Regex.IsMatch(name, "controller|manette|gamepad", System.Text.RegularExpressions.RegexOptions.IgnoreCase)) continue;
-                if (Property(node, ref _batteryKey) is { Length: >= 1 } level && level[0] <= 100) return level[0];
+                yield return (id, node, Property(node, ref _nameKey) is { } n ? System.Text.Encoding.Unicode.GetString(n).TrimEnd('\0') : "");
             }
         }
-        return null;
     }
 
     private static byte[]? Property(int node, ref DevPropKey key)

@@ -9,7 +9,10 @@ namespace AstraHub.Services;
 /// </summary>
 internal static class LatencyAdvice
 {
-    internal enum Case { Unknown, Clear, Composed, VSync, Queue }
+    internal enum Case { Unknown, Clear, Composed, VSync, Queue, Hidden }
+
+    /// <summary>Images ajoutées par le jeu lui-même : Windows les compte comme de vraies images.</summary>
+    internal static bool Generated(string? frameGen) => frameGen?.Contains("dans le jeu") == true;
 
     /// <summary>
     /// Images en attente à partir desquelles la file compte. Mesuré sur RX 7900 XT : 1,05 à 1,35 sans file (Cyberpunk 2077,
@@ -19,7 +22,7 @@ internal static class LatencyAdvice
 
     internal sealed record Result(Case Case, double Queue, double Saving, string Title, string Advice);
 
-    internal static Result For(double ms, double fps, string? mode, bool latencyOn)
+    internal static Result For(double ms, double fps, string? mode, bool latencyOn, string? frameGen = null)
     {
         if (!(ms > 0) || !(fps > 0)) return new(Case.Unknown, 0, 0, "Latence non mesurable", "Ce mode d’affichage ne laisse pas voir le moment où l’image arrive à l’écran.");
         double queue = ms * fps / 1000, saving = Math.Max(0, (queue - Empty) * 1000 / fps);
@@ -33,6 +36,9 @@ internal static class LatencyAdvice
         if (queue >= Waiting)
             return new(Case.Queue, queue, saving, $"{queue:0.0} images en attente",
                 latencyOn ? "Anti-Lag ne suffit pas dans ce jeu : la carte graphique est à sa limite." : "Activez Latency : Anti-Lag retient le processeur pour vider cette file." + gain);
+        if (Generated(frameGen))
+            return new(Case.Hidden, 0, 0, "File du jeu non visible",
+                "La génération d’images la cache à Windows. Le test « Du clic à l’écran » donne le vrai délai.");
         return new(Case.Clear, queue, 0, "Aucune attente",
             "Rien à retirer : seules plus d’images par seconde feront encore baisser la latence.");
     }
@@ -43,5 +49,5 @@ internal static class LatencyAdvice
     internal static List<Row> Games(IEnumerable<PlaySession> sessions, int count) => sessions
         .Where(s => s.Perf is { Minutes: >= 3, Fps: > 0, LatencyMs: > 0 }).GroupBy(s => s.Key)
         .Select(g => g.MaxBy(s => s.Start)!).OrderByDescending(s => s.Start).Take(count)
-        .Select(s => new Row(s.Name, s.Start, s.Perf!, For(s.Perf!.LatencyMs, s.Perf.Fps, s.Perf.Display, s.Perf.Latency))).ToList();
+        .Select(s => new Row(s.Name, s.Start, s.Perf!, For(s.Perf!.LatencyMs, s.Perf.Fps, s.Perf.Display, s.Perf.Latency, s.Perf.FrameGenOn))).ToList();
 }

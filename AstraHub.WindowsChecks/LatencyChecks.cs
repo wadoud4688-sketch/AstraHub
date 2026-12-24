@@ -22,6 +22,48 @@ internal static class LatencyChecks
         VerifyDirectX();
         VerifyTimer();
         VerifyClickTime();
+        VerifyFull();
+        VerifyPad();
+    }
+
+    static void VerifyPad()
+    {
+        Check(PadBattery.XboxDevice(@"BTHLE\DEV_000000000000\B&1", "Xbox Wireless Controller") && PadBattery.XboxDevice(@"BTHENUM\Dev_000000000000\B&1", "Xbox Elite Wireless Controller Series 2"), "manette Xbox en Bluetooth non reconnue");
+        Check(!PadBattery.XboxDevice(@"BTHLEDEVICE\{00001812}", "Xbox Wireless Controller") && !PadBattery.XboxDevice(@"BTHENUM\DEV_000000000000\B&1", "Nothing Headphone (1)"), "autre appareil pris pour une manette Xbox");
+        Console.WriteLine($"Manette Xbox reliée en Bluetooth en ce moment : {(PadBattery.XboxOverBluetooth() ? "oui" : "non")}.");
+    }
+
+    /// <summary>Latence affichée, comparée aux vrais tests « Du clic à l'écran » du 24/12 dans Cyberpunk 2077 (RX 7900 XT).</summary>
+    static void VerifyFull()
+    {
+        const string fsr = "dans le jeu (FSR4)";
+        foreach (var (measured, margin, seen, fps, frameGen) in new[]
+        {
+            (50.8, 2.4, 7.9, 131.0, fsr), (45.0, 1.7, 7.1, 147.0, fsr), (50.1, 3.1, 8.3, 125.0, fsr), (47.7, 2.1, 38.1, 62.0, ""),
+        })
+        {
+            double shown = FullLatency.Model(seen, fps, frameGen);
+            Console.WriteLine($"Latence affichée à {fps:0} FPS{(frameGen.Length > 0 ? " avec images générées" : "")} : {shown:0.0} ms, mesurée {measured:0.0} ± {margin:0.0} (Windows seul : {seen:0.0}).");
+            Check(Math.Abs(shown - measured) <= margin, $"estimation loin du vrai test : {shown:0.0} au lieu de {measured:0.0} ms");
+        }
+        Check(FullLatency.Model(8.3, 125, null) == 0, "chiffre annoncé alors que la génération d'images est inconnue");
+        Check(FullLatency.Model(14, 100, null) == 19 && FullLatency.Model(double.NaN, 100, "") == 0 && FullLatency.Model(5, 0, "") == 0, "cas sans génération d'images");
+        Check(Math.Abs(FullLatency.Model(12, 100, "AFMF du pilote") - 22) < 0.01, "images ajoutées par le pilote");
+        Check(Math.Abs(FullLatency.Model(5, 240, "dans le jeu (4x)") - 2 * FullLatency.Model(5, 240, "dans le jeu")) < 0.01, "génération d'images multiple");
+
+        ClickTest Test(double ms, string gen, int method = ClickTest.Current, string key = "a", int day = 1) => new()
+        { Key = key, Ms = ms, Fps = 125, UsualMs = 8, FrameGen = gen, Method = method, Date = new DateTime(2026, 12, day) };
+        double model = FullLatency.Model(8, 125, fsr);
+        var tests = new[] { Test(model * 1.2, fsr), Test(model * 3, fsr, method: 0), Test(model * 3, fsr, key: "b"), Test(200, "") };
+        Check(Math.Abs(FullLatency.Scale(tests, "a", fsr) - 1.2) < 0.001, "recalage sur le test du même jeu");
+        Check(FullLatency.Scale(tests, "c", fsr) == 1 && FullLatency.Scale(tests, null, fsr) == 1 && FullLatency.Scale(tests, "a", "AFMF du pilote") == 1, "test d'un autre jeu ou d'un autre état utilisé");
+        Check(FullLatency.Scale(tests, "a", "") == 2, "recalage sans limite");
+
+        var session = new PlaySession { Key = "a", Perf = new PerfReport { Fps = 125, LatencyMs = 8.3, FrameGenOn = fsr } };
+        Check(ReferenceEquals(session.Perf.Owner, session) && Math.Abs(session.Perf.FullMs - 52) < 0.01, "latence d'une partie du journal");
+        string json = JsonSerializer.Serialize(session);
+        Check(!json.Contains("Owner") && !json.Contains("FullMs") && JsonSerializer.Deserialize<PlaySession>(json)!.Perf!.FullMs == session.Perf.FullMs, "journal modifié par l'estimation");
+        Check(LatencyAdvice.For(8.3, 125, "Bascule immédiate", true, fsr).Case == LatencyAdvice.Case.Hidden && LatencyAdvice.For(8.3, 125, "VSync", true, fsr).Case == LatencyAdvice.Case.Hidden, "« aucune attente » annoncé avec des images générées");
     }
 
     /// <summary>Valeurs relevées dans le vrai fichier de profils d'AMD Software (Cyberpunk 2077, Diablo IV, 24/12).</summary>

@@ -24,7 +24,7 @@ public sealed class PerfEffect
         internal PlaySession? Latest { get; init; }
         public double? FpsGain => Pairs.Count == 0 ? null : Pairs.Average(p => Pct(p.On.Fps, p.Off.Fps));
         public double? LowGain => Pairs.Count == 0 ? null : Pairs.Average(p => Pct(p.On.Low1, p.Off.Low1));
-        public double? LatencyDelta => Pairs.Where(p => p.Off.LatencyMs > 0 && p.On.LatencyMs > 0).Select(p => p.On.LatencyMs - p.Off.LatencyMs) is var l && l.Any() ? l.Average() : null;
+        public double? LatencyDelta => Pairs.Where(p => p.Off.FullMs > 0 && p.On.FullMs > 0).Select(p => p.On.FullMs - p.Off.FullMs) is var l && l.Any() ? l.Average() : null;
     }
 
     private readonly string _key, _name;
@@ -149,9 +149,11 @@ public sealed class PerfEffect
     public static string Verdict(string key, PerfReport off, PerfReport on, int? cap, string? note)
     {
         double dFps = Pct(on.Fps, off.Fps);
-        bool latKnown = off.LatencyMs > 0 && on.LatencyMs > 0;
-        double dLat = latKnown ? on.LatencyMs - off.LatencyMs : 0;
-        bool sameFps = Math.Abs(dFps) < SameFps, sameLat = !latKnown || Math.Abs(dLat) < SameLatency;
+        double before = off.FullMs, after = on.FullMs;
+        bool latKnown = before > 0 && after > 0;
+        double dLat = latKnown ? after - before : 0;
+        // L'estimation suit les images par seconde : un écart plus petit que leur variation normale ne compte pas.
+        bool sameFps = Math.Abs(dFps) < SameFps, sameLat = !latKnown || Math.Abs(dLat) < Math.Max(SameLatency, before * SameFps / 100);
         string measured = (sameFps ? "Images identiques" : $"Images {Signed(dFps, "%", 1)}")
             + (latKnown ? (sameLat ? ", latence identique" : $", latence {Signed(dLat, "ms", 1)}") : "")
             + (sameFps && sameLat ? " (écarts dans la variation normale d'une même scène)." : ".");
@@ -169,7 +171,7 @@ public sealed class PerfEffect
             : cpuBound ? $"Le jeu est limité par le processeur, le moteur du jeu ou une limite d'images (carte graphique à {gpu:0} %)"
             : $"La carte graphique est presque saturée ({gpu:0} %)";
         string why = cap is int fps ? $" : limite de {fps} FPS posée par AstraHub, la file d'images d'une carte saturée est retirée."
-            + (latKnown && dLat < -SameLatency ? "" : " La latence mesurée ici (affichage) ne compte pas tout le délai retiré, qui se ressent surtout à la souris.")
+            + (latKnown && dLat < -SameLatency ? "" : " Cette estimation ne voit pas tout le délai retiré : le test « Du clic à l'écran » le mesure.")
             : gpuBound ? (string.IsNullOrEmpty(note) ? " : Latency intelligent est coupé, rien ne retire la file d'images." : $" : {note}.")
             : cpuBound ? " : la carte n'est pas saturée, il n'y a pas de file d'images à retirer. La latence est déjà au plus bas que le jeu permet ; le mode ne peut gagner que des dixièmes de milliseconde."
             : " : la carte n'a pas saturé assez longtemps pour qu'une limite soit utile.";
@@ -229,9 +231,9 @@ public sealed class PerfEffect
             tests.Add(new PerfTest { What = _key, Game = game.Length > 0 ? game : "Jeu", Date = DateTime.Now, Off = off, On = on, Verdict = verdict });
             if (tests.Count > 20) tests.RemoveRange(0, tests.Count - 20);
             App.SaveSettings();
-            Log.Info($"Test {_name} ({game}) : {off.Fps:0} → {on.Fps:0} FPS, 1 % low {off.Low1:0} → {on.Low1:0}, latence {off.LatencyMs:0.0} → {on.LatencyMs:0.0} ms. {verdict}");
-            status($"Test terminé : {off.Fps:0} → {on.Fps:0} FPS" + (off.LatencyMs > 0 && on.LatencyMs > 0 ? $", latence {off.LatencyMs:0.0} → {on.LatencyMs:0.0} ms." : ".") + " " + verdict);
-            App.Tray.Notify($"Test du {_name}", $"{off.Fps:0} → {on.Fps:0} FPS" + (off.LatencyMs > 0 && on.LatencyMs > 0 ? $", latence {off.LatencyMs:0.0} → {on.LatencyMs:0.0} ms" : ""));
+            Log.Info($"Test {_name} ({game}) : {off.Fps:0} → {on.Fps:0} FPS, 1 % low {off.Low1:0} → {on.Low1:0}, latence {off.FullMs:0.0} → {on.FullMs:0.0} ms ({off.LatencyMs:0.0} → {on.LatencyMs:0.0} vus par Windows). {verdict}");
+            status($"Test terminé : {off.Fps:0} → {on.Fps:0} FPS" + (off.FullMs > 0 && on.FullMs > 0 ? $", latence ≈ {off.FullMs:0} → {on.FullMs:0} ms." : ".") + " " + verdict);
+            App.Tray.Notify($"Test du {_name}", $"{off.Fps:0} → {on.Fps:0} FPS" + (off.FullMs > 0 && on.FullMs > 0 ? $", latence ≈ {off.FullMs:0} → {on.FullMs:0} ms" : ""));
         }
         catch (OperationCanceledException) { status("Test arrêté."); }
         catch (Exception e) { status("Test interrompu : " + e.Message); Log.Error("Test " + _name, e); }

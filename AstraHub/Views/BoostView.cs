@@ -308,7 +308,7 @@ public sealed class BoostView : UserControl
             ? GameView.Stat("1 % low", PerfEffect.Signed(low, "%"), Detail(p => p.Low1, ""), Gain(low), "Les images les plus lentes : plus c'est haut, moins il y a d'à-coups.")
             : GameView.Stat("1 % low", "—", skip ?? none, null, skip != null ? explain : null));
         _stats.Children.Add(sum.LatencyDelta is double d
-            ? GameView.Stat("Latence", PerfEffect.Signed(d, "ms", 1), "latence d’affichage estimée", d <= -0.5 ? (PerfGrade.Level.Good, "Plus réactif") : d < 0.5 ? (PerfGrade.Level.Mid, "Pareil") : (PerfGrade.Level.Bad, "Moins réactif"), "Différence de latence d'affichage, avec moins sans le Super Boost.")
+            ? GameView.Stat("Latence", PerfEffect.Signed(d, "ms", 1), "estimée du clic à l’écran", d <= -0.5 ? (PerfGrade.Level.Good, "Plus réactif") : d < 0.5 ? (PerfGrade.Level.Mid, "Pareil") : (PerfGrade.Level.Bad, "Moins réactif"), "Différence de latence estimée du clic à l'écran, avec moins sans le Super Boost.")
             : GameView.Stat("Latence", "—", sum.Pairs.Count > 0 ? "non mesurable dans ce mode d'affichage" : skip ?? none, null, skip != null ? explain : null));
         _stats.Children.Add(GameView.Stat("Parties mesurées", $"{sum.With + sum.Without}", $"{sum.With} avec · {sum.Without} sans le boost" + (sum.Test != null ? " · 1 test" : "")
             + (sum.Skipped.Count > 0 ? $" · {sum.Skipped.Count} jeu{(sum.Skipped.Count > 1 ? "x" : "")} écarté{(sum.Skipped.Count > 1 ? "s" : "")}" : ""), null,

@@ -26,14 +26,14 @@ public static class PerfGrade
         double r = fps > 0 ? low / fps : 0;
         return r >= 0.7 ? (Level.Good, "Stable") : r >= 0.5 ? (Level.Mid, "Quelques à-coups") : (Level.Bad, "À-coups");
     }
-    /// <summary>Latence d'affichage : vert sous 25 ms, orange jusqu'à 50 ms, rouge au-delà.</summary>
+    /// <summary>Latence estimée du clic à l'écran : vert sous 25 ms, orange jusqu'à 50 ms, rouge au-delà.</summary>
     public static (Level, string) Latency(double ms) => ms < 25 ? (Level.Good, "Très réactif") : ms <= 50 ? (Level.Mid, "Correct") : (Level.Bad, "Lent");
 
     public static string Key(Level l) => l switch { Level.Good => "Good", Level.Mid => "Warn", _ => "Bad" };
 
     public const string FpsHelp = "Vert : 100 et plus · Orange : 60 à 99 · Rouge : moins de 60";
     public const string LowHelp = "Images les plus lentes comparées à la moyenne. Vert : 70 % et plus (stable) · Orange : 50 à 69 % · Rouge : moins de 50 % (à-coups)";
-    public const string LatencyHelp = "Vert : moins de 25 ms · Orange : 25 à 50 ms · Rouge : plus de 50 ms";
+    public const string LatencyHelp = "Délai estimé entre votre clic et l'image qui réagit, sans la souris ni la dalle. Vert : moins de 25 ms · Orange : 25 à 50 ms · Rouge : plus de 50 ms";
 }
 
 /// <summary>
@@ -398,8 +398,8 @@ public sealed class GameView : UserControl
         {
             _stats.Children.Add(BigStat("Images / s", $"{perf.Fps:0}", "moyenne", PerfGrade.Fps(perf.Fps), PerfGrade.FpsHelp));
             _stats.Children.Add(BigStat("1 % low", $"{perf.Low1:0}", $"{Math.Round(perf.Low1 / perf.Fps * 100):0} % de la moyenne", PerfGrade.Low(perf.Low1, perf.Fps), PerfGrade.LowHelp));
-            _stats.Children.Add(perf.LatencyMs > 0
-                ? BigStat("Latence", $"{perf.LatencyMs:0} ms", "affichage", PerfGrade.Latency(perf.LatencyMs), PerfGrade.LatencyHelp)
+            _stats.Children.Add(perf.FullMs > 0
+                ? BigStat("Latence", FullLatency.Text(perf.FullMs), "du clic à l'écran", PerfGrade.Latency(perf.FullMs), PerfGrade.LatencyHelp)
                 : BigStat("Latence", "—", "non mesurable dans ce mode d'affichage", null, null));
         }
         else

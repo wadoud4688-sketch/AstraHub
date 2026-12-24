@@ -167,14 +167,14 @@ internal sealed class SessionPage : UserControl
             : (fps == 0 ? "comme la partie d'avant" : Sign(fps) + " par rapport à la partie d'avant") + (other ? ", jouée avec d'autres réglages" : "");
         double steady = b is { Fps: > 0 } && p.Fps > 0 ? p.Low1 / p.Fps - b.Low1 / b.Fps : 0;
         string lowNote = b == null ? $"{(p.Fps > 0 ? p.Low1 / p.Fps * 100 : 0):0} % de la moyenne" : (low == 0 ? "comme la partie d'avant" : Sign(low)) + (steady >= .08 ? " : bien plus régulier" : steady <= -.08 ? " : moins régulier" : "");
-        double ms = Math.Round(p.LatencyMs - (b?.LatencyMs ?? 0), 1);
-        string msNote = p.LatencyMs <= 0 ? "non mesurable dans ce mode d'affichage" : Record(x => x.LatencyMs, true) ? "votre record sur ce jeu" : b is not { LatencyMs: > 0 } ? "affichage de l'image" : ms == 0 ? "comme la partie d'avant" : Sign(ms, "0.0") + " ms";
+        double full = p.FullMs, ms = Math.Round(full) - Math.Round(b?.FullMs ?? 0);
+        string msNote = full <= 0 ? "impossible à estimer pour cette partie" : Record(x => x.FullMs, true) ? "votre record sur ce jeu" : b is not { FullMs: > 0 } ? "du clic à l'écran" : ms == 0 ? "comme la partie d'avant" : Sign(ms) + " ms";
 
         for (int i = 0; i < 4; i++) _figures.ColumnDefinitions.Add(new ColumnDefinition());
         Figure(0, $"{p.Fps:0}", "FPS", p.FrameGenOn is { Length: > 0 } ? "moyenne avec images générées" : "en moyenne", fpsNote, PerfGrade.Key(PerfGrade.Fps(p.Fps).Item1), PerfGrade.FpsHelp);
         Figure(1, $"{p.Low1:0}", "", "1 % low", lowNote, PerfGrade.Key(PerfGrade.Low(p.Low1, p.Fps).Item1), PerfGrade.LowHelp);
-        Figure(2, p.LatencyMs > 0 ? $"{p.LatencyMs:0.0}" : "—", p.LatencyMs > 0 ? "ms" : "", "de latence", msNote, p.LatencyMs > 0 ? PerfGrade.Key(PerfGrade.Latency(p.LatencyMs).Item1) : "Text", PerfGrade.LatencyHelp);
-        if (p.GpuTempMax is double gpu) Figure(3, $"{gpu:0}", "°C", "carte graphique au plus chaud", p.GpuAvg is double load ? $"occupée à {load:0} %" : "", "Text", null);
+        Figure(2, full > 0 ? $"≈ {full:0}" : "—", full > 0 ? "ms" : "", "de latence", msNote, full > 0 ? PerfGrade.Key(PerfGrade.Latency(full).Item1) : "Text", PerfGrade.LatencyHelp);
+        if (p.GpuTempMax is double gpu) Figure(3, $"{gpu:0}", "°C", "carte graphique au plus chaud", string.Join(" · ", new[] { p.Signals.PeakHotspot is double hot ? $"hotspot {hot:0} °C" : "", p.GpuAvg is double load ? $"occupée à {load:0} %" : "" }.Where(t => t.Length > 0)), "Text", null);
         else if (p.CpuTempMax is double cpu) Figure(3, $"{cpu:0}", "°C", "processeur au plus chaud", $"occupé à {p.CpuAvg:0} %", "Text", null);
         else Figure(3, $"{p.CpuAvg:0}", "%", "du processeur", "températures non lues", "Text", null);
     }

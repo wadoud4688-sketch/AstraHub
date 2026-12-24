@@ -445,7 +445,7 @@ public sealed class JournalView : UserControl
             if (s.Perf is { } p)
             {
                 var perf = new TextBlock { Text = PerfReportCard.Summary(p) + (p.Boost ? " · Super Boost" : "") + (p.Latency ? " · Latency" : ""), FontSize = 11.5, Margin = new Thickness(0, 2, 0, 0),
-                    TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = "Mesuré pendant la partie : FPS moyens, 1 % low, latence d'affichage, températures maximales" };
+                    TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = "Mesuré pendant la partie : FPS moyens, 1 % low, latence estimée du clic à l'écran, températures maximales" };
                 perf.SetResourceReference(TextBlock.ForegroundProperty, "Accent2");
                 text.Children.Add(perf);
             }

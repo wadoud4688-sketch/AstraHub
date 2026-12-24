@@ -24,7 +24,7 @@ internal static class HudChecks
         }
 
         var live = new GameStats.Live(42, new FrameTrace.Stats(100, 100, 10, 87, 12.3, 100, ""),
-            100, 95, 100, 85, 23, StutterAt: DateTime.Now);
+            100, 95, 100, 85, 23, StutterAt: DateTime.Now, GpuHotspot: 106, FullMs: 51.7);
         string mode = App.Settings.ThemeMode;
         using var process = Process.GetCurrentProcess();
         try
@@ -41,9 +41,9 @@ internal static class HudChecks
                 bool full = i % 2 == 0;
                 float scale = i % 4 == 0 ? 1.5f : 1;
                 var sample = full ? live : live with { Gpu = null, GpuTemp = null, CpuTemp = null,
-                    Stutters = -1, Frames = live.Frames! with { LatencyMs = double.NaN } };
+                    Stutters = -1, GpuHotspot = null, FullMs = 0, Frames = live.Frames! with { LatencyMs = double.NaN } };
                 var image = hud.Draw(sample, scale);
-                if (image.Width != (full ? 588 : 504) * scale || image.GetPixel(0, 0).A != 0 ||
+                if (image.Width != (full ? 666 : 504) * scale || image.GetPixel(0, 0).A != 0 ||
                     image.GetPixel(image.Width / 2, image.Height / 2).A < 200)
                     throw new InvalidOperationException("Rendu du bandeau incorrect.");
             }

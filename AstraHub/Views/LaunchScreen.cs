@@ -195,7 +195,7 @@ internal sealed class LaunchScreen : Grid
         if (s.Perf is { Fps: > 0 } p)
         {
             parts.Add($"{p.Fps:0} FPS");
-            if (p.LatencyMs > 0) parts.Add($"{p.LatencyMs:0.0} ms");
+            if (p.FullMs > 0) parts.Add(FullLatency.Text(p.FullMs));
         }
         string day = s.Start.Date == DateTime.Today ? "aujourd'hui" : s.Start.Date == DateTime.Today.AddDays(-1) ? "hier" : s.Start.ToString(s.Start.Year == DateTime.Today.Year ? "dddd d MMMM" : "d MMMM yyyy");
         _last.Children.Add(new TextBlock { Text = "Dernière partie, " + day, FontSize = 13, TextAlignment = TextAlignment.Right });

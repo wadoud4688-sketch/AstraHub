@@ -29,7 +29,7 @@ internal sealed class PerformanceView : UserControl
     private static readonly Metric[] Metrics =
     [
         new("Images par seconde", "0", p => Known(p.Fps), p => Known(p.Low1), p => PerfGrade.Key(PerfGrade.Fps(p.Fps).Item1), p => PerfGrade.Key(PerfGrade.Low(p.Low1, p.Fps).Item1), 1, "En haut la moyenne, en bas le 1 % low"),
-        new("Latence", "0.0", p => Known(p.LatencyMs), null, p => PerfGrade.Key(PerfGrade.Latency(p.LatencyMs).Item1), null, -1, "Latence d'affichage en millisecondes : plus c'est bas, mieux c'est"),
+        new("Latence", "0", p => Known(p.FullMs), null, p => PerfGrade.Key(PerfGrade.Latency(p.FullMs).Item1), null, -1, "Du clic à l'écran, estimée en millisecondes : plus c'est bas, mieux c'est"),
         new("Température", "0", p => p.GpuTempMax, p => p.CpuTempMax, _ => "Text", _ => "TextDim", 0, "Carte graphique au plus chaud, et processeur en plus fin", .6),
         // Parties d'avant la 2.11 : saccades non mesurées, à ne pas montrer comme zéro.
         new("Saccades", "0.#", p => (p.FtAvg != null || p.StutterCauses != null) && p.Minutes > 0 ? p.Stutters / p.Minutes : null, null, _ => "Text", null, -1, "Saccades par minute : plus c'est bas, mieux c'est"),
@@ -267,7 +267,7 @@ internal sealed class PerformanceView : UserControl
 
         var (now, before) = Setups(_sessions);
         double fps = Mean(now, p => p.Fps) ?? 0, low = Mean(now, p => p.Low1) ?? 0;
-        double? ms = Mean(now, p => Known(p.LatencyMs));
+        double? ms = Mean(now, p => Known(p.FullMs));
         _figures.Children.Clear();
         _big = Number($"{fps:0}", 118, FontWeights.ExtraBold, PerfGrade.Key(PerfGrade.Fps(fps).Item1));
         _big.Inlines.Add(new Run(" FPS") { FontSize = 24, FontWeight = FontWeights.SemiBold });
@@ -276,7 +276,7 @@ internal sealed class PerformanceView : UserControl
         void Small(string value, string label, string color, string help) => _figures.Children.Add(new StackPanel { Margin = new Thickness(44, 0, 0, 10), VerticalAlignment = VerticalAlignment.Bottom, ToolTip = help,
             Children = { Number(value, 34, FontWeights.Bold, color), new TextBlock { Text = label, FontSize = 13, FontWeight = FontWeights.SemiBold } } });
         Small($"{low:0}", "1 % low", PerfGrade.Key(PerfGrade.Low(low, fps).Item1), PerfGrade.LowHelp);
-        if (ms is double latency) Small($"{latency:0.0} ms", "de latence", PerfGrade.Key(PerfGrade.Latency(latency).Item1), PerfGrade.LatencyHelp);
+        if (ms is double latency) Small(FullLatency.Text(latency), "de latence", PerfGrade.Key(PerfGrade.Latency(latency).Item1), PerfGrade.LatencyHelp);
 
         string known = now[^1].Perf!.Settings != null || now[^1].Perf!.FrameGenOn != null ? " avec les réglages actuels" : "";
         _summary.Text = (now.Count == 1 ? "Votre dernière partie" + known : $"Vos {now.Count} parties{(known.Length > 0 ? known : " mesurées")}")
@@ -504,7 +504,7 @@ internal sealed class PerformanceView : UserControl
         DockPanel.SetDock(played, Dock.Right);
         var facts = new List<string>();
         if (_metric != Metrics[0]) facts.Add($"{p.Fps:0} FPS");
-        if (_metric != Metrics[1] && p.LatencyMs > 0) facts.Add($"{p.LatencyMs:0.0} ms");
+        if (_metric != Metrics[1] && p.FullMs > 0) facts.Add(FullLatency.Text(p.FullMs));
         if (_metric != Metrics[2] && _metric != Metrics[3] && p.GpuTempMax is double gpu) facts.Add($"carte graphique {gpu:0} °C");
         if (Metrics[3].Value(p) != null) facts.Add(p.Stutters switch { 0 => "aucune saccade", 1 => "1 saccade", _ => $"{p.Stutters} saccades{(_metric == Metrics[3] ? " en tout" : "")}" });
         var open = new TextBlock { FontSize = 12.5, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 8, 0, 0), Foreground = new SolidColorBrush(_art?.Light ?? Colors.White) };

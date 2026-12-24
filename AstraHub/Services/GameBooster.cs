@@ -74,6 +74,10 @@ public sealed partial class GameBooster
         "RadeonSoftware", "AMDRSServ", "AMDRSSrcExt", "amdow", "atieclxx", "nvcontainer", "NVIDIA Share", "NVIDIA Overlay", "nvsphelper64",
         "steam", "DS4Windows", "DSX", "GameInputRawInputProxy", "GameInputRedistService", "GameInputSvc",
         "RtkAudUService64", "RtkAudUService32", "gameoverlayui", "gameoverlayui64",
+        // La souris, le clavier ou la manette passent par ces programmes : en retrait, ils répondraient en retard quand le processeur est plein.
+        "lghub", "lghub_agent", "LCore", "iCUE", "RazerAppEngine", "Razer Synapse 3", "Razer Synapse Service Process",
+        "XMouseButtonControl", "AutoHotkey", "AutoHotkeyU64", "AutoHotkey64", "PowerToys.KeyboardManagerEngine", "PowerToys.MouseWithoutBorders",
+        "reWASD", "reWASDEngine", "JoyToKey", "antimicrox", "BetterJoyForCemu", "JoyShockMapper", "x360ce", "joyxoff",
         // Ne pas modifier le rythme du compteur qui sert à comparer les passages.
         "PresentMon", "PresentMon-x64", "PresentMonService", "GameBarPresenceWriter",
         "AstraHub",

@@ -37,7 +37,7 @@ internal static class ExperienceChecks
             !GameBooster.ShouldPurge(gib - 1, gib))
             throw new InvalidOperationException("Seuil de purge incorrect");
         foreach (var name in new[] { "gameinputrawinputproxy", "GameInputRedistService", "RtkAudUService64",
-                                     "gameoverlayui64", "PresentMon-x64", "AstraHub", "dwm" })
+                                     "gameoverlayui64", "PresentMon-x64", "AstraHub", "dwm", "lghub", "icue", "reWASDEngine", "autohotkey64" })
             if (!GameBooster.ProtectedProcess(name))
                 throw new InvalidOperationException($"Processus non protégé · {name}");
         if (GameBooster.ProtectedProcess("example-browser")) throw new InvalidOperationException("Exclusion trop large");

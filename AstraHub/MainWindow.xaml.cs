@@ -760,7 +760,7 @@ public partial class MainWindow : Window
         {
             string name = "";
             try { name = System.Diagnostics.Process.GetProcessById(live.Pid).ProcessName; } catch { }
-            StatsLive.Text = $"{name} : {f.Fps:0} FPS · 1 % low {f.Low1Fps:0}" + (double.IsNaN(f.LatencyMs) ? "" : $" · {f.LatencyMs:0.0} ms") + (f.Mode.Length > 0 ? "\n" + f.Mode : "");
+            StatsLive.Text = $"{name} : {f.Fps:0} FPS · 1 % low {f.Low1Fps:0}" + (live.FullMs > 0 ? $" · {Services.FullLatency.Text(live.FullMs)}" : "") + (f.Mode.Length > 0 ? "\n" + f.Mode : "");
             if (live.Stutters >= 0)
                 StatsLive.Text += "\n" + (live.Stutters == 0 ? "Aucune saccade depuis le début de la partie"
                     : $"{live.Stutters} saccade{(live.Stutters > 1 ? "s" : "")} depuis le début de la partie"
@@ -768,7 +768,7 @@ public partial class MainWindow : Window
         }
         else StatsLive.Text = "Aucun jeu en cours : lancez un jeu pour voir ses mesures ici.";
         string cpu = CpuTemp.Value is double t ? $"Processeur {t:0} °C" : CpuTemp.Status.Length > 0 ? "Température du processeur : " + CpuTemp.Status.ToLowerInvariant() : "";
-        if (live?.GpuTemp is double g) cpu += (cpu.Length > 0 ? " · " : "") + $"carte graphique {g:0} °C";
+        if (live?.GpuTemp is double g) cpu += (cpu.Length > 0 ? " · " : "") + $"carte graphique {g:0} °C" + (live.GpuHotspot is double hot ? $" (hotspot {hot:0} °C)" : "");
         StatsCpuNote.Text = cpu;
         StatsCpuNote.Visibility = cpu.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         StatsLicense.Visibility = CpuTemp.IsAmd && !App.Settings.Stats.AmdLicense ? Visibility.Visible : Visibility.Collapsed;

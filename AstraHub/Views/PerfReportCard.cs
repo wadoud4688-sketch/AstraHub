@@ -43,11 +43,11 @@ public static class PerfReportCard
     private static PerfReport? Previous(PlaySession s, IReadOnlyList<PlaySession> sessions) =>
         sessions.Where(x => x.Key == s.Key && !ReferenceEquals(x, s) && x.Start < s.Start && x.Perf is { Minutes: >= 2 }).LastOrDefault()?.Perf;
 
-    /// <summary>Résumé d'une ligne : « 142 FPS · 1 % low 98 · 12,4 ms · CPU 71° · GPU 78° ».</summary>
+    /// <summary>Résumé d'une ligne : « 142 FPS · 1 % low 98 · ≈ 32 ms · CPU 71° · GPU 78° ».</summary>
     public static string Summary(PerfReport p)
     {
         var parts = new List<string> { $"{p.Fps:0} FPS", $"1 % low {p.Low1:0}" };
-        if (p.LatencyMs > 0) parts.Add($"{p.LatencyMs:0.0} ms");
+        if (p.FullMs > 0) parts.Add(FullLatency.Text(p.FullMs));
         if (p.CpuTempMax is double c) parts.Add($"CPU {c:0}°");
         if (p.GpuTempMax is double g) parts.Add($"GPU {g:0}°");
         if (p.Stutters > 0) parts.Add(p.Stutters == 1 ? "1 saccade" : $"{p.Stutters} saccades");
@@ -84,9 +84,9 @@ public static class PerfReportCard
         var grid = new UniformGrid4();
         grid.Add("FPS moyens", $"{p.Fps:0}", prev == null ? null : Delta(p.Fps, prev.Fps, higherBetter: true), record: Record(x => x.Fps));
         grid.Add("1 % low", $"{p.Low1:0}", prev == null ? null : Delta(p.Low1, prev.Low1, higherBetter: true), record: Record(x => x.Low1));
-        grid.Add("Latence", p.LatencyMs > 0 ? $"{p.LatencyMs:0.0} ms" : "—", prev == null || p.LatencyMs <= 0 || prev.LatencyMs <= 0 ? null : Delta(p.LatencyMs, prev.LatencyMs, higherBetter: false),
-            record: p.LatencyMs > 0 && history.Count(h => h.LatencyMs > 0) >= 2 && p.LatencyMs < history.Where(h => h.LatencyMs > 0).Min(h => h.LatencyMs) * 0.995);
-        grid.Add("Températures max", $"{(p.CpuTempMax is double c ? $"{c:0}°" : "—")} / {(p.GpuTempMax is double g ? $"{g:0}°" : "—")}", null, "CPU / GPU");
+        grid.Add("Latence", FullLatency.Text(p.FullMs), prev == null || p.FullMs <= 0 || prev.FullMs <= 0 ? null : Delta(p.FullMs, prev.FullMs, higherBetter: false),
+            record: p.FullMs > 0 && history.Count(h => h.FullMs > 0) >= 2 && p.FullMs < history.Where(h => h.FullMs > 0).Min(h => h.FullMs) * 0.995);
+        grid.Add("Températures max", $"{(p.CpuTempMax is double c ? $"{c:0}°" : "—")} / {(p.GpuTempMax is double g ? $"{g:0}°" : "—")}", null, p.Signals.PeakHotspot is double hot ? $"CPU / GPU · hotspot {hot:0}°" : "CPU / GPU");
 
         var tags = new List<string>();
         if (p.Boost) tags.Add("Super Boost");

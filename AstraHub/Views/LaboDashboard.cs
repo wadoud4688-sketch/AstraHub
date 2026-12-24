@@ -162,7 +162,7 @@ public static partial class LaboPanel
             }
             Number(p.Fps, "FPS moyens", "Accent2");
             Number(p.Low1, "1 % low", "Text");
-            Number(p.LatencyMs, "Latence (ms)", "Text");
+            Number(Math.Round(p.FullMs), "Latence (≈ ms)", "Text");
             detail.Children.Add(numbers);
             if (d.State.Target > 0)
             {

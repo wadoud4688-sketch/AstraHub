@@ -355,7 +355,7 @@
                             <StackPanel Width="330">
                                 <TextBlock Text="Mesures en jeu" Style="{StaticResource H2}"/>
                                 <TextBlock Style="{StaticResource Dim}" FontSize="11.5" Margin="0,2,0,12" TextWrapping="Wrap"
-                                           Text="FPS, 1 % low, latence d'affichage, processeur et carte graphique. Mesuré par Windows lui-même : rien n'est injecté dans le jeu."/>
+                                           Text="FPS, 1 % low, latence estimée du clic à l'écran, processeur et carte graphique. Mesuré par Windows lui-même : rien n'est injecté dans le jeu."/>
                                 <DockPanel Margin="0,0,0,12">
                                     <CheckBox x:Name="StatsEnabledToggle" DockPanel.Dock="Right" Style="{StaticResource Switch}" Click="StatsEnabled_Click" VerticalAlignment="Center"/>
                                     <StackPanel>

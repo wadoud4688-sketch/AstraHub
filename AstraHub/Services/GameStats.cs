@@ -7,12 +7,15 @@ namespace AstraHub.Services;
 public class PerfReport
 {
     internal int MeasuredPid { get; set; } // Test A/B uniquement, jamais enregistré dans le journal.
+    internal PlaySession? Owner { get; set; } // Partie de ce bilan, jamais enregistrée ici.
+    /// <summary>Latence du clic à l'écran, estimée (<see cref="FullLatency"/>) ; 0 : impossible à estimer.</summary>
+    internal double FullMs => FullLatency.Estimate(LatencyMs, Fps, FrameGenOn, Owner?.Key);
     /// <summary>Durée réellement mesurée (minutes).</summary>
     public double Minutes { get; set; }
     public double Fps { get; set; }
     /// <summary>1 % low (FPS des 1 % d'images les plus lentes).</summary>
     public double Low1 { get; set; }
-    /// <summary>Latence d'affichage moyenne (ms) ; 0 : non mesurable dans ce mode d'affichage.</summary>
+    /// <summary>Fin du trajet de l'image, vue par Windows (ms) ; 0 : non mesurable dans ce mode d'affichage. À montrer : <see cref="FullMs"/>.</summary>
     public double LatencyMs { get; set; }
     public double CpuAvg { get; set; }
     public HardwareLoad Load { get; set; }
@@ -155,9 +158,10 @@ public class PerfReport
 public sealed class GameStats : IDisposable
 {
     /// <summary>Relevé instantané pour l'affichage en jeu.</summary>
-    /// <summary>Stutters : saccades de la partie en cours (-1 : pas de partie suivie) ; StutterCause / StutterAt : la dernière.</summary>
+    /// <summary>Stutters : saccades de la partie en cours (-1 : pas de partie suivie) ; StutterCause / StutterAt : la dernière.
+    /// FullMs : latence estimée du clic à l'écran (0 : impossible à estimer).</summary>
     public record Live(int Pid, FrameTrace.Stats? Frames, double Cpu, double? CpuTemp, double? Gpu, double? GpuTemp,
-        int Stutters = -1, string? StutterCause = null, DateTime StutterAt = default);
+        int Stutters = -1, string? StutterCause = null, DateTime StutterAt = default, double? GpuHotspot = null, double FullMs = 0);
 
     public event Action<Live>? Updated;
     public Live? Last { get; private set; }
@@ -357,9 +361,11 @@ public sealed class GameStats : IDisposable
     {
         lock (_gate)
             foreach (var acc in _acc.Values)
-                if (acc.Pid == pid) return !string.IsNullOrEmpty(acc.Start?.FrameGenOn) ? acc.Start!.FrameGenOn : acc.External ?? acc.Start?.FrameGenOn;
+                if (acc.Pid == pid) return FrameGen(acc);
         return null;
     }
+
+    private static string? FrameGen(Acc acc) => acc.Start?.FrameGenOn is { Length: > 0 } game ? game : acc.External ?? acc.Start?.FrameGenOn;
     public void Release() => _sampling.Release();
 
     private void Tick()
@@ -459,11 +465,12 @@ public sealed class GameStats : IDisposable
             }
 
             // Saccades de la partie affichée (pour l'affichage en jeu et le panneau Mesures).
-            int stutters = -1; string? lastCause = null; DateTime lastAt = default;
+            int stutters = -1; string? lastCause = null, key = null, frameGen = null; DateTime lastAt = default;
             lock (_gate)
-                foreach (var acc in _acc.Values)
-                    if (acc.Pid == pid && pid > 0) { stutters = acc.Stutters; lastCause = acc.LastCause; lastAt = acc.LastStutter; break; }
-            Last = new Live(pid, frames, _cpu, CpuTemp.Value, _gpu, _gpuTemp, stutters, lastCause, lastAt);
+                foreach (var (k, acc) in _acc)
+                    if (acc.Pid == pid && pid > 0) { stutters = acc.Stutters; lastCause = acc.LastCause; lastAt = acc.LastStutter; key = k; frameGen = FrameGen(acc); break; }
+            double full = frames == null ? 0 : FullLatency.Estimate(frames.LatencyMs, frames.Fps, frameGen, key);
+            Last = new Live(pid, frames, _cpu, CpuTemp.Value, _gpu, _gpuTemp, stutters, lastCause, lastAt, _gpuHot, full);
             if (freshCpu) AdaptiveReading = new(Last, Environment.TickCount64, _adapter);
             Updated?.Invoke(Last);
         }
@@ -566,7 +573,7 @@ public sealed class GameStats : IDisposable
             }
             acc.Boost = App.Boost.IsActive; acc.Latency = App.Latency.IsActive;
             var measured = Build(acc);
-            if (measured != null) measured.MeasuredPid = pid;
+            if (measured != null) { measured.MeasuredPid = pid; measured.FrameGenOn = FrameGenFor(pid); }
             return measured;
         }
         catch (OperationCanceledException) { return null; }

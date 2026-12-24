@@ -16,6 +16,8 @@ internal sealed class GameHud(Action<Exception> fallback) : IDisposable
     private readonly Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
     private Bitmap? _surface;
     private bool _disposed, _started;
+    /// <summary>Point le plus chaud de la puce : AMD le laisse monter à 110 °C, l'alerte vient avant.</summary>
+    internal const int HotspotWarm = 100, HotspotHot = 105;
     internal bool Visible { get; private set; }
     internal bool IsForeground => _handle != 0 && GetForegroundWindow() == _handle;
 
@@ -88,7 +90,7 @@ internal sealed class GameHud(Action<Exception> fallback) : IDisposable
                 "STATIC", "AstraHub.Stats", popup, 0, 0, 0, 0, 0, 0, 0, 0);
             if (_handle == 0) throw new Win32Exception();
         }
-        scale = Math.Min(scale, (screen.Width - 32) / 640f);
+        scale = Math.Min(scale, (screen.Width - 32) / 720f);
         var image = Draw(live, scale);
         Present(image, Position(screen, image.Size, App.Settings.Stats.Corner));
     }
@@ -111,8 +113,11 @@ internal sealed class GameHud(Action<Exception> fallback) : IDisposable
         corner.EndsWith("droite") ? screen.Right - size.Width - 16 : screen.Left + 16,
         corner.StartsWith("bas") ? screen.Bottom - size.Height - 16 : screen.Top + 16);
 
+    private const int Base = 504, HotspotWidth = 78, StutterWidth = 84;
+    internal static int WidthOf(GameStats.Live live) => Base + (live.GpuHotspot != null ? HotspotWidth : 0) + (live.Stutters >= 0 ? StutterWidth : 0);
+
     private static Size SurfaceSize(GameStats.Live live, float scale) =>
-        new((int)Math.Ceiling((live.Stutters >= 0 ? 588 : 504) * scale), (int)Math.Ceiling(54 * scale));
+        new((int)Math.Ceiling(WidthOf(live) * scale), (int)Math.Ceiling(54 * scale));
 
     private static void Paint(Bitmap image, GameStats.Live live, float scale)
     {
@@ -125,7 +130,7 @@ internal sealed class GameHud(Action<Exception> fallback) : IDisposable
         var accent = Hex(light ? theme.LightAccent : theme.Accent);
         var end = Hex(light ? theme.LightAccent2 : theme.Accent2);
         var card = light ? Color.White : Hex(mode == "oled" ? "#0B0B0E" : theme.Card);
-        int width = live.Stutters >= 0 ? 588 : 504;
+        int width = WidthOf(live);
         using var g = Graphics.FromImage(image);
         g.Clear(Color.Transparent);
         g.ScaleTransform(scale, scale);
@@ -161,11 +166,13 @@ internal sealed class GameHud(Action<Exception> fallback) : IDisposable
                 g.DrawString($"{t:0}°", value, t >= hot ? bad : t >= warm ? warn : dim, x + 57, 23);
         }
         Cell(104, "1 % LOW", $"{frames.Low1Fps:0}", text);
-        Cell(183, "LATENCE", double.IsNaN(frames.LatencyMs) ? "—" : $"{frames.LatencyMs:0.0} ms", text);
+        Cell(183, "LATENCE", FullLatency.Text(live.FullMs), text);
         Cell(286, "CPU", $"{live.Cpu:0} %", text, live.CpuTemp, 85, 95);
         Cell(394, "GPU", live.Gpu is double gpu ? $"{gpu:0} %" : "—", text, live.GpuTemp);
+        if (live.GpuHotspot is double hotspot)
+            Cell(Base - 2, "HOTSPOT", $"{hotspot:0}°", hotspot >= HotspotHot ? bad : hotspot >= HotspotWarm ? warn : text);
         if (live.Stutters >= 0)
-            Cell(502, "SACCADES", live.Stutters.ToString(), (DateTime.Now - live.StutterAt).TotalSeconds < 4 ? bad : text);
+            Cell(width - StutterWidth - 2, "SACCADES", live.Stutters.ToString(), (DateTime.Now - live.StutterAt).TotalSeconds < 4 ? bad : text);
     }
 
     private void Present(Bitmap image, Point destination)

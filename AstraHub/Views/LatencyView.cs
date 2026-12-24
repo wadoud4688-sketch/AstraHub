@@ -33,6 +33,7 @@ public sealed class LatencyView : UserControl
     private readonly StackPanel _games = new();
     private readonly Border _gamesCard;
     private readonly TextBlock _amdNote;
+    private readonly Border _padCard;
     private readonly StackPanel _clicks = new();
     private readonly TextBlock _clickStatus = Dim("", 12.5), _clickCount = new();
     private readonly TextBlock _clickText;
@@ -151,6 +152,10 @@ public sealed class LatencyView : UserControl
             + "comparez les tests d'un même jeu, faits avec la même action.\n\nWindows copie le centre de l'écran le temps du test ; l'image est réduite et comparée en mémoire, jamais enregistrée. Aucun clic n'est simulé et rien n'est écrit dans le jeu.";
         ToolTipService.SetShowDuration(clickCard, 30000);
         page.Children.Add(clickCard);
+        // ── Manette Xbox en Bluetooth : affiché seulement quand elle est reliée ainsi ──
+        _padCard = Card(Header("Manette", new TextBlock { Visibility = Visibility.Collapsed }), PadRow(), new Thickness(0, 0, 0, 12));
+        _padCard.Visibility = Visibility.Collapsed;
+        page.Children.Add(_padCard);
         _gamesCard = Card(Header("Où part la latence dans vos jeux", _gamesCount), _games, new Thickness(0, 0, 0, 12));
         page.Children.Add(_gamesCard);
         page.Children.Add(lower);
@@ -209,10 +214,10 @@ public sealed class LatencyView : UserControl
         var sum = _effect.Compute();
         _stats.Children.Clear();
         var with = sum.AllWith;
-        if (with is { LatencyMs: > 0 })
+        if (with is { FullMs: > 0 })
         {
             string detail = sum.LatencyDelta is double d ? $"{PerfEffect.Signed(d, "ms", 1)} par rapport à sans" : "moyenne des parties avec Latency";
-            _stats.Children.Add(GameView.Stat("Latence", $"{with.LatencyMs:0} ms", detail, PerfGrade.Latency(with.LatencyMs), PerfGrade.LatencyHelp + ". Une image, de son calcul à son affichage, parties avec le mode Latency. L'attente entre votre clic et le jeu, et l'image gardée par la génération d'images, n'y sont pas : le test « Du clic à l'écran » les compte."));
+            _stats.Children.Add(GameView.Stat("Latence", FullLatency.Text(with.FullMs), detail, PerfGrade.Latency(with.FullMs), PerfGrade.LatencyHelp + ". Moyenne des parties avec le mode Latency. Le test « Du clic à l'écran » donne la valeur exacte et recale cette estimation."));
         }
         else _stats.Children.Add(GameView.Stat("Latence", "—", sum.With == 0 ? "jouez une partie avec Latency" : "non mesurable dans ce mode d'affichage", null, null));
 
@@ -256,7 +261,7 @@ public sealed class LatencyView : UserControl
     {
         string note = ClickTester.Compare(t, all);
         return Line($"{t.Ms:0.0} ms", "Accent", t.Game, ClickTester.Facts(t),
-            t.UsualMs > 0 ? $"± {t.Margin:0.0} ms sur {t.Clicks} clics · {t.UsualMs:0.0} ms vus par la mesure habituelle" : $"± {t.Margin:0.0} ms sur {t.Clicks} clics", "Text",
+            t.UsualMs > 0 ? $"± {t.Margin:0.0} ms sur {t.Clicks} clics · {t.UsualMs:0.0} ms vus par Windows seul" : $"± {t.Margin:0.0} ms sur {t.Clicks} clics", "Text",
             note.Length > 0 ? note : "Changez un réglage et refaites le test avec la même action : AstraHub vous dira l'écart.");
     }
 
@@ -291,10 +296,16 @@ public sealed class LatencyView : UserControl
 
     internal static UIElement GameRow(LatencyAdvice.Row r)
     {
-        string color = r.Result.Case == LatencyAdvice.Case.Clear ? "Good" : "Warn";
-        return Line($"{r.Perf.LatencyMs:0.0} ms", color, r.Name,
+        string color = r.Result.Case switch { LatencyAdvice.Case.Clear => "Good", LatencyAdvice.Case.Hidden => "Text", _ => "Warn" };
+        return Line(FullLatency.Text(r.Perf.FullMs), color, r.Name,
             string.Join(" · ", new[] { $"{r.Perf.Fps:0} FPS", r.Perf.Display ?? "", $"{r.When:dd/MM}" }.Where(t => t.Length > 0)), r.Result.Title, color, r.Result.Advice);
     }
+
+    /// <summary>Écart mesuré par Gamepadla (manette Xbox Series, Windows 11, mai 2025) : boutons 12,2 ms en Bluetooth, 6,5 par câble ; joysticks 13,0 et 8,3.</summary>
+    internal static UIElement PadRow() => Line("≈ −6 ms", "Warn", "Manette Xbox", "reliée en Bluetooth", "Branchez-la par câble USB pour jouer",
+        "Warn", "Boutons : 12,2 ms en Bluetooth, 6,5 par câble. Joysticks : 13 et 8,3. Mesures de Gamepadla sur une manette Xbox Series.");
+
+    internal void ShowPad(bool bluetooth) => _padCard.Visibility = bluetooth ? Visibility.Visible : Visibility.Collapsed;
 
     /// <summary>Une ligne de jeu : millisecondes, nom et conditions, puis ce qu'il faut en retenir.</summary>
     private static UIElement Line(string value, string valueColor, string game, string conditions, string head, string headColor, string advice)
@@ -324,7 +335,7 @@ public sealed class LatencyView : UserControl
     {
         try
         {
-            var (values, amd, status, live, copies) = await Task.Run(() =>
+            var (values, amd, status, live, copies, pad) = await Task.Run(() =>
             {
                 string timer = NtQueryTimerResolution(out _, out _, out uint cur) == 0 ? $"{cur / 10000.0:0.0#} ms".Replace('.', ',') : "—";
                 var modes = Screens.ActiveDevices().Select(Screens.GetMode).Where(m => m != null).ToList();
@@ -332,9 +343,10 @@ public sealed class LatencyView : UserControl
                 (string, string, string, bool) l = (timer, m0 == null ? "—" : $"{m0.Hz} Hz",
                     m0 == null ? "fréquence inconnue" : m0.Hz >= m0.MaxHz ? "lu en direct · maximum de l'écran" : $"lu en direct · {m0.MaxHz} Hz possibles",
                     m0 == null || m0.Hz >= m0.MaxHz);
-                return (App.Latency.Current(), Amd.Available, Amd.Status, l, AmdGameProfile.Released().Select(g => System.IO.Path.GetFileNameWithoutExtension(g.Exe)).ToList());
+                return (App.Latency.Current(), Amd.Available, Amd.Status, l, AmdGameProfile.Released().Select(g => System.IO.Path.GetFileNameWithoutExtension(g.Exe)).ToList(), PadBattery.XboxOverBluetooth());
             });
             _live = live;
+            ShowPad(pad);
             _smartStatus = values.TryGetValue("SmartCap", out string? smart) ? smart : "";
             ShowSmart();
             foreach (var (key, o) in _byKey)

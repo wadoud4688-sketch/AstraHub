@@ -17,7 +17,8 @@ public class PlaySession
     /// <summary>Énergie de la partie (Wh), estimée d'après les mesures ; 0 : non mesurée.</summary>
     public double Wh { get; set; }
     /// <summary>Rapport de performances (FPS, latence, températures) ; null : non mesurée.</summary>
-    public PerfReport? Perf { get; set; }
+    public PerfReport? Perf { get => _perf; set { _perf = value; if (value != null) value.Owner = this; } }
+    private PerfReport? _perf;
     /// <summary>Plantage détecté à la fin de la partie (cause probable) ; null : fermeture normale.</summary>
     public CrashReport? Crash { get; set; }
 }
