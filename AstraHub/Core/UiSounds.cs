@@ -10,10 +10,11 @@ namespace AstraHub.Core;
 /// d'ouverture de PlaySound (gardé en secours). Joués depuis un fil à part : l'interface n'attend jamais le son.
 /// Dans le menu d'une console, ses sons passent devant : fichiers de l'utilisateur (<see cref="OwnSounds"/>), sinon ceux de son
 /// BIOS ou de son firmware (<see cref="ConsoleSounds"/>), sinon ceux qu'AstraHub synthétise (<see cref="ConsoleVoices"/>).
+/// Hors de ces menus, le mode canapé a les siens (<see cref="CouchVoices"/>).
 /// </summary>
 public static class UiSounds
 {
-    public enum Kind { Move, Shelf, Select, Back, Launch, Limit, Page, Tab, Boot, Trophy, Start }
+    public enum Kind { Move, Shelf, Select, Back, Launch, Limit, Page, Tab, Boot, Trophy, Start, Left }
 
     [DllImport("winmm.dll")] private static extern bool PlaySound(IntPtr sound, IntPtr module, uint flags);
     private const uint SND_ASYNC = 0x0001, SND_NODEFAULT = 0x0002, SND_MEMORY = 0x0004;
@@ -56,6 +57,8 @@ public static class UiSounds
     /// <summary>Son à jouer (console, geste) ; sans geste : préparer les sons de cette console et ouvrir la sortie à l'avance.</summary>
     private static readonly BlockingCollection<(string Set, Kind? Kind)> Queue = new(8);
     private static long _lastMove;
+    /// <summary>Sons de l'affichage habituel du mode canapé.</summary>
+    private const string Couch = "canapé";
 
     private static readonly Kind[] Kinds = { Kind.Move, Kind.Select, Kind.Back, Kind.Shelf, Kind.Launch, Kind.Limit, Kind.Boot };
 
@@ -74,6 +77,18 @@ public static class UiSounds
     /// <param name="look">Regarder si ses fichiers ont changé (à l'arrivée sur la console, pas à chaque son).</param>
     private static void Prepare(string set, bool look)
     {
+        if (set == Couch)
+        {
+            if (Ready.ContainsKey((Couch, Kind.Move))) return;
+            foreach (var kind in CouchVoices.Kinds)
+            {
+                var pcm = CouchVoices.Render(kind);
+                var clip = new Clip(pcm.Length / 2, 2, CouchVoices.Rate, true);
+                pcm.CopyTo(clip.Samples);
+                Ready[(Couch, kind)] = clip;
+            }
+            return;
+        }
         if (set.Length == 0 || !look && Stamps.ContainsKey(set)) return;
         string stamp = OwnSounds.Stamp(set) + "*" + ConsoleSounds.Stamp(set);
         if (Stamps.TryGetValue(set, out var known) && known == stamp) return;
@@ -204,16 +219,19 @@ public static class UiSounds
     {
         if (!App.Settings.Couch.Sounds) return;
         long now = Environment.TickCount64;
-        if (kind is Kind.Move) { if (now - _lastMove < 45) return; _lastMove = now; }
+        if (_console.Length > 0 && kind == Kind.Left) kind = Kind.Move;   // une console n'a qu'un son de déplacement
+        if (kind is Kind.Move or Kind.Left) { if (now - _lastMove < 45) return; _lastMove = now; }
         if (kind == Kind.Shelf) Interlocked.Increment(ref _arrivals);
-        if (!Queue.TryAdd((_console, kind)) && kind == Kind.Shelf) Interlocked.Decrement(ref _arrivals);
+        if (!Queue.TryAdd((Set, kind)) && kind == Kind.Shelf) Interlocked.Decrement(ref _arrivals);
     }
+
+    private static string Set => _console is { Length: > 0 } console ? console : Couch;
 
     /// <summary>Ouvre la sortie audio à l'avance (elle met environ 0,3 s à s'ouvrir) : le premier son part sans délai.</summary>
     public static void Warm()
     {
         if (!App.Settings.Couch.Sounds) return;
-        Queue.TryAdd((_console, null));
+        Queue.TryAdd((Set, null));
         if (!App.Settings.Couch.ConsoleMenus) return;
         // Les sons d'origine demandent une demi-seconde de calcul : faits d'avance, pas à l'arrivée sur la console.
         Queue.TryAdd(("ps3", null));

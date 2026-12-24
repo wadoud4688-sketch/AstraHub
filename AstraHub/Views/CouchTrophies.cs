@@ -77,6 +77,7 @@ public partial class CouchWindow
         BuildTrophies();
         _page = ConsoleTheme.Of("ps3");
         if (_theme != _page) ShowScene();
+        ShowDeck();
         foreach (var layer in new[] { BoxLayer, LowLayer, TopLayer }) Fade(layer, 0);
         _trophies!.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(260))));
         ShowSet(0);
@@ -100,6 +101,7 @@ public partial class CouchWindow
         _page = null;
         UiSounds.Console = _theme?.Id;
         if (other) ShowScene();
+        ShowDeck();
         Leave(page, () => Ahead.Children.Remove(page));
         foreach (var layer in new[] { BoxLayer, LowLayer, TopLayer }) layer.BeginAnimation(OpacityProperty, F(new DoubleAnimation(1, TimeSpan.FromMilliseconds(300)) { FillBehavior = FillBehavior.Stop }));
         _trophyRows.Clear();

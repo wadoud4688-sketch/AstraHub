@@ -23,6 +23,7 @@ internal static class CouchChecks
     public static void Verify()
     {
         VerifyCovers();
+        VerifyWide();
         VerifyExits();
         VerifyScenes();
         VerifySounds();
@@ -222,11 +223,11 @@ internal static class CouchChecks
         type.GetField("_emu", Any)!.SetValue(couch, games);
         Call("BuildShelves");
         var shelves = (IList)type.GetField("_shelves", Any)!.GetValue(couch)!;
-        // Rangée habituelle et rangée de la Switch.
-        Canvas usual = (Canvas)couch.FindName("Strip"), home = (Canvas)couch.FindName("HomeStrip");
-        foreach (var row in new[] { usual, home }) ((Panel)VisualTreeHelper.GetParent(row)).Children.Remove(row);
+        // Rangées des menus de console, de la Switch, et de l'affichage habituel (console sans menu à elle).
+        Canvas usual = (Canvas)couch.FindName("Strip"), home = (Canvas)couch.FindName("HomeStrip"), wide = (Canvas)couch.FindName("Reel");
+        foreach (var row in new[] { usual, home, wide }) ((Panel)VisualTreeHelper.GetParent(row)).Children.Remove(row);
         // Hors d'une fenêtre, WPF tient tout pour invisible et aucun clic n'est recherché.
-        var host = new Window { ShowInTaskbar = false, ShowActivated = false, WindowStyle = WindowStyle.None, Left = -30000, Top = -30000, Width = 1900, Height = 720, Content = new Grid { Children = { usual, home } } };
+        var host = new Window { ShowInTaskbar = false, ShowActivated = false, WindowStyle = WindowStyle.None, Left = -30000, Top = -30000, Width = 1900, Height = 720, Content = new Grid { Children = { usual, home, wide } } };
         host.Show();
         int seen = 0;
         for (int shelf = 0; shelf < shelves.Count; shelf++)
@@ -235,7 +236,7 @@ internal static class CouchChecks
             Call("GoTo", shelf, 0, true);
             Pump(350);
             host.UpdateLayout();
-            var strip = console.Id == "switch" ? home : usual;
+            var strip = console.Id switch { "switch" => home, "gc" => wide, _ => usual };
             var covers = strip.Children.OfType<Grid>().Where(g => g.Tag != null).ToList();
             if (covers.Count != 2) throw new InvalidOperationException($"{console.Id} : {covers.Count} jaquettes au lieu de 2");
             foreach (var item in covers)
@@ -243,12 +244,70 @@ internal static class CouchChecks
                 var hit = item.InputHitTest(new Point(item.Width / 2, item.Height / 2)) as DependencyObject;
                 if (hit == null) throw new InvalidOperationException($"{console.Id} : la jaquette laisse passer les clics de souris");
             }
+            if (strip == wide)
+            {
+                // Survol : le verre s'allume et la lumière suit la souris ; il s'éteint quand elle s'en va. La jaquette choisie reste allumée.
+                double Lit(Grid of, string part) => (of.GetType().GetField(part, Any)!.GetValue(of) as UIElement)?.Opacity ?? 0;
+                if (Lit(covers[0], "Glass") < .99) throw new InvalidOperationException("Jaquette choisie : son verre n'est pas allumé");
+                foreach (var item in covers)
+                {
+                    Call("HoverAt", item, new Point(6, 6));
+                    Pump(400);
+                    if (Lit(item, "Edge") < .99 || Lit(item, "Glass") < .54) throw new InvalidOperationException("Jaquette survolée : sa lumière ne s'allume pas");
+                    Call("LeaveCover");
+                    Pump(400);
+                    if (Lit(item, "Edge") > .01 || Lit(item, "Glass") is > .01 and < .99) throw new InvalidOperationException("Jaquette quittée : sa lumière reste");
+                }
+            }
             seen++;
         }
         if (seen != consoles.Length) throw new InvalidOperationException($"{seen} rayons de consoles vérifiés au lieu de {consoles.Length}");
         host.Close();
         (type.GetField("_scene", Any)!.GetValue(couch) as IDisposable)?.Dispose();
         Console.WriteLine($"Mode canapé : jaquettes cliquables dans {seen} menus de console.");
+    }
+
+    /// <summary>Affichage habituel du mode canapé : durées, batterie de la manette, logos sombres éclaircis, place des images.</summary>
+    private static void VerifyWide()
+    {
+        void Same<T>(string what, T got, T wanted) { if (!EqualityComparer<T>.Default.Equals(got, wanted)) throw new InvalidOperationException($"{what} : {got} au lieu de {wanted}"); }
+        foreach (var (minutes, text) in new[] { (42.0, "42 min"), (59.6, "1 h"), (120, "2 h"), (1722, "28 h 42 min"), (605, "10 h 05 min") })
+            Same("Durée", CouchWindow.LongTime(minutes).Replace('\u00A0', ' '), text);
+        foreach (var (percent, bars) in new[] { (0, 1), (5, 1), (25, 1), (30, 2), (50, 2), (76, 3), (80, 4), (100, 4) })
+            Same($"Barres à {percent} %", AstraHub.Controls.PadCharge.Bars(new PadPower("Manette", percent, 0, false, false)), bars);
+
+        // Trois lettres de 40 points : noires seules, blanches cernées de noir, orange.
+        const int w = 200, h = 60;
+        byte[] Letters(byte[] fill, bool outlined)
+        {
+            var px = new byte[w * h * 4];
+            for (int letter = 0; letter < 3; letter++)
+                for (int y = 0; y < 52; y++)
+                    for (int x = 0; x < 52; x++)
+                    {
+                        bool edge = x < 6 || y < 6 || x >= 46 || y >= 46;
+                        if (edge && !outlined) continue;
+                        (edge ? [10, 10, 10, 255] : fill).CopyTo(px, ((y + 4) * w + letter * 64 + x + 4) * 4);
+                    }
+            return px;
+        }
+        Same("Lettres noires éclaircies", LogoInk.Ink(Letters([8, 8, 8, 255], false), w, h) != null, true);
+        Same("Lettres blanches cernées de noir laissées", LogoInk.Ink(Letters([250, 250, 250, 255], true), w, h) == null, true);
+        Same("Lettres orange laissées", LogoInk.Ink(Letters([20, 120, 240, 255], false), w, h) == null, true);
+
+        foreach (var (across, down) in new[] { (1920, 620), (600, 900), (3840, 1240) })
+        {
+            var image = BitmapSource.Create(across / 20, down / 20, 96, 96, PixelFormats.Gray8, null, new byte[across / 20 * (down / 20)], across / 20);
+            foreach (var (sw, sh) in new[] { (2560.0, 1440.0), (3440, 1440), (1280, 800) })
+                foreach (double focus in new[] { 0, .5, 1 })
+                    foreach (bool sharp in new[] { true, false })
+                    {
+                        var at = CouchBackdrop.Place(new CouchArt(image, focus, sharp), sw, sh);
+                        bool filled = at.X <= .01 && at.Right >= sw - .01 && at.Y <= .01 && at.Bottom >= (sharp ? sh * .69 : sh) - .01;
+                        if (!filled) throw new InvalidOperationException($"Image de fond {across}×{down} sur {sw}×{sh} : un bord reste vide ({at})");
+                    }
+        }
+        Console.WriteLine("Mode canapé : affichage habituel vérifié.");
     }
 
     /// <summary>Menu du mode canapé : fermé, il rend aussitôt les boutons, s'estompe puis s'en va ; rouvert pendant ce temps, il reste.</summary>
@@ -346,6 +405,12 @@ internal static class CouchChecks
                 int peak = sound.Max(v => Math.Abs((int)v));
                 if (peak is < 2000 or > 16000 || Math.Abs((int)sound[^1]) > 60) throw new InvalidOperationException($"{console} {kind} : niveau {peak}, fin {sound[^1]}");
             }
+        foreach (var kind in CouchVoices.Kinds)
+        {
+            var sound = CouchVoices.Render(kind);
+            int peak = sound.Max(v => Math.Abs((int)v));
+            if (peak is < 2000 or > 24000 || Math.Abs((int)sound[^1]) > 60 || Math.Abs((int)sound[0]) > 60) throw new InvalidOperationException($"Mode canapé {kind} : niveau {peak}, début {sound[0]}, fin {sound[^1]}");
+        }
         if (!System.Runtime.InteropServices.NativeLibrary.TryLoad("mfreadwrite.dll", out _)) { Console.WriteLine("Sons des consoles vérifiés ; Media Foundation absent, fichiers personnels non vérifiés."); return; }
         string folder = Directory.CreateTempSubdirectory("astrahub-sons-").FullName;
         OwnSounds.FolderOverride = folder;

@@ -44,7 +44,7 @@ internal sealed record ConsoleTheme(string Id, string? Shader, Color Top, Color 
     public double Slot => Covers == CoverStyle.Case ? 186 : Tile + 32;
 }
 
-/// <summary>Marque de la jaquette choisie dans le bandeau : le contour habituel, ou celui du menu de la console.</summary>
+/// <summary>Marque de la jaquette choisie dans le bandeau : le contour du menu de la console.</summary>
 internal sealed class CoverMark
 {
     /// <summary>Halo, derrière la jaquette.</summary>
@@ -72,7 +72,7 @@ internal sealed class CoverMark
     private static readonly Dictionary<(Color, double, double, int, int), ImageSource> Halos = new();
 
     /// <summary>Halo flou autour d'une jaquette : une image calculée une seule fois. Un effet vivant serait refait à chaque battement.</summary>
-    private static Image Halo(Color color, double blur, double spread, double width, double height)
+    internal static Image Halo(Color color, double blur, double spread, double width, double height)
     {
         double edge = blur + spread;
         int w = (int)Math.Ceiling(width + edge * 2), h = (int)Math.Ceiling(height + edge * 2);
@@ -95,11 +95,6 @@ internal sealed class CoverMark
         CoverMark mark;
         switch (theme)
         {
-            case null:
-                var ring = Ring(3, 3, 12, Brushes.Transparent);
-                ring.SetResourceReference(Border.BorderBrushProperty, "AccentGradient");
-                mark = new CoverMark { Front = ring };
-                break;
             case { Covers: CoverStyle.Square }:
                 // Contour qui bat entre deux bleus, séparé de la tuile par un filet sombre.
                 var light = Ring(2.4, 7.1, 5, Paint(0xFF89F1F2));

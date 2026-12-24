@@ -26,8 +26,8 @@ public partial class CouchWindow
     private const double HomeNameWidth = 704, HomeNameLeft = 127, RoundY = 820, RoundSize = 129, RoundSlot = 162;
 
     private bool Home => _theme?.Covers == CoverStyle.Square;
-    private Canvas Rail => Home ? HomeStrip : Strip;
-    private TranslateTransform RailShift => Home ? HomeShift : StripShift;
+    private Canvas Rail => Home ? HomeStrip : Wide ? Reel : Strip;
+    private TranslateTransform RailShift => Home ? HomeShift : Wide ? ReelShift : StripShift;
     /// <summary>Première tuile visible, et bouton rond choisi (-1 : une tuile est choisie).</summary>
     private int _homeFirst, _homeAt = -1;
     private readonly List<(string Name, Action Run, FrameworkElement Disc, UIElement Ring, UIElement Beat)> _rounds = new();
@@ -48,10 +48,12 @@ public partial class CouchWindow
         bool on = Home && !_sheet;
         if (on && _rounds.Count == 0) BuildRounds();
         HomeTop.Visibility = HomeLow.Visibility = ConsoleLine.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
-        Info.Visibility = Home || _sheet || _shelves.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
-        BoxHost.Visibility = on || _shelves.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
-        Position.Visibility = Home ? Visibility.Collapsed : Visibility.Visible;
-        ConsoleHost.Margin = new Thickness(174, Home ? 108 : 124, 0, 0);   // un peu plus haut : la place du nom du jeu
+        Info.Visibility = Home || Wide || _sheet || _shelves.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        Lead.Visibility = !Wide || _sheet || _shelves.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        BoxHost.Visibility = on || _shelves.Count == 0 || Wide && _boxOf == null ? Visibility.Collapsed : Visibility.Visible;
+        Position.Visibility = Home || Wide ? Visibility.Collapsed : Visibility.Visible;
+        LowLayer.Visibility = Wide && !_sheet ? Visibility.Hidden : Visibility.Visible;   // la rangée habituelle a sa propre fenêtre
+        ConsoleHost.Margin = new Thickness(0, Home ? 106 : 118, 0, 0);   // un peu plus haut : la place du nom du jeu
         Legend.Margin = Home ? new Thickness(0, 0, 103, 35) : new Thickness(0, 0, 96, 30);
         if (!on) foreach (var r in _rounds) r.Beat.BeginAnimation(OpacityProperty, null);
     }
