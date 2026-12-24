@@ -76,6 +76,10 @@ public class Game : Observable
     /// <summary>Jeu d'émulateur en cours de lancement (jeu provisoire créé par le lanceur).</summary>
     [JsonIgnore] public string RomPath { get; set; } = "";
 
+    private Services.Story? _story;
+    /// <summary>Progression de l'histoire ; null quand rien de sûr ne la donne (aucune barre). Remplie par StoryReader.</summary>
+    [JsonIgnore] public Services.Story? Story { get => _story; set => Set(ref _story, value); }
+
     [JsonIgnore] public bool IsRunning { get => _isRunning; set { if (Set(ref _isRunning, value)) Raise(nameof(StatusText)); } }
     /// <summary>Jeu Steam dont les actualités peuvent être lues.</summary>
     [JsonIgnore] public bool HasNews => Source == GameSource.Steam && SteamAppId.Length > 0;

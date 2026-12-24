@@ -55,7 +55,7 @@ public partial class LibraryView : UserControl
         ApplyLayout();
         GameList.ItemsSource = _view;
         this.BindVisible<Action>(h => App.Library.Changed += h, h => App.Library.Changed -= h, () => Dispatcher.BeginInvoke(() => { if (IsVisible) RefreshState(); }));
-        this.BindVisible<Action>(h => App.Play.Changed += h, h => App.Play.Changed -= h, () => Dispatcher.BeginInvoke(() => { PlayedText.Reset(); if (IsVisible) { ApplySort(); } }));
+        this.BindVisible<Action>(h => App.Play.Changed += h, h => App.Play.Changed -= h, () => Dispatcher.BeginInvoke(() => { PlayedText.Reset(); if (IsVisible) { ApplySort(); Services.StoryReader.Refresh(); } }));
         this.BindVisible<System.Collections.Specialized.NotifyCollectionChangedEventHandler>(
             h => App.Library.Games.CollectionChanged += h, h => App.Library.Games.CollectionChanged -= h,
             (_, _) => Dispatcher.BeginInvoke(() =>
@@ -71,6 +71,7 @@ public partial class LibraryView : UserControl
             ApplySort();
             RestoreCards();
             RefreshState();
+            Services.StoryReader.Refresh();
         };
     }
 

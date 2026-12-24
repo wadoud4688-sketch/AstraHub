@@ -1,0 +1,173 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace AstraHub.Services;
+
+/// <summary>Où en est l'histoire d'un jeu : étapes finies et étapes en tout, comptées dans ses sauvegardes ou dans ses succès.</summary>
+/// <param name="Now">Nom du chapitre ou de la mission en cours ; vide si le jeu ne le donne pas.</param>
+public sealed record Story(int Done, int Total, string Unit = "étape", string Now = "", bool Whole = true, bool FromSaves = false)
+{
+    public double Share => Total > 0 ? Math.Clamp((double)Done / Total, 0, 1) : 0;
+    /// <summary>L'histoire entière est finie. Une suite de chapitres trouvée toute seule ne suffit pas pour le dire.</summary>
+    public bool Finished => Whole && Total > 0 && Done >= Total;
+    /// <summary>Part finie, en pour cent : 100 seulement quand toutes les étapes sont faites.</summary>
+    public int Percent => Done >= Total ? 100 : Math.Min(99, (int)Math.Round(Share * 100));
+    /// <summary>« 43 % » sous une pochette ; rien tant qu'aucune étape n'est finie.</summary>
+    public string Short => Done > 0 ? $"{Percent} %" : "";
+    /// <summary>« 43 % », ou « Histoire terminée ».</summary>
+    public string Text => Finished ? "Histoire terminée" : $"{Percent} %";
+    /// <summary>D'où vient le pourcentage : « 6 étapes sur 14 ».</summary>
+    public string Detail => $"{Done} {Unit}{(Done > 1 ? "s" : "")} sur {Total}";
+}
+
+/// <summary>Un succès vu par la progression : son nom interne, son texte anglais, s'il est débloqué, et si Steam cache son texte.</summary>
+internal readonly record struct StoryStep(string Id, string Text, bool Won, bool Hidden = false);
+
+/// <summary>Ce qu'une sauvegarde de Cyberpunk 2077 dit d'elle-même (fichier « metadata » posé à côté).</summary>
+internal sealed record CyberSave(string Playthrough, DateTime When, string[] Finished, string Tracked, bool End);
+
+/// <summary>
+/// Progression de l'histoire, sans jamais l'estimer : missions principales finies pour Cyberpunk 2077, succès d'histoire pour les
+/// jeux dont la liste a été vérifiée à la main, sinon chapitres, actes ou épisodes numérotés qui se suivent. Rien de sûr : null, pas de barre.
+/// </summary>
+internal static class StoryRules
+{
+    /// <summary>Plus petit nombre d'étapes qui mérite une barre.</summary>
+    internal const int MinSteps = 3;
+
+    // ───────────── Cyberpunk 2077 ─────────────
+    // Ordre et numéros lus dans les fichiers du jeu (prologue, acte 1, épilogue). Le grand final et l'épilogue dépendent des choix :
+    // un seul chemin compte. La fin de Phantom Liberty (q307) termine aussi l'histoire.
+    private static readonly string[] CyberSteps =
+        ["q000", "q001", "q003", "q004", "q005", "q101", "q103", "q104", "q105", "q108", "q110", "q112", "q113|q114|q115", "q201|q202|q203|q204|q307"];
+
+    /// <summary>Titres des missions, comme dans le jeu en français. Seule celle que le joueur suit est affichée.</summary>
+    private static readonly Dictionary<string, string> CyberTitles = new()
+    {
+        ["q000_tutorial"] = "C'est en forgeant…", ["q001_intro"] = "Le sauvetage", ["q001_01_victor"] = "Le charcudoc", ["q001_02_dex"] = "Le rendez-vous",
+        ["q003_maelstrom"] = "La collecte", ["q004_braindance"] = "Le renseignement", ["q005_heist"] = "Le casse",
+        ["q101_01_firestorm"] = "Love Like Fire", ["q101_resurrection"] = "Playing for Time", ["q103_warhead"] = "Ghost Town",
+        ["q104_01_sabotage"] = "Lightning Breaks", ["q104_02_av_chase"] = "Life During Wartime", ["q105_dollhouse"] = "Automatic Love",
+        ["q105_02_jigjig"] = "The Space in Between", ["q105_03_braindance_studio"] = "Disasterpiece", ["q105_04_judys"] = "Double Life",
+        ["q108_johnny"] = "Never Fade Away", ["q110_01_voodooboys"] = "M'ap Tann Pèlen", ["q110_voodoo"] = "I Walk the Line", ["q110_03_cyberspace"] = "Transmission",
+        ["q112_01_old_friend"] = "Down on the Street", ["q112_02_industrial_park"] = "Gimme Danger", ["q112_03_dashi_parade"] = "Play It Safe", ["q112_04_hideout"] = "Search and Destroy",
+        ["02_sickness"] = "Nocturne Op55N1", ["q113_rescuing_hanako"] = "Last Caress", ["q113_corpo"] = "Totalimmortal", ["q114_01_nomad_initiation"] = "We Gotta Live Together",
+        ["q114_02_maglev_line_assault"] = "Forward to Death", ["q114_03_attack_on_arasaka_tower"] = "Belly of the Beast", ["q115_afterlife"] = "For Whom the Bell Tolls",
+        ["q115_rogues_last_flight"] = "Knockin' on Heaven's Door", ["q116_cyberspace"] = "Changes", ["q201_heir"] = "Where is My Mind?",
+        ["q202_nomads"] = "All Along the Watchtower", ["q203_legend"] = "Path of Glory", ["q204_reborn"] = "New Dawn Fades",
+        // Phantom Liberty
+        ["q300_phantom_liberty"] = "Phantom Liberty", ["q301_crash"] = "Dog Eat Dog", ["q301_finding_myers"] = "Hole in the Sky", ["q301_q302_rescue_myers"] = "Spider and the Fly",
+        ["q302_reed"] = "Lucretia My Reflection", ["q303_baron"] = "The Damned", ["q303_hands"] = "Get It Together", ["q303_songbird"] = "You Know My Name",
+        ["q304_stadium"] = "Birds with Broken Wings", ["q304_netrunners"] = "I've Seen That Face Before", ["q304_deal"] = "Firestarter",
+        ["q305_prison_convoy"] = "Black Steel In The Hour of Chaos", ["q305_bunker"] = "Somewhat Damaged", ["q305_border_crossing"] = "Leave in Silence", ["q305_reed_epilogue"] = "Four Score and Seven",
+        ["q305_postcontent"] = "This Corrosion", ["q306_devils_bargain"] = "The Killing Moon", ["q306_somi_epilogue"] = "Unfinished Sympathy", ["q306_reed_epilogue"] = "Through Pain to Heaven",
+        ["q306_postcontent"] = "From Her to Eternity", ["q307_before_tomorrow"] = "Who Wants to Live Forever", ["q307_tomorrow"] = "Things Done Changed",
+    };
+
+    /// <summary>Lit le fichier « metadata.9.json » d'une sauvegarde ; null s'il est coupé ou d'une autre forme.</summary>
+    internal static CyberSave? ReadCyber(string json, DateTime written)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object || !doc.RootElement.TryGetProperty("Data", out var data) || data.ValueKind != JsonValueKind.Object ||
+                !data.TryGetProperty("metadata", out var m) || m.ValueKind != JsonValueKind.Object) return null;
+            string Get(string name) => m.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+            if (Get("playthroughID") is not { Length: > 0 } play) return null;
+            // L'heure écrite par le jeu : celle du fichier change quand Steam rapatrie les sauvegardes.
+            if (DateTime.TryParseExact(Get("timestampString"), "H:mm:ss, d.M.yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var at)) written = at;
+            return new(play, written, Get("finishedQuests").Split(' ', StringSplitOptions.RemoveEmptyEntries), Get("trackedQuestEntry"),
+                m.TryGetProperty("isEndGameSave", out var end) && end.ValueKind == JsonValueKind.True);
+        }
+        catch (JsonException) { return null; }
+    }
+
+    /// <summary>
+    /// Progression de la partie sauvegardée en dernier. Toutes ses sauvegardes comptent : après la fin, le jeu fait repartir
+    /// d'avant le point de non-retour, et l'histoire reste finie.
+    /// </summary>
+    internal static Story? Cyber(IReadOnlyCollection<CyberSave> saves)
+    {
+        if (saves.Count == 0) return null;
+        var last = saves.MaxBy(s => s.When)!;
+        var mine = saves.Where(s => s.Playthrough == last.Playthrough).ToList();
+        var done = mine.SelectMany(s => s.Finished).ToHashSet();
+        string now = last.Tracked.Split('/').Select(p => CyberTitles.GetValueOrDefault(p)).FirstOrDefault(t => t != null) ?? "";
+        return Count(CyberSteps, done.Contains, mine.Any(s => s.End)) is { } story ? story with { Now = now, FromSaves = true } : null;
+    }
+
+    // ───────────── Succès Steam ─────────────
+    // Étapes que l'histoire principale fait forcément passer, relevées dans la liste de chaque jeu. Le dernier succès ne se gagne qu'à la fin.
+    private static readonly string[] Metro = ["exodus", "lower_the_b", "spoiled_dinner", "new_order", "sword_of_damocles", "all_good|all_bad"];
+    private static readonly Dictionary<string, string[]> Known = new()
+    {
+        ["292030"] = ["LILAC", "FAMILY_COUNSELOR", "FRIEND_IN_NEED", "NECROMANCER", "SOMETHING_MORE", "XENONAUT", "THE_KING", "PASSED_THE_TRIAL"],   // The Witcher 3
+        ["3764200"] = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"],   // Resident Evil Requiem
+        ["412020"] = Metro, ["1449560"] = Metro,   // Metro Exodus et son édition améliorée
+    };
+
+    // Le texte entier doit être « Complete Act 2. » ou « Finish Episode 1: Chrysalis » : une condition en plus (difficulté, sans mourir…) l'écarte.
+    private static readonly Regex Numbered = new(@"\A(?:complete|completed|finish|finished|beat|clear|cleared)\s+(?:season\s+(?<s>\d{1,2})\s+)?(?<u>chapter|act|episode)\s+(?<n>\d{1,2}|[ivx]{1,5})(?::\s*(?<t>[^.!:]{1,60}))?[.!]?\z",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture);
+
+    internal static Story? Achievements(string appId, IReadOnlyCollection<StoryStep> list)
+    {
+        if (list.Count == 0) return null;
+        if (Known.TryGetValue(appId, out var steps))
+        {
+            var state = list.GroupBy(a => a.Id).ToDictionary(g => g.Key, g => g.Any(a => a.Won));
+            // Une étape absente : le jeu a changé sa liste, le compte serait faux.
+            if (steps.Any(s => !s.Split('|').All(state.ContainsKey))) return null;
+            return Count(steps, state.GetValueOrDefault, false);
+        }
+
+        var found = new Dictionary<(int Season, int Number), (bool Won, string Title)>();
+        string unit = "";
+        foreach (var a in list)
+        {
+            if (Numbered.Match(a.Text.Trim()) is not { Success: true } m) continue;
+            string u = m.Groups["u"].Value.ToLowerInvariant();
+            if (unit.Length > 0 && u != unit) return null;   // des actes et des chapitres : impossible de savoir lesquels font l'histoire
+            unit = u;
+            int season = m.Groups["s"].Success ? int.Parse(m.Groups["s"].Value, CultureInfo.InvariantCulture) : 0;
+            if (!found.TryAdd((season, Number(m.Groups["n"].Value)), (a.Won, a.Hidden ? "" : m.Groups["t"].Value.Trim()))) return null;
+        }
+        if (found.Count < MinSteps) return null;
+        var seasons = found.Keys.GroupBy(k => k.Season).OrderBy(g => g.Key).ToList();
+        bool one = seasons is [{ Key: 0 }];
+        for (int i = 0; i < seasons.Count; i++)
+            if ((!one && seasons[i].Key != i + 1) || !seasons[i].Select(k => k.Number).Order().SequenceEqual(Enumerable.Range(1, seasons[i].Count()))) return null;
+        unit = unit switch { "act" => "acte", "episode" => "épisode", _ => "chapitre" };
+        // Chapitre en cours : celui qui suit le dernier fini (un épisode bonus sauté ne compte pas).
+        var order = found.OrderBy(f => f.Key).ToList();
+        int next = order.FindLastIndex(f => f.Value.Won) + 1;
+        string now = "";
+        if (next < order.Count)
+        {
+            var (key, value) = order[next];
+            now = (key.Season > 0 ? $"Saison {key.Season}, {unit}" : char.ToUpper(unit[0]) + unit[1..]) + $" {key.Number}" + (value.Title.Length > 0 ? " : " + value.Title : "");
+        }
+        return new(order.Count(f => f.Value.Won), order.Count, unit, now, Whole: false);
+    }
+
+    /// <summary>Étapes faites ; « a|b » : l'une ou l'autre. La dernière faite, tout l'est.</summary>
+    private static Story Count(string[] steps, Func<string, bool> done, bool ended)
+    {
+        bool Passed(string step) => step.Split('|').Any(done);
+        return new(ended || Passed(steps[^1]) ? steps.Length : steps.Count(Passed), steps.Length);
+    }
+
+    private static int Number(string text)
+    {
+        if (char.IsAsciiDigit(text[0])) return int.Parse(text, CultureInfo.InvariantCulture);
+        int total = 0, before = 0;
+        foreach (char c in text.ToLowerInvariant().Reverse())
+        {
+            int v = c switch { 'i' => 1, 'v' => 5, _ => 10 };
+            total += v < before ? -v : v;
+            before = Math.Max(before, v);
+        }
+        return total;
+    }
+}

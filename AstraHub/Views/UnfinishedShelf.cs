@@ -24,6 +24,8 @@ public sealed class UnfinishedShelf : UserControl
     private readonly Button _more, _marked;
     private readonly TextBlock _moreText, _markedText;
     private List<Unfinished> _list = new(), _done = new();
+    /// <summary>Progression de l'histoire des jeux désinstallés : Steam garde leurs succès.</summary>
+    private Dictionary<string, Story> _stories = new();
     private bool _all, _showMarked, _loading, _again, _fetched;
     private string _shown = "";
 
@@ -90,7 +92,15 @@ public sealed class UnfinishedShelf : UserControl
             do
             {
                 _again = false;
-                (_list, _done) = await Task.Run(UnfinishedGames.Lists);
+                string configured = App.Settings.SteamPath;
+                (_list, _done, _stories) = await Task.Run(() =>
+                {
+                    var (pending, marked) = UnfinishedGames.Lists();
+                    string steam = SteamScanner.FindSteamPath(configured) ?? "";
+                    var stories = new Dictionary<string, Story>();
+                    foreach (var u in pending.Concat(marked)) if (StoryReader.Of(steam, u.SteamAppId, "") is { } story) stories[u.Key] = story;
+                    return (pending, marked, stories);
+                });
                 _shown = "";
                 Show();
             }
@@ -151,11 +161,13 @@ public sealed class UnfinishedShelf : UserControl
         if (u.Mark.Length > 0) cover.Opacity = 0.55;
         cover.MouseLeftButtonUp += (_, _) => Reinstall(u);
         root.Children.Add(cover);
+        _stories.TryGetValue(u.Key, out var story);
+        root.Children.Add(new StoryBar { Story = story, Height = 3, Margin = new Thickness(2, 4, 2, -7) });
 
         var name = new TextBlock { Text = u.Name, Margin = new Thickness(2, 8, 2, 0), FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis };
         name.SetResourceReference(TextBlock.ForegroundProperty, "Text");
         root.Children.Add(name);
-        var info = new TextBlock { Text = Info(u), Margin = new Thickness(2, 2, 2, 0), FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis };
+        var info = new TextBlock { Text = story is { Finished: true } ? story.Text : story is { Done: > 0 } ? $"{story.Short} · {Info(u)}" : Info(u), Margin = new Thickness(2, 2, 2, 0), FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis };
         info.SetResourceReference(TextBlock.ForegroundProperty, "TextDim");
         root.Children.Add(info);
 

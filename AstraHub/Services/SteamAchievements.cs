@@ -9,6 +9,9 @@ namespace AstraHub.Services;
 /// <summary>Un succès Steam. <see cref="When"/> est null s'il est verrouillé, ou débloqué sans date connue.</summary>
 internal sealed record SteamAchievement(string Name, string Text, bool Hidden, bool Unlocked, DateTime? When, string Icon, string GrayIcon)
 {
+    /// <summary>Nom interne du succès et texte anglais : les mêmes quelle que soit la langue de Steam.</summary>
+    public string Id { get; init; } = "";
+    public string English { get; init; } = "";
     /// <summary>Image à montrer : en couleur une fois débloqué, celle du succès verrouillé sinon.</summary>
     public string Shown => Unlocked || GrayIcon.Length == 0 ? Icon : GrayIcon;
 }
@@ -41,15 +44,7 @@ internal static class SteamAchievements
         try
         {
             if (appId.Length is 0 or > 10 || !appId.All(char.IsAsciiDigit)) return [];
-            string folder = FolderOverride ?? Path.Combine(steamPath, "appcache", "stats");
-            if ((FolderOverride == null && steamPath.Length == 0) || !Directory.Exists(folder)) return [];
-            var schema = new FileInfo(Path.Combine(folder, $"UserGameStatsSchema_{appId}.bin"));
-            if (!schema.Exists) return [];
-            // Plusieurs comptes sur ce PC : celui qui est connecté à Steam, sinon celui qui a joué à ce jeu en dernier.
-            string mine = $"UserGameStats_{Account(steamPath)}_{appId}.bin";
-            var user = new DirectoryInfo(folder).EnumerateFiles($"UserGameStats_*_{appId}.bin")
-                .OrderByDescending(f => f.Name.Equals(mine, StringComparison.OrdinalIgnoreCase)).ThenByDescending(f => f.LastWriteTimeUtc).FirstOrDefault();
-            if (user == null) return [];   // sans les siens, impossible de dire lesquels sont débloqués
+            if (Files(steamPath, appId) is not var (schema, user)) return [];
             DateTime schemaAt = schema.LastWriteTimeUtc, userAt = user.LastWriteTimeUtc;
             string key = user.FullName;
             lock (Gate) if (Cache.TryGetValue(key, out var known) && known.Schema == schemaAt && known.User == userAt) return known.List;
@@ -61,6 +56,41 @@ internal static class SteamAchievements
         {
             Log.Error("Succès Steam " + appId, ex);
             return [];
+        }
+    }
+
+    /// <summary>La liste du jeu et le fichier du joueur, ou null s'il en manque un.</summary>
+    private static (FileInfo Schema, FileInfo User)? Files(string steamPath, string appId)
+    {
+        string folder = FolderOverride ?? Path.Combine(steamPath, "appcache", "stats");
+        if ((FolderOverride == null && steamPath.Length == 0) || !Directory.Exists(folder)) return null;
+        var schema = new FileInfo(Path.Combine(folder, $"UserGameStatsSchema_{appId}.bin"));
+        if (!schema.Exists) return null;
+        // Plusieurs comptes sur ce PC : celui qui est connecté à Steam, sinon celui qui a joué à ce jeu en dernier.
+        string mine = $"UserGameStats_{Account(steamPath)}_{appId}.bin";
+        var user = new DirectoryInfo(folder).EnumerateFiles($"UserGameStats_*_{appId}.bin")
+            .OrderByDescending(f => f.Name.Equals(mine, StringComparison.OrdinalIgnoreCase)).ThenByDescending(f => f.LastWriteTimeUtc).FirstOrDefault();
+        return user == null ? null : (schema, user);   // sans les siens, impossible de dire lesquels sont débloqués
+    }
+
+    private static readonly Dictionary<string, (string User, DateTime Schema, DateTime At, Story? Story)> Stories = new();
+
+    /// <summary>Progression de l'histoire d'après les succès du jeu ; seule elle est gardée en mémoire, pas la liste. À appeler hors du fil d'interface.</summary>
+    internal static Story? StoryOf(string steamPath, string appId)
+    {
+        try
+        {
+            if (appId.Length is 0 or > 10 || !appId.All(char.IsAsciiDigit) || Files(steamPath, appId) is not var (schema, user)) return null;
+            DateTime schemaAt = schema.LastWriteTimeUtc, userAt = user.LastWriteTimeUtc;
+            lock (Stories) if (Stories.TryGetValue(appId, out var known) && known.User == user.FullName && known.Schema == schemaAt && known.At == userAt) return known.Story;
+            var story = StoryRules.Achievements(appId, Parse(Bytes(schema), Bytes(user)).Select(a => new StoryStep(a.Id, a.English, a.Unlocked, a.Hidden)).ToList());
+            lock (Stories) Stories[appId] = (user.FullName, schemaAt, userAt, story);
+            return story;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            Log.Error("Histoire d'après les succès Steam " + appId, ex);
+            return null;
         }
     }
 
@@ -158,7 +188,8 @@ internal static class SteamAchievements
                 string name = Text(show.GetValueOrDefault("name"));
                 if (name.Length == 0) name = entry.GetValueOrDefault("name") as string ?? "";
                 list.Add(new(name, Text(show.GetValueOrDefault("desc")), show.GetValueOrDefault("hidden") is "1" or 1u, won,
-                    at > 0 ? DateTimeOffset.FromUnixTimeSeconds(at).LocalDateTime : null, Image(show.GetValueOrDefault("icon")), Image(show.GetValueOrDefault("icon_gray"))));
+                    at > 0 ? DateTimeOffset.FromUnixTimeSeconds(at).LocalDateTime : null, Image(show.GetValueOrDefault("icon")), Image(show.GetValueOrDefault("icon_gray")))
+                    { Id = entry.GetValueOrDefault("name") as string ?? "", English = show.GetValueOrDefault("desc") switch { string s => s, Dictionary<string, object> texts => texts.GetValueOrDefault("english") as string ?? "", _ => "" } });
             }
         }
         return list;

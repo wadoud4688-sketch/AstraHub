@@ -55,6 +55,10 @@ public sealed class GameView : UserControl
     private readonly Button _play;
     private readonly TextBlock _playText = new() { Text = "Jouer", FontSize = 15, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
     private readonly System.Windows.Controls.Primitives.UniformGrid _stats = new() { Rows = 1, Columns = 4, Margin = new Thickness(0, 28, -14, 14) };
+    private readonly StoryBar _storyBar = new() { Always = true, Height = 8, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock _storyText = new() { FontSize = 25, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 3, 0, 0) };
+    private readonly TextBlock _storyNow = new() { FontSize = 14, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis }, _storySource = Dim("", 12.5);
+    private readonly Border _story;
     private readonly ContentControl _crash = new() { Margin = new Thickness(0, 0, 0, 16), Visibility = Visibility.Collapsed, Focusable = false };
     /// <summary>Le Labo et l'Enquêteur de saccades (jeux PC seulement).</summary>
     private readonly Grid _labo = new() { Margin = new Thickness(0, 0, 0, 16), Visibility = Visibility.Collapsed };
@@ -125,6 +129,7 @@ public sealed class GameView : UserControl
         page.Children.Add(new DockPanel { Children = { decorBox, backBox } });
         page.Children.Add(heroText);
         page.Children.Add(_stats);
+        page.Children.Add(_story = StoryCard());
         page.Children.Add(_crash);
         page.Children.Add(_achievements);
         page.Children.Add(_labo);
@@ -140,7 +145,11 @@ public sealed class GameView : UserControl
         // Une fiche est recréée à chaque ouverture. Le jeu reste dans la bibliothèque.
         this.Bind<System.ComponentModel.PropertyChangedEventHandler>(
             h => _game.PropertyChanged += h, h => _game.PropertyChanged -= h,
-            (_, e) => { if (e.PropertyName == nameof(Game.IsRunning)) Dispatcher.BeginInvoke(ShowRunning); });
+            (_, e) =>
+            {
+                if (e.PropertyName == nameof(Game.IsRunning)) Dispatcher.BeginInvoke(ShowRunning);
+                if (e.PropertyName == nameof(Game.Story)) Dispatcher.BeginInvoke(ShowStory);
+            });
         Loaded += (_, _) => ShowRunning();
         Refresh();
         LoadArtAsync();
@@ -378,9 +387,37 @@ public sealed class GameView : UserControl
         _play.IsEnabled = !_game.IsRunning;
     }
 
+    /// <summary>Histoire du jeu : pourcentage fini, et le nom du chapitre ou de la mission en cours. Cachée quand rien de sûr ne la donne.</summary>
+    private Border StoryCard()
+    {
+        var left = new StackPanel { Margin = new Thickness(0, 0, 34, 0), VerticalAlignment = VerticalAlignment.Center, Children = { Label("Histoire"), _storyText } };
+        DockPanel.SetDock(_storySource, Dock.Right);
+        var right = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 8, 0, 0),
+            Children = { _storyBar, new DockPanel { Margin = new Thickness(0, 10, 0, 0), Children = { _storySource, _storyNow } } } };
+        var grid = new Grid { ColumnDefinitions = { new ColumnDefinition { Width = GridLength.Auto }, new ColumnDefinition() }, Children = { left, right } };
+        Grid.SetColumn(right, 1);
+        var card = new Border { CornerRadius = new CornerRadius(18), BorderThickness = new Thickness(1), Padding = new Thickness(18, 15, 22, 15), Margin = new Thickness(0, 0, 0, 14), Child = grid, Visibility = Visibility.Collapsed };
+        card.SetResourceReference(Border.BackgroundProperty, "Card");
+        card.SetResourceReference(Border.BorderBrushProperty, "Stroke");
+        return card;
+    }
+
+    private void ShowStory()
+    {
+        var story = _game.Story;
+        _story.Visibility = story == null ? Visibility.Collapsed : Visibility.Visible;
+        if (story == null) return;
+        _storyBar.Story = story;
+        _storyText.Text = story.Text;
+        _storyNow.Text = story.Now;
+        _storySource.Text = story.Detail + (story.FromSaves ? "  ·  lu dans vos sauvegardes" : "  ·  lu dans vos succès Steam");
+    }
+
     private void Refresh()
     {
         ShowRunning();
+        ShowStory();
+        StoryReader.Refresh();
         var sessions = App.Play.Sessions.Where(s => s.Key == Key).OrderBy(s => s.Start).ToList();
         double total = sessions.Sum(s => s.Minutes);
         var last = sessions.LastOrDefault();

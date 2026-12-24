@@ -71,8 +71,12 @@
                                                 </Border.Background>
                                             </Border>
                                         </Grid>
+                                        <c:StoryBar Story="{Binding Story}" Height="3" Margin="0,5,0,-8"/>
                                         <TextBlock Text="{Binding Name}" Margin="0,9,0,0" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Text}"/>
-                                        <TextBlock Text="{Binding Converter={StaticResource HomePlayed}}" Margin="0,1,0,0" FontSize="12" Foreground="{DynamicResource TextDim}"/>
+                                        <DockPanel Margin="0,1,0,0">
+                                            <TextBlock DockPanel.Dock="Right" Text="{Binding Story.Short, FallbackValue=''}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Text}"/>
+                                            <TextBlock Text="{Binding Converter={StaticResource HomePlayed}}" FontSize="12" Foreground="{DynamicResource TextDim}" TextTrimming="CharacterEllipsis"/>
+                                        </DockPanel>
                                     </StackPanel>
                                     <ControlTemplate.Triggers>
                                         <DataTrigger Value="True">

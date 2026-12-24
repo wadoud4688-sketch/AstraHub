@@ -125,6 +125,7 @@ internal static class Program
         if (args is ["--labo-abandon"]) { LaboChecks.VerifyAbandon(); return; }
         if (args is ["--couch"]) { CouchChecks.Verify(); return; }
         if (args is ["--classic"]) { ClassicChecks.Verify(); return; }
+        if (args is ["--histoire"]) { StoryChecks.Verify(); return; }
         if (args is ["--retour"]) { LibraryChecks.VerifyStartup(); LibraryChecks.VerifyResume(); return; }
         if (args is ["--ouverture"]) { OpeningChecks.Verify(); return; }
         if (args is ["--jeux"]) { GameSearchChecks.Verify(); return; }
@@ -192,6 +193,7 @@ internal static class Program
         Console.WriteLine("50 arrêts du suivi FPS vérifiés");
         LibraryChecks.Verify();
         ClassicChecks.Verify();
+        StoryChecks.Verify();
         OpeningChecks.Verify();
         CouchChecks.Verify();
         GameSearchChecks.Verify();

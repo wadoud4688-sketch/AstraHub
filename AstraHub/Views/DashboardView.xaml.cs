@@ -55,12 +55,13 @@ public partial class DashboardView : UserControl
         this.BindVisible<Action<DiskMonitor.Snapshot>>(h => App.Disk.Updated += h, h => App.Disk.Updated -= h, s => Dispatcher.BeginInvoke(() => OnDisks(s)));
         OnDisks(App.Disk.Last);
         this.BindVisible<Action<PowerMonitor.Snapshot>>(h => App.Power.Updated += h, h => App.Power.Updated -= h, s => Dispatcher.BeginInvoke(() => OnPower(s)));
-        this.BindVisible<Action>(h => App.Library.Changed += h, h => App.Library.Changed -= h, () => Dispatcher.BeginInvoke(RefreshRecent));
+        this.BindVisible<Action>(h => App.Library.Changed += h, h => App.Library.Changed -= h, () => Dispatcher.BeginInvoke(() => { RefreshRecent(); Services.StoryReader.Refresh(); }));
+        this.BindVisible<Action>(h => App.Play.Changed += h, h => App.Play.Changed -= h, () => Dispatcher.BeginInvoke(Services.StoryReader.Refresh));
         IsVisibleChanged += (_, _) =>
         {
             App.DashboardVisible = IsVisible;
             App.UpdateMonitoring();   // disques et consommation mesurés seulement quand quelqu'un les voit
-            if (IsVisible) { App.Shell?.Backdrop.Scroll(_top, Scroller.VerticalOffset); RefreshRecent(); }
+            if (IsVisible) { App.Shell?.Backdrop.Scroll(_top, Scroller.VerticalOffset); RefreshRecent(); Services.StoryReader.Refresh(); }
         };
     }
 
