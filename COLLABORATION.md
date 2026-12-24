@@ -1,6 +1,6 @@
-# AstraHub 2.32 • Relais pour Claude et Codex
+# AstraHub 2.32.1 • Relais pour Claude et Codex
 
-Depuis le 22 décembre 2026, Claude gère l’intégration et les versions officielles, à la demande de l’utilisateur. La 2.32 est publiée (étiquette `v2.32`, 23 décembre 2026) et `main` la contient en entier : repartir de `main`. Le brouillon local de Liquid Glass est séparé. La suite du Labo et Latency Intelligent V13 restent en 3.0.
+Depuis le 22 décembre 2026, Claude gère l’intégration et les versions officielles, à la demande de l’utilisateur. La 2.32.1 est publiée (étiquette `v2.32.1`, 24 décembre 2026) et `main` la contient en entier : repartir de `main`. Le brouillon local de Liquid Glass est séparé. La suite du Labo et Latency Intelligent V13 restent en 3.0.
 
 ## Reprendre en cas d’interruption
 

@@ -54,7 +54,7 @@ internal static class ExperienceScreens
         var screens = new (string Name, FrameworkElement Page)[] {
             ("lancement", launch), ("fin-de-partie", new SessionPage(parties[^1], parties, null)),
             ("bibliotheque", library),
-            ("immersion", new GameView(game, () => { })), ("reseau", new NetworkView()), ("mods", new ModsView()),
+            ("immersion", new GameView(game, () => { })), ("reseau", new NetworkView()), ("mods", new ModsView()), ("esthetique", new LooksView()),
             ("accueil", home), ("bilan", new MonthRecap(ClassicChecks.Sample(), null, null, null)),
             ("succes", new AchievementsPanel("42", SteamAchievements.Parse(ClassicChecks.Schema(), ClassicChecks.User(3, ("0", DateTime.Now.AddHours(-1)))), [])) };
         var loop = new DispatcherFrame();

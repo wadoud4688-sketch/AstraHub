@@ -13,6 +13,8 @@ public static class Program
         if (Services.BlockerBridge.IsHostCall(args)) return Services.BlockerBridge.RunHost(args);
         // Jeu à lancer en administrateur : demande UAC de Windows faite par un petit AstraHub sans droits (voir Admin.StartWithUacPrompt).
         if (args.Length == 4 && args[0] == Core.Admin.AdminLaunchArg) return Core.Admin.RunAdminLaunch(args);
+        // Module de la barre des tâches : chargé dans l'Explorateur par un petit AstraHub sans droits (voir TaskbarLook.Load).
+        if (args.Length == 3 && args[0] == Services.TaskbarLook.LoadArg) return Services.TaskbarLook.RunLoader(args);
         // Pendant l'initialisation de WPF, lire uniquement les réglages d'une nouvelle session.
         // Les auxiliaires et la relance après incident gardent leur propre ordre de démarrage.
         Task<Models.AppSettings>? settings = null;

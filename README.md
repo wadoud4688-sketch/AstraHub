@@ -194,6 +194,15 @@ peut l'ajouter. L'onglet applique de vrais réglages d'image, par quatre moyens 
   repose. Un jeu en plein écran exclusif peut imposer sa propre table.
 - Option : profil FPS automatique quand un jeu est lancé depuis AstraHub, retour au profil précédent ensuite.
 
+### Esthétique (barre des tâches) — version 2.32.1
+Barre des tâches de Windows **normale**, **transparente** ou **floue**, avec une teinte au choix. Dans « Image et son ».
+
+- Windows 11 dessine le fond de sa barre à l'intérieur de l'Explorateur. AstraHub y charge un petit module maison
+  (`tools/barre`), qui ne change que ce fond : aucun fichier de Windows ni registre n'est modifié.
+- « Normale » remet la barre d'origine. Un redémarrage de l'Explorateur ou du PC aussi, jusqu'à l'ouverture d'AstraHub.
+- Une grosse mise à jour de Windows peut empêcher l'effet jusqu'à une mise à jour d'AstraHub. Un antivirus peut le bloquer.
+- Sous Windows 10, l'effet passe par une fonction de Windows ; il n'a pas encore été essayé sur un vrai PC Windows 10.
+
 ### Latency (latence minimale) — version 1.01
 Un interrupteur, des réglages au choix. Contrairement au Super Boost, le mode **reste en place après la
 fermeture d'AstraHub** ; les valeurs d'origine sont gardées dans `latency_state.json` jusqu'à la
@@ -213,6 +222,15 @@ désactivation, qui remet tout comme avant.
   et sans limite d'images, au prix de déchirures possibles.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
+
+### Version 2.32.1 — Barre des tâches transparente ou floue
+
+- **Nouvel onglet Esthétique, dans Image et son.** Il réunira tout ce qui change l’apparence de Windows. Première nouveauté : la barre des tâches.
+- **Trois styles.** Normale, transparente (seules les icônes restent sur votre fond d’écran) ou floue, comme du verre dépoli.
+- **Une teinte au choix.** Huit couleurs, avec leur force de 0 à 100 %.
+- **Barre normale quand une fenêtre est agrandie.** En option : l’effet revient dès que le bureau est visible.
+- **Tout s’annule.** « Normale » remet la barre d’origine. AstraHub ne modifie ni fichier de Windows ni registre, et retire l’effet de lui-même si l’Explorateur redémarre deux fois juste après.
+- **À savoir.** Fermez TranslucentTB avant d’essayer : les deux repeignent la même barre. Une grosse mise à jour de Windows peut empêcher l’effet jusqu’à une mise à jour d’AstraHub. Sous Windows 10, il n’a pas encore été essayé.
 
 ### Version 2.32 — Mode canapé plus régulier et alerte de nouveau BIOS
 
