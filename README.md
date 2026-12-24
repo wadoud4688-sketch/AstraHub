@@ -142,8 +142,8 @@ et essaie séparément les options éligibles cochées. Il conserve au plus un r
 concordants. Les mesures dépendent de la scène, des capteurs et des tâches de fond.
 
 Pour retrouver les options manuelles, désactivez le boost puis coupez le mode adaptatif. Le mode manuel
-permet notamment de modifier le Mode Jeu, la capture vidéo et la préférence GPU, d’arrêter des services,
-de fermer des applications et de modifier la limite de puissance AMD. Enregistrez votre travail avant
+permet notamment de modifier le Mode Jeu, la capture vidéo et la préférence GPU, d’arrêter des services
+et de fermer des applications. Super Boost ne fait aucun overclocking. Enregistrez votre travail avant
 d’autoriser la fermeture d’une application. Les réglages système persistants disposent d’un journal
 de restauration. Le type de démarrage des services reste inchangé.
 

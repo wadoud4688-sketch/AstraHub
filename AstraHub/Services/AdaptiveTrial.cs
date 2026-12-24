@@ -1,10 +1,11 @@
 namespace AstraHub.Services;
 
 /// <summary>
-/// Réglages essayés pendant la partie. L'alimentation du jeu et le retrait des applications de fond n'en font pas partie : ils
+/// Réglages essayés pendant la partie, tous côté Windows : la puissance, la fréquence et la tension de la carte graphique ne sont
+/// jamais modifiées (aucun overclocking). L'alimentation du jeu et le retrait des applications de fond n'en font pas partie : ils
 /// ne coûtent rien et servent au moment où le processeur sature, ce qu'un essai fait à un autre moment ne verrait pas.
 /// </summary>
-internal enum BoostAction { None, Plan, GpuPower }
+internal enum BoostAction { None, Plan }
 
 /// <summary>
 /// Essais du Super Boost adaptatif pendant une partie. Un réglage à la fois est coupé et remis par petits blocs (2 s de repos,
@@ -35,8 +36,6 @@ internal sealed class AdaptiveTrial
     }
 
     internal const int Rest = 2, Measure = 6, MinPairs = 6, MaxPairs = 40;
-    /// <summary>Le pilote met plus de temps à prendre un réglage de la carte : moins d'allers-retours, mesures plus longues.</summary>
-    internal const int MeasureCard = 10;
     /// <summary>
     /// Certitude demandée (erreurs types) pour garder un réglage, et gain minimal qui vaut la peine. Le 1 % low bouge beaucoup
     /// d'un bloc à l'autre : il faut plus de comparaisons et plus de certitude (réglé sur 29 vraies parties, voir PERFORMANCE.md).
@@ -44,15 +43,12 @@ internal sealed class AdaptiveTrial
     private const double Sure = 3.0, SureLow = 4.0, MinFps = .004, MinLow = .01;
     private const int MinPairsLow = 12;
 
-    /// <summary>Charge de la carte sous laquelle un réglage de la carte ne peut rien changer (menu, limite d'images, processeur).</summary>
-    private const double Busy = 95;
-
     private readonly List<Evidence> _queue;
     private readonly List<Evidence> _done = new();
     private readonly List<Sample> _block = new(Measure);
     private int _rest = Rest;
     private bool _on;
-    private (double Fps, double Low, double Gpu)? _before, _with;
+    private (double Fps, double Low)? _before, _with;
     private int _saturated, _cpuBound, _seen;
 
     internal AdaptiveTrial(IEnumerable<BoostAction> options) : this(options.Select(o => new Evidence(o))) { }
@@ -65,10 +61,6 @@ internal sealed class AdaptiveTrial
         _queue = all.Where(e => e.Answer == Answer.Open).ToList();
     }
 
-    internal static bool Card(BoostAction action) => action == BoostAction.GpuPower;
-
-    /// <summary>Premier réglage essayable maintenant : ceux de la carte attendent une scène où elle est au maximum.</summary>
-    private Evidence? Current => _started ? _queue.FirstOrDefault(e => !Card(e.Action) || GpuBound) : null;
     private Evidence? _trying;
     private bool _started;
     /// <summary>Réglage en cours d'essai (None : rien à essayer pour l'instant).</summary>
@@ -90,10 +82,10 @@ internal sealed class AdaptiveTrial
         {
             var kept = _done.Where(e => e.Answer == Answer.Kept).ToList();
             string have = kept.Count == 0 ? "" : string.Join(", ", kept.Select(e => $"{Name(e.Action)} {Percent(e)}"));
-            if (Finished) return have.Length > 0 ? have : "aucun réglage n’apporte de gain ici";
-            string now = !_started ? "observation du jeu" : _trying == null ? "en attente d’une scène plus lourde pour la carte"
+            if (Finished) return have.Length > 0 ? have : "plan Super Boost sans gain ici";
+            string now = !_started ? "observation du jeu" : _trying == null ? ""
                 : $"essai · {Name(_trying.Action)} ({(_trying.Fps.Count < MinPairs ? $"{_trying.Fps.Count}/{MinPairs}" : "vérification")})";
-            return have.Length > 0 ? have + " · " + now : now;
+            return string.Join(" · ", new[] { have, now }.Where(x => x.Length > 0));
         }
     }
 
@@ -102,7 +94,6 @@ internal sealed class AdaptiveTrial
     internal static string Name(BoostAction action) => action switch
     {
         BoostAction.Plan => "Plan Super Boost",
-        BoostAction.GpuPower => "Puissance de la carte",
         _ => "Référence"
     };
 
@@ -136,7 +127,7 @@ internal sealed class AdaptiveTrial
         return noFps && noLow || e.Fps.Count >= MaxPairs ? Answer.Dropped : Answer.Open;
     }
 
-    /// <summary>Réglage impossible pour cette partie (refusé par Windows ou le pilote, carte trop chaude) : retiré, sans verdict.</summary>
+    /// <summary>Réglage impossible pour cette partie (refusé par Windows) : retiré, sans verdict.</summary>
     internal void Remove(BoostAction action)
     {
         _queue.RemoveAll(e => e.Action == action);
@@ -168,26 +159,19 @@ internal sealed class AdaptiveTrial
         {
             if (_seen < 8) return;
             _started = true;
-            Order();
         }
-        if (_trying == null)
-        {
-            _trying = Current;
-            if (_trying == null) return;
-        }
+        _trying ??= _queue[0];
         if (_rest > 0) { _rest--; return; }
         _block.Add(s);
-        if (_block.Count < (Card(_trying.Action) ? MeasureCard : Measure)) return;
-        (double Fps, double Low, double Gpu) m = (Math.Log(_block.Average(x => x.Fps)), Math.Log(_block.Average(x => x.Low)), _block.Average(x => x.Gpu));
+        if (_block.Count < Measure) return;
+        (double Fps, double Low) m = (Math.Log(_block.Average(x => x.Fps)), Math.Log(_block.Average(x => x.Low)));
         _block.Clear();
         _rest = Rest;
         if (_on) { _with = m; _on = false; return; }
         if (_before is { } a && _with is { } b)
         {
-            // Témoins trop différents : la scène a changé. Carte pas au maximum : son réglage ne pouvait rien donner.
-            bool idle = Card(_trying.Action) && Math.Min(b.Gpu, Math.Min(a.Gpu, m.Gpu)) < Busy;
-            if (idle && !GpuBound) { Restart(); return; }
-            if (!idle && Math.Abs(a.Fps - m.Fps) <= .06)
+            // Témoins trop différents : la scène a changé.
+            if (Math.Abs(a.Fps - m.Fps) <= .06)
             {
                 var e = _trying;
                 e.Fps.Add(b.Fps - (a.Fps + m.Fps) / 2);
@@ -197,7 +181,6 @@ internal sealed class AdaptiveTrial
                 {
                     _queue.Remove(e);
                     _done.Add(e);
-                    Order();
                     Restart();   // le suivant part d'une référence neuve, avec le réglage gardé en place
                     return;
                 }
@@ -206,13 +189,5 @@ internal sealed class AdaptiveTrial
         _before = m;
         _with = null;
         _on = true;
-    }
-
-    /// <summary>Ce qui a le plus de chances d'agir passe d'abord : la carte quand elle est au maximum, le processeur sinon.</summary>
-    private void Order()
-    {
-        var sorted = _queue.OrderBy(e => Card(e.Action) == GpuBound ? 0 : 1).ThenByDescending(e => e.Fps.Count).ToList();
-        _queue.Clear();
-        _queue.AddRange(sorted);
     }
 }

@@ -132,18 +132,16 @@ Le mode adaptatif est sélectionné par défaut pour une nouvelle activation. Il
 
 Depuis la 2.33, deux protections sont posées dès le début de la partie, sans essai : le jeu ne peut pas passer en économie d’énergie, et les applications éligibles passent en priorité basse. Elles ne coûtent rien de mesurable et servent au moment où le processeur sature, ce qu’un essai fait dans une scène calme écarterait à tort (voir « Faux jeu 3D »). Le mode efficacité de Windows n’accompagne plus la priorité basse, sauf sur un processeur à cœurs économes, cas non testé.
 
-Les réglages essayés sont le plan temporaire sur secteur et, si l’option est activée, la puissance de la carte AMD. Le plan conserve l’exclusion des X3D à double CCD identifiés par AstraHub. Les actions de démarrage, fermetures, services et vidages de mémoire restent manuels.
+Le seul réglage essayé est le plan temporaire, sur secteur. Aucun overclocking : la puissance, la fréquence et la tension de la carte ne sont jamais modifiées. L’option qui montait la limite de puissance AMD jusqu’à la 2.32 a été retirée, et une valeur qu’elle aurait laissée est rendue au démarrage. Le plan conserve l’exclusion des X3D à double CCD identifiés par AstraHub. Les actions de démarrage, fermetures, services et vidages de mémoire restent manuels.
 
 | Observation | Décision |
 |---|---|
-| GPU à 97 % ou plus sur au moins 60 % des relevés | Essayer d’abord la puissance de la carte |
-| Carte sous 95 % pendant un essai de puissance | Comparaison jetée, le réglage ne pouvait rien donner |
 | Témoins voisins séparés de plus de 6 % | Comparaison jetée, la scène a changé |
-| Perte du premier plan | Essai suspendu, plan et puissance de la carte rendus |
+| Perte du premier plan | Essai suspendu, plan d’origine rendu |
 | Capteur ou images indisponibles, génération d’images ou plan modifiés | Comparaison en cours abandonnée, l’essai reprend ensuite |
 | Limiteur intelligent de Latency actif | Essais suspendus pour ne pas superposer deux régulations |
 
-Un bloc dure 8 s (2 s de repos, 6 s de mesure, 10 s pour la carte). Chaque bloc avec le réglage est comparé à la moyenne de ses deux voisins sans lui. Les écarts s’accumulent, d’une partie à l’autre si besoin, tant que la carte et son pilote ne changent pas. Au moins 6 comparaisons pour les FPS, 12 pour le 1 % low. Un réglage est gardé si son gain dépasse 0,4 % de FPS (ou 1 % de 1 % low) après déduction de l’incertitude, sans recul de l’autre indicateur. Il est écarté quand un gain utile devient improbable, ou après 40 comparaisons. Un réglage gardé est revérifié au bout de 30 jours, un réglage écarté au bout de 14 jours.
+Un bloc dure 8 s (2 s de repos, 6 s de mesure). Chaque bloc avec le réglage est comparé à la moyenne de ses deux voisins sans lui. Les écarts s’accumulent, d’une partie à l’autre si besoin, tant que la carte et son pilote ne changent pas. Au moins 6 comparaisons pour les FPS, 12 pour le 1 % low. Un réglage est gardé si son gain dépasse 0,4 % de FPS (ou 1 % de 1 % low) après déduction de l’incertitude, sans recul de l’autre indicateur. Il est écarté quand un gain utile devient improbable, ou après 40 comparaisons. Un réglage gardé est revérifié au bout de 30 jours, un réglage écarté au bout de 14 jours.
 
 **Faux gains.** La règle a été rejouée sur les courbes de 29 vraies parties (2 724 blocs, aucun réglage changé), à partir de chaque bloc. Le premier jet de la 2.33 gardait 5,2 % de réglages sans aucun effet, presque toujours à cause du 1 % low. La règle livrée en garde 0,9 %. Avec un vrai gain ajouté de 5 %, elle le reconnaît dans 81 % des cas, en 6 minutes environ. Avec 3 %, dans 61 % des cas. Un petit gain réel peut donc être écarté : c’est le prix pour ne pas annoncer de gain imaginaire.
 
@@ -182,7 +180,18 @@ Ce qui en a été tiré :
 - le mode efficacité n’ajoute rien sur un processeur à cœurs identiques : retiré ;
 - la classe de priorité de la carte graphique est acceptée par Windows mais ne change ni les FPS du jeu ni la part des applications de fond : retirée avant publication ;
 - minuteur de Latency (`--faux-jeu minuteur`) : dans un jeu qui a déjà réglé le minuteur à 1 ms, une attente de 1 ms dure 1,99 ms, contre 1,49 ms à 0,5 ms. Tant que Windows 11 n’a pas redémarré avec l’autorisation posée par Latency, la demande d’AstraHub ne change rien dans le jeu ;
-- quand la carte est au maximum, aucun réglage de Windows mesuré ici n’ajoute d’image. Restent la puissance de la carte, la résolution de rendu, et la fermeture des applications qui utilisent la carte (une application à 60 images/s et 3 ms par image coûtait environ 8,5 % de FPS).
+- quand la carte est au maximum, aucun réglage de Windows mesuré ici n’ajoute d’image. Restent la résolution de rendu et la fermeture des applications qui utilisent la carte (une application à 60 images/s et 3 ms par image coûtait environ 8,5 % de FPS).
+
+**Plan Super Boost** (`--faux-jeu plan`, blocs de 6 s, 5 comparaisons, plan d’origine « Performances optimales » remis et vérifié) :
+
+| Scène, fond léger | FPS | 1 % low | Délai |
+|---|---:|---:|---:|
+| Processeur limitant, 209 FPS | +1,0 % (±1,1) | −0,4 % (±5,0) | −0,05 ms (±0,08) |
+| Jeu sur 16 fils, 154 FPS | +0,9 % (±0,9) | −1,8 % (±4,5) | −0,05 ms (±0,07) |
+
+Au mieux 1 %, à la limite de ce que la mesure distingue, sur un PC déjà en « Performances optimales ». Le plan reste donc un essai du mode adaptatif, gardé seulement s’il fait ses preuves dans le jeu.
+
+**Puissance de la carte à +15 %**, mesurée une fois avant le retrait de l’option : scène qui charge la carte à 306 W, 283 FPS avec et sans (0,0 % ±0,1 ; 6 comparaisons), même fréquence et mêmes watts. Le faux jeu n’atteint pas les pointes de Cyberpunk 2077 (373 W) : ce résultat ne dit rien des jeux qui tirent davantage. L’option est retirée parce que Super Boost ne fait pas d’overclocking.
 
 ### Cyberpunk 2077 • comparaison des réglages isolés
 

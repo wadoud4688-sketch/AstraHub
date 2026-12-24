@@ -5,8 +5,12 @@
 //   --faux-jeu mesure <scène> <fond> <boucles/ms> <répétitions> <réglage,réglage+réglage…>
 //   --faux-jeu moteur <scène> <fond> <boucles/ms> <secondes max> <réglage>   le vrai moteur d'essais, sur ce réglage
 //   --faux-jeu bruit <scène> <fond> <boucles/ms> <secondes> <fichier>    un relevé par seconde, sans rien changer
+//   --faux-jeu etat         réglages de la carte et plan d'alimentation, en lecture seule
+//   --faux-jeu plan <scène> <fond> <boucles/ms> <paires> <journal>
+//        CHANGE LE PLAN D'ALIMENTATION pendant la mesure : seulement avec l'accord de l'utilisateur. Aucun réglage de la carte.
+//        Le retour passe par le journal de Super Boost ; après un arrêt brutal, « rendre <journal> » remet tout.
 //   --faux-jeu minuteur    durée réelle d'une attente de 1 ms dans un jeu, avec et sans le minuteur de Latency
-// Scènes : carte, processeur, tout, mixte. Fonds : leger, lourd, enorme, glouton, aucun. Réglages : voir Set.
+// Scènes : carte, chaude (carte et mémoire vidéo chargées, environ 310 W), processeur, tout, mixte. Fonds : leger, lourd, enorme, glouton, aucun. Réglages : voir Set.
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -16,6 +20,7 @@ using System.IO;
 using System.IO.MemoryMappedFiles;
 using System.Runtime.InteropServices;
 using System.Text;
+using AstraHub;
 using AstraHub.Core;
 using AstraHub.Services;
 using static AstraHub.Core.Com;
@@ -34,9 +39,12 @@ internal static unsafe class FakeGameBench
             switch (a[0])
             {
                 case "calib": Calib(); return 0;
-                case "jeu": Tied(a[1]); new Game(a[2], double.Parse(a[3]), double.Parse(a[4]), int.Parse(a[5]), int.Parse(a[6])).Run(); return 0;
+                case "jeu": Tied(a[1]); new Game(a[2], double.Parse(a[3]), double.Parse(a[4]), int.Parse(a[5]), int.Parse(a[6]), a[7] == "chaude").Run(); return 0;
                 case "fond": Tied(a[1]); Background(a[2], a[3], int.Parse(a[4]), a.Skip(5).Select(double.Parse).ToArray()); return 0;
                 case "mesure": Measure(a[1], a[2], double.Parse(a[3]), int.Parse(a[4]), a[5].Split(',')); return 0;
+                case "etat": Console.WriteLine(Tuning()); return 0;
+                case "plan": return Plan(a[1], a[2], double.Parse(a[3]), int.Parse(a[4]), a[5]);
+                case "rendre": return GiveBack(a[1]);
                 case "minuteur": Timers(); return 0;
                 case "attente": Tied(a[1]); Wait(int.Parse(a[2])); return 0;
                 case "bruit": Noise(a[1], a[2], double.Parse(a[3]), int.Parse(a[4]), a[5]); return 0;
@@ -70,20 +78,33 @@ internal static unsafe class FakeGameBench
                 [loop] for (uint k = 0; k < loops; k++) v = frac(sin(v * 1.7 + v.yzwx) * 1.3 + v.zwxy * .7);
                 return v;
             }
+            // Multiplications enchaînées sur seize valeurs : la carte chauffe comme dans un gros jeu.
+            float4 hot(float4 p : SV_Position) : SV_Target
+            {
+                float4 a = float4(p.xy * .001 + seed, seed, 1), b = a.yzwx, c = a.zwxy + .1, d = a.wxyz + .2;
+                [loop] for (uint k = 0; k < loops; k++)
+                {
+                    a = mad(a, .8, b * .6); b = mad(b, .8, a * -.6); c = mad(c, .8, d * .6); d = mad(d, .8, c * -.6);
+                    a = mad(a, .6, c * .8); c = mad(c, .6, a * -.8); b = mad(b, .6, d * .8); d = mad(d, .6, b * -.8);
+                    a = saturate(a) + .01; b = saturate(b) + .01; c = saturate(c) + .01; d = saturate(d) + .01;
+                }
+                return a + b + c + d;
+            }
             """;
 
-        internal Gpu()
+        internal Gpu(bool hot = false)
         {
             int* lv = stackalloc int[] { 0xb100, 0xb000 };
             Check(D3D11CreateDevice(IntPtr.Zero, 1, IntPtr.Zero, 0, lv, 2, 7, out Dev, out _, out Ctx));
-            IntPtr vs = Shader("vs", "vs_5_0", 12), ps = Shader("ps", "ps_5_0", 15), tex, rtv, cb;
-            uint* d = stackalloc uint[11] { 1920, 1080, 1, 1, 28, 1, 0, 0, 0x20, 0, 0 };
+            IntPtr vs = Shader("vs", "vs_5_0", 12), ps = Shader(hot ? "hot" : "ps", "ps_5_0", 15), tex, rtv, cb;
+            // Scène chaude : image 4K en 64 bits par pixel, pour charger aussi la mémoire.
+            uint* d = stackalloc uint[11] { hot ? 3840u : 1920, hot ? 2160u : 1080, 1, 1, hot ? 10u : 28, 1, 0, 0, 0x20, 0, 0 };
             Check(((delegate* unmanaged<IntPtr, void*, void*, IntPtr*, int>)Method(Dev, 5))(Dev, d, null, &tex));
             Check(((delegate* unmanaged<IntPtr, IntPtr, void*, IntPtr*, int>)Method(Dev, 9))(Dev, tex, null, &rtv));
             uint* b = stackalloc uint[6] { 16, 0, 4, 0, 0, 0 };
             Check(((delegate* unmanaged<IntPtr, void*, void*, IntPtr*, int>)Method(Dev, 3))(Dev, b, null, &cb));
             _cb = cb;
-            float* vp = stackalloc float[6] { 0, 0, 1920, 1080, 0, 1 };
+            float* vp = stackalloc float[6] { 0, 0, d[0], d[1], 0, 1 };
             ((delegate* unmanaged<IntPtr, uint, void*, void>)Method(Ctx, 44))(Ctx, 1, vp);
             ((delegate* unmanaged<IntPtr, uint, IntPtr*, IntPtr, void>)Method(Ctx, 33))(Ctx, 1, &rtv, IntPtr.Zero);
             ((delegate* unmanaged<IntPtr, int, void>)Method(Ctx, 24))(Ctx, 4);
@@ -177,9 +198,9 @@ internal static unsafe class FakeGameBench
     }
 
     // ───────────── Le faux jeu ─────────────
-    sealed class Game(string map, double gpuLoops, double cpuUnits, int workers, int inFlight)
+    sealed class Game(string map, double gpuLoops, double cpuUnits, int workers, int inFlight, bool hot)
     {
-        readonly Gpu _gpu = new();
+        readonly Gpu _gpu = new(hot);
         int _jobs, _left;
         readonly SemaphoreSlim _go = new(0);
         readonly ManualResetEventSlim _all = new(false);
@@ -287,6 +308,7 @@ internal static unsafe class FakeGameBench
             _view.SafeMemoryMappedViewHandle.AcquirePointer(ref _p);
             var (gpu, cpu, workers) = scene switch
             {
+                "chaude" => (7.0, 900.0, 5),      // carte au maximum, calcul et mémoire vidéo chargés
                 "carte" => (7.0, 900.0, 5),       // carte au maximum, processeur tranquille
                 "tout" => (.6, 14000.0, 15),      // les seize fils pris par le jeu
                 "processeur" => (.6, 9000.0, 7),  // tous les cœurs pris, carte presque vide
@@ -298,7 +320,7 @@ internal static unsafe class FakeGameBench
                 Back.Add(Child("fond", "processeur", map, "1", back == "enorme" ? "16" : heavy ? "6" : "1", back == "enorme" ? "1" : heavy ? ".8" : ".5"));
                 Back.Add(Child("fond", "carte", map, "2", back == "glouton" ? "2000" : "60", (perMs * (heavy || back == "glouton" ? 3 : .5)).ToString("0")));
             }
-            Game = Child("jeu", map, (gpu * perMs).ToString("0"), cpu.ToString("0"), workers.ToString(), "2");
+            Game = Child("jeu", map, (gpu * perMs).ToString("0"), cpu.ToString("0"), workers.ToString(), "2", scene);
         }
 
         internal static Process Child(string mode, params string[] args)
@@ -440,6 +462,121 @@ internal static unsafe class FakeGameBench
             Console.WriteLine($"{k,-18} FPS {100 * Mean(v.F),5:+0.0;-0.0} % (±{200 * Err(v.F):0.0})  1 % bas {100 * (Pct(pool[k].On, .99) / Pct(pool[k].Off, .99) - 1),5:+0.0;-0.0} %  0,2 % bas {100 * (Pct(pool[k].On, .998) / Pct(pool[k].Off, .998) - 1),5:+0.0;-0.0} %  délai {Mean(v.M),5:+0.00;-0.00} ms (±{2 * Err(v.M):0.00})  fond : cpu x{Mean(oth[k].C):0.00}, carte x{Mean(oth[k].G):0.00}  [{classes[k]}]{(refused.Contains(k) ? " REFUSÉ" : "")}");
     }
 
+    // ───────────── Plan d'alimentation Super Boost, le seul essai qui change un réglage du PC ─────────────
+    static void* Slot(IntPtr o, int i) => (*(void***)o)[i];
+    static void Drop(IntPtr o) { if (o != IntPtr.Zero) ((delegate* unmanaged[Stdcall]<IntPtr, int>)Slot(o, 1))(o); }
+
+    /// <summary>Tout ce que le pilote AMD laisse régler, relu avant et après (lecture seule) : rien ne doit bouger.</summary>
+    static string Tuning()
+    {
+        var text = new StringBuilder($"plan {PowerPlan.GetActive()} « {(PowerPlan.GetActive() is Guid g ? PowerPlan.Name(g) : "?")} » sur {PowerPlan.List().Count} plans");
+        foreach (var c in Amd.ReadPowerLimits()) text.Append($" · {c.Target} : puissance {c.Value} % (de {c.Min} à {c.Max})");
+        var system = (IntPtr)typeof(Amd).GetField("_system", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
+        if (system == IntPtr.Zero) return text + " · pilote AMD absent";
+        IntPtr tuning = IntPtr.Zero, list = IntPtr.Zero;
+        ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int>)Slot(system, 8))(system, &tuning);
+        foreach (var (get, name, slots) in new[] { (14, "IADLXManualGraphicsTuning2", new[] { ("fréquence min", 4), ("fréquence max", 7), ("tension", 10) }), (15, "IADLXManualVRAMTuning2", new[] { ("mémoire", 8) }) })
+        {
+            var gpu = FirstCard(system, out list);
+            IntPtr raw = IntPtr.Zero, two = IntPtr.Zero;
+            if (gpu != IntPtr.Zero && ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr*, int>)Slot(tuning, get))(tuning, gpu, &raw) == 0 && raw != IntPtr.Zero)
+                fixed (char* iid = name) ((delegate* unmanaged[Stdcall]<IntPtr, char*, IntPtr*, int>)Slot(raw, 2))(raw, iid, &two);
+            foreach (var (label, slot) in slots)
+            {
+                int v = 0;
+                text.Append(two != IntPtr.Zero && ((delegate* unmanaged[Stdcall]<IntPtr, int*, int>)Slot(two, slot))(two, &v) == 0 ? $" · {label} {v}" : $" · {label} illisible");
+            }
+            Drop(two); Drop(raw); Drop(gpu); Drop(list);
+        }
+        Drop(tuning);
+        return text.ToString();
+    }
+
+    static IntPtr FirstCard(IntPtr system, out IntPtr list)
+    {
+        IntPtr all = IntPtr.Zero, gpu = IntPtr.Zero;
+        ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr*, int>)Slot(system, Constant("SysGetGpus")))(system, &all);
+        list = all;
+        uint n = ((delegate* unmanaged[Stdcall]<IntPtr, uint>)Slot(all, Constant("ListSize")))(all);
+        for (uint i = 0; i < n; i++)
+        {
+            ((delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr*, int>)Slot(all, Constant("ListAt")))(all, i, &gpu);
+            int type = 0;
+            ((delegate* unmanaged[Stdcall]<IntPtr, int*, int>)Slot(gpu, Constant("GpuType")))(gpu, &type);
+            if (type != 1) return gpu;
+            Drop(gpu); gpu = IntPtr.Zero;
+        }
+        return gpu;
+    }
+    static int Constant(string name) => (int)typeof(Amd).GetField(name, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetRawConstantValue()!;
+
+    static int Plan(string scene, string back, double perMs, int pairs, string journal)
+    {
+        if (File.Exists(journal)) { Console.WriteLine("Un journal existe déjà : « rendre » d'abord."); return 1; }
+        if (Process.GetProcessesByName("AstraHub").Length > 0) { Console.WriteLine("AstraHub est ouvert : mesure non lancée."); return 1; }
+        string before = Tuning();
+        Console.WriteLine("avant : " + before);
+        var o = App.Settings.Boost;
+        o.Adaptive = true; o.GameFocus = o.BackgroundEco = o.PowerPlan = o.StandbyPurge = false;
+        var service = new BoostService(journal);
+        Console.CancelKeyPress += (_, e) => { e.Cancel = true; service.Restore(); };
+        try
+        {
+            service.Apply();
+            App.GameBoost.Stop("boost");   // aucune surveillance : le banc pose et retire lui-même
+            if (!service.IsActive) { Console.WriteLine("Service refusé : " + service.ResultText); return 1; }
+            using var s = new Stage(scene, back, perMs);
+            Thread.Sleep(10000);
+            var blocks = new List<(bool On, double Fps, double Low, double Lat, double Watts, double Clock, double Hot, double Volt)>();
+            for (int i = 0; i <= pairs * 2; i++)
+            {
+                bool on = i % 2 == 1;
+                if (!service.TrialPlan(on)) { Console.WriteLine($"Bloc {i} : réglage {(on ? "refusé" : "non rendu")}."); return 1; }
+                Thread.Sleep(2000);
+                s.Skip();
+                var seen = new List<GpuReading>();
+                for (int t = 0; t < 3; t++)
+                {
+                    Thread.Sleep(2000);
+                    if (Amd.ReadCards().FirstOrDefault(c => !c.Integrated) is { } r) seen.Add(r);
+                }
+                var m = s.Take();
+                if (!s.Alive || RealGame()) return 1;
+                double Avg(Func<GpuReading, double?> f) => seen.Select(f).OfType<double>().DefaultIfEmpty(0).Average();
+                blocks.Add((on, m.Fps, m.Low, m.Lat, Avg(r => r.Watts), Avg(r => r.Clock), Avg(r => r.Hotspot), Avg(r => r.Millivolts)));
+                if (seen.Any(r => r.Hotspot >= 100)) { Console.WriteLine($"ARRET : point chaud à {seen.Max(r => r.Hotspot):0} °C."); break; }
+            }
+            List<double> Gap(Func<(bool On, double Fps, double Low, double Lat, double Watts, double Clock, double Hot, double Volt), double> f, bool on) =>
+                Enumerable.Range(1, Math.Max(0, blocks.Count - 2)).Where(i => blocks[i].On == on).Select(i => f(blocks[i]) - (f(blocks[i - 1]) + f(blocks[i + 1])) / 2).ToList();
+            var fps = Gap(b => Math.Log(b.Fps), true);
+            if (fps.Count < 2) { Console.WriteLine("Trop peu de blocs."); return 1; }
+            var low = Gap(b => Math.Log(b.Low), true); var lat = Gap(b => b.Lat, true);
+            Console.WriteLine($"== plan, {scene}, fond {back} : FPS {100 * Mean(fps):+0.0;-0.0} % (±{200 * Err(fps):0.0}) · 1 % low {100 * Mean(low):+0.0;-0.0} % (±{200 * Err(low):0.0}) · délai {Mean(lat):+0.00;-0.00} ms (±{2 * Err(lat):0.00}) · {fps.Count} comparaisons");
+            foreach (bool on in new[] { false, true })
+            {
+                var g = blocks.Where(b => b.On == on).ToList();
+                Console.WriteLine($"   {(on ? "avec" : "sans")} : {g.Average(b => b.Fps):0.0} FPS, 1 % low {g.Average(b => b.Low):0.0}, {g.Average(b => b.Lat):0.00} ms, {g.Average(b => b.Watts):0} W, {g.Average(b => b.Clock):0} MHz, {g.Average(b => b.Volt):0} mV, point chaud {g.Average(b => b.Hot):0} °C");
+            }
+            return 0;
+        }
+        finally
+        {
+            if (service.NeedsRestore) service.Restore();
+            string after = Tuning();
+            Console.WriteLine("après : " + after);
+            Console.WriteLine(after == before && !service.NeedsRestore && !File.Exists(journal) ? "Tout est revenu comme avant." : "À VÉRIFIER : l'état diffère, ou le journal existe encore.");
+        }
+    }
+
+    static int GiveBack(string journal)
+    {
+        var service = new BoostService(journal);
+        if (!service.RecoverIfNeeded()) { Console.WriteLine("Rien à rendre. " + Tuning()); return 0; }
+        for (int i = 0; i < 200 && service.Status == BoostStatus.Restoring; i++) Thread.Sleep(100);
+        Console.WriteLine(string.Join(" | ", service.LastReport) + " · " + Tuning());
+        return service.NeedsRestore ? 1 : 0;
+    }
+
     [DllImport("ntdll.dll")] static extern int NtSetTimerResolution(uint desired, bool set, out uint current);
 
     /// <summary>Un autre programme (comme AstraHub) demande 0,5 ms : le jeu en profite-t-il ?</summary>
@@ -493,7 +630,8 @@ internal static unsafe class FakeGameBench
             var m = s.Take();
             output.WriteLine($"{m.Fps:0.000} {m.Low:0.000}");
         }
-        Console.WriteLine($"== bruit, {scene}, fond {back} : {seconds} relevés");
+        var r = Amd.ReadCards().FirstOrDefault(c => !c.Integrated);
+        Console.WriteLine($"== bruit, {scene}, fond {back} : {seconds} relevés · {1000 / s.Last.DefaultIfEmpty(0).Average():0} FPS · {r?.Watts:0} W, {r?.Clock} MHz, point chaud {r?.Hotspot:0} °C");
     }
 
     // ───────────── Le vrai moteur d'essais, en boucle fermée ─────────────

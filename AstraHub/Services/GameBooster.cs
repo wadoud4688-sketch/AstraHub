@@ -11,7 +11,7 @@ namespace AstraHub.Services;
 /// mesurée en jeu (Diablo IV, 15/12), la priorité haute n'apportait rien ;</item>
 /// <item>met les applications de fond (navigateur, launchers, utilitaires…) en priorité basse : elles cèdent le processeur au
 /// jeu au lieu de lui voler des cycles au mauvais moment (1 % low). Mesures dans PERFORMANCE.md, « Faux jeu 3D » ;</item>
-/// <item>mode adaptatif : le plan et la puissance de la carte sont essayés, mesurés, et gardés seulement si le gain est prouvé
+/// <item>mode adaptatif : le plan d'alimentation est essayé, mesuré, et gardé seulement si le gain est prouvé
 /// dans ce jeu ;</item>
 /// <item>vide la liste de mémoire « en attente » quand la mémoire libre devient trop basse (option, coupée par défaut) ;</item>
 /// <item>mode Latency : limite d'images intelligente quand la carte graphique sature (<see cref="SmartCap"/>).</item>

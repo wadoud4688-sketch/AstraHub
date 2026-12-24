@@ -49,18 +49,19 @@ public class AdaptiveTrialTests
         }
     }
 
-    [Fact]
-    public void RealGainIsKeptAndStaysOnDuringTheNextTrial()
+    [Theory]
+    [InlineData(99)]
+    [InlineData(70)]
+    public void RealGainIsKeptAndStaysOn(double gpu)
     {
-        var trial = new AdaptiveTrial([BoostAction.Plan, BoostAction.GpuPower]);
-        var game = new Game(1) { Gain = { [BoostAction.GpuPower] = (.04, .04) } };
-        while (trial.Decided.Count == 0) game.Play(trial, 1);
-        Assert.Equal(AdaptiveTrial.Answer.Kept, trial.Decided[0].Answer);
+        var trial = new AdaptiveTrial([BoostAction.Plan]);
+        var game = new Game(1, gpu) { Gain = { [BoostAction.Plan] = (.04, .04) } };
+        game.Play(trial, 900);
+        Assert.Equal(AdaptiveTrial.Answer.Kept, trial.Decided.Single().Answer);
         Assert.InRange(trial.Decided[0].Gain, 2, 6);
-        Assert.Contains(BoostAction.GpuPower, trial.Desired);
-        game.Play(trial, 60);
-        Assert.Equal(BoostAction.Plan, trial.Trying);
-        Assert.Contains(BoostAction.GpuPower, trial.Desired);
+        Assert.True(trial.Finished);
+        for (int i = 0; i < 60; i++) trial.Observe(new(120, 90, 60, gpu));
+        Assert.Equal([BoostAction.Plan], trial.Desired);
     }
 
     [Fact]
@@ -108,22 +109,6 @@ public class AdaptiveTrialTests
             Assert.DoesNotContain(BoostAction.Plan, trial.Desired);
             Assert.DoesNotContain(trial.Decided, e => e.Answer == AdaptiveTrial.Answer.Kept);
         }
-    }
-
-    [Fact]
-    public void CardSettingsWaitForABusyCard()
-    {
-        var trial = new AdaptiveTrial([BoostAction.GpuPower]);
-        var game = new Game(3, gpu: 70);
-        game.Play(trial, 120);
-        Assert.Equal(BoostAction.None, trial.Trying);
-        Assert.Empty(trial.Desired);
-        game.Gpu = 99;
-        game.Play(trial, 120);
-        Assert.Equal(BoostAction.GpuPower, trial.Trying);
-        var both = new AdaptiveTrial([BoostAction.Plan, BoostAction.GpuPower]);
-        new Game(3).Play(both, 20);
-        Assert.Equal(BoostAction.GpuPower, both.Trying);
     }
 
     [Fact]

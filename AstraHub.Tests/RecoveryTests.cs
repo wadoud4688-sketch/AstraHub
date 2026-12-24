@@ -62,7 +62,7 @@ public sealed class RecoveryTests : IDisposable
     }
 
     [Theory]
-    [InlineData("apply", 15)]
+    [InlineData("apply", -5)]
     [InlineData("active", 15)]
     [InlineData("restore", -5)]
     public async Task AbruptExitRecoversOnceFromDisk(string phase, int expected)
@@ -92,7 +92,7 @@ public sealed class RecoveryTests : IDisposable
 
         var saved = Store.ReadJournal<BoostState>(Journal);
         Assert.Equal(phase != "active", saved.RestorePending);
-        Assert.Equal(-5, Assert.Single(saved.GpuPower).Value);
+        if (phase == "apply") Assert.Empty(saved.GpuPower); else Assert.Equal(-5, Assert.Single(saved.GpuPower).Value);
         var restarted = new BoostService(Journal);
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         restarted.Changed += () => { if (restarted.Status != BoostStatus.Restoring) done.TrySetResult(); };
@@ -124,53 +124,83 @@ public sealed class RecoveryTests : IDisposable
         Assert.False(new BoostService(Journal).RecoverIfNeeded());
     }
 
-    [Fact]
-    public void DriverDropsAfterWriteThenRetryRestoresExactValue()
+    static async Task<BoostService> Recover(string journal, BoostStatus expected)
     {
-        var boost = new BoostService(Journal);
+        var boost = new BoostService(journal);
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        boost.Changed += () => { if (boost.Status == expected) done.TrySetResult(); };
+        Assert.True(boost.ResumeIfNeeded() || boost.RecoverIfNeeded());
+        await done.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        return boost;
+    }
+
+    [Fact]
+    public async Task DriverDropsDuringRestoreThenRetryGivesTheExactValueBack()
+    {
+        CrashWorker.OldJournal(Journal);
+        var state = Store.ReadJournal<BoostState>(Journal);
+        state.RestorePending = true;
+        Store.SaveJournal(Journal, state);
         Amd.DisconnectAfterWrite = true;
-        boost.Apply();
-        Assert.Equal(15, Amd.Value);
-        Assert.Equal(BoostStatus.Incomplete, boost.Status);
+        var boost = await Recover(Journal, BoostStatus.Incomplete);
+        Assert.True(Store.ReadJournal<BoostState>(Journal).RestorePending);
         Assert.Equal(-5, Assert.Single(Store.ReadJournal<BoostState>(Journal).GpuPower).Value);
         boost.Apply();
         Assert.Equal(BoostStatus.Incomplete, boost.Status);
         Amd.Offline = Amd.DisconnectAfterWrite = false;
+        // Une restauration en attente passe avant l'option « garder actif ».
+        await Recover(Journal, BoostStatus.Off);
+        Assert.Equal(-5, Amd.Value);
+        Assert.False(File.Exists(Journal));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CardPowerRaisedByAnOlderVersionIsGivenBackAtOnce(bool adaptive)
+    {
+        CrashWorker.OldJournal(Journal, adaptive);
+        var boost = await Recover(Journal, BoostStatus.Active);
+        Assert.Equal(-5, Amd.Value);
+        Assert.Empty(Store.ReadJournal<BoostState>(Journal).GpuPower);
         boost.Restore();
         Assert.Equal(-5, Amd.Value);
         Assert.False(File.Exists(Journal));
-        Assert.Equal(BoostStatus.Off, boost.Status);
     }
 
     [Fact]
-    public void RecheckRequiredEvenWhenRestoreWriteSucceeded()
+    public async Task CardPowerNotGivenBackYetStaysInTheJournal()
     {
-        var boost = new BoostService(Journal);
-        var states = new List<BoostStatus>();
-        boost.Changed += () => states.Add(boost.Status);
-        boost.Apply();
-        Amd.DisconnectAfterWrite = true;
-        boost.Restore();
-        Assert.Equal(-5, Amd.Value);
-        Assert.Equal(new[] { BoostStatus.Active, BoostStatus.Restoring, BoostStatus.Incomplete }, states);
-        Assert.True(Store.ReadJournal<BoostState>(Journal).RestorePending);
-    }
-
-    [Fact]
-    public async Task PendingRecoveryTakesPrecedenceOverKeepActive()
-    {
-        var boost = new BoostService(Journal);
-        boost.Apply();
+        CrashWorker.OldJournal(Journal);
         Amd.Offline = true;
-        boost.Restore();
+        var boost = await Recover(Journal, BoostStatus.Active);
+        Assert.Equal(-5, Assert.Single(Store.ReadJournal<BoostState>(Journal).GpuPower).Value);
         Amd.Offline = false;
-        var restarted = new BoostService(Journal);
-        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        restarted.Changed += () => { if (restarted.Status == BoostStatus.Off) done.TrySetResult(); };
-        Assert.True(restarted.ResumeIfNeeded());
-        await done.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        boost.Restore();
         Assert.Equal(-5, Amd.Value);
         Assert.False(File.Exists(Journal));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SuperBoostNeverTouchesTheCard(bool adaptive)
+    {
+        int writes = 0;
+        Amd.AfterWrite = _ => writes++;
+        App.Settings.Adaptive = adaptive;
+        try
+        {
+            var boost = new BoostService(Journal);
+            boost.Apply();
+            Assert.Equal(BoostStatus.Active, boost.Status);
+            Assert.Empty(Store.ReadJournal<BoostState>(Journal).GpuPower);
+            boost.Restore();
+            Assert.Equal(BoostStatus.Off, boost.Status);
+        }
+        finally { App.Settings.Adaptive = false; Amd.AfterWrite = null; }
+        Assert.Equal(0, writes);
+        Assert.Equal(-5, Amd.Value);
     }
 
     [Fact]

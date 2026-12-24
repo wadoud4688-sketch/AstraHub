@@ -203,7 +203,10 @@ public class BoostState
     public List<RegBackup> Registry { get; set; } = new();
     public List<string> StoppedServices { get; set; } = new();
     public List<string> ClosedApps { get; set; } = new();
-    /// <summary>Limite de puissance d'origine des cartes AMD montées au maximum (option hardcore).</summary>
+    /// <summary>
+    /// Limite de puissance d'origine des cartes AMD, notée par une option qui la montait jusqu'à la 2.32. Super Boost ne touche plus
+    /// jamais aux réglages de la carte : ces valeurs servent seulement à la remettre comme avant.
+    /// </summary>
     public List<GpuPowerBackup> GpuPower { get; set; } = new();
 }
 
@@ -277,6 +280,16 @@ public class BoostService
             catch (Exception ex) { Log.Error("Reprise impossible", ex); return RecoverIfNeeded(); }
             if (_state.RestorePending) return RecoverIfNeeded();
             _status = BoostStatus.Active;
+            // Puissance de la carte montée par une version précédente : rendue tout de suite, le reste du boost continue.
+            // Pilote pas encore prêt : la valeur reste notée et revient à la désactivation.
+            if (_state.GpuPower.Count > 0)
+                try
+                {
+                    foreach (var b in _state.GpuPower.ToArray())
+                        if (!ReturnCardPower(_state, b)) Log.Info($"Puissance AMD non rendue à la reprise ({b.Name}), nouvel essai à la désactivation.");
+                    Persist();
+                }
+                catch (JournalException ex) { Log.Error("Reprise · puissance AMD", ex); }
             // Arrêt brutal pendant une partie : ce que les essais avaient posé est rendu, et le mode adaptatif continue.
             if (Adaptive)
             {
@@ -420,31 +433,6 @@ public class BoostService
                 return Fmt.Agree(exes.Count, $"✓ GPU hautes performances pour {exes.Count} exécutable(s) de jeu");
             });
 
-            // 4 bis) Hardcore : limite de puissance de la carte AMD au maximum autorisé par AMD. C'est le seul réglage qui
-            // donne des images en plus quand la carte graphique est à 100 % ; tout le reste agit sur le processeur et Windows.
-            if (o.GpuPower) Step(report, "Puissance de la carte graphique", () =>
-            {
-                var cards = Amd.ReadPowerLimits();
-                if (cards.Count == 0) return Amd.Available ? "• réglage de puissance non proposé par cette carte" : "• carte AMD Radeon dédiée requise";
-                var lines = new List<string>();
-                foreach (var c in cards)
-                {
-                    string who = cards.Count > 1 ? Short(c.Target) + " : " : "";
-                    if (c.Value >= c.Max) { lines.Add($"{who}• déjà au maximum ({Pct(c.Value)})"); continue; }
-                    st.GpuPower.Add(new GpuPowerBackup { Key = c.Key, Name = c.Target, Value = c.Value });
-                    Persist();   // valeur d'origine écrite avant la modification
-                    try
-                    {
-                        if (!Recovery.SetPower(c.Max, () => Amd.ReadPowerLimits().FirstOrDefault(x => x.Key == c.Key)?.Value,
-                            value => Amd.WritePowerLimit(c.Key, value)))
-                            throw new IOException("Puissance AMD non confirmée.");
-                    }
-                    catch (Exception e) { throw new BoostApplyException("Puissance AMD non confirmée. Retour aux réglages initiaux.", e); }
-                    lines.Add($"{who}✓ {Pct(c.Max)} de puissance (avant : {Pct(c.Value)})");
-                }
-                return string.Join(" ; ", lines);
-            });
-
             // 5) Services non essentiels (arrêt temporaire, type de démarrage inchangé)
             if (o.StopServices) Step(report, "Services", () =>
             {
@@ -515,37 +503,9 @@ public class BoostService
     // Un essai coupe et remet son réglage toutes les quelques secondes : la valeur d'origine est notée une seule fois dans
     // le journal, avant le premier changement, et n'en sort qu'à la fin (EndTrials).
 
-    /// <summary>La limite de puissance peut-elle être montée ? (null : oui, sinon la raison)</summary>
-    internal static string? PowerRefusal()
-    {
-        var limits = Amd.ReadPowerLimits();
-        return limits.Count == 0 ? "réglage non proposé par cette carte" : limits.All(c => c.Value >= c.Max) ? "déjà au maximum" : null;
-    }
-
-    private static bool WritePower(string key, int value) =>
-        Recovery.SetPower(value, () => Amd.ReadPowerLimits().FirstOrDefault(c => c.Key == key)?.Value, v => Amd.WritePowerLimit(key, v));
-
-    /// <summary>Limite de puissance au maximum (true) ou valeur d'origine remise (false) pendant une partie.</summary>
-    internal bool TrialPower(bool enable)
-    {
-        if (!Monitor.TryEnter(_gate)) return false;
-        try
-        {
-            if (!IsActive || _state is not { Adaptive: true } st) return false;
-            if (!enable) return st.GpuPower.All(b => WritePower(b.Key, b.Value));
-            var cards = Amd.ReadPowerLimits().Where(c => c.Value < c.Max).ToList();
-            if (cards.Count == 0) return false;
-            if (st.GpuPower.Count == 0)
-            {
-                st.GpuPower.AddRange(cards.Select(c => new GpuPowerBackup { Key = c.Key, Name = c.Target, Value = c.Value }));
-                Persist();
-            }
-            // Valeur changée à la main pendant la partie (Adrenalin) : elle n'est plus celle qu'on saurait remettre.
-            if (cards.Any(c => st.GpuPower.FirstOrDefault(b => b.Key == c.Key)?.Value != c.Value)) return false;
-            return cards.All(c => WritePower(c.Key, c.Max));
-        }
-        finally { Monitor.Exit(_gate); }
-    }
+    /// <summary>Remet la puissance d'une carte montée par la 2.32 ou avant. Une valeur non rendue reste dans le journal.</summary>
+    private static bool ReturnCardPower(BoostState st, GpuPowerBackup b) =>
+        Recovery.SetPower(b.Value, () => Amd.ReadPowerLimits().FirstOrDefault(c => c.Key == b.Key)?.Value, v => Amd.WritePowerLimit(b.Key, v)) && st.GpuPower.Remove(b);
 
     internal bool TrialPlan(bool enable)
     {
@@ -575,7 +535,7 @@ public class BoostService
         finally { Monitor.Exit(_gate); }
     }
 
-    /// <summary>Fin des essais : plan temporaire supprimé, valeurs de la carte remises, journal remis au propre.</summary>
+    /// <summary>Fin des essais : plan d'origine actif, plan temporaire supprimé, journal remis au propre.</summary>
     internal bool EndTrials()
     {
         if (!Monitor.TryEnter(_gate)) return false;
@@ -583,18 +543,11 @@ public class BoostService
         {
             // Pendant Restore, le service reprend tout lui-même à partir du journal.
             if (_status == BoostStatus.Restoring || _state is not { Adaptive: true } st) return true;
-            if (st.CreatedPowerScheme == null && st.GpuPower.Count == 0) return true;
-            bool ok = true;
-            foreach (var b in st.GpuPower.ToArray())
-                if (WritePower(b.Key, b.Value)) st.GpuPower.Remove(b); else ok = false;
-            if (st.CreatedPowerScheme != null)
-            {
-                if (TrialPlan(false) && Guid.TryParse(st.CreatedPowerScheme, out var temporary) && PowerPlan.Delete(temporary))
-                    st.PreviousPowerScheme = st.CreatedPowerScheme = null;
-                else ok = false;
-            }
+            if (st.CreatedPowerScheme == null) return true;
+            if (!TrialPlan(false) || !Guid.TryParse(st.CreatedPowerScheme, out var temporary) || !PowerPlan.Delete(temporary)) return false;
+            st.PreviousPowerScheme = st.CreatedPowerScheme = null;
             Persist();
-            return ok;
+            return true;
         }
         finally { Monitor.Exit(_gate); }
     }
@@ -644,12 +597,7 @@ public class BoostService
                         return true;
                     });
                 foreach (var b in st.GpuPower.ToArray())
-                    Attempt("Puissance AMD • " + b.Name, () =>
-                    {
-                        if (!Recovery.SetPower(b.Value, () => Amd.ReadPowerLimits().FirstOrDefault(x => x.Key == b.Key)?.Value,
-                            value => Amd.WritePowerLimit(b.Key, value))) return false;
-                        return st.GpuPower.Remove(b);
-                    });
+                    Attempt("Puissance AMD • " + b.Name, () => ReturnCardPower(st, b));
                 foreach (var b in st.Registry.AsEnumerable().Reverse().ToArray())
                     Attempt("Registre • " + b.Name, () =>
                     {
@@ -704,9 +652,6 @@ public class BoostService
         }
     }
 
-    private static string Short(string name) => name.Replace("AMD ", "").Replace("(TM)", "").Trim();
-    private static string Pct(int v) => v > 0 ? $"+{v} %" : v < 0 ? $"{v} %" : "réglage d'usine";
-
     private void SetReg(BoostState st, RegValue value)
     {
         st.Registry.Add(RegBackup.Capture(value.Hive, value.Key, value.Name));
@@ -714,12 +659,10 @@ public class BoostService
         RegBackup.Write(value);
     }
 
-    private sealed class BoostApplyException(string message, Exception cause) : IOException(message, cause);
-
     private static void Step(List<string> report, string label, Func<string> action)
     {
         try { report.Add($"{label} : {action()}"); }
-        catch (Exception e) when (e is JournalException or BoostApplyException) { throw; }
+        catch (JournalException) { throw; }
         catch (Exception e)
         {
             Log.Error("Boost / " + label, e);

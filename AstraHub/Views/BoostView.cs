@@ -26,7 +26,6 @@ public sealed class BoostView : UserControl
     private readonly TextBlock _overlap = Dim("", 12.5);
     private readonly Option _adaptive;
     private readonly Border _servicesCard, _appsCard, _gamesCard;
-    private readonly Option _power;
     private readonly TextBlock _gamesCount = new();
     private readonly StackPanel _games = new();
     private readonly TextBlock _heat = Dim("", 12.5);
@@ -106,24 +105,10 @@ public sealed class BoostView : UserControl
         var hardcore = Hardcore("\uEA18", "Hardcore · Intégrité de la mémoire", hcText, hcAction,
             "Windows protège moins le noyau contre les logiciels malveillants et les pilotes vulnérables. Un redémarrage est nécessaire pour activer ou annuler cette modification.");
 
-        // Puissance de la carte : même carte hardcore, interrupteur de l'option avec sa confirmation.
-        _power = new Option("\uE945", "Puissance maximale de la carte", null, "", () => Opt.GpuPower, v => Opt.GpuPower = v, ConfirmGpuPower);
-        _power.Changed += RefreshState;
-        var dock = (DockPanel)_power.Root.Child;
-        var powerSwitch = (CheckBox)dock.Children[1];
-        dock.Children.Remove(powerSwitch);
-        powerSwitch.LayoutTransform = null;
-        powerSwitch.Margin = new Thickness(0);
-        var gpuPower = Hardcore("\uE945", "Hardcore · Puissance maximale de la carte",
-            Dim("Augmente la limite de puissance. La consommation et la température peuvent monter sans gain de FPS."), powerSwitch,
-            "Utilise la limite maximale autorisée par AMD, puis rétablit la valeur précédente. En mode adaptatif, elle est essayée quand la carte est au maximum, gardée seulement si le gain est prouvé, et rendue si le point chaud atteint 100 °C.");
-        gpuPower.Margin = new Thickness(0, 12, 0, 0);
-
         var right = new StackPanel();
         right.Children.Add(_servicesCard);
         right.Children.Add(_appsCard);
         right.Children.Add(hardcore);
-        right.Children.Add(gpuPower);
         var lower = new Grid();
         lower.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.6, GridUnitType.Star) });
         lower.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 300 });
@@ -135,7 +120,7 @@ public sealed class BoostView : UserControl
         var page = new StackPanel { Margin = new Thickness(0, 0, 10, 16) };
         page.Children.Add(_hero);
         _adaptive = new Option("\uE9D9", "Super Boost adaptatif", "par jeu",
-            "Les deux protections « en jeu » sont posées dès le début de la partie. Le plan et la puissance de la carte sont coupés et remis par blocs de quelques secondes, puis gardés seulement si le gain se répète. Désactivez ce mode pour retrouver les réglages manuels.",
+            "Les deux protections « en jeu » sont posées dès le début de la partie. Le plan d’alimentation est coupé et remis par blocs de quelques secondes, puis gardé seulement si le gain se répète. Aucun overclocking : la puissance, la fréquence et la tension de la carte ne sont jamais modifiées. Désactivez ce mode pour retrouver les réglages manuels.",
             () => Opt.Adaptive, value => Opt.Adaptive = value);
         _adaptive.Changed += RefreshCounts;
         page.Children.Add(Card(Label("Mode de fonctionnement"), _adaptive.Root, new Thickness(0, 14, 0, 0)));
@@ -156,20 +141,6 @@ public sealed class BoostView : UserControl
         this.Bind<Action>(h => App.GameBoost.Changed += h, h => App.GameBoost.Changed -= h, () => Dispatcher.BeginInvoke(RefreshState));
         this.Bind<Action>(h => App.Play.Changed += h, h => App.Play.Changed -= h, () => Dispatcher.BeginInvoke(() => { if (IsVisible) RefreshStats(); }));
         IsVisibleChanged += (_, _) => { if (IsVisible) { RefreshState(); RefreshLists(); RefreshHardcore(); RefreshStats(); } };
-    }
-
-    private static bool ConfirmGpuPower()
-    {
-        var cards = Amd.ReadPowerLimits();
-        string now = cards.Count == 0 ? "Aucune carte AMD Radeon dédiée réglable n'est détectée : l'option n'agira pas sur ce PC.\n\n"
-            : string.Join("\n", cards.Select(c => $"• {c.Target} : {(c.Value >= c.Max ? $"déjà au maximum (+{c.Max} %)" : $"actuellement {(c.Value > 0 ? "+" : "")}{c.Value} %, maximum autorisé +{c.Max} %")}")) + "\n\n";
-        return Dialogs.Confirm("Mode hardcore · puissance de la carte",
-            now
-            + "• Le gain de FPS dépend de la scène et de la limite réellement atteinte.\n"
-            + "• Contrepartie : plus de chaleur, de bruit et de consommation pendant le boost. Réglage prévu par AMD, dans sa plage autorisée (le même que le curseur « Limite de puissance » d'Adrenalin).\n"
-            + "• Remis comme avant à la désactivation du Super Boost, et au démarrage suivant si AstraHub s'est arrêté brutalement.\n"
-            + "• Un réglage manuel déjà fait dans Adrenalin (fréquence, tension) n'est pas touché.",
-            "Activer le mode hardcore", danger: true);
     }
 
     private void Add(string glyph, string title, string? when, string description, Func<bool> get, Action<bool> set, bool adaptive = false)
@@ -206,7 +177,7 @@ public sealed class BoostView : UserControl
         foreach (var option in _options)
             option.Root.IsEnabled = !adaptive || (!App.Boost.NeedsRestore && _eligible.Contains(option));
         _optCount.Text = adaptive ? $"{_eligible.Count(o => o.On)} / {_eligible.Count}" : $"{_options.Count(o => o.On)} / {_options.Count}";
-        _overlap.Text = adaptive ? "Aucun service arrêté, aucune application fermée. La puissance de la carte graphique est essayée seulement si vous activez l’option."
+        _overlap.Text = adaptive ? "Aucun service arrêté, aucune application fermée, aucun overclocking."
             : Overlap(App.Latency.IsActive && App.Settings.Latency.GameFocus, Opt.GameFocus, Opt.BackgroundEco);
         _overlap.Visibility = _overlap.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         bool on = App.Boost.IsActive;

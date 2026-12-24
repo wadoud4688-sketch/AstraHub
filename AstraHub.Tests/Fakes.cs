@@ -47,14 +47,13 @@ namespace AstraHub.Services
     }
     class LibraryStub { public Game[] Snapshot() => []; }
     class LauncherStub { public Dictionary<int,string> RunningPids => []; }
-    class MonitorStub { public void Start(string owner, BoostService service) { if (!service.Adaptive) throw new NotSupportedException(); } public void Stop(string owner) {} }
+    class MonitorStub { public Action? Starting; public void Start(string owner, BoostService service) { if (!service.Adaptive) throw new NotSupportedException(); Starting?.Invoke(); } public void Stop(string owner) {} }
     record Option(string Name, bool Enabled);
     class Options
     {
         public bool Adaptive { get; set; }
         public Options Boost => this;
         public Options Saves => this;
-        public bool GpuPower => true;
         public bool GameFocus => false;
         public bool BackgroundEco => false;
         public bool StandbyPurge => false;

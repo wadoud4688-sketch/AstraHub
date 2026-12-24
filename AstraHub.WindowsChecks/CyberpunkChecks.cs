@@ -22,7 +22,7 @@ internal static class CyberpunkChecks
         var path = Path.Combine(Path.GetTempPath(), $"astra-trial-{Guid.NewGuid():N}.json");
         var service = new BoostService(path);
         App.Settings.Boost.Adaptive = true;
-        App.Settings.Boost.PowerPlan = App.Settings.Boost.BackgroundEco = App.Settings.Boost.GpuPower = false;
+        App.Settings.Boost.PowerPlan = App.Settings.Boost.BackgroundEco = false;
         bool applied = false;
         App.Library.LoadGames([new() { Id = "check", Name = "Cyberpunk", ExePath = game.MainModule!.FileName }]);
         App.Perf.IsolatedTrace = true;

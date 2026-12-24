@@ -9,8 +9,6 @@ public sealed partial class GameBooster
 {
     /// <summary>Ce que les parties précédentes ont prouvé, jeu par jeu.</summary>
     internal static BoostMemory Memory { get; set; } = new(AppPaths.BoostMemory);
-    /// <summary>Point chaud de la carte (°C) au-delà duquel lui donner plus de puissance n'a aucun sens.</summary>
-    private const double TooHot = 100;
 
     private AdaptiveTrial? _trial;
     /// <summary>Réglages posés en ce moment par le mode adaptatif.</summary>
@@ -63,18 +61,9 @@ public sealed partial class GameBooster
             Sync();
             Show();
         }
-        // La puissance en plus chauffe la carte : au-delà du seuil elle ne rend plus d'images, elle en coûte.
-        if (_on.Contains(BoostAction.GpuPower) && App.Perf.SensorTemperatures.Hotspot is double hot && hot >= TooHot)
-        {
-            Log.Info($"Super Boost adaptatif · {_title} · puissance de la carte rendue, point chaud à {hot:0} °C.");
-            Discard(BoostAction.GpuPower);
-        }
-        // Option de la carte décochée pendant la partie : valeur d'origine remise tout de suite.
-        if (!Opt.GpuPower && _trial.All.Any(e => e.Action == BoostAction.GpuPower)) Discard(BoostAction.GpuPower);
         if (_trial.Finished)
         {
-            // Puissance en plus gardée : la température reste surveillée jusqu'à la fin de la partie.
-            if (_on.Contains(BoostAction.GpuPower)) Sample(); else StopSampling();
+            StopSampling();
             Show();
             return;
         }
@@ -129,7 +118,6 @@ public sealed partial class GameBooster
         _pilot = PcEnv.GpuDriver() ?? "";
         var actions = new List<BoostAction>();
         if (Opt.PowerPlan && OnMains()) actions.Add(BoostAction.Plan);
-        if (Opt.GpuPower && BoostService.PowerRefusal() == null) actions.Add(BoostAction.GpuPower);
         _trial = new(Memory.Recall(_key, _pilot, actions, DateTime.Now));
         _decided = _trial.Decided.Count;
         _misses.Clear();
@@ -205,7 +193,7 @@ public sealed partial class GameBooster
         if (action == BoostAction.Plan && !OnMains()) return false;
         _cleanup = true;
         _on.Add(action);
-        return action == BoostAction.GpuPower ? Owner.TrialPower(true) : Owner.TrialPlan(true);
+        return Owner.TrialPlan(true);
     }
 
     private bool StillApplied(BoostAction action, Guid? plan) => action != BoostAction.Plan || OnMains() && Owner.IsTrialPlan(plan);
@@ -215,10 +203,9 @@ public sealed partial class GameBooster
         if (!_on.Contains(action)) return true;
         try
         {
-            // Pendant Restore, le service reprend lui-même le plan et la carte à partir du journal.
+            // Pendant Restore, le service reprend lui-même le plan à partir du journal.
             bool service = Owner.Status == BoostStatus.Restoring;
             if (action == BoostAction.Plan && !service && !Owner.TrialPlan(false)) return false;
-            if (action == BoostAction.GpuPower && !service && !Owner.TrialPower(false)) return false;
             _on.Remove(action);
             return true;
         }

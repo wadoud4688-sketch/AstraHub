@@ -9,15 +9,28 @@ internal static class CrashWorker
         if (args is ["--mods", "copy" or "restore"]) return Mods(args[1] == "restore");
         if (args is not ["--interrupt", "apply" or "active" or "restore"]) return 2;
         Log.Redirect = Path.Combine(Environment.CurrentDirectory, "worker.log");
-        var boost = new BoostService(Path.GetFullPath("boost.json"));
+        string journal = Path.GetFullPath("boost.json");
         Amd.Value = -5;
-        if (args[1] == "apply") Amd.AfterWrite = Pause;
-        boost.Apply();
-        if (boost.Status != BoostStatus.Active) return 3;
+        if (args[1] == "apply")
+        {
+            App.Settings.Adaptive = true;
+            App.GameBoost.Starting = () => Pause(Amd.Value);
+            new BoostService(journal).Apply();
+            return 3;
+        }
+        OldJournal(journal);
         if (args[1] == "active") Pause(Amd.Value);
         Amd.AfterWrite = Pause;
-        boost.Restore();
+        new BoostService(journal).RecoverIfNeeded();
+        Thread.Sleep(Timeout.Infinite);
         return 4;
+    }
+
+    /// <summary>Super Boost resté actif depuis la 2.32, qui avait monté la puissance de la carte de -5 à +15 %.</summary>
+    internal static void OldJournal(string journal, bool adaptive = false)
+    {
+        Store.SaveJournal(journal, new BoostState { AppliedAt = DateTime.Now, Adaptive = adaptive, GpuPower = [new() { Key = "gpu", Name = "Test", Value = -5 }] });
+        Amd.Value = 15;
     }
 
     // Le premier fichier est écrit à moitié, puis le parent tue le processus.

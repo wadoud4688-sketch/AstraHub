@@ -15,7 +15,7 @@ Deux contrôles complémentaires couvrent un fichier temporaire tronqué à côt
 ## Validation avant diffusion Windows
 
 1. Utiliser un compte de test et des copies de jeux. Comparer les réglages avant et après Super Boost avec et sans élévation.
-2. Sur un PC AMD compatible, relever la limite de puissance initiale. Vérifier le retour à cette valeur après désactivation, fermeture et reprise après interruption. Ne pas débrancher le matériel.
+2. Sur un PC AMD, relever la puissance, la fréquence et la tension de la carte (`--faux-jeu etat`, lecture seule). Vérifier qu’elles ne changent pas pendant une partie avec Super Boost et Latency.
 3. Vérifier les libellés sur l’accueil, dans Super Boost et dans la zone de notification, puis le bouton Réessayer après une restauration incomplète.
 4. Restaurer une archive antérieure à cette modification, puis une nouvelle archive. Vérifier la progression, la copie de sécurité et les fichiers de mods.
 5. Mesurer la durée des sauvegardes sur de gros dossiers. Le calcul SHA-256 ajoute une lecture des fichiers.

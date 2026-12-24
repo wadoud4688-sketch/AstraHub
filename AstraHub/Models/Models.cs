@@ -119,8 +119,6 @@ public class BoostOptions
     public bool BackgroundEco { get; set; } = true;
     /// <summary>Pendant une partie : liste de mémoire en attente vidée quand la mémoire libre devient basse (sans gain mesuré quand la mémoire ne manque pas).</summary>
     public bool StandbyPurge { get; set; }
-    /// <summary>Hardcore : limite de puissance de la carte AMD au maximum autorisé par AMD pendant le boost.</summary>
-    public bool GpuPower { get; set; }
     public bool PowerPlan { get; set; } = true;
     public bool GameMode { get; set; } = true;
     public bool DisableGameDvr { get; set; } = true;
