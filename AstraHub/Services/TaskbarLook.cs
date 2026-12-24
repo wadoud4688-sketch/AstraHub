@@ -158,15 +158,18 @@ public sealed class TaskbarLook : IDisposable
             if (!load) return true;     // rien n'a été chargé : la barre est déjà celle de Windows
             string? dll = Install();
             if (dll == null) { Say("Le module de la barre n'a pas pu être préparé.", true); return false; }
-            int code = Inject(shell, dll);
-            if (code < 0)
+            if (!Load(shell, dll))
             {
-                Log.Info($"Barre des tâches : chargement refusé (0x{code:X8}).");
-                Say($"Windows a refusé l'effet (code 0x{code:X8}). Un antivirus peut le bloquer.", true);
+                Say("Windows a refusé l'effet. Un antivirus peut le bloquer.", true);
                 return false;
             }
-            for (int i = 0; i < 50 && (window = Find(shell)) == IntPtr.Zero; i++) Thread.Sleep(100);
-            if (window == IntPtr.Zero) { Say("Le fond de la barre n'a pas été trouvé dans cette version de Windows.", true); return false; }
+            for (int i = 0; i < 80 && (window = Find(shell)) == IntPtr.Zero; i++) Thread.Sleep(100);
+            if (window == IntPtr.Zero)
+            {
+                Log.Info("Barre des tâches : module sans réponse dans l'Explorateur.");
+                Say("L'effet n'a pas pu s'installer : bloqué par un antivirus, ou version de Windows pas encore prise en charge.", true);
+                return false;
+            }
         }
         uint kind = look switch { Clear => 1u, Blur => 2u, _ => 0u };
         if (Post(window, kind, color)) return true;
@@ -197,6 +200,32 @@ public sealed class TaskbarLook : IDisposable
         uint* order = stackalloc uint[2] { look, color };
         var data = new CopyDataStruct { Kind = Order, Size = 8, Data = (IntPtr)order };
         return SendMessageTimeoutW(window, CopyData, IntPtr.Zero, ref data, 2, 2000, out IntPtr done) != IntPtr.Zero && done == 1;
+    }
+
+    /// <summary>Argument du petit AstraHub sans droits qui charge le module.</summary>
+    public const string LoadArg = "--barre";
+
+    /// <summary>
+    /// L'Explorateur tourne sans droits administrateur : un AstraHub administrateur confie le chargement à un petit
+    /// AstraHub qui a les mêmes droits que lui. Le résultat se voit à la fenêtre d'ordres du module.
+    /// </summary>
+    private static bool Load(uint shell, string dll)
+    {
+        if (Admin.IsElevated) return Admin.StartUnelevated(Environment.ProcessPath!, $"{LoadArg} {shell} \"{dll}\"", Path.GetDirectoryName(Environment.ProcessPath));
+        return RunLoader([LoadArg, shell.ToString(), dll]) == 0;
+    }
+
+    public static int RunLoader(string[] args)
+    {
+        try
+        {
+            if (!uint.TryParse(args[1], out uint shell) || !File.Exists(args[2])) return 2;
+            int code = Inject(shell, args[2]);
+            if (code >= 0) return 0;
+            Log.Info($"Barre des tâches : chargement refusé (0x{code:X8}).");
+            return 1;
+        }
+        catch (Exception ex) { Log.Error("Barre des tâches", ex); return 3; }
     }
 
     private static int Inject(uint shell, string dll)
