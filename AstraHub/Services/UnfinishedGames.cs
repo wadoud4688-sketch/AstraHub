@@ -233,7 +233,7 @@ public static class UnfinishedGames
         if (missing.Count == 0) return false;
         bool any = false;
         using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(8) };
-        http.DefaultRequestHeaders.UserAgent.ParseAdd($"AstraHub/{App.VersionLabel} (Windows)");
+        http.DefaultRequestHeaders.UserAgent.ParseAdd(App.WebAgent() + " (Windows)");
         foreach (var g in missing)
         {
             try

@@ -6,8 +6,8 @@ namespace AstraHub.Tests;
 public class StoryProgressTests
 {
     // ───────────── Cyberpunk 2077 ─────────────
-    private static string Metadata(string finished, string play = "partie-1", string at = "18:49:15, 24.12.2026", string tracked = "", bool end = false) =>
-        "{\"Data\":{\"metadata\":" + System.Text.Json.JsonSerializer.Serialize(new { finishedQuests = finished, playthroughID = play, timestampString = at, trackedQuestEntry = tracked, isEndGameSave = end }) + "}}";
+    private static string Metadata(string finished, string play = "partie-1", string at = "18:49:15, 24.12.2026", string tracked = "", bool end = false, bool extension = false) =>
+        "{\"Data\":{\"metadata\":" + System.Text.Json.JsonSerializer.Serialize(new { finishedQuests = finished, playthroughID = play, timestampString = at, trackedQuestEntry = tracked, isEndGameSave = end, additionalContentIds = extension ? new[] { "EP1" } : [] }) + "}}";
 
     private static Story? Cyber(params string[] files) => StoryRules.Cyber(files.Select(f => StoryRules.ReadCyber(f, DateTime.MinValue)).OfType<CyberSave>().ToList());
 
@@ -15,10 +15,18 @@ public class StoryProgressTests
     public void Seules_les_missions_principales_finies_comptent()
     {
         var story = Cyber(Metadata("q004 q005 q000 q001 q003 q101 ma_wat_lch_14 ma_wat_lch_04", tracked: "quests/main_quest/act_01/q105_dollhouse/dollhouse/into_dollhouse"));
-        Assert.Equal(new Story(6, 14, Now: "Automatic Love", FromSaves: true), story);
-        Assert.Equal("43 %", story!.Text);
-        Assert.Equal("6 étapes sur 14", story.Detail);
-        Assert.False(story.Finished);
+        Assert.True(story is { Done: 6, Total: 14, Now: "Automatic Love", FromSaves: true, Finished: false });
+        Assert.Equal("36 %", story!.Text);
+        Assert.Equal("6 étapes sur 14, selon leur durée", story.Detail.Replace(' ', ' '));
+    }
+
+    [Fact]
+    public void Phantom_Liberty_compte_seulement_si_elle_est_installee()
+    {
+        string all = "q000 q001 q003 q004 q005 q101";
+        Assert.Equal("23 %", Cyber(Metadata(all, extension: true))!.Text);
+        Assert.Equal(19, Cyber(Metadata(all, extension: true))!.Total);
+        Assert.True(Cyber(Metadata(all, end: true, extension: true))!.Finished);
     }
 
     [Fact]

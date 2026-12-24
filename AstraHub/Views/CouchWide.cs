@@ -26,6 +26,13 @@ public partial class CouchWindow
     private const double ReelPush = 35;
     /// <summary>Elle monte plus qu'elle ne descend.</summary>
     private const double ReelStand = .76;
+    /// <summary>Le jeu d'avant reste entier à gauche du jeu choisi, facile à attraper à la souris ; en fin de rangée, elle s'arrête au bord droit.</summary>
+    private double ReelTarget()
+    {
+        double end = ReelLeft + (_shelves[_shelf].Items.Count - 1) * ReelSlot + ReelWidth * ReelRaise;
+        return Math.Max(Math.Min(0, 1920 - ReelLeft - end), -Math.Max(0, _index - 1) * ReelSlot);
+    }
+
     private const double BoxTall = 530, BoxSmall = 396;
 
     /// <summary>Le rayon n'a pas le menu de sa console : affichage habituel.</summary>
@@ -363,6 +370,8 @@ public partial class CouchWindow
         if (!Wide || _raised is not ReelCover cover) return;
         double w = cover.Width * ReelRaise, h = cover.Height * ReelRaise, r = ReelRound * ReelRaise, top = ReelBottom - cover.Height * (1 - ReelStand) - h * ReelStand;
         (Gleam.Width, Gleam.Height) = (w, h);
+        double left = ReelLeft + _index * ReelSlot + ReelTarget();
+        Canvas.SetLeft(Gleam, left);
         Canvas.SetTop(Gleam, top);
         Gleam.Clip = new RectangleGeometry(new Rect(0, 0, w, h), r, r);
         GleamShift.BeginAnimation(TranslateTransform.XProperty, From(-160, w + 10, 820, Glide, 90));
@@ -379,7 +388,7 @@ public partial class CouchWindow
         void Run(System.Windows.Shapes.Rectangle light, PathFigure way, int ms)
         {
             (light.Width, light.Height) = (w + 2 * m, h + 2 * m);
-            Canvas.SetLeft(light, ReelLeft - m);
+            Canvas.SetLeft(light, left - m);
             Canvas.SetTop(light, top - m);
             light.Fill = new ImageBrush(edge) { Stretch = Stretch.Fill };
             var path = new PathGeometry([way]);

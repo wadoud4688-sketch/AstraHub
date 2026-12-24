@@ -5,10 +5,11 @@ using System.Text.RegularExpressions;
 namespace AstraHub.Services;
 
 /// <summary>Où en est l'histoire d'un jeu : étapes finies et étapes en tout, comptées dans ses sauvegardes ou dans ses succès.</summary>
+/// <param name="Weight">Part finie selon la durée réelle des étapes, de 0 à 1 ; négatif : elles comptent toutes autant.</param>
 /// <param name="Now">Nom du chapitre ou de la mission en cours ; vide si le jeu ne le donne pas.</param>
-public sealed record Story(int Done, int Total, string Unit = "étape", string Now = "", bool Whole = true, bool FromSaves = false)
+public sealed record Story(int Done, int Total, string Unit = "étape", string Now = "", bool Whole = true, bool FromSaves = false, double Weight = -1)
 {
-    public double Share => Total > 0 ? Math.Clamp((double)Done / Total, 0, 1) : 0;
+    public double Share => Total > 0 ? Math.Clamp(Weight >= 0 ? Weight : (double)Done / Total, 0, 1) : 0;
     /// <summary>L'histoire entière est finie. Une suite de chapitres trouvée toute seule ne suffit pas pour le dire.</summary>
     public bool Finished => Whole && Total > 0 && Done >= Total;
     /// <summary>Part finie, en pour cent : 100 seulement quand toutes les étapes sont faites.</summary>
@@ -18,14 +19,14 @@ public sealed record Story(int Done, int Total, string Unit = "étape", string N
     /// <summary>« 43 % », ou « Histoire terminée ».</summary>
     public string Text => Finished ? "Histoire terminée" : $"{Percent} %";
     /// <summary>D'où vient le pourcentage : « 6 étapes sur 14 ».</summary>
-    public string Detail => $"{Done} {Unit}{(Done > 1 ? "s" : "")} sur {Total}";
+    public string Detail => $"{Done} {Unit}{(Done > 1 ? "s" : "")} sur {Total}{(Weight >= 0 ? ", selon leur durée" : "")}";
 }
 
 /// <summary>Un succès vu par la progression : son nom interne, son texte anglais, s'il est débloqué, et si Steam cache son texte.</summary>
 internal readonly record struct StoryStep(string Id, string Text, bool Won, bool Hidden = false);
 
 /// <summary>Ce qu'une sauvegarde de Cyberpunk 2077 dit d'elle-même (fichier « metadata » posé à côté).</summary>
-internal sealed record CyberSave(string Playthrough, DateTime When, string[] Finished, string Tracked, bool End);
+internal sealed record CyberSave(string Playthrough, DateTime When, string[] Finished, string Tracked, bool End, bool Extension = false);
 
 /// <summary>
 /// Progression de l'histoire, sans jamais l'estimer : missions principales finies pour Cyberpunk 2077, succès d'histoire pour les
@@ -39,8 +40,12 @@ internal static class StoryRules
     // ───────────── Cyberpunk 2077 ─────────────
     // Ordre et numéros lus dans les fichiers du jeu (prologue, acte 1, épilogue). Le grand final et l'épilogue dépendent des choix :
     // un seul chemin compte. La fin de Phantom Liberty (q307) termine aussi l'histoire.
-    private static readonly string[] CyberSteps =
-        ["q000", "q001", "q003", "q004", "q005", "q101", "q103", "q104", "q105", "q108", "q110", "q112", "q113|q114|q115", "q201|q202|q203|q204|q307"];
+    // Minutes : moyenne de trois parties complètes filmées. À poids égal, le prologue, court, comptait pour plus du tiers.
+    private static readonly (string Quest, double Minutes)[] CyberSteps =
+        [("q000", 30), ("q001", 46), ("q003", 25), ("q004", 35), ("q005", 64), ("q101", 50), ("q103", 49), ("q104", 52), ("q105", 77), ("q108", 38), ("q110", 44), ("q112", 84),
+         ("q113|q114|q115", 71), ("q201|q202|q203|q204|q307", 27)];
+    /// <summary>Phantom Liberty, comptée seulement si la sauvegarde dit qu'elle est installée.</summary>
+    private static readonly (string Quest, double Minutes)[] LibertySteps = [("q301", 94), ("q302", 40), ("q303", 98), ("q304", 88), ("q305|q306", 60)];
 
     /// <summary>Titres des missions, comme dans le jeu en français. Seule celle que le joueur suit est affichée.</summary>
     private static readonly Dictionary<string, string> CyberTitles = new()
@@ -78,7 +83,8 @@ internal static class StoryRules
             // L'heure écrite par le jeu : celle du fichier change quand Steam rapatrie les sauvegardes.
             if (DateTime.TryParseExact(Get("timestampString"), "H:mm:ss, d.M.yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var at)) written = at;
             return new(play, written, Get("finishedQuests").Split(' ', StringSplitOptions.RemoveEmptyEntries), Get("trackedQuestEntry"),
-                m.TryGetProperty("isEndGameSave", out var end) && end.ValueKind == JsonValueKind.True);
+                m.TryGetProperty("isEndGameSave", out var end) && end.ValueKind == JsonValueKind.True,
+                m.TryGetProperty("additionalContentIds", out var more) && more.ValueKind == JsonValueKind.Array && more.EnumerateArray().Any(x => x.ValueKind == JsonValueKind.String && x.GetString() == "EP1"));
         }
         catch (JsonException) { return null; }
     }
@@ -94,7 +100,12 @@ internal static class StoryRules
         var mine = saves.Where(s => s.Playthrough == last.Playthrough).ToList();
         var done = mine.SelectMany(s => s.Finished).ToHashSet();
         string now = last.Tracked.Split('/').Select(p => CyberTitles.GetValueOrDefault(p)).FirstOrDefault(t => t != null) ?? "";
-        return Count(CyberSteps, done.Contains, mine.Any(s => s.End)) is { } story ? story with { Now = now, FromSaves = true } : null;
+        // La fin du jeu termine l'histoire, extension comprise ou non.
+        bool Passed(string step) => step.Split('|').Any(done.Contains);
+        bool ended = mine.Any(s => s.End) || Passed(CyberSteps[^1].Quest);
+        var steps = last.Extension ? CyberSteps.Concat(LibertySteps).ToArray() : CyberSteps;
+        var passed = steps.Where(s => ended || Passed(s.Quest)).ToList();
+        return new(passed.Count, steps.Length, Now: now, FromSaves: true, Weight: passed.Sum(s => s.Minutes) / steps.Sum(s => s.Minutes));
     }
 
     // ───────────── Succès Steam ─────────────

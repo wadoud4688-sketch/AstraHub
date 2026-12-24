@@ -59,6 +59,8 @@ public partial class App : Application
     public static GameStats Perf { get; } = new();
     public static bool RecoveredBoost { get; private set; }
     public const string VersionLabel = "2.32.1";
+    /// <summary>Nom donné aux sites consultés : le numéro seul. Un accent dans le nom d'une version d'essai y est interdit, et les jeux de console ne se chargeaient plus.</summary>
+    internal static string WebAgent(string label = VersionLabel) => "AstraHub/" + label.Split(' ')[0];
     /// <summary>Sous le logo de la barre latérale : suit toujours le numéro de version.</summary>
     public const string SidebarVersion = "CENTRE DE JEU · V" + VersionLabel;
 

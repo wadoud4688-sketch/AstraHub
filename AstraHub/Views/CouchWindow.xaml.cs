@@ -488,8 +488,8 @@ public partial class CouchWindow : Window
         _hovered = null;
     }
 
-    /// <summary>Le jeu choisi reste à la même place ; le bandeau défile dessous (sur la Switch, c'est le contour qui avance).</summary>
-    private double TargetShift() => Home ? HomeTarget() : Wide ? -_index * ReelSlot : -Math.Max(0, _index - 2) * Slot;
+    /// <summary>Le jeu choisi reste à la même place, le précédent entier à sa gauche ; le bandeau défile dessous (sur la Switch, c'est le contour qui avance).</summary>
+    private double TargetShift() => Home ? HomeTarget() : Wide ? ReelTarget() : -Math.Max(0, _index - 2) * Slot;
 
     private bool InConsoles => _shelf < _shelves.Count && _shelves[_shelf].Console != null;
     private string? _lastConsole;

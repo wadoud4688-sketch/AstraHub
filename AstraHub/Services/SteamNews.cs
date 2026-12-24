@@ -32,7 +32,7 @@ public static class SteamNews
     private static HttpClient CreateClient()
     {
         var client = new HttpClient(new HttpClientHandler { AutomaticDecompression = DecompressionMethods.All }) { Timeout = TimeSpan.FromSeconds(15) };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd($"AstraHub/{App.VersionLabel} (Windows)");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd(App.WebAgent() + " (Windows)");
         return client;
     }
 

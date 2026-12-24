@@ -417,7 +417,7 @@ public class LibraryService
         if (pending.Count == 0) return false;
 
         using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(8) };
-        http.DefaultRequestHeaders.UserAgent.ParseAdd($"AstraHub/{App.VersionLabel} (Windows)");
+        http.DefaultRequestHeaders.UserAgent.ParseAdd(App.WebAgent() + " (Windows)");
         foreach (var g in pending)
         {
             try

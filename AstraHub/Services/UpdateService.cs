@@ -110,7 +110,7 @@ public sealed class UpdateService
         try
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, $"{ApiBase}/repos/{Repo}/releases/latest");
-            request.Headers.UserAgent.ParseAdd("AstraHub/" + App.VersionLabel);
+            request.Headers.UserAgent.ParseAdd(App.WebAgent());
             request.Headers.Accept.ParseAdd("application/vnd.github+json");
             using var response = await Http.SendAsync(request);
             if (response.StatusCode == System.Net.HttpStatusCode.NotFound) { SetStatus("Aucune version publiée pour l'instant."); return null; }
