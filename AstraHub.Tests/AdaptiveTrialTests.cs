@@ -52,15 +52,15 @@ public class AdaptiveTrialTests
     [Fact]
     public void RealGainIsKeptAndStaysOnDuringTheNextTrial()
     {
-        var trial = new AdaptiveTrial([BoostAction.Focus, BoostAction.Plan]);
-        var game = new Game(1, gpu: 80) { Gain = { [BoostAction.Focus] = (.04, .04) } };
+        var trial = new AdaptiveTrial([BoostAction.Plan, BoostAction.GpuPower]);
+        var game = new Game(1) { Gain = { [BoostAction.GpuPower] = (.04, .04) } };
         while (trial.Decided.Count == 0) game.Play(trial, 1);
         Assert.Equal(AdaptiveTrial.Answer.Kept, trial.Decided[0].Answer);
         Assert.InRange(trial.Decided[0].Gain, 2, 6);
-        Assert.Contains(BoostAction.Focus, trial.Desired);
+        Assert.Contains(BoostAction.GpuPower, trial.Desired);
         game.Play(trial, 60);
         Assert.Equal(BoostAction.Plan, trial.Trying);
-        Assert.Contains(BoostAction.Focus, trial.Desired);
+        Assert.Contains(BoostAction.GpuPower, trial.Desired);
     }
 
     [Fact]
@@ -69,11 +69,30 @@ public class AdaptiveTrialTests
         int kept = 0;
         for (int seed = 0; seed < 300; seed++)
         {
-            var trial = new AdaptiveTrial([BoostAction.Focus]);
+            var trial = new AdaptiveTrial([BoostAction.Plan]);
             new Game(seed).Play(trial, 900);
             if (trial.Decided.Any(e => e.Answer == AdaptiveTrial.Answer.Kept)) kept++;
         }
         Assert.InRange(kept, 0, 9);
+    }
+
+    /// <summary>Les vraies parties ont un 1 % low bien plus agite que les FPS, avec des chutes brutales (explosion, chargement).</summary>
+    [Fact]
+    public void RestlessLowIsAlmostNeverTakenForAGain()
+    {
+        int kept = 0;
+        for (int seed = 0; seed < 400; seed++)
+        {
+            var random = new Random(seed);
+            var trial = new AdaptiveTrial([BoostAction.Plan]);
+            for (int block = 0; block < 140 && !trial.Finished; block++)
+            {
+                double low = 90 * (1 + .12 * (random.NextDouble() - .5)) * (random.Next(8) == 0 ? .75 : 1), fps = 120 * (1 + .03 * (random.NextDouble() - .5));
+                for (int i = 0; i < AdaptiveTrial.Rest + AdaptiveTrial.Measure; i++) trial.Observe(new(fps, low, 60, 80));
+            }
+            if (trial.Decided.Any(e => e.Answer == AdaptiveTrial.Answer.Kept)) kept++;
+        }
+        Assert.InRange(kept, 0, 8);
     }
 
     [Theory]
@@ -84,9 +103,9 @@ public class AdaptiveTrialTests
     {
         for (int seed = 0; seed < 40; seed++)
         {
-            var trial = new AdaptiveTrial([BoostAction.Focus]);
-            new Game(seed) { Gain = { [BoostAction.Focus] = (fps, low) } }.Play(trial, 900);
-            Assert.DoesNotContain(BoostAction.Focus, trial.Desired);
+            var trial = new AdaptiveTrial([BoostAction.Plan]);
+            new Game(seed) { Gain = { [BoostAction.Plan] = (fps, low) } }.Play(trial, 900);
+            Assert.DoesNotContain(BoostAction.Plan, trial.Desired);
             Assert.DoesNotContain(trial.Decided, e => e.Answer == AdaptiveTrial.Answer.Kept);
         }
     }
@@ -110,20 +129,20 @@ public class AdaptiveTrialTests
     [Fact]
     public void SceneChangeIsNotCountedAndAPauseKeepsTheEvidence()
     {
-        var trial = new AdaptiveTrial([BoostAction.Focus]);
+        var trial = new AdaptiveTrial([BoostAction.Plan]);
         for (int block = 0; block < 30; block++)
             for (int i = 0; i < AdaptiveTrial.Rest + AdaptiveTrial.Measure; i++)
                 trial.Observe(new(block % 4 < 2 ? 100 : 130, 80, 60, 99));
         Assert.All(trial.All, e => Assert.All(e.Fps, v => Assert.InRange(Math.Abs(v), 0, .3)));
 
-        var steady = new AdaptiveTrial([BoostAction.Focus]);
+        var steady = new AdaptiveTrial([BoostAction.Plan]);
         new Game(5).Play(steady, 70);
         int pairs = steady.All.Single().Fps.Count;
         Assert.InRange(pairs, 1, AdaptiveTrial.MinPairs);
         steady.Observe(new(double.NaN, 0, 0, 0));
         Assert.Empty(steady.Desired);
         Assert.Equal(pairs, steady.All.Single().Fps.Count);
-        steady.Remove(BoostAction.Focus);
+        steady.Remove(BoostAction.Plan);
         Assert.True(steady.Finished);
         Assert.Empty(steady.All);
     }
@@ -133,7 +152,7 @@ public class AdaptiveTrialTests
     public void CyberpunkReferencePairsDoNotJustifyBoost()
     {
         (double, double)[] runs = [(129.27, 123.01), (128.78, 122.51), (128.53, 122.32), (128.25, 122.43), (128.44, 122.25), (127.94, 121.90), (127.72, 121.50)];
-        var trial = new AdaptiveTrial([BoostAction.Focus]);
+        var trial = new AdaptiveTrial([BoostAction.Plan]);
         for (int i = 0; i < 2000 && !trial.Finished; i++)
         {
             var (fps, low) = runs[i / 8 % runs.Length];

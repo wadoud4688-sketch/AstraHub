@@ -115,7 +115,7 @@ public class BoostOptions
     public bool Adaptive { get; set; } = true;
     /// <summary>Pendant une partie : jeu jamais bridé par l'économie d'énergie (sa priorité n'est pas changée).</summary>
     public bool GameFocus { get; set; } = true;
-    /// <summary>Pendant une partie : applications de fond en priorité basse et mode efficacité.</summary>
+    /// <summary>Pendant une partie : applications de fond en priorité basse.</summary>
     public bool BackgroundEco { get; set; } = true;
     /// <summary>Pendant une partie : liste de mémoire en attente vidée quand la mémoire libre devient basse (sans gain mesuré quand la mémoire ne manque pas).</summary>
     public bool StandbyPurge { get; set; }

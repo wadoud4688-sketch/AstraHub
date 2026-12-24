@@ -20,9 +20,9 @@ public sealed class BoostMemoryTests : IDisposable
     [Fact]
     public void ProvenSettingIsAppliedFromTheFirstSecondOfTheNextGame()
     {
-        Learn(Known(BoostAction.Focus, .03, AdaptiveTrial.Answer.Kept), Known(BoostAction.Plan, 0, AdaptiveTrial.Answer.Dropped));
-        var trial = new AdaptiveTrial(new BoostMemory(FilePath).Recall("jeu", Card, [BoostAction.Focus, BoostAction.Plan], Now.AddDays(1)));
-        Assert.Equal([BoostAction.Focus], trial.Desired);
+        Learn(Known(BoostAction.GpuPower, .03, AdaptiveTrial.Answer.Kept), Known(BoostAction.Plan, 0, AdaptiveTrial.Answer.Dropped));
+        var trial = new AdaptiveTrial(new BoostMemory(FilePath).Recall("jeu", Card, [BoostAction.GpuPower, BoostAction.Plan], Now.AddDays(1)));
+        Assert.Equal([BoostAction.GpuPower], trial.Desired);
         Assert.True(trial.Finished);
         Assert.InRange(trial.Decided[0].Gain, 2.9, 3.2);
     }
@@ -30,21 +30,21 @@ public sealed class BoostMemoryTests : IDisposable
     [Fact]
     public void AnUnfinishedTrialContinuesInTheNextGame()
     {
-        Learn(Known(BoostAction.Focus, .01, AdaptiveTrial.Answer.Open));
-        var again = new BoostMemory(FilePath).Recall("jeu", Card, [BoostAction.Focus], Now.AddDays(2)).Single();
+        Learn(Known(BoostAction.GpuPower, .01, AdaptiveTrial.Answer.Open));
+        var again = new BoostMemory(FilePath).Recall("jeu", Card, [BoostAction.GpuPower], Now.AddDays(2)).Single();
         Assert.Equal(AdaptiveTrial.Answer.Open, again.Answer);
         Assert.Equal(8, again.Fps.Count);
     }
 
     [Theory]
-    [InlineData("Carte de test · Pilote 2", 1, BoostAction.Focus)]
-    [InlineData(Card, 31, BoostAction.Focus)]
+    [InlineData("Carte de test · Pilote 2", 1, BoostAction.GpuPower)]
+    [InlineData(Card, 31, BoostAction.GpuPower)]
     [InlineData(Card, 15, BoostAction.Plan)]
-    [InlineData(Card, -1, BoostAction.Focus)]
+    [InlineData(Card, -1, BoostAction.GpuPower)]
     public void NewDriverOrOldResultStartsAgain(string card, int days, object tested)
     {
         var action = (BoostAction)tested;
-        Learn(Known(BoostAction.Focus, .03, AdaptiveTrial.Answer.Kept), Known(BoostAction.Plan, 0, AdaptiveTrial.Answer.Dropped));
+        Learn(Known(BoostAction.GpuPower, .03, AdaptiveTrial.Answer.Kept), Known(BoostAction.Plan, 0, AdaptiveTrial.Answer.Dropped));
         var again = new BoostMemory(FilePath).Recall("jeu", card, [action], Now.AddDays(days)).Single();
         Assert.Equal(AdaptiveTrial.Answer.Open, again.Answer);
         Assert.Empty(again.Fps);
@@ -53,17 +53,17 @@ public sealed class BoostMemoryTests : IDisposable
     [Fact]
     public void AKnownAnswerKeepsItsDateSoItIsCheckedAgainOneDay()
     {
-        Learn(Known(BoostAction.Focus, .03, AdaptiveTrial.Answer.Kept));
+        Learn(Known(BoostAction.GpuPower, .03, AdaptiveTrial.Answer.Kept));
         var memory = new BoostMemory(FilePath);
         for (int day = 5; day <= 30; day += 5)
-            memory.Learn("jeu", "Jeu", Card, new AdaptiveTrial(memory.Recall("jeu", Card, [BoostAction.Focus], Now.AddDays(day))), Now.AddDays(day));
-        Assert.Equal(AdaptiveTrial.Answer.Open, memory.Recall("jeu", Card, [BoostAction.Focus], Now.AddDays(31)).Single().Answer);
+            memory.Learn("jeu", "Jeu", Card, new AdaptiveTrial(memory.Recall("jeu", Card, [BoostAction.GpuPower], Now.AddDays(day))), Now.AddDays(day));
+        Assert.Equal(AdaptiveTrial.Answer.Open, memory.Recall("jeu", Card, [BoostAction.GpuPower], Now.AddDays(31)).Single().Answer);
     }
 
     [Fact]
     public void NothingIsWrittenBeforeAMeasure()
     {
-        new BoostMemory(FilePath).Learn("jeu", "Jeu", Card, new AdaptiveTrial([BoostAction.Focus]), Now);
+        new BoostMemory(FilePath).Learn("jeu", "Jeu", Card, new AdaptiveTrial([BoostAction.GpuPower]), Now);
         Assert.False(File.Exists(FilePath));
     }
 }

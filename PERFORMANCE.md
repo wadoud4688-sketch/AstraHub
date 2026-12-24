@@ -130,21 +130,59 @@ Hors jeu sur le PC de validation, 40 relevés par sonde. Pics de 17,5 % de VRAM,
 
 Le mode adaptatif est sélectionné par défaut pour une nouvelle activation. Il ne lance pas Super Boost de lui-même. Les options de lancement par jeu et le déclenchement manuel restent disponibles. Un ancien journal sans champ Adaptive conserve le comportement manuel pour la restauration. Le sélecteur de mode se modifie boost désactivé.
 
-Chaque processus repart sans score acquis. Le moteur exploite le flux d’images et les capteurs de cette machine. Le rapport de la partie peut conserver la dernière décision, mais ne sert jamais de preuve pour un autre lancement. Les parties comportant une observation adaptative sont écartées des comparaisons classiques avec et sans boost.
+Depuis la 2.33, deux protections sont posées dès le début de la partie, sans essai : le jeu ne peut pas passer en économie d’énergie, et les applications éligibles passent en priorité basse. Elles ne coûtent rien de mesurable et servent au moment où le processeur sature, ce qu’un essai fait dans une scène calme écarterait à tort (voir « Faux jeu 3D »). Le mode efficacité de Windows n’accompagne plus la priorité basse, sauf sur un processeur à cœurs économes, cas non testé.
+
+Les réglages essayés sont le plan temporaire sur secteur et, si l’option est activée, la puissance de la carte AMD. Le plan conserve l’exclusion des X3D à double CCD identifiés par AstraHub. Les actions de démarrage, fermetures, services et vidages de mémoire restent manuels.
 
 | Observation | Décision |
 |---|---|
-| GPU à 97 % ou plus sur au moins cinq des six relevés stables | Différer les essais CPU et poursuivre l’observation |
-| CPU moyen à 90 % ou plus et GPU sous 85 % | Essayer d’abord la mise en retrait des processus éligibles |
-| Charge ambiguë | Conserver le diagnostic incertain et mesurer les candidats autorisés |
-| Capteur ou images indisponibles, perte du premier plan, modification du contexte | Ne pas conserver un essai en cours |
-| Limiteur intelligent de Latency actif | Suspendre les essais pour ne pas superposer deux régulations |
+| GPU à 97 % ou plus sur au moins 60 % des relevés | Essayer d’abord la puissance de la carte |
+| Carte sous 95 % pendant un essai de puissance | Comparaison jetée, le réglage ne pouvait rien donner |
+| Témoins voisins séparés de plus de 6 % | Comparaison jetée, la scène a changé |
+| Perte du premier plan | Essai suspendu, plan et puissance de la carte rendus |
+| Capteur ou images indisponibles, génération d’images ou plan modifiés | Comparaison en cours abandonnée, l’essai reprend ensuite |
+| Limiteur intelligent de Latency actif | Essais suspendus pour ne pas superposer deux régulations |
 
-Les trois candidats sont la politique d’alimentation du processus, la priorité et le mode efficacité des applications éligibles, et le plan temporaire sur secteur. Le dernier conserve l’exclusion des X3D à double CCD identifiés par AstraHub. Les actions de démarrage, fermetures, services, vidages de mémoire et réglages AMD restent manuels.
+Un bloc dure 8 s (2 s de repos, 6 s de mesure, 10 s pour la carte). Chaque bloc avec le réglage est comparé à la moyenne de ses deux voisins sans lui. Les écarts s’accumulent, d’une partie à l’autre si besoin, tant que la carte et son pilote ne changent pas. Au moins 6 comparaisons pour les FPS, 12 pour le 1 % low. Un réglage est gardé si son gain dépasse 0,4 % de FPS (ou 1 % de 1 % low) après déduction de l’incertitude, sans recul de l’autre indicateur. Il est écarté quand un gain utile devient improbable, ou après 40 comparaisons. Un réglage gardé est revérifié au bout de 30 jours, un réglage écarté au bout de 14 jours.
 
-Un bloc contient six relevés d’environ une seconde, espacés de trois secondes. La moyenne des 1 % low de ces fenêtres diffère du 1 % low de la partie complète. Le moteur alterne témoin, essai, témoin, confirmation et dernier témoin. Il interrompt les essais sans premier gain. Chaque essai doit gagner au moins 3 % en FPS moyens ou 5 % en 1 % low sur le même indicateur contre le meilleur des témoins voisins. L’autre indicateur ne doit pas reculer de plus de 1 %. Les seuils sont des choix de prudence. Une variation de scène peut encore influencer les mesures. Le premier réglage confirmé est surveillé seul, sans cumul de gains supposés.
+**Faux gains.** La règle a été rejouée sur les courbes de 29 vraies parties (2 724 blocs, aucun réglage changé), à partir de chaque bloc. Le premier jet de la 2.33 gardait 5,2 % de réglages sans aucun effet, presque toujours à cause du 1 % low. La règle livrée en garde 0,9 %. Avec un vrai gain ajouté de 5 %, elle le reconnaît dans 81 % des cas, en 6 minutes environ. Avec 3 %, dans 61 % des cas. Un petit gain réel peut donc être écarté : c’est le prix pour ne pas annoncer de gain imaginaire.
 
-**Validation locale.** La commande optionnelle `--adaptive-cyberpunk` de WindowsChecks utilise le jeu au premier plan, une session ETW distincte, un journal temporaire et la seule option d’alimentation du processus. Sur RX 7900 XT, les relevés affichés pendant 105 secondes indiquaient 126,9 à 128,9 FPS, GPU à 100 % et CPU de 22 à 61 %. Le moteur a suspendu les essais et la politique initiale du processus a été vérifiée après restauration. Les gains reproductibles, changements de charge, capteurs absents, pertes de fluidité et rejets des trois comparaisons précédentes sont testés par simulation. Aucune validation physique sur les autres configurations à ce stade.
+**Validation locale.** La commande optionnelle `--adaptive-cyberpunk` de WindowsChecks pose la seule protection d’alimentation sur le jeu au premier plan, la vérifie, puis contrôle le retour à l’état d’origine.
+
+### Faux jeu 3D • ce que chaque réglage apporte vraiment
+
+`AstraHub.WindowsChecks --faux-jeu` lance un jeu D3D11 sans fenêtre (charge réelle sur la carte et le processeur, deux images d’avance) et de fausses applications de fond, puis coupe et remet chaque réglage par blocs. Seuls les processus du banc sont modifiés. Ryzen 7 7800X3D, RX 7900 XT, 24 décembre 2026. La colonne « témoin » est le même essai sans rien changer : tout écart de cette taille est du bruit.
+
+Les deux protections ensemble, telles que livrées, jugées par le vrai moteur d’essais (blocs de 6 s, 6 comparaisons) :
+
+| Scène | FPS | Verdict du moteur |
+|---|---:|---|
+| Processeur débordé par le fond (16 fils à 100 %) | +52,6 % | gardé |
+| Jeu sur 16 fils, fond léger | +1,9 % | gardé |
+| Carte au maximum, fond léger | 0,0 % | écarté, sans perte |
+
+Réglage par réglage, blocs de 2,6 s :
+
+| Scène et applications de fond | Réglage | FPS | 1 % low | Délai | Témoin (FPS) |
+|---|---|---:|---:|---:|---:|
+| Processeur débordé (16 fils à 100 %), 130 FPS | Priorité basse, code livré | +44,4 % (±1,4) | +88 % | −2,78 ms | +0,7 % (±1,8) |
+| Même scène, 132 FPS | Mode efficacité seul | −2,3 % (±4,7) | | | +3,9 % (±7,0) |
+| Même scène, 132 FPS | Priorité haute du jeu | +44,5 % (±2,8) | | | +3,9 % (±7,0) |
+| Jeu sur 16 fils, fond moyen, 152 FPS | Priorité basse | +0,5 % (±1,5) | +1,0 % | −0,02 ms | −1,0 % (±1,4) |
+| Même scène | Mode efficacité seul | +1,2 % (±1,1) | +3,5 % | −0,11 ms | −1,0 % (±1,4) |
+| Même scène | Alimentation du jeu, blocs courts | +0,1 % (±2,6) | −0,3 % | +0,01 ms | −1,0 % (±1,4) |
+| Jeu sur 16 fils, fond léger, 158 FPS | Mode efficacité seul | −1,2 % (±0,7) | | | −0,5 % (±1,3) |
+| Carte au maximum, fond léger, 149 FPS | Priorité basse | +0,6 % (±1,5) | non concluant | −0,08 ms | +0,3 % (±0,6) |
+| Carte au maximum, fond qui utilise la carte, 130 FPS | Applications un cran plus bas sur la carte | +0,1 % (±0,9) | | | |
+
+Ce qui en a été tiré :
+
+- la priorité basse des applications de fond ne sert que si le processeur est débordé, et là elle change tout. La priorité haute du jeu fait la même chose, avec un risque pour le son et la souris : elle n’est pas utilisée ;
+- l’alimentation du jeu gagne 2,2 % avec les blocs de 6 s, trois fois sur trois (témoin : +0,3 %), et rien de visible avec des blocs de 2,6 s. Le faux jeu n’a pas de fenêtre, ce qui explique sans doute le gain : Windows ménage les programmes d’arrière-plan. Sur Cyberpunk 2077 au premier plan, aucun gain (tableau suivant) ;
+- le mode efficacité n’ajoute rien sur un processeur à cœurs identiques : retiré ;
+- la classe de priorité de la carte graphique est acceptée par Windows mais ne change ni les FPS du jeu ni la part des applications de fond : retirée avant publication ;
+- minuteur de Latency (`--faux-jeu minuteur`) : dans un jeu qui a déjà réglé le minuteur à 1 ms, une attente de 1 ms dure 1,99 ms, contre 1,49 ms à 0,5 ms. Tant que Windows 11 n’a pas redémarré avec l’autorisation posée par Latency, la demande d’AstraHub ne change rien dans le jeu ;
+- quand la carte est au maximum, aucun réglage de Windows mesuré ici n’ajoute d’image. Restent la puissance de la carte, la résolution de rendu, et la fermeture des applications qui utilisent la carte (une application à 60 images/s et 3 ms par image coûtait environ 8,5 % de FPS).
 
 ### Cyberpunk 2077 • comparaison des réglages isolés
 

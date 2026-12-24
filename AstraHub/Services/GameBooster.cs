@@ -9,10 +9,10 @@ namespace AstraHub.Services;
 /// <list type="bullet">
 /// <item>interdit toute économie d'énergie au jeu (Windows ne bride jamais ses threads). Sa priorité n'est plus changée :
 /// mesurée en jeu (Diablo IV, 15/12), la priorité haute n'apportait rien ;</item>
-/// <item>met les applications de fond (navigateur, launchers, utilitaires…) en priorité basse et en mode efficacité
-/// (EcoQoS) : elles cèdent le processeur au jeu au lieu de lui voler des cycles au mauvais moment (1 % low). Sur la carte
-/// graphique aussi, elles passent après lui (<see cref="GpuShare"/>), sauf les navigateurs et les lecteurs vidéo ;</item>
-/// <item>mode adaptatif : chaque réglage est essayé, mesuré, et gardé seulement si le gain est prouvé dans ce jeu ;</item>
+/// <item>met les applications de fond (navigateur, launchers, utilitaires…) en priorité basse : elles cèdent le processeur au
+/// jeu au lieu de lui voler des cycles au mauvais moment (1 % low). Mesures dans PERFORMANCE.md, « Faux jeu 3D » ;</item>
+/// <item>mode adaptatif : le plan et la puissance de la carte sont essayés, mesurés, et gardés seulement si le gain est prouvé
+/// dans ce jeu ;</item>
 /// <item>vide la liste de mémoire « en attente » quand la mémoire libre devient trop basse (option, coupée par défaut) ;</item>
 /// <item>mode Latency : limite d'images intelligente quand la carte graphique sature (<see cref="SmartCap"/>).</item>
 /// </list>
@@ -22,8 +22,7 @@ namespace AstraHub.Services;
 /// </summary>
 public sealed partial class GameBooster
 {
-    /// <param name="Gpu">Part de la carte graphique abaissée (<see cref="GpuShare"/>).</param>
-    internal sealed record Saved(DateTime Start, ProcessPriorityClass Priority, bool Eco, bool Gpu = false);
+    internal sealed record Saved(DateTime Start, ProcessPriorityClass Priority, bool Eco);
 
     private readonly object _gate = new();
     private Timer? _timer;
@@ -87,10 +86,9 @@ public sealed partial class GameBooster
 
     private bool BoostOn => _owners.Contains("boost");
     private bool LatencyOn => _owners.Contains("latency");
-    /// <summary>Jeu prioritaire et jamais bridé : demandé par le Super Boost ou par Latency.</summary>
     private bool Manual => BoostOn && !Owner.Adaptive;
-    private bool WantFocus => Manual && Opt.GameFocus || LatencyOn && App.Settings.Latency.GameFocus;
-    private bool WantEco => Manual && Opt.BackgroundEco || LatencyOn && App.Settings.Latency.GameFocus;
+    private bool WantFocus => BoostOn && Opt.GameFocus || LatencyOn && App.Settings.Latency.GameFocus;
+    private bool WantEco => BoostOn && Opt.BackgroundEco || LatencyOn && App.Settings.Latency.GameFocus;
     private bool WantPurge => Manual && Opt.StandbyPurge;
     private bool WantTimer => LatencyOn && App.Settings.Latency.TimerResolution;
     private bool WantNoIdle => LatencyOn && App.Settings.Latency.HardcoreNoIdle;
@@ -203,7 +201,7 @@ public sealed partial class GameBooster
                     try
                     {
                         using var q = Process.GetProcessById(fg);
-                        if (q.StartTime == quiet.Start) { if (q.PriorityClass == ProcessPriorityClass.BelowNormal) q.PriorityClass = quiet.Priority; if (quiet.Eco) ClearEco(q); if (quiet.Gpu) GpuShare.Reset(q); }
+                        Release(q, quiet);
                     }
                     catch { }
                 EndAdaptive();
@@ -328,7 +326,7 @@ public sealed partial class GameBooster
             bool noIdle = WantNoIdle && NoIdleMode.Enable();
             // Aucune économie d'énergie pour le jeu, même en arrière-plan. La priorité reste celle du jeu : la priorité
             // haute ne donnait rien de mesurable (test précis sur Diablo IV) et peut gêner le son et la souris.
-            if (WantFocus && SetEco(p, false)) saved = saved with { Eco = true };
+            if (WantFocus && HasPolicy(p, 0, 0) && SetEco(p, false)) saved = saved with { Eco = true };
             _gamePid = pid;
             _gameName = name;
             _game = saved;
@@ -343,7 +341,7 @@ public sealed partial class GameBooster
     }
 
     // ───────────── Applications de fond ─────────────
-    private string FocusStatus => !WantFocus ? "" : _game?.Eco == true ? " · économie désactivée" : " · demande d’alimentation refusée";
+    private string FocusStatus => !WantFocus ? "" : _game?.Eco == true ? " · économie désactivée" : " · alimentation laissée telle quelle";
 
     internal static bool NeedsScan(HashSet<int> live, HashSet<int> skipped, int game, ICollection<int> background)
     {
@@ -354,7 +352,7 @@ public sealed partial class GameBooster
         return false;
     }
 
-    /// <summary>Applications de la session en priorité normale : priorité basse + mode efficacité. Retourne le nombre ajouté.</summary>
+    /// <summary>Applications de la session en priorité normale : passées en retrait. Retourne le nombre ajouté.</summary>
     private int QuietBackground()
     {
         if (_skipped.Count != 0 && !NeedsScan(ProcessUtil.Pids(), _skipped, _gamePid, _background.Keys)) return 0;
@@ -381,51 +379,56 @@ public sealed partial class GameBooster
                         _skipped.Add(p.Id);
                         continue;
                     }
-                    if (TrialBackground && (!HasPolicy(p, 0, 0) ||
-                        (_participants.Count != 0 && (!_participants.TryGetValue(p.Id, out var start) || start != p.StartTime)))) continue;
-                    var saved = new Saved(p.StartTime, ProcessPriorityClass.Normal, false);
-                    p.PriorityClass = ProcessPriorityClass.BelowNormal;
-                    _background[p.Id] = saved;
-                    if (SetEco(p, true)) _background[p.Id] = saved = saved with { Eco = true };
-                    // Navigateurs et lecteurs vidéo gardent leur part de la carte : une vidéo regardée pendant la partie doit rester fluide.
-                    if (!NotGames.Contains(p.ProcessName) && GpuShare.Lower(p)) _background[p.Id] = saved with { Gpu = true };
+                    _background[p.Id] = Quiet(p);
                     added++;
                 }
                 catch { _skipped.Add(p.Id); /* processus protégé ou terminé : ignoré */ }
             }
         }
-        if (added > 0 && !TrialBackground)
+        if (added > 0)
         {
             _status = $"Jeu détecté · {_gameName}" + FocusStatus + (_timerSet ? " · minuteur 0,5 ms" : "")
                 + (NoIdleMode.Active ? " · ⚠ processeur jamais en veille" : "") + Fmt.Agree(_background.Count, $" · {_background.Count} application(s) de fond en retrait");
-            Log.Info($"Super Boost en jeu : {added} application(s) de fond en priorité basse et mode efficacité, {_background.Values.Count(b => b.Gpu)} aussi derrière le jeu sur la carte graphique.");
+            Log.Info($"Super Boost en jeu : {added} application(s) de fond derrière le jeu (priorité basse).");
         }
         return added;
     }
 
-    private bool RestoreBackground()
+    /// <summary>
+    /// Application en retrait : priorité basse. Le mode efficacité de Windows n'est ajouté que sur un processeur à cœurs
+    /// économes, où il l'envoie sur ces cœurs-là. Sur des cœurs tous identiques, il ralentit seulement celui qu'elle partage avec le jeu.
+    /// </summary>
+    internal static Saved Quiet(Process p)
+    {
+        var saved = new Saved(p.StartTime, p.PriorityClass, false);
+        p.PriorityClass = ProcessPriorityClass.BelowNormal;
+        try { if (CpuTopology.Hybrid && HasPolicy(p, 0, 0) && SetEco(p, true)) return saved with { Eco = true }; }
+        catch { /* mode efficacité refusé : la priorité posée reste à rendre */ }
+        return saved;
+    }
+
+    /// <summary>État d'origine rendu, sauf si l'application a changé de priorité entre-temps ou si le numéro sert à un autre programme.</summary>
+    internal static void Release(Process p, Saved saved)
+    {
+        if (p.StartTime != saved.Start) return;
+        if (p.PriorityClass == ProcessPriorityClass.BelowNormal) p.PriorityClass = saved.Priority;
+        if (saved.Eco) ClearEco(p);
+    }
+
+    private void RestoreBackground()
     {
         int restored = 0;
-        foreach (var (pid, saved) in _background.ToArray())
-        {
+        foreach (var (pid, saved) in _background)
             try
             {
                 using var p = Process.GetProcessById(pid);
-                if (p.StartTime != saved.Start) { _background.Remove(pid); continue; }
-                if (p.PriorityClass == ProcessPriorityClass.BelowNormal) p.PriorityClass = saved.Priority;
-                if (saved.Gpu) GpuShare.Reset(p);
-                if (TrialBackground && p.PriorityClass != saved.Priority) continue;
-                if (saved.Eco && (!TrialBackground || HasPolicy(p, 1, 1))) ClearEco(p);
-                if (TrialBackground && saved.Eco && !HasPolicy(p, 0, 0)) continue;
-                _background.Remove(pid);
+                Release(p, saved);
                 restored++;
             }
-            catch (ArgumentException) { _background.Remove(pid); }
-            catch { }
-        }
+            catch { /* application fermée pendant la partie */ }
+        _background.Clear();
         _skipped.Clear();
-        if (restored > 0 && !TrialBackground) Log.Info($"En jeu : {restored} application(s) de fond rendue(s) à leur état d'origine.");
-        return _background.Count == 0;
+        if (restored > 0) Log.Info($"En jeu : {restored} application(s) de fond rendue(s) à leur état d'origine.");
     }
 
     private void ReleaseAll()
@@ -484,7 +487,7 @@ public sealed partial class GameBooster
     }
 
     /// <summary>Mode efficacité (true) ou aucune économie (false) : Windows 10 1709+ / 11.</summary>
-    private static bool SetEco(Process p, bool eco)
+    internal static bool SetEco(Process p, bool eco)
     {
         var state = new Native.PROCESS_POWER_THROTTLING_STATE
         {
@@ -496,7 +499,7 @@ public sealed partial class GameBooster
     }
 
     /// <summary>Rend la décision à Windows (comportement par défaut).</summary>
-    private static void ClearEco(Process p)
+    internal static void ClearEco(Process p)
     {
         var state = new Native.PROCESS_POWER_THROTTLING_STATE { Version = 1, ControlMask = 0, StateMask = 0 };
         Native.SetProcessInformation(p.Handle, Native.ProcessPowerThrottling, ref state, Marshal.SizeOf(state));

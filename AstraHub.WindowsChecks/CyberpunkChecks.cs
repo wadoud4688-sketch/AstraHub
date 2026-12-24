@@ -22,7 +22,8 @@ internal static class CyberpunkChecks
         var path = Path.Combine(Path.GetTempPath(), $"astra-trial-{Guid.NewGuid():N}.json");
         var service = new BoostService(path);
         App.Settings.Boost.Adaptive = true;
-        App.Settings.Boost.PowerPlan = App.Settings.Boost.BackgroundEco = false;
+        App.Settings.Boost.PowerPlan = App.Settings.Boost.BackgroundEco = App.Settings.Boost.GpuPower = false;
+        bool applied = false;
         App.Library.LoadGames([new() { Id = "check", Name = "Cyberpunk", ExePath = game.MainModule!.FileName }]);
         App.Perf.IsolatedTrace = true;
         App.Perf.Start();
@@ -30,14 +31,11 @@ internal static class CyberpunkChecks
         {
             service.Apply();
             if (!service.IsActive || !service.Adaptive) throw new InvalidOperationException(service.ResultText);
-            for (int i = 0; i < 105; i++)
+            for (int i = 0; i < 30 && !applied; i++)
             {
                 Thread.Sleep(1000);
                 if (game.HasExited || ProcessUtil.ForegroundPid() != game.Id) break;
-                var live = App.Perf.AdaptiveReading?.Value;
-                if (i % 6 == 3)
-                    Console.WriteLine($"{App.GameBoost.Status} · {live?.Frames?.Fps:F1} FPS · CPU {live?.Cpu:F0} GPU {live?.Gpu:F0} % · {App.Perf.Problem}");
-                if (App.GameBoost.MeasuredBoost || App.GameBoost.AdaptiveStatus.Contains("aucun réglage")) break;
+                applied = GameBooster.HasPolicy(game, 1, 0);
             }
         }
         finally
@@ -46,7 +44,7 @@ internal static class CyberpunkChecks
             App.Perf.Dispose();
             if (service.NeedsRestore || File.Exists(path) || (!game.HasExited && !GameBooster.HasPolicy(game, 0, 0)))
                 throw new InvalidOperationException("Vérifier la restauration du test");
-            Console.WriteLine("Politique initiale et fermeture du journal vérifiées.");
+            Console.WriteLine($"Protection du jeu {(applied ? "posée" : "NON posée")}, politique initiale et fermeture du journal vérifiées.");
         }
     }
 

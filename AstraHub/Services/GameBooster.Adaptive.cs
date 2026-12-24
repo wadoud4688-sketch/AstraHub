@@ -15,8 +15,6 @@ public sealed partial class GameBooster
     private AdaptiveTrial? _trial;
     /// <summary>Réglages posés en ce moment par le mode adaptatif.</summary>
     private readonly HashSet<BoostAction> _on = new();
-    private bool TrialBackground => _on.Contains(BoostAction.Background);
-    private readonly Dictionary<int, DateTime> _participants = new();
     private readonly Dictionary<BoostAction, int> _misses = new();
     private (int? Adapter, string? Generation, Guid? Plan)? _context;
     private long _started, _lastReading;
@@ -49,7 +47,7 @@ public sealed partial class GameBooster
         _timer?.Change(fast ? 500 : 3000, fast ? 500 : 3000);
     }
 
-    /// <param name="full">Toutes les 3 s : contrôles plus lourds (réglages toujours en place, nouvelles applications de fond).</param>
+    /// <param name="full">Toutes les 3 s : contrôle plus lourd (réglage toujours en place).</param>
     private void AdaptiveTick(bool full)
     {
         if (!Owner.IsActive || _game == null) { EndAdaptive(); return; }
@@ -65,7 +63,6 @@ public sealed partial class GameBooster
             Sync();
             Show();
         }
-        if (full && TrialBackground && _trial.Trying != BoostAction.Background) { _participants.Clear(); QuietBackground(); }
         // La puissance en plus chauffe la carte : au-delà du seuil elle ne rend plus d'images, elle en coûte.
         if (_on.Contains(BoostAction.GpuPower) && App.Perf.SensorTemperatures.Hotspot is double hot && hot >= TooHot)
         {
@@ -131,8 +128,6 @@ public sealed partial class GameBooster
             .OrderByDescending(g => g.InstallDir.Length).FirstOrDefault()?.Name ?? _gameName;
         _pilot = PcEnv.GpuDriver() ?? "";
         var actions = new List<BoostAction>();
-        if (Opt.GameFocus && !WantFocus) actions.Add(BoostAction.Focus);
-        if (Opt.BackgroundEco && !WantEco) actions.Add(BoostAction.Background);
         if (Opt.PowerPlan && OnMains()) actions.Add(BoostAction.Plan);
         if (Opt.GpuPower && BoostService.PowerRefusal() == null) actions.Add(BoostAction.GpuPower);
         _trial = new(Memory.Recall(_key, _pilot, actions, DateTime.Now));
@@ -150,7 +145,11 @@ public sealed partial class GameBooster
     }
 
     private void Show() => _adaptiveStatus = _trial == null ? _adaptiveStatus :
-        string.Join(" · ", new[] { _title, _trial.Diagnosis, _trial.All.Any() ? _trial.Status : "aucun réglage à essayer", _extra }.Where(x => x.Length != 0));
+        string.Join(" · ", new[]
+        {
+            _title, _trial.Diagnosis, _background.Count == 0 ? "" : Fmt.Agree(_background.Count, $"{_background.Count} application(s) derrière le jeu"),
+            _trial.All.Any() ? _trial.Status : "", _extra
+        }.Where(x => x.Length != 0));
 
     /// <summary>Pose et retire ce qu'il faut pour que le PC corresponde à ce que demande l'essai.</summary>
     private void Sync()
@@ -167,7 +166,6 @@ public sealed partial class GameBooster
     private void Miss(BoostAction action)
     {
         Undo(action);
-        _participants.Clear();
         _trial!.Restart();
         if ((_misses[action] = _misses.GetValueOrDefault(action) + 1) >= 3 || _trial.Decided.Any(e => e.Action == action)) Discard(action);
     }
@@ -191,7 +189,6 @@ public sealed partial class GameBooster
         if (_trial == null || _paused) return;
         _paused = true;
         _trial.Restart();
-        _participants.Clear();
         foreach (var action in _on.ToList()) Undo(action);
         StopSampling();
         Learn();
@@ -205,85 +202,13 @@ public sealed partial class GameBooster
     private bool ApplyTrial(BoostAction action)
     {
         if (ProcessUtil.ForegroundPid() != _gamePid || _game == null) return false;
-        if (action == BoostAction.GpuPower)
-        {
-            _cleanup = true;
-            _on.Add(action);
-            return Owner.TrialPower(true);
-        }
-        if (action == BoostAction.Plan)
-        {
-            if (!OnMains()) return false;
-            _cleanup = true;
-            _on.Add(action);
-            return Owner.TrialPlan(true);
-        }
-        if (action == BoostAction.Focus)
-        {
-            using var p = Process.GetProcessById(_gamePid);
-            if (p.StartTime != _game.Start || !HasPolicy(p, 0, 0) || !SetEco(p, false)) return false;
-            _on.Add(action);
-            return HasPolicy(p, 1, 0);
-        }
+        if (action == BoostAction.Plan && !OnMains()) return false;
+        _cleanup = true;
         _on.Add(action);
-        QuietBackground();
-        if (_background.Count == 0) return false;
-        // Réglage déjà prouvé : les applications qui s'ouvrent plus tard le reçoivent aussi. Pendant l'essai, toujours les mêmes.
-        if (_trial?.Trying != BoostAction.Background) return true;
-        if (_participants.Count == 0)
-            foreach (var (pid, saved) in _background) _participants.Add(pid, saved.Start);
-        // Une application fermée depuis le premier essai ne compte plus ; une encore ouverte mais non remise en retrait fausserait la comparaison.
-        return _background.All(x => x.Value.Eco && _participants.TryGetValue(x.Key, out var start) && start == x.Value.Start)
-            && _participants.All(x => _background.ContainsKey(x.Key) || ProbeProcess(x.Key, x.Value, BoostAction.None) == null);
+        return action == BoostAction.GpuPower ? Owner.TrialPower(true) : Owner.TrialPlan(true);
     }
 
-    private bool StillApplied(BoostAction action, Guid? plan) => action switch
-    {
-        BoostAction.Plan => OnMains() && Owner.IsTrialPlan(plan),
-        BoostAction.Focus => _game != null && ProbeProcess(_gamePid, _game.Start, BoostAction.Focus) == true,
-        BoostAction.Background => CheckBackground(_background, ProbeProcess),
-        _ => true
-    };
-
-    // null : processus terminé ou PID réutilisé. Un accès refusé ne prouve pas une fermeture.
-    internal static bool? ProbeProcess(int pid, DateTime start, BoostAction action)
-    {
-        Process p;
-        try { p = Process.GetProcessById(pid); }
-        catch (ArgumentException) { return null; }
-        using (p)
-        {
-            try
-            {
-                if (p.HasExited || p.StartTime != start) return null;
-                return action switch
-                {
-                    BoostAction.Background => p.PriorityClass == ProcessPriorityClass.BelowNormal && HasPolicy(p, 1, 1),
-                    BoostAction.Focus => HasPolicy(p, 1, 0),
-                    _ => true
-                };
-            }
-            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
-            {
-                try { if (p.HasExited) return null; }
-                catch (Exception check) when (check is InvalidOperationException or System.ComponentModel.Win32Exception) { }
-                return false;
-            }
-        }
-    }
-
-    internal static bool CheckBackground(Dictionary<int, Saved> background, Func<int, DateTime, BoostAction, bool?> probe)
-    {
-        // Dictionary autorise Remove pendant l’énumération depuis .NET Core 3.
-        foreach (var (pid, saved) in background)
-        {
-            var active = probe(pid, saved.Start, BoostAction.Background);
-            if (active == null) background.Remove(pid);
-            else if (!active.Value) return false;
-        }
-        // Sans participant restant, impossible d’attribuer un gain au réglage.
-        return background.Count != 0;
-    }
+    private bool StillApplied(BoostAction action, Guid? plan) => action != BoostAction.Plan || OnMains() && Owner.IsTrialPlan(plan);
 
     private bool Undo(BoostAction action)
     {
@@ -294,16 +219,6 @@ public sealed partial class GameBooster
             bool service = Owner.Status == BoostStatus.Restoring;
             if (action == BoostAction.Plan && !service && !Owner.TrialPlan(false)) return false;
             if (action == BoostAction.GpuPower && !service && !Owner.TrialPower(false)) return false;
-            if (action == BoostAction.Focus && _game != null && Alive(_gamePid, _game.Start))
-            {
-                using var p = Process.GetProcessById(_gamePid);
-                if (p.StartTime == _game.Start && HasPolicy(p, 1, 0))
-                {
-                    ClearEco(p);
-                    if (!HasPolicy(p, 0, 0)) return false;
-                }
-            }
-            if (action == BoostAction.Background && !RestoreBackground()) return false;
             _on.Remove(action);
             return true;
         }
@@ -332,7 +247,6 @@ public sealed partial class GameBooster
             try { _cleanup = !Owner.EndTrials(); }
             catch (JournalException ex) { Log.Error("Fin des essais", ex); }
         _adaptiveStatus = ok && !_cleanup ? "" : "Restauration à vérifier";
-        _participants.Clear();
         _misses.Clear();
         _trial = null;
         _paused = false;

@@ -1,6 +1,10 @@
 namespace AstraHub.Services;
 
-internal enum BoostAction { None, Focus, Background, Plan, GpuPower }
+/// <summary>
+/// Réglages essayés pendant la partie. L'alimentation du jeu et le retrait des applications de fond n'en font pas partie : ils
+/// ne coûtent rien et servent au moment où le processeur sature, ce qu'un essai fait à un autre moment ne verrait pas.
+/// </summary>
+internal enum BoostAction { None, Plan, GpuPower }
 
 /// <summary>
 /// Essais du Super Boost adaptatif pendant une partie. Un réglage à la fois est coupé et remis par petits blocs (2 s de repos,
@@ -33,8 +37,12 @@ internal sealed class AdaptiveTrial
     internal const int Rest = 2, Measure = 6, MinPairs = 6, MaxPairs = 40;
     /// <summary>Le pilote met plus de temps à prendre un réglage de la carte : moins d'allers-retours, mesures plus longues.</summary>
     internal const int MeasureCard = 10;
-    /// <summary>Certitude demandée (erreurs types) pour garder un réglage, et gain minimal qui vaut la peine.</summary>
-    private const double Sure = 3.0, MinFps = .004, MinLow = .01;
+    /// <summary>
+    /// Certitude demandée (erreurs types) pour garder un réglage, et gain minimal qui vaut la peine. Le 1 % low bouge beaucoup
+    /// d'un bloc à l'autre : il faut plus de comparaisons et plus de certitude (réglé sur 29 vraies parties, voir PERFORMANCE.md).
+    /// </summary>
+    private const double Sure = 3.0, SureLow = 4.0, MinFps = .004, MinLow = .01;
+    private const int MinPairsLow = 12;
 
     /// <summary>Charge de la carte sous laquelle un réglage de la carte ne peut rien changer (menu, limite d'images, processeur).</summary>
     private const double Busy = 95;
@@ -93,8 +101,6 @@ internal sealed class AdaptiveTrial
 
     internal static string Name(BoostAction action) => action switch
     {
-        BoostAction.Focus => "Alimentation du jeu",
-        BoostAction.Background => "Applications en retrait",
         BoostAction.Plan => "Plan Super Boost",
         BoostAction.GpuPower => "Puissance de la carte",
         _ => "Référence"
@@ -122,8 +128,10 @@ internal sealed class AdaptiveTrial
     {
         if (e.Fps.Count < MinPairs) return Answer.Open;
         double fps = Mean(e.Fps), fpsError = Error(e.Fps), low = Mean(e.Low), lowError = Error(e.Low);
-        if (fps - Sure * fpsError >= MinFps && low > -MinLow) { e.OnLow = false; return Answer.Kept; }
-        if (low - Sure * lowError >= MinLow && fps > -MinFps) { e.OnLow = true; return Answer.Kept; }
+        // Peu de comparaisons : leur dispersion est elle-même mal connue, il en faut plus pour être aussi sûr.
+        double few = 1.0 / (e.Fps.Count - 1);
+        if (fps - Sure * (1 + 2 * few) * fpsError >= MinFps && low > -MinLow) { e.OnLow = false; return Answer.Kept; }
+        if (e.Low.Count >= MinPairsLow && low - SureLow * (1 + 4 * few) * lowError >= MinLow && fps > -MinFps) { e.OnLow = true; return Answer.Kept; }
         bool noFps = fps + 2 * fpsError < .01, noLow = low + 2 * lowError < .03;
         return noFps && noLow || e.Fps.Count >= MaxPairs ? Answer.Dropped : Answer.Open;
     }
@@ -203,8 +211,7 @@ internal sealed class AdaptiveTrial
     /// <summary>Ce qui a le plus de chances d'agir passe d'abord : la carte quand elle est au maximum, le processeur sinon.</summary>
     private void Order()
     {
-        var sorted = _queue.OrderBy(e => Card(e.Action) == GpuBound ? 0 : 1).ThenByDescending(e => e.Fps.Count)
-            .ThenBy(e => CpuBound && e.Action == BoostAction.Background ? 0 : 1).ToList();
+        var sorted = _queue.OrderBy(e => Card(e.Action) == GpuBound ? 0 : 1).ThenByDescending(e => e.Fps.Count).ToList();
         _queue.Clear();
         _queue.AddRange(sorted);
     }

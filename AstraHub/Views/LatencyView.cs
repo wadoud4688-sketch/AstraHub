@@ -58,7 +58,7 @@ public sealed class LatencyView : UserControl
         // ── Windows et écran ──
         Add(_windows, "GameFocus", "\uE950", "Jeu jamais bridé", "en jeu", "Windows ne bride jamais les threads du jeu par économie d'énergie, et les applications de fond passent en retrait : elles ne prennent plus le processeur au mauvais moment. La priorité du jeu n'est pas changée (aucun gain mesuré). Rendu à la fin de la partie.",
             () => Opt.GameFocus, v => Opt.GameFocus = v);
-        Add(_windows, "TimerResolution", "\uE916", "Minuteur Windows à 0,5 ms", "en jeu", "Pendant la partie, Windows découpe le temps en tranches de 0,5 ms au lieu de 15,6 : limiteurs d'images et cadence plus précis, moins de délai entre l'entrée et l'image. Windows 11 : autorisation posée une fois, effective après un redémarrage.",
+        Add(_windows, "TimerResolution", "\uE916", "Minuteur Windows à 0,5 ms", "en jeu", "Rend plus précis les limiteurs d'images des jeux qui attendent avec le minuteur de Windows : mesuré ici, une attente de 1 ms dure 1,5 ms au lieu de 2 quand le minuteur passe de 1 à 0,5 ms. Sans effet sur les autres jeux. Windows 11 : autorisation posée une fois, aucun effet avant le redémarrage suivant.",
             () => Opt.TimerResolution, v => Opt.TimerResolution = v);
         Add(_windows, "UsbAwake", "\uE962", "Souris et manettes jamais en veille", null, "Désactive la veille sélective USB : souris, clavier et manettes ne mettent plus quelques millisecondes à se réveiller après une pause.",
             () => Opt.UsbAwake, v => Opt.UsbAwake = v);

@@ -57,9 +57,9 @@ public sealed class BoostView : UserControl
         _hero.Buttons.Children.Add(report);
 
         // ── Réglages ──
-        Add("\uE950", "Alimentation du jeu", "en jeu", "Demande à Windows de désactiver le mode économie du jeu sans changer sa priorité. La gestion automatique revient à la fin de la partie.",
+        Add("\uE950", "Alimentation du jeu", "en jeu", "Windows ne peut pas passer le jeu en économie d’énergie, même pendant un Alt+Tab. Une protection, pas un gain de FPS. Sa priorité n’est pas changée. La gestion automatique revient à la fin de la partie.",
             () => Opt.GameFocus, v => Opt.GameFocus = v, adaptive: true);
-        Add("\uE890", "Applications de fond en retrait", "en jeu", "Réduit la priorité des applications éligibles et demande le mode efficacité. Comparez le 1 % low sur une même scène si des tâches de fond sollicitent le processeur. Les applications audio, de streaming et les anti-triches reconnus sont exclus.",
+        Add("\uE890", "Applications de fond en retrait", "en jeu", "Le jeu passe devant les autres applications quand le processeur est débordé (mise à jour, compilation, encodage…). Sans surcharge, aucun effet, ni en bien ni en mal. Les applications audio, de streaming et les anti-triches reconnus ne sont pas touchés.",
             () => Opt.BackgroundEco, v => Opt.BackgroundEco = v, adaptive: true);
         Add("\uE74D", "Mémoire en attente vidée", "en jeu", "Vide le cache uniquement sous 1 Go libre, avec au moins 1 Go en attente et moins de 2 Go au total entre les deux. Les relectures de fichiers peuvent provoquer des saccades. Désactivé par défaut. Administrateur requis.",
             () => Opt.StandbyPurge, v => Opt.StandbyPurge = v);
@@ -135,7 +135,7 @@ public sealed class BoostView : UserControl
         var page = new StackPanel { Margin = new Thickness(0, 0, 10, 16) };
         page.Children.Add(_hero);
         _adaptive = new Option("\uE9D9", "Super Boost adaptatif", "par jeu",
-            "Pendant la partie, chaque option cochée est coupée et remise par blocs de quelques secondes, au même endroit du jeu. Elle est gardée seulement si le gain se répète, puis posée dès le début des parties suivantes. Désactivez ce mode pour retrouver les réglages manuels.",
+            "Les deux protections « en jeu » sont posées dès le début de la partie. Le plan et la puissance de la carte sont coupés et remis par blocs de quelques secondes, puis gardés seulement si le gain se répète. Désactivez ce mode pour retrouver les réglages manuels.",
             () => Opt.Adaptive, value => Opt.Adaptive = value);
         _adaptive.Changed += RefreshCounts;
         page.Children.Add(Card(Label("Mode de fonctionnement"), _adaptive.Root, new Thickness(0, 14, 0, 0)));
@@ -218,7 +218,7 @@ public sealed class BoostView : UserControl
         if (adaptive && (on || !App.Boost.NeedsRestore))
         {
             _hero.SetMeta((on ? App.GameBoost.AdaptiveStatus is { Length: > 0 } status ? status : "Adaptatif · en attente d’un jeu"
-                : "Adaptatif · mesures locales à chaque lancement du jeu", false));
+                : "Adaptatif · chaque réglage est mesuré dans vos jeux", false));
             return;
         }
         if (!on && App.Boost.NeedsRestore)
@@ -267,7 +267,7 @@ public sealed class BoostView : UserControl
         var tags = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
         foreach (var e in kept) tags.Children.Add(Pill($"{AdaptiveTrial.Name(e.Action)}  {AdaptiveTrial.Percent(e)}", "Good"));
         if (open > 0) tags.Children.Add(Pill($"{open} à finir de mesurer", "TextDim"));
-        if (kept.Count == 0 && open == 0) tags.Children.Add(Pill("aucun gain, rien n’est changé", "TextDim"));
+        if (kept.Count == 0 && open == 0) tags.Children.Add(Pill("aucun gain de plus", "TextDim"));
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.4, GridUnitType.Star) });
