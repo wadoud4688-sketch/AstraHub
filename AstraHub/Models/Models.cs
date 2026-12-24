@@ -346,6 +346,31 @@ public class StatsOptions
     public bool Report { get; set; } = true;
     /// <summary>Derniers tests comparatifs (Super Boost, Latency).</summary>
     public List<PerfTest> Tests { get; set; } = new();
+    /// <summary>Derniers tests « du clic à l'écran ».</summary>
+    public List<ClickTest> Clicks { get; set; } = new();
+}
+
+/// <summary>Délai mesuré entre le clic et la première image qui y réagit, dans un jeu et avec ses réglages du moment.</summary>
+public class ClickTest
+{
+    /// <summary>Clé du journal (« pc:… »), ou nom du programme si le jeu n'est pas suivi.</summary>
+    public string Key { get; set; } = "";
+    public string Game { get; set; } = "";
+    public DateTime Date { get; set; }
+    public double Ms { get; set; }
+    /// <summary>Marge (95 %) : le hasard du moment du clic par rapport aux images.</summary>
+    public double Margin { get; set; }
+    public int Clicks { get; set; }
+    public double Fps { get; set; }
+    /// <summary>Latence d'affichage habituelle au même moment (0 : non mesurable).</summary>
+    public double UsualMs { get; set; }
+    public bool Latency { get; set; }
+    /// <summary>Génération d'images activée, en clair ; vide : coupée ; null : inconnue.</summary>
+    public string? FrameGen { get; set; }
+    /// <summary>Empreinte des réglages graphiques du jeu.</summary>
+    public string? Settings { get; set; }
+    /// <summary>La capture a fait passer le jeu par une étape de Windows en plus : délai un peu allongé.</summary>
+    public bool Recomposed { get; set; }
 }
 
 /// <summary>Test comparatif : même jeu, même scène, sans puis avec le mode.</summary>

@@ -87,6 +87,21 @@ Pour une baisse de qualité visant les performances, le gain doit franchir le se
 
 Le contrôle `dotnet run --project AstraHub.WindowsChecks -c Release -- --labo-trials` utilise des rapports synthétiques et un fichier INI temporaire. Il couvre la persistance, les doublons, les variations de contexte, les gains isolés, la restauration différée, les changements externes et deux rendus WPF hors écran.
 
+## 2.33 • Du clic à l’écran
+
+La latence habituelle d’AstraHub part du début du calcul d’une image et s’arrête à son affichage. Elle ne voit ni l’attente entre le clic et le jeu, ni l’image gardée en réserve par la génération d’images. Le test « Du clic à l’écran » (onglet Latency) mesure le trajet complet dans un vrai jeu :
+
+1. heure du clic gauche donnée par Raw Input, sans simuler de clic ;
+2. images affichées suivies avec la copie d’écran de Windows (Desktop Duplication) : le centre de l’écran est réduit par la carte graphique, comparé en mémoire et jamais enregistré ;
+3. première image qui change nettement plus que ce que la scène faisait pendant les 750 ms d’avant ; un clic donné pendant que l’image ou la souris bougeait est écarté ;
+4. moyenne de 20 clics sans les 10 % extrêmes, avec sa marge à 95 %. Sous 10 clics, ou avec une marge trop large, aucun chiffre n’est donné. Un écart entre deux tests n’est annoncé que s’il dépasse leurs marges.
+
+Heure donnée par Windows comparée aux événements d’affichage du noyau, sur 481 images : 0,6 ms après l’affichage réel, à 0,1 ms près. C’est donc bien l’affichage qui est chronométré. Coût de la capture à 60 images par seconde : 1 % d’un cœur, aucune image sautée.
+
+Limites : ni la souris elle-même ni le temps de réaction de la dalle ne sont comptés, et le début de l’animation du jeu l’est ; seuls des tests du même jeu, avec la même action, se comparent. Les images ajoutées par le pilote AMD (AFMF) ne passent pas par Windows et ne sont pas vues.
+
+`--clic` contrôle la chaîne sur la vraie carte graphique avec des images fabriquées ; `--clic 8` suit le vrai écran pendant 8 secondes, en lecture seule, et n’affiche que des durées et des comptes.
+
 ## Après la 2.28 • Navigation et analyse des saccades
 
 Le parcours local `dotnet run --project AstraHub.WindowsChecks -c Release -- --navigation-shell` ouvre la fenêtre WPF sans activation avec 2 000 jeux fictifs, sans lancer les services de démarrage. Il alterne Accueil et Jeux toutes les 280 ms et simule un appui 80 ms avant chaque navigation. Après deux passages de chauffe, il relève 24 transitions. Le mode `--navigation-present` conserve le parcours sans le menu pour isoler le coût des pages.

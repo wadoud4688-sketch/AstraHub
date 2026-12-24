@@ -199,6 +199,8 @@ Un interrupteur, des réglages au choix. Contrairement au Super Boost, le mode *
 fermeture d'AstraHub** ; les valeurs d'origine sont gardées dans `latency_state.json` jusqu'à la
 désactivation, qui remet tout comme avant.
 
+- **Du clic à l'écran** : vous cliquez 20 fois dans votre jeu, AstraHub chronomètre jusqu'à la première image qui réagit,
+  génération d'images du jeu comprise, puis compare avec vos tests précédents. Rien n'est enregistré ni modifié.
 - **Limite d'images intelligente** (pilote AMD, en jeu) : quand la carte graphique sature, une limite par Radeon
   Chill juste sous ce qu'elle tient retire la file d'images ; elle suit la scène et reste sous la fréquence de l'écran.
 - **Pilote AMD (ADLX)** : Virtual Super Resolution coupé, Radeon Anti-Lag activé, synchronisation verticale

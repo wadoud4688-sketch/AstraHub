@@ -242,11 +242,12 @@ public static class ProcessUtil
         return !d.Equals(downloads, StringComparison.OrdinalIgnoreCase);
     }
 
-    public static int ForegroundPid()
+    public static int ForegroundPid() => PidOf(Native.GetForegroundWindow());
+
+    public static int PidOf(IntPtr window)
     {
-        IntPtr w = Native.GetForegroundWindow();
-        if (w == IntPtr.Zero) return 0;
-        Native.GetWindowThreadProcessId(w, out uint pid);
+        if (window == IntPtr.Zero) return 0;
+        Native.GetWindowThreadProcessId(window, out uint pid);
         return (int)pid;
     }
 

@@ -13,7 +13,7 @@ namespace AstraHub.Core;
 /// </summary>
 public static class UiSounds
 {
-    public enum Kind { Move, Shelf, Select, Back, Launch, Limit, Page, Tab, Boot, Trophy, Start }
+    public enum Kind { Move, Shelf, Select, Back, Launch, Limit, Page, Tab, Boot, Trophy, Start, Go, Stop }
 
     [DllImport("winmm.dll")] private static extern bool PlaySound(IntPtr sound, IntPtr module, uint flags);
     private const uint SND_ASYNC = 0x0001, SND_NODEFAULT = 0x0002, SND_MEMORY = 0x0004;
@@ -68,6 +68,8 @@ public static class UiSounds
         Ready[("", Kind.Select)] = new Clip(Tone((880, 0, 0.200, 0.10), (1319, 0.010, 0.220, 0.07), (1760, 0.020, 0.160, 0.03)), 1, Rate);
         Ready[("", Kind.Back)] = new Clip(Tone((1319, 0, 0.060, 0.08), (880, 0.045, 0.110, 0.08)), 1, Rate);
         Ready[("", Kind.Launch)] = new Clip(Launch(), 1, Rate);
+        Ready[("", Kind.Go)] = new Clip(Tone((880, 0, .12, .16), (1319, .13, .22, .18)), 1, Rate);
+        Ready[("", Kind.Stop)] = new Clip(Tone((1319, 0, .12, .16), (880, .13, .12, .16), (1760, .26, .30, .16)), 1, Rate);
     }
 
     /// <summary>Sons d'une console : ceux de l'utilisateur, sinon ceux d'AstraHub. Refaits seulement si ses fichiers ont changé.</summary>
@@ -121,8 +123,9 @@ public static class UiSounds
                         if ((_trophy ??= ConsoleSounds.Trophy()) is { } won && !Write(won)) PlaySound(won.Wav, IntPtr.Zero, SND_ASYNC | SND_MEMORY | SND_NODEFAULT);
                         continue;
                     }
-                    desktop = next.Kind is Kind.Page or Kind.Tab;
-                    if (desktop && !App.Settings.NavigationSounds) continue;
+                    bool navigation = next.Kind is Kind.Page or Kind.Tab;
+                    desktop = navigation || next.Kind is Kind.Go or Kind.Stop;
+                    if (navigation && !App.Settings.NavigationSounds) continue;
                     if (next.Set == "-") { Leave(); continue; }
                     if (next.Set == "!") { Hush(); continue; }
                     Prepare(next.Set, next.Kind == null);
@@ -138,7 +141,7 @@ public static class UiSounds
                     if (kind == Kind.Boot) (_bootSet, _bootAt) = (next.Set, Environment.TickCount64);
                     if (Write(sound) || PlaySound(sound.Wav, IntPtr.Zero, SND_ASYNC | SND_MEMORY | SND_NODEFAULT))
                     {
-                        if (desktop) Interlocked.Increment(ref _accepted);
+                        if (navigation) Interlocked.Increment(ref _accepted);
                     }
                 }
                 catch (Exception ex) { Log.Error("Sons de l'interface", ex); }
@@ -208,6 +211,9 @@ public static class UiSounds
         if (kind == Kind.Shelf) Interlocked.Increment(ref _arrivals);
         if (!Queue.TryAdd((_console, kind)) && kind == Kind.Shelf) Interlocked.Decrement(ref _arrivals);
     }
+
+    /// <summary>Début ou fin d'un test en pleine partie : l'utilisateur ne voit pas AstraHub, c'est son seul repère. Toujours joué.</summary>
+    internal static void Cue(bool end) => Queue.TryAdd(("", end ? Kind.Stop : Kind.Go));
 
     /// <summary>Ouvre la sortie audio à l'avance (elle met environ 0,3 s à s'ouvrir) : le premier son part sans délai.</summary>
     public static void Warm()

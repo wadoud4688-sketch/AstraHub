@@ -33,6 +33,9 @@ public sealed class LatencyView : UserControl
     private readonly StackPanel _games = new();
     private readonly Border _gamesCard;
     private readonly TextBlock _amdNote;
+    private readonly StackPanel _clicks = new();
+    private readonly TextBlock _clickStatus = Dim("", 12.5), _clickCount = new();
+    private readonly TextBlock _clickText;
     private readonly PerfEffect _effect;
     private bool _busy;
     private (string Timer, string Screen, string ScreenDetail, bool ScreenMax) _live = ("…", "…", "", true);
@@ -130,6 +133,24 @@ public sealed class LatencyView : UserControl
         var page = new StackPanel { Margin = new Thickness(0, 0, 10, 16) };
         page.Children.Add(_hero);
         page.Children.Add(_stats);
+
+        // ── Du clic à l'écran ──
+        var clickButton = PerfParts.Button("\uE962", "Lancer le test", "GhostButton", StartClickTest, out _clickText);
+        clickButton.Margin = new Thickness(16, 0, 0, 0);
+        clickButton.VerticalAlignment = VerticalAlignment.Center;
+        DockPanel.SetDock(clickButton, Dock.Right);
+        var clickIntro = new DockPanel { Margin = new Thickness(0, 0, 0, 4) };
+        clickIntro.Children.Add(clickButton);
+        clickIntro.Children.Add(new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = {
+            Dim("Vous cliquez dans le jeu, AstraHub chronomètre jusqu'à la première image qui réagit, génération d'images du jeu comprise."), _clickStatus } });
+        _clickStatus.SetResourceReference(TextBlock.ForegroundProperty, "Accent");
+        _clickStatus.Margin = new Thickness(0, 4, 0, 0);
+        var clickBody = new StackPanel { Children = { clickIntro, _clicks } };
+        var clickCard = Card(Header("Du clic à l'écran", _clickCount), clickBody, new Thickness(0, 0, 0, 12));
+        clickCard.ToolTip = "Le délai compte l'attente du jeu, le calcul de l'image, la file et la génération d'images du jeu. Il ne compte ni la souris elle-même, ni le temps de réaction de la dalle, et il comprend le début de l'animation du jeu : "
+            + "comparez les tests d'un même jeu, faits avec la même action.\n\nWindows copie le centre de l'écran le temps du test ; l'image est réduite et comparée en mémoire, jamais enregistrée. Aucun clic n'est simulé et rien n'est écrit dans le jeu.";
+        ToolTipService.SetShowDuration(clickCard, 30000);
+        page.Children.Add(clickCard);
         _gamesCard = Card(Header("Où part la latence dans vos jeux", _gamesCount), _games, new Thickness(0, 0, 0, 12));
         page.Children.Add(_gamesCard);
         page.Children.Add(lower);
@@ -140,6 +161,8 @@ public sealed class LatencyView : UserControl
         IsVisibleChanged += (_, _) => { if (IsVisible) { RefreshState(); RefreshCurrent(); } };
         // Limite d'images posée, ajustée ou rendue en pleine partie : affichée en direct.
         this.Bind<Action>(h => App.GameBoost.Changed += h, h => App.GameBoost.Changed -= h, () => Dispatcher.BeginInvoke(() => { if (IsVisible) RefreshCurrent(); }));
+        this.Bind<Action>(h => ClickTester.Changed += h, h => ClickTester.Changed -= h, () => Dispatcher.BeginInvoke(RefreshClicks));
+        RefreshClicks();
         RefreshState();
         RefreshStats();
         RefreshCurrent();
@@ -189,7 +212,7 @@ public sealed class LatencyView : UserControl
         if (with is { LatencyMs: > 0 })
         {
             string detail = sum.LatencyDelta is double d ? $"{PerfEffect.Signed(d, "ms", 1)} par rapport à sans" : "moyenne des parties avec Latency";
-            _stats.Children.Add(GameView.Stat("Latence", $"{with.LatencyMs:0} ms", detail, PerfGrade.Latency(with.LatencyMs), PerfGrade.LatencyHelp + ". Temps entre l'image prête et son affichage, parties avec le mode Latency."));
+            _stats.Children.Add(GameView.Stat("Latence", $"{with.LatencyMs:0} ms", detail, PerfGrade.Latency(with.LatencyMs), PerfGrade.LatencyHelp + ". Une image, de son calcul à son affichage, parties avec le mode Latency. L'attente entre votre clic et le jeu, et l'image gardée par la génération d'images, n'y sont pas : le test « Du clic à l'écran » les compte."));
         }
         else _stats.Children.Add(GameView.Stat("Latence", "—", sum.With == 0 ? "jouez une partie avec Latency" : "non mesurable dans ce mode d'affichage", null, null));
 
@@ -209,6 +232,48 @@ public sealed class LatencyView : UserControl
         RefreshGames();
     }
 
+    // ───────────── Du clic à l'écran ─────────────
+    private void RefreshClicks()
+    {
+        bool running = ClickTester.Running;
+        _clickText.Text = running ? "Arrêter le test" : "Lancer le test";
+        _clickStatus.Text = ClickTester.Status;
+        _clickStatus.Visibility = ClickTester.Status.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (running) return;
+        ShowClicks(App.Settings.Stats.Clicks);
+    }
+
+    internal void ShowClicks(IReadOnlyList<ClickTest> all)
+    {
+        var rows = ClickTester.Latest(all, 6);
+        ((UIElement)_clickCount.Parent).Visibility = rows.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        _clickCount.Text = $"{rows.Count}";
+        _clicks.Children.Clear();
+        foreach (var t in rows) _clicks.Children.Add(ClickRow(t, all));
+    }
+
+    private static UIElement ClickRow(ClickTest t, IReadOnlyList<ClickTest> all)
+    {
+        string note = ClickTester.Compare(t, all);
+        return Line($"{t.Ms:0.0} ms", "Accent", t.Game, ClickTester.Facts(t),
+            t.UsualMs > 0 ? $"± {t.Margin:0.0} ms sur {t.Clicks} clics · {t.UsualMs:0.0} ms vus par la mesure habituelle" : $"± {t.Margin:0.0} ms sur {t.Clicks} clics", "Text",
+            note.Length > 0 ? note : "Changez un réglage et refaites le test avec la même action : AstraHub vous dira l'écart.");
+    }
+
+    private async void StartClickTest()
+    {
+        if (ClickTester.Running) { ClickTester.Cancel(); return; }
+        if (_effect.Running) { App.Toast("Un test précis est déjà en cours.", true); return; }
+        if (!Dialogs.Confirm("Du clic à l'écran",
+            "Avant de lancer, placez-vous dans le jeu à un endroit calme, avec une action qui se voit tout de suite (un tir au coup par coup, un sort instantané).\n\n"
+            + "1. Revenez dans le jeu : le test commence tout seul après 10 secondes, puis 12 secondes sans cliquer.\n"
+            + "2. Au premier signal sonore, cliquez une fois par seconde, sans bouger la souris.\n"
+            + $"3. Le second signal annonce la fin, après {ClickLatency.Wanted} clics réussis ou 75 secondes.\n\n"
+            + "Pendant ce temps, Windows copie le centre de l'écran pour voir l'image changer. Rien n'est enregistré, rien n'est modifié.",
+            "Lancer le test")) return;
+        await ClickTester.RunAsync();
+    }
+
     // ───────────── Jeu par jeu ─────────────
     private string _shownGames = "";
 
@@ -226,18 +291,23 @@ public sealed class LatencyView : UserControl
 
     internal static UIElement GameRow(LatencyAdvice.Row r)
     {
-        bool clear = r.Result.Case == LatencyAdvice.Case.Clear;
-        string color = clear ? "Good" : "Warn";
-        var ms = new TextBlock { Text = $"{r.Perf.LatencyMs:0.0} ms", FontSize = 17, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center };
-        ms.SetResourceReference(TextBlock.ForegroundProperty, color);
-        var name = new TextBlock { Text = r.Name, FontSize = 13, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
-        var facts = Dim(string.Join(" · ", new[] { $"{r.Perf.Fps:0} FPS", r.Perf.Display ?? "", $"{r.When:dd/MM}" }.Where(t => t.Length > 0)));
-        var title = new TextBlock { Text = r.Result.Title, FontSize = 12.5, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
-        title.SetResourceReference(TextBlock.ForegroundProperty, color);
+        string color = r.Result.Case == LatencyAdvice.Case.Clear ? "Good" : "Warn";
+        return Line($"{r.Perf.LatencyMs:0.0} ms", color, r.Name,
+            string.Join(" · ", new[] { $"{r.Perf.Fps:0} FPS", r.Perf.Display ?? "", $"{r.When:dd/MM}" }.Where(t => t.Length > 0)), r.Result.Title, color, r.Result.Advice);
+    }
+
+    /// <summary>Une ligne de jeu : millisecondes, nom et conditions, puis ce qu'il faut en retenir.</summary>
+    private static UIElement Line(string value, string valueColor, string game, string conditions, string head, string headColor, string advice)
+    {
+        var ms = new TextBlock { Text = value, FontSize = 17, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center };
+        ms.SetResourceReference(TextBlock.ForegroundProperty, valueColor);
+        var name = new TextBlock { Text = game, FontSize = 13, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
+        var title = new TextBlock { Text = head, FontSize = 12.5, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
+        title.SetResourceReference(TextBlock.ForegroundProperty, headColor);
         var grid = new Grid();
         foreach (var width in new[] { new GridLength(92), new GridLength(1, GridUnitType.Star), new GridLength(2.1, GridUnitType.Star) }) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = width });
-        var who = new StackPanel { Children = { name, facts }, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 16, 0) };
-        var what = new StackPanel { Children = { title, Dim(r.Result.Advice, 12) }, VerticalAlignment = VerticalAlignment.Center };
+        var who = new StackPanel { Children = { name, Dim(conditions) }, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 16, 0) };
+        var what = new StackPanel { Children = { title, Dim(advice, 12) }, VerticalAlignment = VerticalAlignment.Center };
         Grid.SetColumn(who, 1);
         Grid.SetColumn(what, 2);
         grid.Children.Add(ms);
@@ -284,6 +354,7 @@ public sealed class LatencyView : UserControl
     private async void Test()
     {
         if (_effect.Running) { _effect.Cancel(); return; }
+        if (ClickTester.Running) { App.Toast("Le test « Du clic à l'écran » est déjà en cours.", true); return; }
         _testText.Text = "Arrêter le test";
         _testing = true;
         try { await _effect.RunTest(s => _hero.Status.Text = s); }
