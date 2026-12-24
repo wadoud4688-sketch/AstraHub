@@ -193,7 +193,7 @@ public sealed class LatencyView : UserControl
 
     private static bool ConfirmBoost() => Dialogs.Confirm("Radeon Boost",
         "Le pilote AMD baisse la finesse de l'image pendant vos mouvements rapides :\n\n"
-        + "• Gain : plus d'images par seconde en mouvement, donc moins de latence. Il change selon le jeu : AstraHub le mesure tout seul pendant vos parties et l'affiche ici.\n"
+        + "• Gain : plus d'images par seconde en mouvement, donc moins de latence. Il change selon le jeu : AstraHub le mesure tout seul, en comparant vos parties avec et sans.\n"
         + "• Contrepartie : image moins nette quand la vue bouge vite, surtout sur les bords.\n"
         + "• Seulement dans les jeux prévus par AMD, sans effet ailleurs.\n"
         + "• Radeon Chill reste coupé, et Latency intelligent passe avant s'il est activé.\n\n"
@@ -270,7 +270,7 @@ public sealed class LatencyView : UserControl
         foreach (var g in rows) _motion.Children.Add(MotionRow(g));
         if (rows.Count == 0 && waiting)
             _motion.Children.Add(Line("…", "Accent", "Radeon Boost", "activé", "Jouez normalement, il n'y a rien à faire", "Text",
-                "AstraHub compare vos images par seconde quand la vue bouge vite et quand elle est immobile. Le résultat s'affiche ici à la fin de la partie."));
+                "AstraHub compare vos images par seconde quand la vue bouge vite et quand elle est immobile. Il faut aussi une partie du même jeu sans Radeon Boost, pour comparer."));
     }
 
     /// <param name="game">Parties d'un même jeu, la plus récente d'abord.</param>

@@ -421,6 +421,9 @@ internal static unsafe class FakeGameBench
                 case "trace": case "sonde":   // la trace seule, ou les relevés seuls
                     if (on) Own.Start(s.Game.Id, one); else Own.Stop();
                     break;
+                case "vue": case "vue8000":     // écoute de la vue (Radeon Boost en mouvement), avec une souris à 1000 ou 8000 Hz qui ne s'arrête jamais
+                    if (on) View.Start(s.Game.Id, one == "vue" ? 1000 : 8000); else View.Stop();
+                    break;
                 default: throw new Exception("réglage inconnu " + one);
             }
         return ok;
@@ -455,6 +458,52 @@ internal static unsafe class FakeGameBench
         {
             lock (Gate) { _timer?.Dispose(); _timer = null; _trace?.Dispose(); _probe?.Dispose(); _trace = null; _probe = null; }
         }
+    }
+
+    /// <summary>
+    /// Écoute de la vue telle que livrée : <see cref="MotionProbe"/> relevé une fois par seconde et mouvements comparés. Les
+    /// messages de souris sont envoyés à la seule fenêtre d'écoute de ce banc : le pointeur de l'utilisateur ne bouge pas.
+    /// </summary>
+    static class View
+    {
+        static volatile bool _on; static Thread? _mouse, _judge;
+        internal static long Sent, Refused; internal static readonly List<double> Cost = new();
+        internal static void Start(int pid, int rate)
+        {
+            _on = true;
+            var probe = new MotionProbe(); probe.Take(pid);
+            Thread.Sleep(60);
+            var windows = new List<IntPtr>();
+            for (IntPtr h = IntPtr.Zero; (h = FindWindowEx(-3, h, "STATIC", null)) != IntPtr.Zero;) { GetWindowThreadProcessId(h, out int owner); if (owner == Environment.ProcessId) windows.Add(h); }
+            if (windows.Count == 0) throw new Exception("fenêtre d'écoute introuvable");
+            _mouse = new Thread(() =>
+            {
+                var sw = Stopwatch.StartNew(); long n = 0;
+                while (_on) { for (long due = (long)(sw.Elapsed.TotalSeconds * rate); n < due; n++) if (PostMessage(windows[0], 0xFF, 1, 0)) Sent++; else Refused++; Thread.Sleep(1); }
+            }) { IsBackground = true };
+            _mouse.Start();
+            _judge = new Thread(() =>
+            {
+                var gain = new MotionGain(Stopwatch.Frequency); var images = Enumerable.Range(0, 2000).Select(i => i * Stopwatch.Frequency / 280).ToArray();
+                for (int i = 0; _on; i++)
+                {
+                    if (i % 20 == 19)
+                    {
+                        var sw = Stopwatch.StartNew(); var slots = probe.Take(pid);
+                        // Un mouvement rapide par seconde : bien plus que dans une vraie partie.
+                        gain.Add(slots.Select((s, k) => s with { Speed = k % 16 < 6 ? 5000 : 0, View = true }).ToList(), true);
+                        gain.Judge((a, b) => images.Select(t => a + t).Where(t => t <= b).ToArray());
+                        Cost.Add(sw.Elapsed.TotalMilliseconds);
+                    }
+                    Thread.Sleep(50);
+                }
+                probe.Dispose();
+            }) { IsBackground = true };
+            _judge.Start();
+        }
+        internal static void Stop() { _on = false; _mouse?.Join(); _judge?.Join(); }
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string? name);
+        [DllImport("user32.dll", EntryPoint = "PostMessageW")] static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
     }
 
     static double Mean(IEnumerable<double> v) => v.Average();
@@ -493,6 +542,7 @@ internal static unsafe class FakeGameBench
                 before = after;
             }
         if (Own.Cost.Count > 0) { var c = Own.Cost.Order().ToList(); Console.WriteLine($"relevé d'AstraHub : {c[c.Count / 2]:0.0} ms en général, {c[(int)(c.Count * .95)]:0.0} ms au plus long, deux fois par seconde"); }
+        if (View.Cost.Count > 0) { var c = View.Cost.Order().ToList(); Console.WriteLine($"écoute de la vue : {View.Sent} messages de souris lus, {View.Refused} perdus ; relevé {c[c.Count / 2]:0.00} ms en général, {c[(int)(c.Count * .95)]:0.0} ms au plus long, une fois par seconde"); }
         Console.WriteLine($"== {scene}, fond {back} : sans réglage {Mean(all.Select(x => x.Fps)):0.0} FPS, 1 % low {Mean(all.Select(x => x.Low)):0.0}, délai {Mean(all.Select(x => x.Lat)):0.00} ms, fond carte {Mean(all.Select(x => x.Oth.Gpu)) / take * 1000:0} images/s");
         foreach (var (k, v) in res)
             Console.WriteLine($"{k,-18} FPS {100 * Mean(v.F),5:+0.0;-0.0} % (±{200 * Err(v.F):0.0})  1 % bas {100 * (Pct(pool[k].On, .99) / Pct(pool[k].Off, .99) - 1),5:+0.0;-0.0} %  0,2 % bas {100 * (Pct(pool[k].On, .998) / Pct(pool[k].Off, .998) - 1),5:+0.0;-0.0} %  délai {Mean(v.M),5:+0.00;-0.00} ms (±{2 * Err(v.M):0.00})  fond : cpu x{Mean(oth[k].C):0.00}, carte x{Mean(oth[k].G):0.00}  [{classes[k]}]{(refused.Contains(k) ? " REFUSÉ" : "")}");

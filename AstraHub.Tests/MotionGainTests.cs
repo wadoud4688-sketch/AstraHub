@@ -50,7 +50,7 @@ public sealed class MotionGainTests
         var r = Play(new(Boost: boost)).Result(true)!;
         Assert.True(r.Moves >= 30, $"{r.Moves} mouvements");
         Assert.InRange(r.Percent, (boost - 1) * 100 - 1.5, (boost - 1) * 100 + 1.5);
-        Assert.True(r.Margin < 3);
+        Assert.True(r.Margin < 4);
     }
 
     [Fact]
@@ -78,26 +78,24 @@ public sealed class MotionGainTests
         Assert.Equal(1, v.Sure);
         Assert.InRange(v.Percent, 17, 23);
         Assert.InRange(v.Ms, -9.5, -7);
-        Assert.InRange(Read(on, null, 50).Percent, 11, 15);
+        Assert.Null(Read(on, null, 50).Sure);
     }
 
     [Fact]
     public void Announces_only_what_is_sure()
     {
         MotionResult Of(double percent, double margin, int moves = 40) => new() { Percent = percent, Margin = margin, Moves = moves };
-        Assert.Null(Read(Of(30, 1, Enough - 1), null, 50).Sure);
+        Assert.Null(Read(Of(30, 1, Enough - 1), Of(0, 1), 50).Sure);
         var none = Of(0, 1);
         Assert.Equal(0, Read(Of(4, 5), none, 50).Sure);
         Assert.Equal(0, Read(Of(1.5, 0.5), none, 50).Sure);
         Assert.Equal(0, Read(Of(6, 1), Of(5, 1), 50).Sure);      // le témoin gagne autant : Boost n'y est pour rien
         Assert.Equal(-1, Read(Of(-8, 2), none, 50).Sure);
         Assert.True(Read(Of(-8, 2), none, 50).Ms > 0);
-        // Sans témoin, tourner la vue peut coûter ce que Boost rend : seul un gain est annoncé.
-        Assert.Equal(1, Read(Of(8, 2), null, 50).Sure);
-        Assert.Null(Read(Of(-8, 2), null, 50).Sure);
-        Assert.Null(Read(Of(0, 1), null, 50).Sure);
+        // Sans témoin, tourner la vue peut coûter ou rendre des images : aucune conclusion, dans aucun sens.
+        foreach (double percent in new[] { 25.0, 0, -8 }) Assert.Null(Read(Of(percent, 1), null, 50).Sure);
         Assert.Null(Read(Of(0, 1), Of(-6, 1, Enough - 1), 50).Sure);
-        Assert.Equal(0, Read(Of(25, 2), null, 0).Ms);            // latence inconnue : aucun chiffre en ms
+        Assert.Equal(0, Read(Of(25, 2), none, 0).Ms);            // latence inconnue : aucun chiffre en ms
         Assert.Contains("Coupez Radeon Boost", Read(Of(0, 1), none, 50).Advice);
     }
 

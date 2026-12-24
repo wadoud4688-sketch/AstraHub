@@ -35,6 +35,8 @@ internal sealed class MotionGain(long frequency)
     internal const double Fast = 2000, Still = 60;
     /// <summary>Mouvements qu'il faut pour annoncer un résultat.</summary>
     internal const int Enough = 20;
+    /// <summary>Largeur de la marge, réglée sur 5 000 jeux simulés (WindowsChecks --parties) : la vérité est dedans 9 fois sur 10.</summary>
+    private const double Spread = 3;
     /// <summary>Écart le plus petit qui vaille la peine d'être annoncé (%).</summary>
     internal const double Worth = 2;
     // Secondes : voisinage, début du mouvement laissé de côté, retour au calme laissé de côté, durées minimales, coupure.
@@ -128,14 +130,14 @@ internal sealed class MotionGain(long frequency)
 
     public MotionResult? Result(bool boost) => Sum((boost ? _on : _off).Select(m => m.Gain).ToList());
 
-    /// <summary>Valeur du milieu et marge à 95 % : quelques mouvements bizarres ne changent pas le résultat.</summary>
+    /// <summary>Valeur du milieu et marge : quelques mouvements bizarres ne changent pas le résultat.</summary>
     internal static MotionResult? Sum(List<double> gains)
     {
         if (gains.Count < 3) return null;
         double Middle(IEnumerable<double> all) { var s = all.Order().ToList(); return s.Count % 2 == 1 ? s[s.Count / 2] : (s[s.Count / 2 - 1] + s[s.Count / 2]) / 2; }
         double middle = Middle(gains), spread = 1.4826 * Middle(gains.Select(g => Math.Abs(g - middle)));
         double factor = Math.Exp(middle);
-        return new() { Moves = gains.Count, Percent = Math.Round((factor - 1) * 100, 2), Margin = Math.Round(Math.Max(0.5, 100 * factor * 2 * 1.2533 * spread / Math.Sqrt(gains.Count)), 2) };
+        return new() { Moves = gains.Count, Percent = Math.Round((factor - 1) * 100, 2), Margin = Math.Round(Math.Max(0.5, 100 * factor * Spread * 1.2533 * spread / Math.Sqrt(gains.Count)), 2) };
     }
 
     /// <summary>Pour le journal d'AstraHub : résultat par vitesse, pour vérifier que l'effet suit bien le mouvement.</summary>
@@ -147,7 +149,7 @@ internal sealed class MotionGain(long frequency)
     }
 
     /// <summary>Ce qu'il faut en retenir pour un jeu.</summary>
-    /// <param name="Sure">1 : gain sûr ; -1 : perte sûre ; 0 : aucun écart sûr ; null : pas encore assez de mouvements.</param>
+    /// <param name="Sure">1 : gain sûr ; -1 : perte sûre ; 0 : aucun écart sûr ; null : pas encore de quoi conclure.</param>
     internal sealed record Verdict(int? Sure, double Percent, double Margin, double Ms, string Head, string Advice);
 
     /// <param name="on">Mesure avec Radeon Boost.</param>
@@ -157,15 +159,13 @@ internal sealed class MotionGain(long frequency)
     {
         if (on.Moves < Enough)
             return new(null, 0, 0, 0, $"Pas encore assez de mouvements : {on.Moves} sur {Enough}", "Continuez à jouer normalement, le compte reprend à la prochaine partie.");
-        bool pair = off is { Moves: >= Enough };
-        // Tourner la vue change déjà les images par seconde sans Boost : le témoin est retiré.
-        double gain = pair ? ((1 + on.Percent / 100) / (1 + off!.Percent / 100) - 1) * 100 : on.Percent;
-        double margin = pair ? Math.Sqrt(on.Margin * on.Margin + off!.Margin * off.Margin) : on.Margin;
-        string proof = $"± {margin:0} % sur {on.Moves} mouvements, " + (pair ? $"comparés à {off!.Moves} sans Radeon Boost." : "comparés à vos moments immobiles. Une partie sans Radeon Boost rendra ce chiffre plus sûr.");
+        // Tourner la vue change déjà les images par seconde sans Boost, en plus ou en moins : pas de conclusion sans témoin.
+        if (off is not { Moves: >= Enough })
+            return new(null, 0, 0, 0, "Il manque une partie sans Radeon Boost", $"{on.Moves} mouvements déjà mesurés avec. Coupez l'option le temps d'une partie de ce jeu : AstraHub comparera les deux.");
+        double gain = ((1 + on.Percent / 100) / (1 + off.Percent / 100) - 1) * 100;
+        double margin = Math.Sqrt(on.Margin * on.Margin + off.Margin * off.Margin);
+        string proof = $"± {margin:0} % sur {on.Moves} mouvements, comparés à {off.Moves} sans Radeon Boost.";
         int sure = Math.Abs(gain) >= Worth && Math.Abs(gain) > margin ? Math.Sign(gain) : 0;
-        // Sans témoin, un mouvement qui coûte des images peut cacher un vrai gain : on ne conclut pas contre Radeon Boost.
-        if (!pair && sure != 1)
-            return new(null, gain, margin, 0, "Aucun gain visible pour l'instant", $"{on.Moves} mouvements mesurés. Une partie sans Radeon Boost permettra de conclure.");
         double ms = sure != 0 && fullMs > 0 ? -fullMs * gain / (100 + gain) : 0;
         return sure switch
         {

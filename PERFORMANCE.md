@@ -768,3 +768,28 @@ Les tests WPF complémentaires chargent des jaquettes synthétiques, vérifient 
 - Plantage du 24/12 à 16:13 (débordement de mémoire, relevé dans l'interface joystick de Windows, 3 s après la fermeture du jeu) :
   non reproduit, cause non prouvée. Les deux suspects sont retirés : ces modules, et l'interface joystick quand aucune manette
   PlayStation n'est branchée. 40 s de relectures simultanées sous le tas de contrôle de Windows : aucun défaut, avant comme après.
+
+## 24/12/2026 : Radeon Boost mesuré pendant les parties
+
+`MotionGain` compare les images de chaque mouvement rapide de la vue à celles des moments immobiles voisins, avec et sans Radeon Boost.
+
+**Est-ce juste ?** `AstraHub.WindowsChecks --parties 5000` invente 5 000 jeux dont le vrai effet est connu (cadence, scènes, combats, saccades, limites d’images, VSync, génération d’images, joueur) et les fait juger par la vraie classe. Deux tirages, 4 000 heures de jeu simulées :
+
+| Vrai effet de Boost | Gain annoncé | Perte annoncée | Aucun écart |
+|---|---:|---:|---:|
+| Aucun (moins de 1 %) | 0,7 à 0,9 % | 0,5 à 0,7 % | 98,4 à 98,8 % |
+| Gain de 1 à 5 % | 67 à 68 % | 0 % | 32 à 34 % |
+| Gain de 5 % et plus | 98 % | 0 % | 2 % |
+| Perte de 3 % et plus | 0 % | 96 à 97 % | 3 à 4 % |
+
+Erreur habituelle : 0,4 point ; 2,7 points au pire dans 95 % des jeux. Le premier jet annonçait un gain sans partie de comparaison : 16 % de faux gains, car tourner la vue peut suffire à changer les images par seconde. Il faut maintenant toujours une partie sans Boost.
+
+**Est-ce que l’écoute coûte des images ou du délai ?** Faux jeu 3D, écoute de la vue avec une souris à 8000 Hz qui ne s’arrête jamais (`--faux-jeu mesure <scène> leger <boucles> 8 rien,vue8000`), 8 comparaisons :
+
+| Scène | FPS | Délai | Témoin (FPS) | Témoin (délai) |
+|---|---:|---:|---:|---:|
+| Carte au maximum, 142 FPS | −0,1 % (±0,1) | +0,01 ms (±0,02) | −0,1 % (±0,2) | +0,01 ms (±0,03) |
+| Jeu sur 16 fils, 153 FPS | −0,1 % (±1,0) | −0,02 ms (±0,11) | −0,2 % (±0,9) | −0,01 ms (±0,07) |
+| Processeur limitant, 210 FPS | −0,4 % (±0,6) | +0,02 ms (±0,03) | 0,0 % (±0,3) | 0,00 ms (±0,01) |
+
+Aucun écart mesurable. Les messages de souris de ce banc sont envoyés à la seule fenêtre d’écoute ; aucun vrai jeu n’a servi ici.

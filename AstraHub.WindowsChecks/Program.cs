@@ -44,6 +44,9 @@ internal static class Program
         }
         if (args is ["--network-session"]) { NetworkSessionChecks.Verify().GetAwaiter().GetResult(); return; }
         if (args is ["--participant-child"]) { Console.ReadLine(); return; }
+        if (args is ["--parties", var games, ..]) Environment.Exit(MotionBench.Run(int.Parse(games), args.Length > 2 ? int.Parse(args[2]) : 1));
+        if (args is ["--souris", var time2, var log]) Environment.Exit(MouseDelayBench.Run(int.Parse(time2), log));
+        if (args is ["--souris-jeu", var parent]) Environment.Exit(MouseDelayBench.Game(int.Parse(parent)));
         if (args is ["--faux-jeu", ..]) { Environment.Exit(FakeGameBench.Run(args[1..])); return; }
         if (args is ["--latency"]) { ClickChecks.VerifyWords(); LatencyChecks.Verify(); Console.WriteLine("Latency : textes et réglages corrects."); return; }   // ni fenêtre, ni carte graphique
         if (args is ["--compteurs", var part, var time]) Environment.Exit(CounterChecks.Run(part, int.Parse(time)));   // sous débogueur
