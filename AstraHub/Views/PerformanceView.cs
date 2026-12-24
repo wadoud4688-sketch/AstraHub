@@ -387,6 +387,7 @@ internal sealed class PerformanceView : UserControl
         }
 
         // ── Ce qui a changé entre deux parties ──
+        double taken = double.NegativeInfinity;   // fin du dernier texte : deux changements proches n'écrivent pas l'un sur l'autre
         for (int i = 1; i < _shown.Count; i++)
         {
             var (a, b) = (_shown[i - 1].Perf!, _shown[i].Perf!);
@@ -398,6 +399,8 @@ internal sealed class PerformanceView : UserControl
             text.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
             double half = text.DesiredSize.Width / 2;
             if (best >= 0 && _shown[best] != _selected && _points[best].Y - 70 < top - 8 && Math.Abs(x - X(best)) < half + 46) x = X(best) + (x < X(best) ? -1 : 1) * (half + 46);   // l'étiquette RECORD garde sa place
+            if (x - half < taken + 8) continue;
+            taken = x + half;
             Center(text, x, top - 8, above: true, win);
         }
 

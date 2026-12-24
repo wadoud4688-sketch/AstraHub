@@ -155,7 +155,7 @@ public sealed class LatencyView : UserControl
         ToolTipService.SetShowDuration(clickCard, 30000);
         page.Children.Add(clickCard);
         // ── Manette Xbox en Bluetooth : affiché seulement quand elle est reliée ainsi ──
-        _padCard = Card(Header("Manette", new TextBlock { Visibility = Visibility.Collapsed }), PadRow(), new Thickness(0, 0, 0, 12));
+        _padCard = Card(Header("Manette", null), PadRow(), new Thickness(0, 0, 0, 12));
         _padCard.Visibility = Visibility.Collapsed;
         page.Children.Add(_padCard);
         _gamesCard = Card(Header("Où part la latence dans vos jeux", _gamesCount), _games, new Thickness(0, 0, 0, 12));
@@ -227,7 +227,7 @@ public sealed class LatencyView : UserControl
         var with = sum.AllWith;
         if (with is { FullMs: > 0 })
         {
-            string detail = sum.LatencyDelta is double d ? $"{PerfEffect.Signed(d, "ms", 1)} par rapport à sans" : "moyenne des parties avec Latency";
+            string detail = sum.LatencyDelta is double d ? PerfEffect.Summary.Unsure(d) ? "pas d'écart sûr avec ou sans Latency" : $"{PerfEffect.Signed(d, "ms")} par rapport à sans" : "moyenne des parties avec Latency";
             _stats.Children.Add(GameView.Stat("Latence", FullLatency.Text(with.FullMs), detail, PerfGrade.Latency(with.FullMs), PerfGrade.LatencyHelp + ". Moyenne des parties avec le mode Latency. Le test « Du clic à l'écran » donne la valeur exacte et recale cette estimation."));
         }
         else _stats.Children.Add(GameView.Stat("Latence", "—", sum.With == 0 ? "jouez une partie avec Latency" : "non mesurable dans ce mode d'affichage", null, null));

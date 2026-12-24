@@ -24,6 +24,8 @@ public sealed class PerfEffect
         internal PlaySession? Latest { get; init; }
         public double? FpsGain => Pairs.Count == 0 ? null : Pairs.Average(p => Pct(p.On.Fps, p.Off.Fps));
         public double? LowGain => Pairs.Count == 0 ? null : Pairs.Average(p => Pct(p.On.Low1, p.Off.Low1));
+        /// <summary>Écart de latence trop petit pour être sûr : une partie n'est jamais jouée deux fois pareil, et un vrai test au clic varie déjà de 3 ms.</summary>
+        internal static bool Unsure(double delta) => Math.Abs(delta) < 3;
         public double? LatencyDelta => Pairs.Where(p => p.Off.FullMs > 0 && p.On.FullMs > 0).Select(p => p.On.FullMs - p.Off.FullMs) is var l && l.Any() ? l.Average() : null;
     }
 

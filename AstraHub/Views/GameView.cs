@@ -26,14 +26,14 @@ public static class PerfGrade
         double r = fps > 0 ? low / fps : 0;
         return r >= 0.7 ? (Level.Good, "Stable") : r >= 0.5 ? (Level.Mid, "Quelques à-coups") : (Level.Bad, "À-coups");
     }
-    /// <summary>Latence estimée du clic à l'écran : vert sous 25 ms, orange jusqu'à 50 ms, rouge au-delà.</summary>
-    public static (Level, string) Latency(double ms) => ms < 25 ? (Level.Good, "Très réactif") : ms <= 50 ? (Level.Mid, "Correct") : (Level.Bad, "Lent");
+    /// <summary>Latence estimée du clic à l'écran : vert sous 30 ms, orange jusqu'à 60 ms, rouge au-delà.</summary>
+    public static (Level, string) Latency(double ms) => ms < 30 ? (Level.Good, "Très réactif") : ms <= 60 ? (Level.Mid, "Correct") : (Level.Bad, "Lent");
 
     public static string Key(Level l) => l switch { Level.Good => "Good", Level.Mid => "Warn", _ => "Bad" };
 
     public const string FpsHelp = "Vert : 100 et plus · Orange : 60 à 99 · Rouge : moins de 60";
     public const string LowHelp = "Images les plus lentes comparées à la moyenne. Vert : 70 % et plus (stable) · Orange : 50 à 69 % · Rouge : moins de 50 % (à-coups)";
-    public const string LatencyHelp = "Délai estimé entre votre clic et l'image qui réagit, sans la souris ni la dalle. Vert : moins de 25 ms · Orange : 25 à 50 ms · Rouge : plus de 50 ms";
+    public const string LatencyHelp = "Délai estimé entre votre clic et l'image qui réagit, sans la souris ni la dalle. Vert : moins de 30 ms · Orange : 30 à 60 ms · Rouge : plus de 60 ms";
 }
 
 /// <summary>
