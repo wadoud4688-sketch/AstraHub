@@ -21,7 +21,7 @@ namespace AstraHub.Views;
 /// </summary>
 public partial class CouchWindow
 {
-    private const double ReelLeft = 49, ReelWidth = 241, ReelHeight = 338, ReelSlot = 257.4, ReelBottom = 964, ReelRaise = 1.14, ReelRound = 12;
+    private const double ReelLeft = 49, ReelWidth = 241, ReelHeight = 338, ReelGap = 16.4, ReelBottom = 964, ReelRaise = 1.14, ReelRound = 12;
     /// <summary>La jaquette choisie grossit vers la droite : les suivantes s'écartent d'autant.</summary>
     private const double ReelPush = 35;
     /// <summary>Elle monte plus qu'elle ne descend.</summary>
@@ -29,8 +29,52 @@ public partial class CouchWindow
     /// <summary>Le jeu d'avant reste entier à gauche du jeu choisi, facile à attraper à la souris ; en fin de rangée, elle s'arrête au bord droit.</summary>
     private double ReelTarget()
     {
-        double end = ReelLeft + (_shelves[_shelf].Items.Count - 1) * ReelSlot + ReelWidth * ReelRaise;
-        return Math.Max(Math.Min(0, 1920 - ReelLeft - end), -Math.Max(0, _index - 1) * ReelSlot);
+        PlaceReel();
+        if (_reelAt.Length == 0) return 0;
+        double end = _reelAt[^1] + _reelBox[^1].Width * ReelRaise;
+        return Math.Max(Math.Min(0, 1920 - ReelLeft - end), ReelLeft - _reelAt[Math.Max(0, _index - 1)]);
+    }
+
+    /// <summary>Taille et bord gauche de chaque jaquette du rayon.</summary>
+    private Size[] _reelBox = [];
+    private double[] _reelAt = [];
+    private List<Item>? _reelOf;
+
+    /// <summary>Range les jaquettes : une boîte de Switch est plus étroite qu'une boîte de PS2, l'écart entre elles reste le même.</summary>
+    private void PlaceReel()
+    {
+        var items = _shelves[_shelf].Items;
+        if (ReferenceEquals(_reelOf, items) && _reelAt.Length == items.Count) return;
+        _reelBox = items.Select(ReelBox).ToArray();
+        _reelAt = ReelPlaces(_reelBox.Select(b => b.Width).ToArray());
+        _reelOf = items;
+    }
+
+    internal static double[] ReelPlaces(double[] widths)
+    {
+        var at = new double[widths.Length];
+        double x = ReelLeft;
+        for (int i = 0; i < at.Length; i++) { at[i] = x; x += widths[i] + ReelGap; }
+        return at;
+    }
+
+    /// <summary>
+    /// Boîtes presque aux proportions de la rangée (PC, PS2…) et icônes : toutes de la même taille. Les autres (Switch, CD, image choisie
+    /// par l'utilisateur) gardent leurs proportions.
+    /// </summary>
+    private static Size ReelBox(Item item)
+    {
+        double aspect = item.Emu is { } emu ? emu.Cover is { Height: > 0 } c ? c.Width / c.Height : 0
+            : item.Game is { CustomCover: true, CoverIsIcon: false } g && SharpArt.SizeOf(g.CoverPath) is { Height: > 0 } s ? (double)s.Width / s.Height : 0;
+        return ReelBox(aspect);
+    }
+
+    internal static Size ReelBox(double aspect)
+    {
+        if (aspect is <= 0 or > .62 and < .76) return new Size(ReelWidth, ReelHeight);
+        aspect = Math.Clamp(aspect, .5, 1.4);
+        double height = Math.Min(ReelHeight, ReelWidth / aspect);
+        return new Size(Math.Min(ReelWidth, height * aspect), height);
     }
 
     private const double BoxTall = 530, BoxSmall = 396;
@@ -135,6 +179,7 @@ public partial class CouchWindow
     private void ShowReel(bool all)
     {
         var items = _shelves[_shelf].Items;
+        PlaceReel();
         if (_raised is not ReelCover { On: true } last || !Equals(last.Tag, items[_index].Key)) StopSweep();
         int from = Math.Max(0, _index - ReelBefore), to = Math.Min(items.Count - 1, _index + ReelAfter);
         foreach (int i in _visuals.Keys.Where(i => i < from || i > to).ToList()) { Reel.Children.Remove(_visuals[i]); _visuals.Remove(i); }
@@ -312,14 +357,11 @@ public partial class CouchWindow
     private ReelCover MakeReelCover(Item item, int index)
     {
         // Déjà lue d'avance à sa taille : rien à décoder ici.
-        var wanted = ReelArtKey(item, ReelWidth);
+        var (width, height) = (_reelBox[index].Width, _reelBox[index].Height);
+        var wanted = ReelArtKey(item, width);
         _reelArt.TryGetValue(wanted.Key, out var ready);
         ImageSource? source = ready ?? item.Emu?.Cover ?? (ImageSource?)((System.Windows.Data.IValueConverter)Application.Current.FindResource("Cover")).Convert(item.Game?.CoverPath ?? "", typeof(ImageSource), null!, null!);
         bool icon = item.Game?.CoverIsIcon == true || source == null;
-        double aspect = icon ? ReelWidth / ReelHeight : Math.Clamp(source!.Width / source.Height, .5, 1.4);
-        // Boîtes presque aux proportions de la rangée (PC, PS2…) : toutes de la même taille. Les autres (CD, cartouches) gardent les leurs.
-        bool usual = aspect is > .62 and < .76;
-        double height = usual ? ReelHeight : Math.Min(ReelHeight, ReelWidth / aspect), width = usual ? ReelWidth : Math.Min(ReelWidth, height * aspect);
         var cover = new ReelCover { Width = width, Height = height, Opacity = Dim, Cursor = Cursors.Hand };
         cover.RenderTransform = new TransformGroup { Children = { cover.Zoom, cover.Push, cover.Slide } };
         cover.RenderTransformOrigin = new Point(0, ReelStand);   // le bord gauche ne bouge pas
@@ -355,7 +397,7 @@ public partial class CouchWindow
         };
         cover.File = ready != null ? wanted.Path : item.Game?.CoverPath ?? "";
         if (ready == null) _ = SharpenCover(item, cover);
-        Canvas.SetLeft(cover, ReelLeft + index * ReelSlot);
+        Canvas.SetLeft(cover, _reelAt[index]);
         Canvas.SetTop(cover, ReelBottom - height);
         return cover;
     }
@@ -383,7 +425,7 @@ public partial class CouchWindow
         if (!Wide || _raised is not ReelCover cover) return;
         double w = cover.Width * ReelRaise, h = cover.Height * ReelRaise, r = ReelRound * ReelRaise, top = ReelBottom - cover.Height * (1 - ReelStand) - h * ReelStand;
         (Gleam.Width, Gleam.Height) = (w, h);
-        double left = ReelLeft + _index * ReelSlot + ReelTarget();
+        double left = ReelTarget() + _reelAt[_index];
         Canvas.SetLeft(Gleam, left);
         Canvas.SetTop(Gleam, top);
         Gleam.Clip = new RectangleGeometry(new Rect(0, 0, w, h), r, r);
@@ -596,7 +638,7 @@ public partial class CouchWindow
         foreach (int step in new[] { ReelAfter + 1, -ReelBefore - 1, ReelAfter + 2, -ReelBefore - 2, ReelAfter + 3 })   // les prochaines jaquettes à construire
         {
             if (token != _shown || Instance != this || !Wide) return;
-            if (_index + step is var next && next >= 0 && next < items.Count) await ReelArt(items[next], ReelWidth);
+            if (_index + step is var next && next >= 0 && next < items.Count) await ReelArt(items[next], _reelBox[next].Width);
         }
         foreach (int step in new[] { 1, -1, 2, 3, -2, 4 })
         {

@@ -85,11 +85,9 @@ internal static class SharpArt
                 if (await LibraryService.SteamAppIdByNameAsync(Http.Value, name) is not { } app) return false;
                 url = CoverUrl(app);
             }
-            var data = FetchOverride != null ? await FetchOverride(url) : await Download(url);
             Directory.CreateDirectory(Folder);
-            if (data == null) { File.WriteAllText(none, ""); return false; }   // Steam ne l'a pas : redemandée dans un mois
             string part = file + ".part";
-            await File.WriteAllBytesAsync(part, data);
+            if (!await Download(url, part)) { File.WriteAllText(none, ""); return false; }   // Steam ne l'a pas : redemandée dans un mois
             if (WidthOf(part) <= width) { File.Delete(part); File.WriteAllText(none, ""); return false; }
             File.Move(part, file, true);
             Known[path] = file;
@@ -101,25 +99,38 @@ internal static class SharpArt
         finally { Slots.Release(); }
     }
 
-    /// <summary>Null : l'image n'existe pas chez Steam. Une panne passagère lève une erreur : elle sera redemandée à la prochaine ouverture.</summary>
-    private static async Task<byte[]?> Download(string url)
+    /// <summary>
+    /// Faux : l'image n'existe pas chez Steam. Une panne passagère lève une erreur : elle sera redemandée à la prochaine ouverture.
+    /// Écrite au fil de l'eau : une image entière en mémoire de .NET déclenchait un nettoyage complet.
+    /// </summary>
+    private static async Task<bool> Download(string url, string part)
     {
+        if (FetchOverride != null)
+        {
+            if (await FetchOverride(url) is not { } data) return false;
+            await File.WriteAllBytesAsync(part, data);
+            return true;
+        }
         using var reply = await Http.Value.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
-        if ((int)reply.StatusCode is 403 or 404) return null;
+        if ((int)reply.StatusCode is 403 or 404) return false;
         reply.EnsureSuccessStatusCode();
-        if (reply.Content.Headers.ContentType?.MediaType?.StartsWith("image", StringComparison.OrdinalIgnoreCase) != true || reply.Content.Headers.ContentLength > MaxImage) return null;
-        return await reply.Content.ReadAsByteArrayAsync();
+        if (reply.Content.Headers.ContentType?.MediaType?.StartsWith("image", StringComparison.OrdinalIgnoreCase) != true || reply.Content.Headers.ContentLength is null or > MaxImage) return false;
+        await using var target = new FileStream(part, FileMode.Create, FileAccess.Write, FileShare.None, 1, true);
+        await reply.Content.CopyToAsync(target);
+        return true;
     }
 
-    /// <summary>Largeur d'une image sans la décoder ; 0 si elle est illisible.</summary>
-    private static int WidthOf(string path)
+    private static int WidthOf(string path) => SizeOf(path).Width;
+
+    /// <summary>Taille d'une image sans la décoder ; zéro si elle est illisible.</summary>
+    internal static (int Width, int Height) SizeOf(string path)
     {
         try
         {
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            return BitmapDecoder.Create(stream, BitmapCreateOptions.DelayCreation | BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.None).Frames[0].PixelWidth;
+            return BitmapDecoder.Create(stream, BitmapCreateOptions.DelayCreation | BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.None).Frames[0] is var frame ? (frame.PixelWidth, frame.PixelHeight) : default;
         }
-        catch { return 0; }
+        catch { return default; }
     }
 
     private static void Trim()

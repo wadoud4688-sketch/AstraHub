@@ -272,6 +272,12 @@ internal static class CouchChecks
     private static void VerifyWide()
     {
         void Same<T>(string what, T got, T wanted) { if (!EqualityComparer<T>.Default.Equals(got, wanted)) throw new InvalidOperationException($"{what} : {got} au lieu de {wanted}"); }
+        // Boîtes de toutes les largeurs : le même écart partout.
+        var widths = new[] { .667, .607, .708, 1, .5, 0, .607 }.Select(a => CouchWindow.ReelBox(a).Width).ToArray();
+        var places = CouchWindow.ReelPlaces(widths);
+        for (int i = 1; i < places.Length; i++) Same($"Écart après la jaquette {i}", Math.Round(places[i] - places[i - 1] - widths[i - 1], 3), 16.4);
+        Same("Boîte de Switch plus étroite", widths[1] is > 200 and < 210, true);
+        Same("Jaquettes PC et PS2 de même largeur", widths[0] == widths[2], true);
         foreach (var (minutes, text) in new[] { (42.0, "42 min"), (59.6, "1 h"), (120, "2 h"), (1722, "28 h 42 min"), (605, "10 h 05 min") })
             Same("Durée", CouchWindow.LongTime(minutes).Replace('\u00A0', ' '), text);
         foreach (var (percent, bars) in new[] { (0, 1), (5, 1), (25, 1), (30, 2), (50, 2), (76, 3), (80, 4), (100, 4) })

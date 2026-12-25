@@ -486,6 +486,7 @@ public partial class CouchWindow : Window
     {
         foreach (var v in _visuals.Values) (v.Parent as Panel)?.Children.Remove(v);
         _visuals.Clear();
+        _reelOf = null;
         _raised = null;
         _hovered = null;
     }
