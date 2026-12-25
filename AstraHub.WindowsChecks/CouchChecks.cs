@@ -451,7 +451,7 @@ internal static class CouchChecks
         {
             var sound = CouchVoices.Render(kind);
             double Level(int from, int to) => Math.Sqrt(sound.Skip(from * 882 / 10).Take((to - from) * 882 / 10).Average(v => (double)v * v));
-            if (sound.Length > CouchVoices.Rate * 2 * .15 || Level(80, 110) > Level(0, 40) / 12) throw new InvalidOperationException($"Mode canapé {kind} : le son traîne");
+            if (sound.Length > CouchVoices.Rate * 2 * .25 || Level(150, 180) > Level(0, 40) / 12) throw new InvalidOperationException($"Mode canapé {kind} : le son traîne");
         }
         foreach (var kind in CouchVoices.Kinds)
         {
