@@ -38,7 +38,10 @@
     'cloudflare.com', 'stripe.com', 'stripe.network', 'paypal.com', 'paypalobjects.com', 'disqus.com', 'twitter.com', 'x.com',
     'twimg.com', 'facebook.com', 'facebook.net', 'instagram.com', 'tiktok.com', 'reddit.com', 'redditmedia.com', 'streamable.com',
     'openstreetmap.org', 'mapbox.com', 'apple.com', 'microsoft.com', 'live.com', 'office.com', 'github.com', 'codepen.io',
-    'jsfiddle.net', 'discord.com', 'steampowered.com', 'archive.org', 'wikipedia.org', 'gfycat.com', 'imgur.com', 'giphy.com']);
+    'jsfiddle.net', 'discord.com', 'steampowered.com', 'archive.org', 'wikipedia.org', 'gfycat.com', 'imgur.com', 'giphy.com',
+    // Liens que les gens mettent eux-mêmes sur leur page : communauté, dons, soutien.
+    'discord.gg', 'streamelements.com', 'streamlabs.com', 'patreon.com', 'ko-fi.com', 'buymeacoffee.com', 'tipeee.com',
+    'tipeeestream.com', 'paypal.me', 'linktr.ee', 'bsky.app', 'threads.net', 'throne.com']);
   const isContent = (host) => { const s = siteOf(host); return CONTENT.has(s) || /^google\.[a-z.]+$/.test(s); };
   // Fenêtres flottantes légitimes : discussion avec le support, consentement aux cookies, lecteurs vidéo.
   const WIDGET = new Set(['intercom.io', 'intercomcdn.com', 'crisp.chat', 'tawk.to', 'zendesk.com', 'zdassets.com', 'zopim.com',
@@ -130,9 +133,27 @@
     }
   };
   const by = (el) => { const t = el.closest && el.closest('[data-astra-by]'); return t ? t.getAttribute('data-astra-by') : ''; };
+  // Panneaux sous un direct Twitch : ils sont écrits par le streamer (règles, matériel, réseaux…) et leur image fait souvent 320 × 100,
+  // un format de pub. La taille n'y prouve rien ; une régie connue y reste masquée.
+  const PANNEAU = mySite === 'twitch.tv' ? '.default-panel,.panels-container,[data-a-target^="panel-"]' : '';
   const imageIn = (a) => {
     if (a.querySelector('img,picture,svg,video,canvas')) return true;
     for (const e of [a, ...a.querySelectorAll('div,span')].slice(0, 12)) if (getComputedStyle(e).backgroundImage !== 'none') return true;
+    return false;
+  };
+
+  // Bouton d'un mur de pubs (« 3 publicités à regarder… Continuer ») : il mène à une régie, mais sans lui le visiteur reste
+  // coincé. Il reste affiché ; garde.js empêche sa pub de s'ouvrir.
+  const M_PUB = /(^|[^\p{L}])(pub(licit[ée])?s?|ads?|advert\w*|sponsors?|anuncios?|an[úu]ncios?|publicidad|werbung|pubblicit[àa])(?!\p{L})/iu;
+  const M_SUITE = /contin|suivant|next|ouvr|open|voir|regard|watch|view|visit|d[ée]bloqu|unlock|passer|skip|lanc|start|d[ée]marr|cliqu|click|abrir|mira|siguiente|assist|apri|avanti|weiter|öffnen/i;
+  const boutonMur = (a) => {
+    const t = (a.innerText || '').trim();
+    if (!t || t.length > 80 || !M_SUITE.test(t) || a.querySelector('img,picture,video,canvas')) return false;
+    for (let n = a.parentElement, i = 0; n && n !== document.body && i < 8; n = n.parentElement, i++) {
+      const x = (n.innerText || '').trim();
+      if (x.length > 1500) return false;
+      if (x.length > t.length + 8 && /\d/.test(x) && M_PUB.test(x)) return true;
+    }
     return false;
   };
 
@@ -240,12 +261,18 @@
     'publicit', 'publicidad', 'pubblicita', 'werbung', 'anzeige', 'sponsor', 'sponsored', 'banner', 'banniere', 'habillage',
     'megaban', 'pave', 'outbrain', 'taboola', 'teads']);
   const SLOT_TAGS = /^(DIV|SECTION|ASIDE|INS|FIGURE)$/;
-  const NAMED = 'div[class],div[id],section[class],section[id],aside[class],aside[id],ins[class],ins[id],figure[class],figure[id]';
+  // Noms qui ne servent qu'à la pub (« banner » ou « sponsor » peuvent nommer autre chose) : le dessin de fond d'un tel bloc est
+  // un remplissage en attendant la pub, il ne le rend pas utile.
+  const SLOT_PUR = new Set([...SLOT_WORDS].filter((w) => !/^(banner|banniere|habillage|pave|sponsor|sponsored)$/.test(w)));
+  const balisePub = (e) => e.tagName.includes('-') && words(e.tagName).some((w) => SLOT_PUR.has(w)); // <r-pub>, <ad-slot>…
+  const NAMED = 'div[class],div[id],section[class],section[id],aside[class],aside[id],ins[class],ins[id],figure[class],figure[id],'
+    + 'r-pub,ad-slot,ad-unit,ad-container,ad-banner,ad-placeholder,dfp-ad,google-ad,gpt-ad,pub-slot,pub-banner,x-ad,app-ad,app-pub,app-ads'; // balises maison de sites
   const HINT = /ad|pub|dfp|gpt|sponsor|banner|banniere|habillage|megaban|pave|outbrain|taboola|teads|werbung|anzeige/i;
   const words = (s) => String(s || '').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/);
-  const slotNamed = (e) => words(e.id).some((w) => SLOT_WORDS.has(w))
+  const slotPur = (e) => balisePub(e) || words(e.id).some((w) => SLOT_PUR.has(w)) || words(e.getAttribute('class')).some((w) => SLOT_PUR.has(w));
+  const slotNamed = (e) => balisePub(e) || words(e.id).some((w) => SLOT_WORDS.has(w))
     || words(typeof e.className === 'string' ? e.className : '').some((w) => SLOT_WORDS.has(w));
-  const LABEL = /publicit[ée]s?|annonces?|advertisements?|advertising|sponsoris[ée]e?s?|sponsored|anzeigen?|werbung|publicidad|pubblicit[àa]|la suite (de l'article )?(apr[èe]s|ci-dessous)( cette| la)?( publicit[ée])?|(article|story|content) continues below( this)?( ad| advertisement)?|scroll (down )?to continue( with content)?|continue reading below|\bads?\b|\bpub\b/gi;
+  const LABEL = /ad feedback|report (this )?ad(vertisement)?|signaler (cette |la )?(pub(licit[ée])?|annonce)|publicit[ée]s?|annonces?|advertisements?|advertising|sponsoris[ée]e?s?|sponsored|anzeigen?|werbung|publicidad|pubblicit[àa]|la suite (de l'article )?(apr[èe]s|ci-dessous)( cette| la)?( publicit[ée])?|(article|story|content) continues below( this)?( ad| advertisement)?|scroll (down )?to continue( with content)?|continue reading below|\bads?\b|\bpub\b/gi;
   const textOf = (el) => {
     let s = '';
     const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
@@ -260,10 +287,11 @@
     const all = el.getElementsByTagName('*');
     if (all.length > 40) return false;
     if (el.querySelector('img,picture,video,audio,canvas,iframe,frame,object,embed,input,select,textarea,[contenteditable]')) return false;
+    const pur = slotPur(el);
     for (const e of [el, ...all]) {
-      if (e.tagName.includes('-') || shadowOf(e)) return false;
+      if ((e.tagName.includes('-') && !balisePub(e)) || shadowOf(e)) return false;
       if (e.tagName.toLowerCase() === 'svg' && (parseFloat(e.getAttribute('width')) || 100) > 48) return false;
-      if (getComputedStyle(e).backgroundImage !== 'none') return false;
+      if (!pur && getComputedStyle(e).backgroundImage !== 'none') return false;
     }
     return textOf(el).replace(LABEL, '').replace(/[\s\-–—·|:•×✕]+/g, '').length < 3;
   };
@@ -289,13 +317,77 @@
   let freshAll = true; // toute la page à parcourir (premier tour, ou trop d'ajouts d'un coup)
   const consider = (e) => {
     if (slots.has(e) || folded.has(e) || given.has(e)) return;
-    if (!HINT.test(e.id + ' ' + e.className) || !slotNamed(e)) return;
+    if (!(HINT.test(e.id + ' ' + e.className) || e.tagName.includes('-')) || !slotNamed(e)) return;
     slots.set(e, { sig: '', t: performance.now() });
+  };
+
+  // ───────── Contenus sponsorisés du site lui-même ─────────
+  // Article, recette ou produit payé par une marque, servi par le site : aucune régie à bloquer, mais la loi oblige à l'étiqueter.
+  // Une étiquette seule dans son coin désigne sa carte ; la carte est retirée si elle ressemble à ses voisines (élément de liste),
+  // ou si elle porte aussi un nom de pub. Un lien « Publicité » de pied de page ou de rubrique n'est pas une étiquette.
+  const ETIQUETTE = /^[\s[(•·|]*((contenus?|articles?|offres?|annonces?) )?(sponsoris[ée]e?s?|publicit[ée]|publi-?(r[ée]dactionnel|reportage)|sponsored|promoted|advertisement|advertorial|anzeige|gesponsert|patrocinado|sponsorizzato|gesponsord)[\s\])•·|:]*$/i;
+  const LOW = "translate(., 'ABCDEFGHIJKLMNOPQRSTUVWXYZÉ', 'abcdefghijklmnopqrstuvwxyzé')";
+  const XE = `.//text()[string-length(.) < 60][${['sponsor', 'publi', 'promoted', 'advert', 'anzeige', 'patrocinado'].map((w) => `contains(${LOW}, '${w}')`).join(' or ')}]`;
+  const MOT = /sponsor|publi|promoted|advert|anzeige|patrocinado/i;
+  const cartes = new Set();
+  const PIED = 'footer,nav,header,form,[role="navigation"],[role="contentinfo"],[contenteditable],[class*="footer" i],[id*="footer" i],[class*="menu" i],[class*="breadcrumb" i],[class*="cookie" i],[class*="consent" i]';
+  const etiquettes = (root) => {
+    if (!top || cartes.size > 200 || !MOT.test(root.textContent || '')) return;
+    let l;
+    try { l = document.evaluate(XE, root, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null); } catch (_) { return; }
+    for (let i = 0; i < l.snapshotLength && i < 200; i++) {
+      const n = l.snapshotItem(i), e = n.parentElement;
+      if (e && ETIQUETTE.test(n.data) && !/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|TITLE|OPTION)$/.test(e.tagName)) cartes.add(e);
+    }
+  };
+  // Deux blocs du même genre : même balise et même première classe ; sans classe, même début de contenu.
+  const genre = (e) => {
+    const c = (e.getAttribute('class') || '').trim().split(/\s+/)[0], f = e.firstElementChild;
+    return e.tagName + '.' + (c || '/' + (f ? f.tagName + '.' + (f.getAttribute('class') || '') : ''));
+  };
+  const MELANGE = /(^|[^a-z])(has|with|no|without|avec|sans|content|contenu|main|list|liste|page|wrapper)([^a-z]|$)/i;
+  const carteDe = (e) => {
+    const seul = (e.textContent || '').trim();
+    const pied = e.closest(PIED);
+    if (!ETIQUETTE.test(seul) || (pied && !slotPur(pied))) return null; // « pub__footer » : le bas d'un bloc de pub, pas celui du site
+    const lien = e.closest('a,button');
+    if (lien && (lien.textContent || '').trim() === seul && !lien.querySelector('img,picture')) return null;
+    let nom = null, liste = false;
+    for (let c = e.parentElement, i = 0; c && i < 10 && c !== document.body && !/^(MAIN|HTML)$/.test(c.tagName); c = c.parentElement, i++) {
+      const r = c.getBoundingClientRect();
+      if (r.height > 720 || r.width * r.height > innerWidth * innerHeight * 0.75) break;
+      // Lecteur (podcast ou vidéo parrainés) : c'est un contenu du site, pas une carte de pub.
+      if (/player|lecteur|podcast/i.test(c.id + ' ' + (c.getAttribute('class') || '')) || c.querySelector('main,article article,h1,form,textarea,audio,video') || (c.textContent || '').length > 3000) break;
+      if (/^(DIV|SECTION|ASIDE|LI|ARTICLE)$/.test(c.tagName) && slotPur(c) && !MELANGE.test(c.id + ' ' + (c.getAttribute('class') || ''))) nom = c;
+      // Plus d'une carte là-dedans : c'est la liste elle-même, on ne monte plus (sauf vers un bloc nommé « pub »).
+      if (liste || c.querySelectorAll('img,picture > source:first-child').length > 3 || new Set([...c.querySelectorAll('a[href]')].map((a) => a.href)).size > 4) { liste = true; continue; }
+      if (r.width < 90 || r.height < 60) continue;
+      // Élément de liste : illustré ou cliquable, avec un titre, et au moins un voisin du même genre.
+      const g = genre(c), p = c.parentElement;
+      const voisin = p && [...p.children].slice(0, 60).find((v) => v !== c && v.childElementCount && genre(v) === g);
+      if (!voisin) continue;
+      const texte = (c.textContent || '').replace(/\s+/g, ' ').trim().length - seul.length;
+      if (texte >= 12 && texte <= 900 && (c.querySelector('img,picture,a[href]') || c.closest('a[href]'))) return c;
+      if (c.querySelector('img,picture')) liste = true; // la carte s'arrête ici : son titre est l'étiquette elle-même
+    }
+    return nom;
+  };
+  const retirerCartes = (over) => {
+    for (const e of cartes) {
+      if (over()) return;
+      if (!e.isConnected) { cartes.delete(e); continue; }
+      if (!e.getClientRects().length) continue; // pas encore affichée
+      cartes.delete(e);
+      const c = carteDe(e);
+      if (c && !hidden.has(c)) hide(c);
+    }
   };
   const discover = (root) => {
     if (root.nodeType !== 1 || !root.isConnected) return;
+    if (root.tagName.includes('-')) consider(root);
     if (SLOT_TAGS.test(root.tagName) && (root.id || typeof root.className === 'string' && root.className)) consider(root);
     if (root.firstElementChild) for (const e of root.querySelectorAll(NAMED)) consider(e);
+    etiquettes(root);
   };
   const noted = (records) => {
     if (!top || freshAll) return;
@@ -388,9 +480,9 @@
       if (over()) break;
       const host = hostOf(a.href);
       if (!host || siteOf(host) === mySite || isContent(host)) { settled.add(a); continue; }
-      if (knownAd(host)) { hide(a); continue; }
+      if (knownAd(host)) { if (boutonMur(a)) settled.add(a); else hide(a); continue; }
       const img = a.querySelector('img');
-      if (!img) { settled.add(a); continue; }
+      if (!img || (PANNEAU && a.closest(PANNEAU))) { settled.add(a); continue; }
       const r = img.getBoundingClientRect();
       if (r.width && adSize(r.width, r.height)) { hide(a); learn(by(a)); } else if (img.complete && r.width) settled.add(a);
     }
@@ -447,17 +539,25 @@
       if (waiting || blankWait) setTimeout(later, 1000);
       // 6. Emplacements de pub restés vides : repliés.
       emptySlots(over);
+      // 7. Cartes étiquetées « Sponsorisé ».
+      retirerCartes(over);
     }
     if (more) setTimeout(later, 100); // temps de passage dépassé : la suite au prochain tour
   };
   let frameDone = false;
 
-  let queued = false;
-  const later = () => {
-    if (queued) return;
-    queued = true;
-    setTimeout(() => { queued = false; try { scan(); } catch (_) { /* jamais bloquant */ } }, 300);
+  // Onglet caché : le tour attend qu'il soit regardé, et se fait alors avant l'affichage.
+  let queued = false, du = false;
+  const tour = () => {
+    if (document.hidden) { du = true; return; }
+    try { scan(); } catch (_) { /* jamais bloquant */ }
   };
+  const later = () => {
+    if (queued || du) return;
+    queued = true;
+    setTimeout(() => { queued = false; tour(); }, 300);
+  };
+  document.addEventListener('visibilitychange', () => { if (du && !document.hidden) { du = false; tour(); } });
   // Surveillance dès le début du chargement : les cadres suspects sont voilés avant même d'être affichés.
   let started = false, watching = false;
   const mo = new MutationObserver((records) => {
@@ -472,6 +572,7 @@
   watch();
   const start = () => {
     started = true;
+    freshAll = true; // un tour a pu passer pendant le chargement : la suite de la page n'avait pas été notée
     watch();
     later();
     // Les cadres prennent leur taille un peu après leur insertion.

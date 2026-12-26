@@ -20,6 +20,11 @@ ytd-rich-section-renderer:has(ytd-statement-banner-renderer),
 ytm-promoted-sparkles-web-renderer,
 ytm-companion-ad-renderer,
 ad-slot-renderer,
+ytm-companion-slot,
+ytm-statement-banner-renderer,
+/* YouTube Music : bannières et invitations à l'abonnement. */
+ytmusic-statement-banner-renderer,
+ytmusic-mealbar-promo-renderer,
 /* Promos : billets de concert, produits, offres YouTube Premium. */
 ytd-ticket-shelf-renderer,
 ytd-merch-shelf-renderer,
@@ -37,6 +42,17 @@ ytd-movie-offer-module-renderer,
 .ytp-featured-product,
 .ytp-suggested-action {
   display: none !important;
+}
+
+/* Vidéo récupérée qui joue derrière l'écran d'erreur de la page (libereLecteur, page.js) : l'écran noir est retiré
+   et le lecteur rendu visible. Sans cette marque, les vraies erreurs de YouTube restent affichées. */
+[data-astra-lecture] #error-screen {
+  display: none !important;
+}
+[data-astra-lecture] #player-container-outer,
+[data-astra-lecture] #player-container,
+[data-astra-lecture] #cinematics-container {
+  visibility: visible !important;
 }
 
 /* Les styles vidéo restent sous le contrôle du lecteur. Voir repareAffichage dans page.js. */

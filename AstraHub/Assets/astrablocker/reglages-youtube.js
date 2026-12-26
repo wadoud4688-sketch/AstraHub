@@ -24,7 +24,7 @@ window.__astraYtReglages = {
   urls: {
     playback: '/videoplayback', // morceaux de vidéo (SABR) : le relais s'y branche.
     player: '/youtubei/v1/player?prettyPrint=false', // point d'entrée innertube : redemande d'une réponse de lecteur.
-    playerPath: '\\/youtubei\\/v1\\/(player|next|reel)', // réponses à nettoyer quand elles arrivent par fetch.
+    playerPath: '\\/youtubei\\/v1\\/(player|next|reel|get_watch|navigation\\/resolve_url)', // réponses à nettoyer quand elles arrivent par fetch.
   },
 
   // ── 3. Sélecteurs du DOM (le point le plus fragile : l'interface Polymer de YouTube évolue).
@@ -49,16 +49,16 @@ window.__astraYtReglages = {
   // (compte connecté + bloqueur détecté : YouTube renvoie alors une erreur de lecture à la place de la vidéo).
   // L'erreur est propre au client web ; les clients Android et iOS ne l'appliquent pas. Essayés dans l'ordre,
   // le premier qui renvoie une réponse jouable (statut « OK ») est retenu.
-  // iOS est en premier : depuis 2025, YouTube exige un « PO Token » (preuve d'origine) du client Android, qui
-  // renvoie alors « FAILED_PRECONDITION » sans ce jeton ; iOS passe. Android est gardé en repli (il peut passer
-  // depuis un navigateur avec les cookies de la page). Mettre à jour clientVersion quand YouTube refuse.
+  // Mesuré le 25/12/2026 : iOS 20.10.4 donne encore les adresses directes des vidéos, indispensables ici. Les profils
+  // récents (iOS 21.26.4, Android 21.26.364) ne les donnent plus : NE PAS « mettre à jour » cette version sans vérifier
+  // que streamingData.adaptiveFormats contient des « url ». Android 19.44.38 est refusé (erreur 400), donc retiré.
   clients: [
     { clientName: 'IOS', clientVersion: '20.10.4', deviceMake: 'Apple', deviceModel: 'iPhone16,2', osName: 'iPhone', osVersion: '18.3.2.22D82' },
-    { clientName: 'ANDROID', clientVersion: '19.44.38', androidSdkVersion: 30, osName: 'Android', osVersion: '11' },
   ],
 
   // ── 5. Relais iOS pendant l'attente imposée par le serveur web (quand une vidéo devait commencer par une pub).
   relay: { clientName: 'IOS', clientVersion: '20.10.4', deviceMake: 'Apple', deviceModel: 'iPhone16,2', osName: 'iPhone', osVersion: '18.3.2.22D82' },
+  relaySecours: { clientName: 'IOS', clientVersion: '21.26.4', deviceMake: 'Apple', deviceModel: 'iPhone16,2', osName: 'iPhone', osVersion: '18.3.2.22D82' }, // second essai.
   relayName: 5, // nom du client iOS dans le protobuf du corps de requête du lecteur.
   // Numéros de champs protobuf du corps de requête web, adaptés au serveur iOS.
   relayProto: { ustreamer: 5, context: 19, clientCtx: 1, clientName: 16, version: 17, osName: 18, osVersion: 19 },
@@ -88,14 +88,20 @@ window.__astraYtReglages = {
   // adBadges : étiquettes exactes qui signalent une pub ; une case du fil qui en porte une est masquée.
   // badgeSel : où chercher ces étiquettes. feedItems : cases connues du fil. noItem : zones jamais masquées.
   feedAdKeys: ['adSlotRenderer', 'inFeedAdLayoutRenderer', 'promotedSparklesWebRenderer', 'promotedVideoRenderer', 'searchPyvRenderer', 'displayAdRenderer', 'compactPromotedItemRenderer', 'bannerPromoRenderer', 'statementBannerRenderer', 'brandVideoSingletonRenderer', 'brandVideoShelfRenderer', 'primetimePromoRenderer', 'movieOfferModuleRenderer', 'ticketShelfRenderer'],
-  feedPath: '\\/youtubei\\/v1\\/(browse|search|next|reel|guide)',
+  feedPath: '\\/youtubei\\/v1\\/(browse|search|next|reel|guide|get_watch)',
   adBadges: ['Sponsorisé', 'Sponsored', 'Annonce', 'Ad', 'Anzeige', 'Gesponsert', 'Patrocinado', 'Sponsorizzato', 'Gesponsord', 'Reklama', 'Реклама'],
   badgeSel: 'badge-shape, ytd-badge-supported-renderer, [class*="badge"], [class*="Badge"]',
   feedItems: 'ytd-rich-item-renderer, ytd-video-renderer, ytd-compact-video-renderer, ytd-grid-video-renderer, ytd-reel-item-renderer, yt-lockup-view-model, ytm-shorts-lockup-view-model, ytd-search-pyv-renderer, ytd-ad-slot-renderer, ytd-rich-section-renderer',
   noItem: '#movie_player, ytd-shorts, ytd-comments, #video-title, h3, ytd-channel-name, #channel-name, ytd-watch-metadata',
   shortsEssais: 3, // essais pour passer un Short publicitaire avant de se contenter de couper le son.
 
-  // ── 9. Filet de sécurité : cadences.
+  // ── 9. Demande sans pub (premier choix) : marques (protobuf en base64) ajoutées à la fin de « params ».
+  // Essayées dans l'ordre : après echecsMax échecs de suite, la suivante prend la place. Quand aucune ne marche, fond.js
+  // cherche les nouvelles dans la liste publique d'uBlock Origin (quick-fixes.txt), et celle qui marche est retenue.
+  // « @nom » : autre méthode que « params », écrite dans page.js (METHODES).
+  demande: { marques: ['eAFgAQ', 'YAF4AQ', '@pyv', 'oAEBogYBLg', '@chaine'], echecsMax: 2 },
+
+  // ── 10. Filet de sécurité : cadences.
   pollMs: 250, //intervalle de surveillance du lecteur.
   skipWindowMs: 800, // délai entre deux sauts de Short publicitaire.
   peekMax: 65536, // lecture maximale d'une réponse web pour déceler une attente sans retarder la vidéo.

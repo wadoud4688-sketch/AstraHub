@@ -10,21 +10,42 @@
     <img src="icon48.png" alt="" width="22" height="22">
     <strong>AstraBlocker</strong>
   </header>
+  <section id="alerte" role="status" hidden>
+    <strong id="alerteTitre"></strong>
+    <p id="alerteTexte" class="small"></p>
+    <button id="alerteOk" class="link">Compris</button>
+  </section>
   <p id="site" class="dim">…</p>
   <div class="stats">
     <div class="stat"><span class="dim">Éléments bloqués</span><b id="pub">0</b></div>
     <div class="stat"><span class="dim">Pop-ups stoppés</span><b id="popup">0</b></div>
   </div>
+  <section id="bilan" hidden>
+    <p class="dim small" id="bilanTitre">Vos 7 derniers jours</p>
+    <div id="barres" role="img"></div>
+    <p id="bilanTexte" class="small"></p>
+  </section>
   <section id="youtube" hidden>
     <strong>▶ YouTube · Adaptatif</strong>
     <p id="yt" class="small" role="status"></p>
     <div id="mesures" class="small"></div>
+    <label class="row">
+      <span>Sauter les sponsors</span>
+      <input type="checkbox" id="sponsors" role="switch" aria-describedby="sponsorsNote">
+      <span class="switch" aria-hidden="true"></span>
+    </label>
+    <div id="sponsorsCats">
+      <label class="coche"><input type="checkbox" value="selfpromo"> Aussi l'autopromotion (boutique, autres vidéos)</label>
+      <label class="coche"><input type="checkbox" value="interaction"> Aussi les « abonnez-vous »</label>
+    </div>
+    <p id="sponsorsNote" class="dim small">Passages notés par les spectateurs sur SponsorBlock (sponsor.ajay.app, CC BY-NC-SA 4.0). Il reçoit un code commun à beaucoup de vidéos, jamais celle que vous regardez.</p>
     <label class="row">
       <span>Méthodes iPhone</span>
       <input type="checkbox" id="iphone" role="switch" aria-describedby="iphoneNote">
       <span class="switch" aria-hidden="true"></span>
     </label>
     <p id="iphoneNote" class="dim small">À couper si une vidéo se bloque. Les pubs restent filtrées, et passées si l’une d’elles se lance.</p>
+    <p class="dim small">Si YouTube change ses règles, AstraBlocker essaie ses autres méthodes, puis lit la liste publique d’uBlock Origin (GitHub) pour se réparer. Rien n’y est envoyé.</p>
     <button id="diagnostic" class="link">Copier le diagnostic</button>
     <details>
       <summary>Règles locales du fil</summary>
@@ -46,13 +67,42 @@
     <span class="switch" aria-hidden="true"></span>
   </label>
   <p id="murNote" class="dim small" hidden></p>
+  <label class="row" id="libreRow" hidden>
+    <span id="libreLabel">Fenêtres de ce site autorisées</span>
+    <input type="checkbox" id="libre" role="switch">
+    <span class="switch" aria-hidden="true"></span>
+  </label>
+  <p id="strictNote" class="dim small" hidden>Ce site piège les clics : le blocage des pop-ups y est renforcé.</p>
   <button id="pick" class="action">Bloquer un élément de la page</button>
+  <button id="bugue" class="action">Ce site bugue</button>
+  <p id="bugueNote" class="dim small" hidden>Mode doux ici : AstraBlocker ne touche plus à la page. Les pop-ups et les régies connues restent bloqués.</p>
+  <button id="bugueFin" class="link" hidden>C'est réparé, remettre le blocage complet</button>
   <p class="dim small" id="learn">Régies apprises : <span id="appris">0</span> · actives ici : <span id="ici">0</span>
     <button id="show" class="link" hidden>Voir la liste</button></p>
   <ul id="list" hidden></ul>
   <button id="forget" class="link" hidden>Oublier ce qu'AstraBlocker a appris sur ce site</button>
+  <label class="row">
+    <span>Listes publiques</span>
+    <input type="checkbox" id="listesPub" role="switch">
+    <span class="switch" aria-hidden="true"></span>
+  </label>
+  <p id="listesNote" class="dim small" role="status"></p>
+  <label class="row">
+    <span>Bouclier anti-arnaque</span>
+    <input type="checkbox" id="bouclier" role="switch">
+    <span class="switch" aria-hidden="true"></span>
+  </label>
+  <p id="bouclierNote" class="dim small" role="status"></p>
+  <label class="row">
+    <span>Règles avancées</span>
+    <input type="checkbox" id="avancees" role="switch">
+    <span class="switch" aria-hidden="true"></span>
+  </label>
+  <p id="avanceesNote" class="dim small" role="status"></p>
+  <p id="veille" class="dim small"></p>
   <p id="note" class="dim small"></p>
   <p class="dim small">Depuis l'installation : <span id="total">0</span> bloqués · <span id="liens">0</span> liens nettoyés · <span id="cookies">0</span> bandeaux de cookies refusés</p>
+  <script src="pannes.js"></script>
   <script src="panneau.js"></script>
 </body>
 </html>

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -41,6 +42,47 @@ public static class BlockerBridge
         public int Appris { get; set; }
         public int Coupes { get; set; }
         public List<string> Partout { get; set; } = new();
+        /// <summary>Décompte par jour (« 2026-12-25 »), 70 jours au plus.</summary>
+        public Dictionary<string, Day> Jours { get; set; } = new();
+    }
+
+    /// <summary>Une journée : pubs et traceurs, pop-ups, sites d'arnaque arrêtés, sponsors passés et secondes gagnées.</summary>
+    public sealed class Day
+    {
+        public long Pub { get; set; }
+        public long Popup { get; set; }
+        public long Arnaque { get; set; }
+        public long Sponsor { get; set; }
+        public long Gagne { get; set; }
+    }
+
+    /// <summary>Somme des <paramref name="days"/> derniers jours se terminant à <paramref name="last"/> compris.</summary>
+    public static Day Sum(Report r, DateOnly last, int days)
+    {
+        var t = new Day();
+        for (int i = 0; i < days; i++)
+            if (r.Jours.TryGetValue(last.AddDays(-i).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), out var d))
+            {
+                t.Pub += d.Pub; t.Popup += d.Popup; t.Arnaque += d.Arnaque; t.Sponsor += d.Sponsor; t.Gagne += d.Gagne;
+            }
+        return t;
+    }
+
+    private const int MaxDays = 70;
+    private const long MaxPerDay = 100_000_000;
+
+    private static Dictionary<string, Day> Days(JsonNode? n)
+    {
+        var days = new Dictionary<string, Day>(StringComparer.Ordinal);
+        if (n is not JsonObject o) return days;
+        foreach (var (key, value) in o)
+        {
+            if (days.Count >= MaxDays) break;
+            if (value is not JsonObject v || !DateOnly.TryParseExact(key, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _)) continue;
+            long C(string k) => Math.Min(Count(v[k]), MaxPerDay);
+            days[key] = new Day { Pub = C("pub"), Popup = C("popup"), Arnaque = C("arnaque"), Sponsor = C("sponsor"), Gagne = Math.Min(C("gagne"), 86_400 * 4) };
+        }
+        return days;
     }
 
     public sealed class Snapshot
@@ -120,6 +162,7 @@ public static class BlockerBridge
             Pub = Count(total?["pub"]), Popup = Count(total?["popup"]), Lien = Count(total?["lien"]), Cookie = Count(total?["cookie"]),
             Appris = (int)Math.Min(Count(o["appris"]), 1_000_000), Coupes = (int)Math.Min(Count(o["coupes"]), 1_000_000),
             Partout = (o["partout"] as JsonArray ?? new JsonArray()).Take(MaxHosts).Select(Str).Where(ValidHost).Distinct(StringComparer.Ordinal).ToList(),
+            Jours = Days(o["jours"]),
         };
         var snap = Load();
         snap.Navigateurs[name] = report;
