@@ -115,6 +115,13 @@ public sealed class HubView : UserControl
         }
     }
 
+    /// <summary>Rend les pages pleines d'images de cette famille qui ne sont plus à l'écran. Elles se refont à la prochaine visite.</summary>
+    internal void Forget()
+    {
+        foreach (var (key, view) in _views.Where(v => v.Value != _host.Content && v.Value is AchievementsHall or PerformanceView or JournalView { SessionOpen: false }).ToList())
+            _views.Remove(key);
+    }
+
     internal void Unpark() { if (_host.Content == null) Show(Current); }
 
     /// <summary>Affiche une page de la famille et la rend (pour agir dessus, par exemple choisir un jeu dans Mods).</summary>
@@ -136,6 +143,7 @@ public sealed class HubView : UserControl
         int direction = next < _activeTab ? -1 : 1;
         _activeTab = next;
         _host.Content = view;
+        App.Shell?.PageLeft();
         // À l'ouverture de la famille, la fenêtre anime déjà tout le contenu.
         if (animate) PageTransition.Play(_host, _shift, direction);
         return view;

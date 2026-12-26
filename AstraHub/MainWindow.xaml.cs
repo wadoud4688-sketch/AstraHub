@@ -87,6 +87,42 @@ public partial class MainWindow : Window
         GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
     }
 
+    // ───────────── Ménage tranquille, fenêtre ouverte ─────────────
+    private System.Windows.Threading.DispatcherTimer? _quiet;
+    private static readonly TimeSpan QuietAfter = TimeSpan.FromMinutes(3);
+
+    /// <summary>
+    /// Page changée : trois minutes plus tard, les pages pleines d'images qu'on n'a pas revues sont rendues (mesuré après une
+    /// visite de tous les onglets : 65 Mo). Une fois par visite, et seulement quand la souris et le clavier sont au repos.
+    /// </summary>
+    internal void PageLeft()
+    {
+        if (_quiet == null)
+        {
+            _quiet = new(System.Windows.Threading.DispatcherPriority.Background);
+            _quiet.Tick += (_, _) => WhenQuiet();
+        }
+        _quiet.Stop();
+        _quiet.Interval = QuietAfter;
+        _quiet.Start();
+    }
+
+    private void WhenQuiet()
+    {
+        _quiet!.Stop();
+        // Fenêtre cachée, mode canapé, partie ou mesure : chacun a déjà son propre ménage.
+        if (_background || Views.CouchWindow.Instance != null || UpdateService.Playing || App.Perf.Measuring || App.Quitting) return;
+        if (Native.IdleMs() < 4000 || _launch != null || ComponentDispatcher.IsThreadModal)
+        {
+            _quiet.Interval = TimeSpan.FromSeconds(5);
+            _quiet.Start();
+            return;
+        }
+        foreach (var hub in _pages.Values.OfType<HubView>()) hub.Forget();
+        Controls.CoverArt.Trim(16L * 1024 * 1024);
+        _ = Task.Run(Sweep);
+    }
+
     /// <summary>
     /// Mode canapé quitté : ses grandes images et ses surfaces quittent la mémoire dès que la fenêtre principale est posée,
     /// au lieu d'y rester jusqu'à la fermeture d'AstraHub. Rien si le canapé est rouvert entre-temps, ou pendant une partie.
@@ -489,6 +525,7 @@ public partial class MainWindow : Window
         double pitch = NavHome.Height + NavHome.Margin.Top + NavHome.Margin.Bottom;
         PageTransition.MoveMarker(DockMarker, MarkerShift, next * pitch, !first && !settings && previous < 5);
         _current = key;
+        PageLeft();
         // Garder les deux arbres WPF pendant les allers-retours Accueil / Jeux.
         // Les fiches et les autres onglets reçoivent toujours Unloaded à leur départ.
         if (key == "games")

@@ -43,6 +43,19 @@ internal static class Native
     [DllImport("psapi.dll", SetLastError = true)]
     public static extern bool EmptyWorkingSet(IntPtr process);
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LastInput { public uint Size, At; }
+
+    [DllImport("user32.dll")]
+    private static extern bool GetLastInputInfo(ref LastInput info);
+
+    /// <summary>Temps écoulé depuis la dernière touche ou le dernier mouvement de souris, en millisecondes.</summary>
+    public static uint IdleMs()
+    {
+        var last = new LastInput { Size = (uint)Marshal.SizeOf<LastInput>() };
+        return GetLastInputInfo(ref last) ? unchecked((uint)Environment.TickCount - last.At) : 0;
+    }
+
     [DllImport("kernel32.dll")]
     public static extern IntPtr LocalFree(IntPtr mem);
 

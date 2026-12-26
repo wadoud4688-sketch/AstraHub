@@ -89,9 +89,14 @@ public static class CoverArt
             }
     }
 
-    private static void TrimLocked()
+    /// <summary>Oublie les images les plus anciennes jusqu'à ne garder que <paramref name="keep"/> octets.</summary>
+    internal static void Trim(long keep) { lock (Loaded) TrimLocked(keep); }
+
+    private static void TrimLocked() => TrimLocked(_budget);
+
+    private static void TrimLocked(long budget)
     {
-        while (_loadedBytes > _budget && Recent.Last is { } old)
+        while (_loadedBytes > budget && Recent.Last is { } old)
         {
             Recent.RemoveLast();
             Loaded.Remove(old.Value.Key);
