@@ -21,7 +21,7 @@
   const REJECT = [
     '#onetrust-reject-all-handler', '.ot-pc-refuse-all-handler', '#didomi-notice-disagree-button', '.didomi-continue-without-agreeing',
     '#CybotCookiebotDialogBodyButtonDecline', '#CybotCookiebotDialogBodyLevelButtonLevelOptinDeclineAll', 'button.sp_choice_type_13',
-    '#axeptio_btn_dismiss', '#tarteaucitronAllDenied2', '.cmpboxbtnno', '#truste-consent-required', '.cky-btn-reject',
+    '#axeptio_btn_dismiss', '#tarteaucitronAllDenied2', '.cmpboxbtnno', '.cmpboxbtnreject', '#truste-consent-required', '.cky-btn-reject',
     '.cmplz-btn.cmplz-deny', '.osano-cm-denyAll', '.iubenda-cs-reject-btn', '[data-tid="banner-decline"]',
     '#cookie_action_close_header_reject', '.fc-cta-do-not-consent', 'button[data-testid="uc-deny-all-button"]',
     'button.uc-deny-button', 'button[data-action-type="deny"]',
@@ -49,7 +49,10 @@
   const CONSENT = /consent|einwillig|toestemming|consenso/i;
   const PARTNERS = /partenaire|partner|finalit|purpose|fournisseur|vendor|publicit|advertis|mesure d'audience|stocker|store and\/or access/i;
   const CONTEXT = /accept|refus|reject|agree|settings|einstellung|zustimm|akzept|acept|accett|consent|paramètr|préférenc|partenaire|partner|traceur|tracker|publicit|advertis|statisti|mesure d'audience|analytics|données personnelles|personal data|vie privée|privacy|confidentialit|datenschutz|rgpd|gdpr|finalit|purpose/i;
-  const aboutCookies = (t) => (COOKIE.test(t) || (CONSENT.test(t) && PARTNERS.test(t))) && CONTEXT.test(t);
+  // Les cookies qui se mangent (recette, panier, boutique) : aucun mot de vie privée autour, ce n'est pas un bandeau.
+  const FOOD = /chocolat|recette|recipe|biscuit|pâtiss|panier|gourmand|farine|\bbak(e|ed|ing)\b|\bcart\b|au four|\boven\b|douzaine|dozen/i;
+  const PRIVATE = /partenaire|partner|traceur|tracker|publicit|advertis|audience|analy|statisti|donnée|personal|vie privée|privacy|confidential|rgpd|gdpr|finalit|purpose|consent|navigation|website|(ce|notre|le) site|this site|our site|expérience|experience/i;
+  const aboutCookies = (t) => !(FOOD.test(t) && !PRIVATE.test(t)) && (COOKIE.test(t) || (CONSENT.test(t) && PARTNERS.test(t))) && CONTEXT.test(t);
   // Refus, du plus franc au plus faible (le premier trouvé l'emporte).
   const NO = [
     /^((tout|tous) (refuser|rejeter)|(refuser|rejeter) (tout|tous|l'ensemble|tous les cookies|les cookies|tout et fermer)|(reject|decline|deny|refuse) all( cookies)?|alles? ablehnen|rechazar tod[oa]s?|rifiuta tutt[oi]|alles? weigeren|(rejeitar|recusar) tudo|odrzuć wszystkie)$/i,
@@ -72,15 +75,20 @@
   // Pages de consentement de Google et YouTube : tout le document est le bandeau (refus seulement).
   const GOOGLE = /^consent\.(google\.[a-z.]+|youtube\.com)$/.test(location.hostname);
   // Textes qui parlent de cookies, pour trouver un bandeau sans nom (XPath : rapide, sans parcourir les styles).
-  const LOW = "translate(., 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz')";
-  const XP = `.//text()[not(ancestor::script or ancestor::style or ancestor::noscript or ancestor::template)][${['cookie', 'consent', 'consens', 'traceurs', 'rgpd', 'gdpr', 'einwillig'].map((w) => `contains(${LOW}, '${w}')`).join(' or ')}]`;
+  const MOTS = /cookie|consen[ts]|traceurs|rgpd|gdpr|einwillig/i;
+  const MUETS = /^(script|style|noscript|template)$/i;
   const WORDS = /cookie|consen|traceurs|rgpd|gdpr|einwillig/i;
 
   const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim();
   const labelOf = (el) => (norm(el.innerText || el.textContent || el.value || '') || norm(el.getAttribute('aria-label') || el.getAttribute('title') || ''))
     .replace(/^[\s→›>»✕×✓+✔]+|[\s→›>»✕×✓+✔]+$/g, '');
+  // Seuls ces éléments, et ceux inventés par le site (nom avec un tiret), peuvent porter une racine fantôme : les autres ne sont pas interrogés.
+  const PORTEUSES = new Set(['article', 'aside', 'blockquote', 'body', 'div', 'footer', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'main', 'nav', 'p', 'section', 'span']);
+  const ouvre = chrome.dom?.openOrClosedShadowRoot ? (el) => chrome.dom.openOrClosedShadowRoot(el) : (el) => el.shadowRoot;
   const shadowOf = (el) => {
-    try { return chrome.dom && chrome.dom.openOrClosedShadowRoot ? chrome.dom.openOrClosedShadowRoot(el) : el.shadowRoot; } catch (_) { return null; }
+    const n = el.localName;
+    if (!n || (!PORTEUSES.has(n) && !n.includes('-'))) return null;
+    try { return ouvre(el); } catch (_) { return null; }
   };
   const css = (el) => getComputedStyle(el);
   const shown = (el) => {
@@ -119,18 +127,29 @@
     }
     return out;
   };
+  // Les feuilles de style posées dans une racine fantôme ne sont pas du texte : comptées, celles de consentmanager (70 000 caractères,
+  // G2A) faisaient passer le bandeau pour une page entière, et il était laissé là.
+  const SANS_TEXTE = /^(style|script|template|noscript|link)$/i;
   const textOf = (roots) => {
     let t = '';
     for (const r of roots) {
-      t += ' ' + (r.nodeType === 11 ? [...r.children].map((c) => c.innerText || c.textContent || '').join(' ') : (r.innerText || ''));
+      t += ' ' + (r.nodeType === 11 ? [...r.children].map((c) => (SANS_TEXTE.test(c.tagName) ? '' : c.innerText || c.textContent || '')).join(' ') : (r.innerText || ''));
       if (t.length > 30000) break;
     }
     return norm(t);
   };
   const each = function* (roots, sel) { for (const r of roots) for (const b of r.querySelectorAll(sel)) yield b; };
 
+  // « Accepter ou s'abonner » : le bandeau lui-même vend un abonnement. « Paramètres » puis « Tout refuser » y mènerait à la page
+  // de paiement (20 Minutes) : seul un refus gratuit et direct y est cliqué, sinon le bandeau est masqué.
+  const payant = (roots) => {
+    for (const b of each(roots, CLICKABLE)) { const t = labelOf(b); if (t && t.length <= 70 && PAID.test(t) && b.getClientRects().length) return true; }
+    return false;
+  };
   const bestNo = (roots) => {
-    for (const b of each(roots, REJECT)) if (usable(b) && !PAID.test(labelOf(b))) return b;
+    // Dans un mur « accepter ou s'abonner », le bouton de refus du gestionnaire peut être sans texte (Prisma) : il mène au paiement.
+    let vend = null; // regardé seulement si un bouton de refus est trouvé
+    for (const b of each(roots, REJECT)) { const t = labelOf(b); if (usable(b) && !PAID.test(t) && (NO.some((rx) => rx.test(t)) || !(vend ??= payant(roots)))) return b; }
     let best = null, rank = NO.length;
     for (const b of each(roots, CLICKABLE)) {
       const t = labelOf(b);
@@ -154,6 +173,7 @@
     for (const b of each(roots, CLICKABLE)) { const t = labelOf(b); if (t && t.length <= 60 && isAccept(t) && b.getClientRects().length) return true; }
     return false;
   };
+  let mur = false;
   const answerable = (roots) => acceptIn(roots) || !!bestNo(roots) || !!firstBy(roots, SETTINGS, SETTINGS_SEL);
 
   // Élément flottant qui porte le bandeau (fixé à l'écran, collé, ou boîte de dialogue ouverte).
@@ -185,7 +205,8 @@
   const pending = new Set();
   const tries = new WeakMap();
   const firstSeen = new WeakMap();
-  const add = (el) => { if (el && !pending.has(el)) { pending.add(el); tries.delete(el); } };
+  const JAMAIS = /^(head|script|style|link|meta|title|noscript|template|base)$/i; // ne s'affichent pas : jamais un bandeau
+  const add = (el) => { if (el && !pending.has(el) && !JAMAIS.test(el.tagName)) { pending.add(el); tries.delete(el); } };
   const drop = (el) => { pending.delete(el); return null; };
   const consider = (n) => {
     if (!n || n.nodeType !== 1) return;
@@ -198,12 +219,14 @@
   };
   // Bandeau sans nom connu : un texte parle de cookies, l'élément fixé à l'écran qui le contient est examiné.
   const deep = (ctx) => {
-    let snap;
-    try { snap = document.evaluate(XP, ctx, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null); } catch (_) { return; }
+    // Textes lus un par un, sans entrer dans les scripts et les styles : dix fois plus rapide qu'une requête XPath sur une grande page.
+    if (ctx.closest('script,style,noscript,template')) return;
+    const marche = document.createTreeWalker(ctx, NodeFilter.SHOW_TEXT);
     const seen = new Set();
-    for (let i = 0; i < snap.snapshotLength && seen.size < 150; i++) {
-      const el = snap.snapshotItem(i).parentElement;
-      if (!el || seen.has(el)) continue;
+    for (let x; seen.size < 150 && (x = marche.nextNode());) {
+      if (!MOTS.test(x.data)) continue;
+      const el = x.parentElement;
+      if (!el || seen.has(el) || MUETS.test(el.tagName) || el.closest('noscript,template')) continue;
       seen.add(el);
       add(floatingOf(el));
       add(el.closest(BOXES));
@@ -212,7 +235,9 @@
   const scanAll = () => {
     if (!document.documentElement) return;
     consider(document.documentElement);
-    if (document.body) { for (const c of document.body.children) consider(c); deep(document.body); }
+    if (!document.body) return;
+    for (const c of document.body.children) add(c); // le reste vient d'être cherché dans toute la page
+    if (WORDS.test(document.body.textContent)) deep(document.body); // aucun de ces mots dans la page : rien à lire de plus près
   };
 
   // Un candidat retenu : { el, roots, float, text, known } ; null sinon.
@@ -225,8 +250,9 @@
     const known = el.matches(KNOWN) || el.matches(REJECT);
     const raw = (el.textContent || '') + (sr ? ' ' + sr.textContent : '');
     if (!known) {
-      if (raw.length > 60000) return drop(el);
-      if (!COOKIE.test(raw) && !CONSENT.test(raw)) return n > 6 ? drop(el) : null;
+      if (raw.length > (el.matches(NAMED) ? 1000000 : 60000)) return drop(el);
+      // Racine fantôme d'un gestionnaire : posée vide, remplie quand le bandeau arrive. Rien ne signale ce moment : elle est suivie.
+      if (!COOKIE.test(raw) && !CONSENT.test(raw)) return n > (sr && el.matches(NAMED) ? 60 : 6) ? drop(el) : null;
     }
     const named = known || el.matches(NAMED);
     let float = floatingOf(el, named || !!sr) || (sr ? el : null);
@@ -234,7 +260,8 @@
     const roots = rootsOf(el);
     const text = textOf(roots);
     if (!known) {
-      if (text.length > 8000 || el.querySelector(PAGE)) return drop(el);
+      // Panneau de choix ouvert (nommé, fixé à l'écran) : la liste des partenaires peut être très longue.
+      if (text.length > (named && float ? (settingsAt ? 1000000 : 60000) : 8000) || el.querySelector(PAGE)) return drop(el);
       if (text.length < 15 || !aboutCookies(text) || !answerable(roots)) return n > 10 ? drop(el) : null;
     }
     // Ancêtre fixé qui porte aussi la page (en-tête collé, mise en page) : seul le bandeau est concerné.
@@ -342,9 +369,10 @@
       const b = bestNo(c.roots);
       if (b) { click(b); refused(); return later(400); }
     }
+    if (!mur && list.some((c) => real(c) && acceptIn(c.roots) && payant(c.roots))) mur = true;
     // 2. Cases décochées puis « Enregistrer » (bandeau à choix, ou panneau ouvert par « Paramètres »).
     for (const c of list) {
-      if (!real(c) || clicks >= 10) continue;
+      if (mur || !real(c) || clicks >= 10) continue;
       const save = firstBy(c.roots, SAVE);
       if (!save) continue;
       const toggles = [...each(c.roots, TOGGLES)];
@@ -355,7 +383,7 @@
       return later(900);
     }
     // 3. « Paramètres » : une seule fois, sur un vrai bandeau.
-    if (!settingsAt && !acted && clicks < 10) {
+    if (!mur && !settingsAt && !acted && clicks < 10) {
       for (const c of list) {
         if (!real(c) || (!c.known && c.text.length < 60) || now - firstSeen.get(c.el) < 600) continue;
         const s = firstBy(c.roots, SETTINGS, SETTINGS_SEL);
@@ -476,13 +504,18 @@
   const later = (ms) => { if (!timer && !done) timer = setTimeout(() => { try { check(); } catch (_) { /* jamais bloquant */ } }, ms); };
   const mo = new MutationObserver((records) => {
     const before = pending.size;
-    for (const r of records) {
-      for (const n of r.addedNodes) {
-        if (n.nodeType !== 1) continue;
-        consider(n);
-        const t = n.textContent || '';
-        if (t.length < 200000 && WORDS.test(t)) deep(n);
-      }
+    // Un élément ajouté dans un autre, ajouté lui aussi, est déjà fouillé avec lui : il n'est pas relu.
+    const neufs = new Set();
+    for (const r of records) for (const n of r.addedNodes) if (n.nodeType === 1 && n.isConnected && !JAMAIS.test(n.tagName)) neufs.add(n);
+    const textes = new Map();
+    const texte = (n) => { let t = textes.get(n); if (t === undefined) textes.set(n, t = n.textContent || ''); return t; };
+    for (const n of neufs) {
+      let dans = n.parentNode;
+      while (dans && !(neufs.has(dans) && texte(dans).length < 200000)) dans = dans.parentNode;
+      if (dans) { if (n.parentNode === document.body || shadowOf(n)) add(n); continue; }
+      consider(n);
+      const t = texte(n);
+      if (t.length < 200000 && WORDS.test(t)) deep(n);
     }
     if (pending.size !== before) later(200);
   });

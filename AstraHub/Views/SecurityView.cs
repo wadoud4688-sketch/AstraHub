@@ -113,7 +113,7 @@ public sealed class SecurityView : UserControl
         _ytTile.VerticalAlignment = VerticalAlignment.Top;
         DockPanel.SetDock(_ytTile, Dock.Left);
         var ytIntro = new DockPanel { Margin = new Thickness(0, 0, 0, 6), Children = { _ytTile, Dim("L'extension maison d'AstraHub pour Chrome, Edge et Brave. Elle bloque dans le navigateur ce que le fichier hosts ne peut pas toucher, "
-            + "et tout se passe chez vous : rien n'est envoyé nulle part.", 11.8) } };
+            + "et les pages que vous visitez ne sont envoyées nulle part.", 11.8) } };
         var ytSteps = new StackPanel { Children =
         {
             ytIntro,
@@ -128,6 +128,8 @@ public sealed class SecurityView : UserControl
                 Feature("\uE7A8", "Bloquer un élément", "Un clic sur ce qui reste, bloqué pour de bon"),
                 Feature("\uE71B", "Traceurs bloqués", "Mesure d'audience et pixels coupés, liens nettoyés"),
                 Feature("\uE72E", "Cookies refusés", "« Tout refuser » cliqué pour vous sur les bandeaux courants"),
+                Feature("\uEB9D", "Sponsors passés", "Les passages sponsorisés des vidéos YouTube sont sautés"),
+                Feature("\uE730", "Bouclier anti-arnaque", "Vous prévient avant un site d'arnaque connu"),
             } },
             Step(1, "Préparer l'extension", _ytStep1, new WrapPanel { Margin = new Thickness(0, 8, 0, 0), Children = { _ytPrepare, _ytFolder } }),
             Step(2, "Ouvrir la page des extensions", Dim("Puis activez « Mode développeur » en haut à droite de la page.", 11.5).Tweak(t => t.Margin = new Thickness(0, 2, 0, 0)), _ytBrowsers),
@@ -145,9 +147,12 @@ public sealed class SecurityView : UserControl
                 + "Traceurs : la mesure d'audience, l'enregistrement des sessions et les pixels publicitaires (Google Analytics, Meta, Hotjar, Clarity…) n'envoient plus rien ; leurs scripts dont les sites ont besoin restent chargés, pour ne rien casser. "
                 + "Liens : les paramètres de pistage des campagnes, des clics de pub et des réseaux sociaux sont retirés de l'adresse avant l'ouverture de la page. "
                 + "Cookies : sur les bandeaux des gestionnaires courants (OneTrust, Didomi, Cookiebot, Sourcepoint, Quantcast, Usercentrics, Axeptio, tarteaucitron…), « Tout refuser » est cliqué pour vous ; jamais « Accepter ». "
+                + "Twitch : quand une pub est collée dans un direct, la même image est redemandée sans la pub ; si Twitch n'en donne aucune, la pub passe sans le son. "
+                + "Sponsors : les passages viennent de SponsorBlock (sponsor.ajay.app), qui reçoit un code commun à beaucoup de vidéos, jamais la vidéo regardée. "
+                + "Bouclier : les sites d'arnaque sont comparés sur votre PC, l'adresse visitée n'est pas envoyée. "
                 + "Les chiffres de l'extension arrivent dans ce hub par le navigateur lui-même, sans passer par Internet.", 0),
             Limit("Limites", "Warn", "Aucun bloqueur n'arrête toutes les pubs : les sites changent leur code, et une pub peut revenir jusqu'à la prochaine version d'AstraHub. "
-                + "Si un site ne marche plus, coupez AstraBlocker sur ce site depuis son icône dans le navigateur, ou effacez ce qu'il y a appris (« Oublier ce qu'AstraBlocker a appris sur ce site »). "
+                + "Si un site ne marche plus, cliquez sur « Ce site bugue » dans l'icône AstraBlocker, puis, si ça ne suffit pas, coupez AstraBlocker sur ce site depuis son icône dans le navigateur, ou effacez ce qu'il y a appris (« Oublier ce qu'AstraBlocker a appris sur ce site »). "
                 + "Une pub d'une régie inconnue peut s'afficher une fois avant d'être apprise. Un lien sponsorisé ouvert dans un nouvel onglet est refermé. "
                 + "Un bandeau de cookies sans bouton de refus sur son premier écran reste affiché : à vous de choisir. "
                 + "Vos listes et les mises à jour sont prises en compte toutes seules dans la minute, pendant que vous naviguez (à partir d'AstraBlocker 1.4.1 ; avant, redémarrez une fois le navigateur). Sur YouTube, sauter loin dans les premières secondes d'une vidéo peut charger un court instant. "
@@ -596,8 +601,41 @@ public sealed class SecurityView : UserControl
             }
             _ytBridge.Children.Add(Dim($"{name} · depuis l'installation · {Ago(r.At)}".ToUpperInvariant(), 10.2).Tweak(t => { t.FontWeight = FontWeights.Bold; t.Margin = new Thickness(0, 4, 0, 4); }));
             _ytBridge.Children.Add(grid);
+            if (WeekReport(r) is { } week) _ytBridge.Children.Add(week);
         }
     }
+
+    /// <summary>Bilan des 7 derniers jours (jours donnés par l'extension), une barre par jour, comparé aux 7 jours d'avant.</summary>
+    private static FrameworkElement? WeekReport(BlockerBridge.Report r)
+    {
+        var today = DateOnly.FromDateTime(DateTime.Now);
+        var now = BlockerBridge.Sum(r, today, 7);
+        long n = now.Pub + now.Popup;
+        if (n == 0) return null;
+        var before = BlockerBridge.Sum(r, today.AddDays(-7), 7);
+        long prev = before.Pub + before.Popup;
+        var days = Enumerable.Range(0, 7).Select(i => today.AddDays(i - 6)).Select(d => (d, v: BlockerBridge.Sum(r, d, 1))).ToList();
+        double max = Math.Max(1, days.Max(x => x.v.Pub + x.v.Popup));
+        var bars = new System.Windows.Controls.Primitives.UniformGrid { Columns = 7, Margin = new Thickness(0, 8, 0, 6) };
+        foreach (var (d, v) in days)
+        {
+            var bar = new Border { Height = Math.Max(2, 40 * (v.Pub + v.Popup) / max), CornerRadius = new CornerRadius(3, 3, 0, 0), Margin = new Thickness(3, 0, 3, 0), VerticalAlignment = VerticalAlignment.Bottom, Opacity = d == today ? 1 : 0.6 };
+            bar.SetResourceReference(Border.BackgroundProperty, "Accent");
+            bars.Children.Add(new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, ToolTip = $"{d:dddd d MMMM} : {v.Pub:N0} pubs et traceurs, {v.Popup:N0} pop-ups",
+                Children = { bar, Dim(d.ToString("ddd"), 10).Tweak(t => t.HorizontalAlignment = HorizontalAlignment.Center) } });
+        }
+        var parts = new List<string> { $"{now.Pub:N0} pubs et traceurs", $"{now.Popup:N0} pop-ups" };
+        if (now.Gagne > 0) parts.Add($"{Span(now.Gagne)} de sponsors passés");
+        if (now.Arnaque > 0) parts.Add(now.Arnaque == 1 ? "1 site dangereux arrêté" : $"{now.Arnaque:N0} sites dangereux arrêtés");
+        string text = string.Join(" · ", parts);
+        if (prev > 0) text += $"\nLes 7 jours d'avant : {prev:N0} éléments bloqués.";
+        var box = new Border { CornerRadius = new CornerRadius(10), Padding = new Thickness(10, 8, 10, 9), Margin = new Thickness(0, 6, 6, 4),
+            Child = new StackPanel { Children = { Dim("Vos 7 derniers jours", 10.5), bars, Dim(text, 11.5) } } };
+        box.SetResourceReference(Border.BackgroundProperty, "Raise2");
+        return box;
+    }
+
+    private static string Span(long s) => s < 60 ? $"{s} s" : s < 3600 ? $"{s / 60} min" : $"{s / 3600} h {s % 3600 / 60:00}";
 
     private static string Ago(DateTime utc)
     {

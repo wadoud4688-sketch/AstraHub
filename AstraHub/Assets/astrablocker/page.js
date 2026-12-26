@@ -14,6 +14,9 @@
 //    « Sponsorisé » masquée, quel que soit le nom de ses éléments. Shorts publicitaires passés (trois façons).
 // 6. Santé : chaque couche est surveillée ; une couche qui échoue, ou qui casse la lecture d'une vidéo (sentinelle :
 //    image noire, lecture figée), est mise à l'écart. Jamais pire que sans bloqueur.
+// 7. Demande sans pub (premier choix depuis la 1.8.0) : une marque ajoutée à la demande de vidéo que YouTube fait lui-même.
+//    Le serveur répond alors sans aucune pub : rien à retirer, pas d'attente, pas de fausse erreur. Les points 2 et 4
+//    (relais et récupération iPhone) ne servent plus que de secours.
 // Rien n'est envoyé ailleurs qu'à YouTube.
 (() => {
   'use strict';
@@ -24,7 +27,7 @@
   const SECOURS = {
     adKeys: ['adPlacements', 'adSlots', 'playerAds', 'adBreakHeartbeatParams', 'adBreakParams', 'no_ads'],
     adText: 'adPlacements|adSlots|playerAds|adBreak|bkaEnforcement|no_ads',
-    urls: { playback: '/videoplayback', player: '/youtubei/v1/player?prettyPrint=false', playerPath: '\\/youtubei\\/v1\\/(player|next|reel)' },
+    urls: { playback: '/videoplayback', player: '/youtubei/v1/player?prettyPrint=false', playerPath: '\\/youtubei\\/v1\\/(player|next|reel|get_watch|navigation\\/resolve_url)' },
     selectors: {
       player: '#movie_player, .html5-video-player',
       skip: '.ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-ad-skip-button-slot button',
@@ -42,18 +45,19 @@
     adClasses: ['ad-showing', 'ad-interrupting'],
     clients: [
       { clientName: 'IOS', clientVersion: '20.10.4', deviceMake: 'Apple', deviceModel: 'iPhone16,2', osName: 'iPhone', osVersion: '18.3.2.22D82' },
-      { clientName: 'ANDROID', clientVersion: '19.44.38', androidSdkVersion: 30, osName: 'Android', osVersion: '11' },
     ],
     relay: { clientName: 'IOS', clientVersion: '20.10.4', deviceMake: 'Apple', deviceModel: 'iPhone16,2', osName: 'iPhone', osVersion: '18.3.2.22D82' },
+    relaySecours: { clientName: 'IOS', clientVersion: '21.26.4', deviceMake: 'Apple', deviceModel: 'iPhone16,2', osName: 'iPhone', osVersion: '18.3.2.22D82' },
     relayName: 5,
     relayProto: { ustreamer: 5, context: 19, clientCtx: 1, clientName: 16, version: 17, osName: 18, osVersion: 19 },
     sabr: { media: [20, 21], gate: [57, 8, 5], wait: 35, waitField: 4, waitStrip: 7, redirect: 43, redirectField: 1, sabrErr: 44, strip: [57, 58] },
+    demande: { marques: ['eAFgAQ', 'YAF4AQ', '@pyv', 'oAEBogYBLg', '@chaine'], echecsMax: 2 },
     pollMs: 250,
     skipWindowMs: 800,
     peekMax: 65536,
     sante: { echecsMax: 3, imageMs: 5000, blocageMs: 12000, cacheMaxMs: 3600000 },
     feedAdKeys: ['adSlotRenderer', 'inFeedAdLayoutRenderer', 'promotedSparklesWebRenderer', 'promotedVideoRenderer', 'searchPyvRenderer', 'displayAdRenderer', 'compactPromotedItemRenderer', 'bannerPromoRenderer', 'statementBannerRenderer', 'brandVideoSingletonRenderer', 'brandVideoShelfRenderer', 'primetimePromoRenderer', 'movieOfferModuleRenderer', 'ticketShelfRenderer'],
-    feedPath: '\\/youtubei\\/v1\\/(browse|search|next|reel|guide)',
+    feedPath: '\\/youtubei\\/v1\\/(browse|search|next|reel|guide|get_watch)',
     adBadges: ['Sponsorisé', 'Sponsored', 'Annonce', 'Ad', 'Anzeige', 'Gesponsert', 'Patrocinado', 'Sponsorizzato', 'Gesponsord', 'Reklama', 'Реклама'],
     badgeSel: 'badge-shape, ytd-badge-supported-renderer, [class*="badge"], [class*="Badge"]',
     feedItems: 'ytd-rich-item-renderer, ytd-video-renderer, ytd-compact-video-renderer, ytd-grid-video-renderer, ytd-reel-item-renderer, yt-lockup-view-model, ytm-shorts-lockup-view-model, ytd-search-pyv-renderer, ytd-ad-slot-renderer, ytd-rich-section-renderer',
@@ -97,6 +101,7 @@
     } catch (_) { /* rien */ }
     return { relais: neuf(), recup: neuf() };
   })();
+  sante.demande ||= { ok: 0, echec: 0, suite: 0, coupe: false, raison: '' };
   const stats = sante.stats ||= { filtres: 0, pubs: 0, reprises: 0, incidents: 0, retours: 0 };
   stats.boucles ||= 0;
   const clients = sante.clients ||= {};
@@ -113,7 +118,8 @@
   };
   const sansIci = (vid) => { try { return (sessionStorage.getItem(SANS + vid) || '').split(',').filter(Boolean); } catch (_) { return []; } };
   const actif = (couche, vid) => {
-    if (sante.sansIphone) return false; // coupées par l'utilisateur dans le panneau
+    if (sante.sansIphone && couche !== 'demande') return false; // méthodes iPhone coupées dans le panneau
+    if (couche === 'demande' && !pourVideo(vid)) return false;
     const c = sante[couche];
     if (c.coupe && Date.now() >= c.essai) {
       c.coupe = false;
@@ -157,7 +163,7 @@
     // ses champs (liste signée dans responseContext) et, s'il manque, couvre le lecteur d'une fausse erreur.
     // La fenêtre est fermée plus bas, au moment où YouTube l'affiche.
     // Vidéo qui avait des pubs : le relais iOS est préparé pour l'attente qui va suivre.
-    if (vid && courante(vid) && !document.hidden && !sante.relais.suite && o.streamingData?.serverAbrStreamingUrl) prepareRelay(o.videoDetails.videoId, o.streamingData.serverAbrStreamingUrl);
+    if (vid && !actif('demande', vid) && courante(vid) && !document.hidden && !sante.relais.suite && o.streamingData?.serverAbrStreamingUrl) prepareRelay(o.videoDetails.videoId, o.streamingData.serverAbrStreamingUrl);
   };
 
   const clean = (o) => {
@@ -167,6 +173,9 @@
       prune(o);
       if (o.playerResponse) prune(o.playerResponse);
       if (o.response && o.response.playerResponse) prune(o.response.playerResponse);
+      // Vidéo préchargée avec un lien (survol, vidéo suivante) : sa réponse est rangée dans le lien.
+      const avance = (o.endpoint || o.onResponseReceivedEndpoints?.[0])?.watchEndpoint?.unserializedPrefetchData?.playerResponse;
+      if (avance) prune(avance);
     } catch (_) { /* une structure inattendue ne doit jamais casser la page */ }
     return o;
   };
@@ -176,19 +185,27 @@
   // celle de son contenu, pour les cases de la grille d'accueil) est un emplacement de pub (reglages-youtube.js,
   // feedAdKeys). Le reste des données n'est pas touché. Complète page.css, qui masque ce qui passerait.
   const FEED_KEYS = new Set(R.feedAdKeys);
-  let FEED_TEXT = new RegExp(R.feedAdKeys.join('|'));
+  // Noms encore inconnus mais bâtis comme ceux d'aujourd'hui (adSlotViewModel, promotedXxxRenderer…).
+  const PUB_NOM = /^(?:(?:\w*A|a)d(?:Slot|Layout)\w*|promoted[A-Z]\w*)(?:Renderer|ViewModel)$/;
+  const texteFil = (cles) => new RegExp([...cles, '"(?:\\w*A|a)d(?:Slot|Layout)\\w*"', '"promoted[A-Z]'].join('|'));
+  let FEED_TEXT = texteFil(FEED_KEYS);
   const FEED_PATH = new RegExp(R.feedPath);
   const seuleCle = (x) => {
     if (!x || typeof x !== 'object' || Array.isArray(x)) return null;
     const ks = Object.keys(x);
     return ks.length === 1 ? ks[0] : null;
   };
+  // Short publicitaire : YouTube le marque dans ses propres données (adClientParams.isAd), alors que son étiquette
+  // « Sponsorisé » peut manquer à l'écran. Il est retiré de la liste des Shorts à venir, donc jamais affiché.
+  const shortPub = (x) => x?.command?.reelWatchEndpoint?.adClientParams?.isAd === true;
   const pubDuFil = (x) => {
+    if (shortPub(x)) return true;
     const k = seuleCle(x);
     if (!k) return false;
-    if (FEED_KEYS.has(k)) return true;
+    if (FEED_KEYS.has(k) || PUB_NOM.test(k)) return true;
     const c = x[k] && x[k].content; // richItemRenderer.content, richSectionRenderer.content
-    return FEED_KEYS.has(seuleCle(c));
+    const kc = seuleCle(c);
+    return !!kc && (FEED_KEYS.has(kc) || PUB_NOM.test(kc));
   };
   const elague = (o, prof) => {
     if (!o || typeof o !== 'object' || prof > 48) return 0;
@@ -288,6 +305,187 @@
     return new Uint8Array(await new Response(body).arrayBuffer());
   };
 
+  // ───────── Demande sans pub ─────────
+  // Le lecteur et la page de YouTube préparent leurs demandes de vidéo avec JSON.stringify. Une marque y est ajoutée
+  // (reglages-youtube.js, demande.marques : champs protobuf mis à la fin de « params », ce qui s'y trouve déjà est
+  // gardé). La demande reste celle de YouTube, avec le compte de l'utilisateur : historique et reprise inchangés.
+  // La réponse est contrôlée (inspecte) : si la vidéo est refusée avec la marque, elle est redemandée sans.
+  const ecrit = JSON.stringify;
+  const parse = JSON.parse;
+  // Une marque : base64 court, protobuf complet, et pas une lecture de Short. Sinon elle n'est jamais utilisée.
+  // « @nom » : autre méthode que des octets dans « params ». Seulement celles écrites ici : une liste reçue ne peut que choisir.
+  const pose = (o, cle, v) => {
+    if (!o || typeof o !== 'object') return null;
+    const avait = cle in o, avant = o[cle];
+    o[cle] = v;
+    return () => { if (avait) o[cle] = avant; else delete o[cle]; };
+  };
+  // Mesuré le 26/12/2026 : « @pyv » est servie par Music et le site mobile, souvent refusée par le site classique ; « @chaine » et
+  // « oAEBogYBLg » y sont refusées une fois sur deux. eAFgAQ et YAF4AQ marchent partout, mais ce sont les mêmes champs.
+  const METHODES = {
+    '@pyv': (d) => pose(d.playbackContext, 'adPlaybackContext', { ...d.playbackContext.adPlaybackContext, pyv: true }),
+    '@chaine': (d, client) => pose(client, 'clientScreen', 'CHANNEL'),
+  };
+  const octets = (s) => {
+    try {
+      if (typeof s === 'string' && s[0] === '@') return Object.hasOwn(METHODES, s) ? { pose: METHODES[s] } : null;
+      if (typeof s !== 'string' || !/^[A-Za-z0-9_-]{2,64}$/.test(s)) return null;
+      const b = b64(s), fs = fields(b);
+      const entier = (x) => x.t === 0 ? x.raw[x.raw.length - 1] < 128 : x.t === 2 && field(x.f, x.d).every((v, i) => v === x.raw[i]);
+      return fs.length && fs.every(x => x.f > 0 && x.f !== 30 && entier(x)) ? [...b] : null;
+    } catch (_) { return null; }
+  };
+  const marques = new Map(); // marque -> octets, dans l'ordre d'essai
+  for (const m of R.demande.marques) { const b = octets(m); if (b) marques.set(m, b); }
+  if (!marques.has(sante.demande.marque)) sante.demande.marque = marques.keys().next().value;
+  let bonne = null; // dernière marque connue pour marcher, partagée entre les onglets
+  const refus = new Set(); // marque + vidéo : refusée, plus essayée sur cette vidéo
+  const dit = (o) => { if (window.top === window) try { document.dispatchEvent(new CustomEvent('astra-marque-etat', { detail: ecrit(o) })); } catch (_) { /* rien */ } };
+  const marqueOk = () => {
+    signale('demande', true);
+    sante.demande.essayees = [];
+    if (bonne !== sante.demande.marque) { bonne = sante.demande.marque; dit({ bonne }); }
+  };
+  // Échec : la marque suivante est essayée après deux échecs de suite. Toutes essayées : couche en pause (le relais et la
+  // récupération prennent la suite) et de nouvelles marques sont cherchées par fond.js.
+  const marqueRatee = (raison) => {
+    const c = sante.demande;
+    c.echec++; c.suite++;
+    c.raison = raison;
+    if (c.suite >= R.demande.echecsMax) {
+      c.suite = 0;
+      const faites = c.essayees = [...new Set([...(c.essayees || []), c.marque])];
+      const suivante = [...marques.keys()].find(m => !faites.includes(m));
+      if (suivante) c.marque = suivante;
+      else {
+        c.essayees = [];
+        c.marque = marques.keys().next().value;
+        c.coupe = true;
+        c.essai = Date.now() + pauseMs;
+        dit({ panne: true });
+      }
+    }
+    annonce();
+  };
+  // Marques trouvées par fond.js et marque qui marche dans les autres onglets.
+  document.addEventListener?.('astra-marques-yt', e => {
+    try {
+      if (typeof e.detail !== 'string' || e.detail.length > 4096) return;
+      const { liste, bonne: b } = parse(e.detail);
+      let neuve = null;
+      for (const m of (Array.isArray(liste) ? liste : []).slice(0, 12)) {
+        const o = !marques.has(m) && octets(m);
+        if (o) { marques.set(m, o); neuve ||= m; }
+      }
+      const c = sante.demande;
+      if (marques.has(b)) {
+        if (bonne !== b && !(c.essayees || []).includes(b)) { c.marque = b; c.suite = 0; if (c.coupe) c.coupe = false; }
+        bonne = b;
+      }
+      if (neuve && c.coupe) { c.coupe = false; c.suite = 0; c.marque = neuve; c.essayees = [...marques.keys()].filter(m => !liste.includes(m)); annonce(); }
+    } catch (_) { /* marques embarquées gardées */ }
+  });
+  const demandees = new Map(); // vid -> dernière demande marquée : date, et demande de page (clic) ou non
+  const marquees = new Set(); // vidéos déjà demandées avec une marque
+  const doutes = new Map(); // vid -> marques refusées sur cette vidéo, en attente d'une réponse qui tranche
+  // Marque à utiliser pour une vidéo : celle du moment, sinon la suivante si elle y a été refusée. Deux refus : aucune.
+  const pourVideo = (vid) => (doutes.get(vid)?.length || 0) >= 2 ? null
+    : [sante.demande.marque, ...marques.keys()].find(m => m && !refus.has(m + vid)) || null;
+  let derniere = null;
+  const marque = (params, nom) => {
+    const MARQUE = marques.get(nom);
+    if (!MARQUE || MARQUE.pose) return null;
+    let b = [];
+    if (params) {
+      if (typeof params !== 'string') return null;
+      b = [...b64(decodeURIComponent(params))];
+    }
+    if (b.length >= MARQUE.length && MARQUE.every((x, i) => b[b.length - MARQUE.length + i] === x)) return null;
+    // Lève une erreur si ce n'est pas du protobuf : la demande part alors telle quelle. Champ 30 : lecture d'un Short.
+    if (fields(Uint8Array.from(b)).some(x => x.f === 30)) return null;
+    return btoa(String.fromCharCode(...b, ...MARQUE)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  };
+  // YouTube refuse la marque sur un Short (« Vidéo non disponible ») : jamais ajoutée à leurs demandes.
+  const pourShort = (d, client) => location.pathname.startsWith('/shorts/') ||
+    /\/shorts\//.test((d.playbackContext.contentPlaybackContext?.currentUrl || '') + ' ' + (client.mainAppWebInfo?.graftUrl || ''));
+  // Lecteurs web concernés : le site, YouTube Music, le site mobile et les vidéos intégrées dans d'autres sites.
+  const LECTEURS = new Set(['WEB', 'WEB_REMIX', 'MWEB', 'WEB_EMBEDDED_PLAYER']);
+  const suivie = (d, o, nom) => {
+    borne(marquees, d.videoId).add(d.videoId);
+    borne(demandees, d.videoId).set(d.videoId, { t: Date.now(), nom, page: !!o.playerRequest || courante(d.videoId) });
+    derniere = d.videoId;
+  };
+  JSON.stringify = function (o) {
+    let remets = null;
+    try {
+      const d = o && typeof o === 'object' ? (o.playerRequest || o) : null;
+      const client = d && typeof d.videoId === 'string' && d.playbackContext && (o.context || d.context)?.client;
+      if (LECTEURS.has(client?.clientName) && !pourShort(d, client) && actif('demande', d.videoId)) {
+        const nom = pourVideo(d.videoId);
+        const autre = marques.get(nom)?.pose;
+        const p = autre ? null : marque(d.params, nom);
+        // Un Short a son propre champ (30) : jamais touché, quelle que soit la méthode.
+        const court = () => !!d.params && fields(b64(decodeURIComponent(d.params))).some((x) => x.f === 30);
+        remets = p ? pose(d, 'params', p) : autre && !court() ? autre(d, client) : null;
+        if (remets) suivie(d, o, nom);
+      }
+    } catch (_) { /* demande laissée telle quelle */ }
+    try { return ecrit.apply(this, arguments); } finally {
+      if (remets) remets();
+    }
+  };
+  // Une demande marquée est servie comme un aperçu : YouTube y ajoute « démarrer sans le son ». Toutes les vidéos partaient
+  // muettes alors que le son était activé. Ce que la marque a changé est remis comme dans une réponse ordinaire.
+  const commeSansMarque = (p) => {
+    const audio = p.playerConfig?.audioConfig;
+    if (audio?.muteOnStart) delete audio.muteOnStart;
+  };
+  const AVEC_PUB = ['adPlacements', 'adSlots', 'playerAds'];
+  const aDesPubs = (p) => AVEC_PUB.some(k => Array.isArray(p?.[k]) && p[k].length > 0);
+  // Contrôle d'une réponse de lecteur, avant nettoyage.
+  const inspecte = (o) => {
+    try {
+      for (const x of Array.isArray(o) ? o : [o]) {
+        const p = x?.playerResponse || x;
+        const st = p?.playabilityStatus?.status;
+        if (!st) continue;
+        const vid = p.videoDetails?.videoId || derniere;
+        const q = vid && demandees.get(vid);
+        if (st === 'OK' && marquees.has(vid)) commeSansMarque(p);
+        if (q && Date.now() - q.t < 15000) {
+          demandees.delete(vid);
+          if (st === 'OK') {
+            const refusees = doutes.get(vid);
+            doutes.delete(vid);
+            if (aDesPubs(p)) marqueRatee('pubs encore présentes');
+            else {
+              // Même vidéo refusée avec une marque et servie avec une autre : la seconde est la bonne, sans attendre.
+              if (refusees) { sante.demande.echec++; sante.demande.raison = 'marque refusée'; }
+              if (sante.demande.marque !== q.nom && refusees) sante.demande.marque = q.nom;
+              marqueOk();
+            }
+          } else if (st !== 'ERROR' && st !== 'UNPLAYABLE') continue; // connexion demandée, direct pas commencé… : normal
+          else {
+            borne(refus, q.nom + vid).add(q.nom + vid);
+            if (!q.page) continue; // aperçu : plus cette marque sur cette vidéo
+            // Vidéo vraiment indisponible, ou marque refusée ? La marque suivante, puis une demande ordinaire tranchent.
+            borne(doutes, vid).set(vid, [...(doutes.get(vid) || []), q.nom]);
+            aRelancer = { vid, depuis: Date.now(), fait: 0, parId: true };
+          }
+        } else if (doutes.has(vid) && (st !== 'OK' || p.videoDetails?.videoId === vid)) {
+          const refusees = doutes.get(vid);
+          doutes.set(vid, [null, null]); // plus de marque sur cette vidéo dans cette page
+          if (st === 'OK' && refusees[0]) {
+            const c = sante.demande;
+            c.essayees = [...new Set([...(c.essayees || []), ...refusees])];
+            marqueRatee('marque refusée');
+            aRelancer = { vid, depuis: Date.now(), fait: 0 }; // le lecteur reprend cette réponse, une fois la page prête
+          } else if (st !== 'OK' && aRelancer?.vid === vid) aRelancer = null; // vraiment indisponible : message de YouTube gardé
+        }
+      }
+    } catch (_) { /* jamais bloquant */ }
+  };
+
   // ───────── Relais iOS pendant l'attente imposée par le serveur web ─────────
   const realFetch = window.fetch;
   const origJson = Response.prototype.json;
@@ -322,14 +520,25 @@
     if (relay.vid === vid && relay.webId === idOf(webBase)) return;
     // Chaque lecture possède sa préparation, même si on rouvre le même titre.
     const state = relay = { vid, webId: idOf(webBase), webBase, until: 0 };
-    state.pending = limite(2000, null, async signal => {
-      const j = await playerFor(vid, R.relay, signal);
-      const url = j?.streamingData?.serverAbrStreamingUrl;
-      const cfg = j?.playerConfig?.mediaCommonConfig?.mediaUstreamerRequestConfig?.videoPlaybackUstreamerConfig;
-      if (j?.videoDetails?.videoId !== vid || j.playabilityStatus?.status !== 'OK' || !mediaUrl(url) || !cfg) return;
-      if (relay === state && !signal.aborted) Object.assign(state, { url, cfg });
-    }).catch(() => {}); // La réponse web reste intacte.
+    state.pending = adresseIos(state);
   }
+  // Adresse iOS de la vidéo. Deux essais, le second avec un
+  // profil iPhone plus récent : ni une coupure d'un instant ni un profil périmé ne privent la vidéo du relais.
+  const adresseIos = async (state) => {
+    for (const [client, ms] of [[R.relay, 1500], [R.relaySecours, 2000]]) {
+      if (relay !== state) return;
+      try {
+        await limite(ms, null, async signal => {
+          const j = await playerFor(state.vid, client, signal);
+          const url = j?.streamingData?.serverAbrStreamingUrl;
+          const cfg = j?.playerConfig?.mediaCommonConfig?.mediaUstreamerRequestConfig?.videoPlaybackUstreamerConfig;
+          if (j?.videoDetails?.videoId !== state.vid || j.playabilityStatus?.status !== 'OK' || !mediaUrl(url) || !cfg) return;
+          if (relay === state && !signal.aborted) Object.assign(state, { url, cfg, client });
+        });
+      } catch (_) { /* La réponse web reste intacte. */ }
+      if (state.url) return;
+    }
+  };
 
   // Corps de requête du lecteur web, adapté au serveur iOS : sa configuration, son identité, sans les jetons du web.
   const iosBody = (body, state) => {
@@ -341,7 +550,7 @@
         const ctx = [];
         for (const y of fields(x.d)) {
           if (y.f === P.clientCtx && y.t === 2) {
-            const ci = fields(y.d).map((z) => z.f === P.clientName ? field(P.clientName, R.relayName) : z.f === P.version ? field(P.version, R.relay.clientVersion)
+            const ci = fields(y.d).map((z) => z.f === P.clientName ? field(P.clientName, R.relayName) : z.f === P.version ? field(P.version, state.client.clientVersion)
               : z.f === P.osName ? field(P.osName, R.relay.osName) : z.f === P.osVersion ? field(P.osVersion, R.relay.osVersion) : z.raw);
             ctx.push(field(P.clientCtx, cat(ci)));
           } else if (!(y.f === P.ustreamer && y.t === 2)) ctx.push(y.raw);
@@ -425,8 +634,15 @@
       } catch (e) {
         signal?.throwIfAborted();
         if (state === relay && !state.broken) {
-          state.broken = true;
-          ecarte('relais', state.vid, 'relais : ' + (e?.message || 'erreur'));
+          if (!state.repris) {
+            // Premier échec : une adresse neuve est demandée, le lecteur continue avec le serveur web en attendant.
+            state.repris = true;
+            state.url = null;
+            state.pending = adresseIos(state);
+          } else {
+            state.broken = true;
+            ecarte('relais', state.vid, 'relais : ' + (e?.message || 'erreur'));
+          }
         }
       }
       return realFetch.apply(this, arguments);
@@ -434,6 +650,7 @@
 
     const res = await realFetch.apply(this, arguments);
     if (!reqId || !res.ok || (sameVideo && state.broken) || !actif('relais', null)) return res;
+    if (aRelancer?.parId) return res; // la vidéo va être redemandée sans pub : le relais n'a rien à faire
     try {
       const head = await peekControl(res);
       if (!head) return res;
@@ -563,7 +780,7 @@
     const r = await realFetch(R.urls.player, {
       signal,
       method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ context: ctx, videoId: vid, contentCheckOk: true, racyCheckOk: true,
+      body: ecrit({ context: ctx, videoId: vid, contentCheckOk: true, racyCheckOk: true,
         playbackContext: { contentPlaybackContext: { html5Preference: 'HTML5_PREF_WANTS', signatureTimestamp: cfg.get('STS') } } }),
     });
     if (!r.ok) return null;
@@ -682,14 +899,125 @@
     if (style.visibility === 'hidden') cible.style.setProperty('visibility', 'visible');
   };
 
+  // Écran d'erreur resté sur une vidéo qui joue. La première réponse de YouTube était une erreur : la page s'est
+  // marquée « player-unavailable », a caché le lecteur et posé un écran noir par-dessus. La récupération relance la
+  // vidéo dans le lecteur, mais la page garde sa marque : le son et l'image avancent derrière un écran noir. On la
+  // signale alors à page.css, qui rend le lecteur visible. Une vraie erreur (vidéo privée, retirée) reste affichée :
+  // il faut une réponse « OK » pour la vidéo de la page, et une image décodée.
+  const LECTURE = 'data-astra-lecture';
+  let libere = null;
+  const libereLecteur = () => {
+    const mp = document.querySelector('#movie_player');
+    const page = mp?.closest('[player-unavailable]') || null;
+    let vid = null;
+    if (page) {
+      let pr;
+      try { pr = mp.getPlayerResponse?.(); } catch (_) { /* lecteur pas prêt */ }
+      const v = mp.querySelector('video');
+      const id = pr?.playabilityStatus?.status === 'OK' ? pr.videoDetails?.videoId : null;
+      // Une fois rendu, le lecteur le reste pour cette vidéo : pas de clignotement pendant un saut ou un chargement.
+      const deja = libere && libere.page === page && libere.vid === id;
+      if (id && courante(id) && v && !v.error && (deja || (v.videoWidth > 0 && v.readyState >= 2))) vid = id;
+    }
+    if (libere && (!vid || libere.page !== page)) { libere.page.removeAttribute(LECTURE); libere = null; }
+    if (vid) { page.setAttribute(LECTURE, ''); libere = { page, vid }; }
+  };
+
+  // ───────── Fausse erreur fabriquée par la page ─────────
+  // YouTube répond « OK », puis sa page compare la réponse à une liste signée. Comme les pubs en ont été retirées, elle
+  // remplace elle-même la réponse par une erreur (« bloqueur détecté », videoDetails vidé). La bonne réponse, déjà reçue
+  // et nettoyée, est gardée en mémoire et rendue à la page au moment où elle s'en sert : pas d'écran d'erreur, aucune
+  // demande de plus au réseau. Le lecteur, qui a reçu l'erreur entre-temps, attend sans démarrer : il est relancé avec
+  // cette même réponse. S'il ne démarre pas, la récupération habituelle reprend la main.
+  const bonnes = new Map();
+  const garde1 = (o) => {
+    try {
+      for (const x of Array.isArray(o) ? o : [o]) {
+        const p = x?.playerResponse || x;
+        const id = p?.videoDetails?.videoId;
+        if (id && p.playabilityStatus?.status === 'OK' && p.streamingData) { bonnes.delete(id); borne(bonnes, id, 6).set(id, structuredClone(p)); }
+      }
+    } catch (_) { /* réponse non copiable : la récupération habituelle suffit */ }
+  };
+  const fausseErreur = (p) => p?.playabilityStatus?.status === 'ERROR' && !!p.playabilityStatus.errorScreen?.enforcementMessageViewModel;
+  let aRelancer = null;
+  let navigue = 0; // changement de page en cours, depuis quand
+  document.addEventListener?.('yt-navigate-start', () => { navigue = Date.now(); }, true);
+  const rends = (p, vid) => {
+    const b = vid && fausseErreur(p) && actif('recup', vid) && bonnes.get(vid);
+    if (!b) return false;
+    try {
+      const copie = structuredClone(b);
+      for (const k of Object.keys(p)) if (!(k in copie)) delete p[k];
+      Object.assign(p, copie);
+    } catch (_) { return false; }
+    if (aRelancer?.vid !== vid) aRelancer = { vid, depuis: Date.now(), fait: 0 };
+    return true;
+  };
+  const vidPage = () => { try { return new URL(location.href).searchParams.get('v'); } catch (_) { return null; } };
+  // Playlist ouverte par son adresse : le lecteur, relancé, perd la liste (« Suivant » menait hors de la playlist). La page
+  // l'a toujours : elle lui est rendue, sans couper la vidéo.
+  let listeARendre = null;
+  const rendListe = () => {
+    const l = listeARendre;
+    if (!l) return;
+    if (!courante(l.vid) || ++l.essais > 40) { listeARendre = null; return; }
+    const mp = document.querySelector('#movie_player');
+    if (aRelancer || !(mp?.querySelector('video')?.currentTime > 0)) return;
+    if (mp.getPlaylistId?.()) { listeARendre = null; return; }
+    const gerant = document.querySelector('yt-playlist-manager');
+    const donnees = gerant?.getPlaylistData?.();
+    if (donnees) gerant.setPlayerPlaybackControlData?.({ playlistPanelRenderer: donnees });
+  };
+  const relance = () => {
+    const a = aRelancer;
+    if (!a || (navigue && Date.now() - navigue < 5000)) return; // la page en cours de changement annulerait la relance
+    if (!courante(a.vid)) { if (!a.parId || a.fait || Date.now() - a.depuis > 6000) aRelancer = null; return; } // clic : l'adresse change juste après
+    if (document.hidden) { a.depuis = Date.now(); if (a.fait) a.fait = a.depuis; return; } // jamais de lecture lancée dans un onglet caché
+    if (Date.now() - a.depuis > 20000) { aRelancer = null; return; }
+    const mp = document.querySelector('#movie_player');
+    const v = mp?.querySelector('video');
+    if (!v || typeof mp.loadVideoByPlayerVars !== 'function' || typeof mp.getPlayerResponse !== 'function') return;
+    if (!a.fait) {
+      const debut = Number(a.debut) || 0;
+      if (a.parId) {
+        // Le lecteur redemande lui-même la vidéo, une fois sa première réponse installée (sinon elle écraserait la nouvelle).
+        if (!mp.getPlayerResponse()?.playabilityStatus) return;
+        a.fait = Date.now();
+        if (new URL(location.href).searchParams.get('list')) listeARendre = { vid: a.vid, essais: 0 };
+        mp.loadVideoByPlayerVars({ videoId: a.vid, ...(debut > 0 ? { start: debut } : {}) });
+        return;
+      }
+      a.fait = Date.now();
+      note('recup', a.vid);
+      mp.loadVideoByPlayerVars({ videoId: a.vid, raw_player_response: structuredClone(bonnes.get(a.vid)), ...(debut > 0 ? { start: debut } : {}) });
+      return;
+    }
+    if (v.videoWidth && v.currentTime > 0 && v.readyState >= 2) { aRelancer = null; return; }
+    if (v.paused && v.readyState >= 2) { aRelancer = null; return; } // mise en pause par l'utilisateur
+    if (Date.now() - a.fait > 4000) { aRelancer = null; rejouer(a.vid, a.debut || 0); }
+  };
+  document.addEventListener?.('yt-page-data-fetched', (e) => {
+    try {
+      const pd = e.detail?.pageData;
+      const w = pd?.endpoint?.watchEndpoint;
+      const vid = w?.videoId || vidPage();
+      if (rends(pd?.playerResponse, vid) && aRelancer) aRelancer.debut = w?.startTimeSeconds;
+    } catch (_) { /* jamais bloquant */ }
+  }, true);
+  document.addEventListener?.('yt-navigate-finish', () => { navigue = 0; try { relance(); } catch (_) { aRelancer = null; } });
+
   // ───────── Branchements sur les réponses du lecteur ─────────
   // Réponses lues avec JSON.parse (navigation interne, requêtes XHR).
-  const parse = JSON.parse;
   JSON.parse = function (text, reviver) {
     const r = parse.call(this, text, reviver);
     if (typeof text !== 'string' || text.length <= 200) return r;
-    if (FEED_TEXT.test(text)) nettoieFil(r);
-    return AD_TEXT.test(text) ? clean(r) : r;
+    if (FEED_TEXT.test(text) || text.indexOf('"adClientParams"') !== -1) nettoieFil(r);
+    const lecteur = text.indexOf('"playabilityStatus"') !== -1;
+    if (lecteur) inspecte(r);
+    if (AD_TEXT.test(text)) clean(r);
+    if (lecteur) garde1(r);
+    return r;
   };
 
   // Réponses lues avec fetch(...).json() (lecteur, /youtubei/v1/player, /next et Shorts).
@@ -698,7 +1026,9 @@
     return origJson.call(this).then((r) => {
       if (FEED_PATH.test(this.url || '')) nettoieFil(r);
       if (!PLAYER_PATH.test(this.url || '')) return r;
+      inspecte(r);
       clean(r);
+      garde1(r);
       const vid = r && r.videoDetails && r.videoDetails.videoId;
       if (vid && enErreur(r)) {
         return recover(vid).then((fixed) => {
@@ -715,10 +1045,20 @@
     let value;
     Object.defineProperty(window, 'ytInitialPlayerResponse', {
       configurable: true,
-      get: () => value,
+      get: () => { if (value && fausseErreur(value)) rends(value, vidPage()); return value; },
       set: (v) => {
+        const pubs = aDesPubs(v);
         value = clean(v);
+        garde1(value);
         const vid = value && value.videoDetails && value.videoDetails.videoId;
+        // Première page : la réponse est déjà écrite dedans, avec ses pubs. Le lecteur redemande la vidéo sans pub.
+        if (pubs && value.playabilityStatus?.status === 'OK' && courante(vid) && actif('demande', vid)) {
+          aRelancer = { vid, depuis: Date.now(), fait: 0, parId: true, debut: value.playerConfig?.playbackStartConfig?.startSeconds };
+          const vite = setInterval(() => {
+            if (!aRelancer || aRelancer.fait) { clearInterval(vite); return; }
+            try { relance(); } catch (_) { aRelancer = null; }
+          }, 50);
+        }
         if (vid && enErreur(value)) {
           // Une réponse récupérée déjà en cache pour cette vidéo : utilisée directement, la page ne voit jamais l'erreur.
           const cached = cacheGet(vid);
@@ -752,6 +1092,16 @@
     });
   } catch (_) { /* déjà défini : page.css masque ce qui passe */ }
 
+  // Première liste de Shorts, intégrée à la page quand on ouvre un Short par son adresse.
+  try {
+    let liste;
+    Object.defineProperty(window, 'ytInitialReelWatchSequenceResponse', {
+      configurable: true,
+      get: () => liste,
+      set: (v) => { liste = v && typeof v === 'object' ? nettoieFil(v) : v; },
+    });
+  } catch (_) { /* déjà défini : sauteShortPub passe ce qui reste */ }
+
   // ───────── Étiquette « Sponsorisé » ─────────
   // Les noms d'éléments de YouTube changent ; l'étiquette qui signale une pub, elle, est obligatoire. Une case du
   // fil qui la porte est masquée, quel que soit le nom de ses éléments. Seule une étiquette courte et exacte compte
@@ -769,7 +1119,7 @@
       FEED_KEYS.clear();
       for (const b of [...R.adBadges, ...badges]) BADGES.add(b.toLowerCase());
       for (const k of [...R.feedAdKeys, ...cles]) FEED_KEYS.add(k);
-      FEED_TEXT = new RegExp([...FEED_KEYS].join('|'));
+      FEED_TEXT = texteFil(FEED_KEYS);
     } catch (_) { /* conserver les règles précédentes */ }
   });
   const caseDuFil = (el) => {
@@ -829,7 +1179,7 @@
 
   // ───────── Filet de sécurité ─────────
   let muted = null, pubEnCours = false;
-  let shortPos = NaN, shortDir = 1, shortSkipAt = 0, shortMuted = null, shortEssais = 0, shortEssaiPos = NaN;
+  let shortPos = NaN, shortDir = 1, shortSkipAt = 0, shortMuted = null, shortEssais = 0, shortEssaiPos = NaN, shortVu = 0;
   // Shorts : un Short publicitaire est passé aussitôt, dans le sens où l'on défile, son coupé le temps du passage.
   const sauteShortPub = () => {
     const inner = document.querySelector(R.selectors.shortsInner);
@@ -843,9 +1193,10 @@
     if (isNaN(pos) && host.parentElement) pos = [...host.parentElement.children].indexOf(host);
     if (isNaN(pos) || pos < 0) return;
     // Sens du défilement retenu dès que le Short change : l'étiquette de pub n'arrive qu'un instant après.
-    if (pos !== shortPos) { if (!isNaN(shortPos)) shortDir = pos > shortPos ? 1 : -1; shortPos = pos; }
+    if (pos !== shortPos) { if (!isNaN(shortPos)) shortDir = pos > shortPos ? 1 : -1; shortPos = pos; shortVu = 0; }
+    if (shortVu < 2500 && (shortVu += R.pollMs) >= 2500 && !counted.has('short' + pos)) tell('temoin:ok:court'); // deux secondes et demie sans étiquette de pub
     const sv = reel.querySelector('video') || document.querySelector(R.selectors.shortsVideo);
-    if (host.querySelector(R.selectors.shortsAd) || pubParEtiquette(host)) {
+    if (shortPub(reel.data) || host.querySelector(R.selectors.shortsAd) || pubParEtiquette(host)) {
       if (sv && !sv.muted) { sv.muted = true; shortMuted = sv; }
       if (Date.now() - shortSkipAt < R.skipWindowMs) return;
       // Plusieurs essais sans changer de Short : on n'insiste plus (son coupé seulement), jamais de boucle.
@@ -853,7 +1204,7 @@
       if (shortEssais >= R.shortsEssais) return;
       shortEssais++;
       shortSkipAt = Date.now();
-      if (!counted.has('short' + pos)) { compte('pubs'); borne(counted, 'short' + pos).add('short' + pos); tell('pub'); }
+      if (!counted.has('short' + pos)) { compte('pubs'); borne(counted, 'short' + pos).add('short' + pos); tell('pub'); tell('temoin:pub:court'); }
       // 1. Boutons « Vidéo suivante / précédente » ; 2. défilement jusqu'à la case voisine ; 3. touches fléchées.
       const btn = (sel) => { const b = document.querySelector(sel); return b && !b.disabled && b.offsetParent ? b : null; };
       const up = btn(R.selectors.shortsUp), down = btn(R.selectors.shortsDown);
@@ -976,6 +1327,18 @@
     }
     return false;
   };
+  // Témoignage pour l'alerte de panne : une fois par vidéo, « pub » dès qu'une pub se lance, « ok » après 15 secondes lues sans pub.
+  const temoin = { vid: null, tours: 0, dit: '' };
+  const temoigne = (player, video) => {
+    const vid = videoId();
+    if (vid !== temoin.vid) { temoin.vid = vid; temoin.tours = 0; temoin.dit = ''; }
+    if (!vid || temoin.dit === 'pub') return;
+    let etat = -1;
+    try { etat = player.getAdState?.(); } catch (_) { /* lecteur pas prêt */ } // vaut 1 pendant une pub, même si YouTube renomme ses classes
+    if (pubEnCours || etat === 1) { temoin.dit = 'pub'; tell('temoin:pub'); return; }
+    if (temoin.dit || !video || video.paused || video.readyState < 3) return;
+    if (++temoin.tours * R.pollMs >= 15000) { temoin.dit = 'ok'; tell('temoin:ok'); }
+  };
   const traitePub = (player, video) => {
     if (!player || !R.adClasses.some(c => player.classList.contains(c))) {
       if (pubEnCours) finPub();
@@ -1044,6 +1407,10 @@
     const player = document.querySelector(R.selectors.player);
     const video = player && player.querySelector('video');
     traitePub(player, video);
+    temoigne(player, video);
+    try { libereLecteur(); } catch (_) { /* jamais bloquant */ }
+    try { relance(); } catch (_) { aRelancer = null; }
+    try { rendListe(); } catch (_) { listeARendre = null; }
     if (tour % 3 === 1) try { repareAffichage(player, video); } catch (_) { masque = null; }
     if (!video) { garde.vid = null; garde.video = null; return; }
     try { if (location.pathname.indexOf('/shorts') !== 0) sentinelle(player, video); } catch (_) { /* jamais bloquant */ }

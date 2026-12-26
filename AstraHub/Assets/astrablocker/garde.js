@@ -4,6 +4,8 @@
 // Sont aussi stoppés : les pop-unders (fenêtre glissée derrière), la redirection de l'onglet juste après un pop-up,
 // les liens de pub du site lui-même (« murs de pubs », sauf le clic de l'utilisateur sur ce lien en mode « mur de
 // pubs »), les demandes de notifications sans clic et les rafales de boîtes d'alerte. Rien n'est envoyé nulle part.
+// Tout est jugé sur le comportement (qui ouvre, comment, à la place de quoi), jamais sur une liste de sites : un site ou
+// une régie qui change de domaine est traité pareil. Dans le doute, la fenêtre est retenue et un avis propose de l'ouvrir.
 // Page de vérification Cloudflare (« Vérification de sécurité en cours ») : le script s'en retire entièrement, le
 // navigateur y est tel quel. Et quand AstraBlocker a fermé une fenêtre de la page (cookies, lettre d'information),
 // les écouteurs qu'elle laisse derrière elle ne peuvent plus empêcher d'écrire dans un champ.
@@ -28,6 +30,8 @@
   garder(Element.prototype, ['append', 'prepend', 'replaceChildren', 'after', 'before', 'replaceWith', 'insertAdjacentElement', 'insertAdjacentHTML', 'innerHTML']);
   garder(EventTarget.prototype, ['addEventListener', 'removeEventListener', 'dispatchEvent']);
   garder(HTMLElement.prototype, ['click']);
+  garder(HTMLFormElement.prototype, ['submit', 'requestSubmit']);
+  garder(Document.prototype, ['open']);
   garder(HTMLIFrameElement.prototype, ['contentWindow']);
   if (window.Notification) garder(Notification, ['requestPermission']);
   if (window.PushManager) garder(PushManager.prototype, ['subscribe']);
@@ -204,13 +208,23 @@
   };
 
   let act = null;
+  let enGeste = false, finGeste = 0;
+  const plusTard = window.setTimeout.bind(window);
   const gesture = (e) => {
     if (!e.isTrusted) return;
     if (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ') return;
     const path = e.composedPath ? e.composedPath() : [e.target];
     const el = firstElement(path);
+    // Pendant le geste lui-même (le même « tour » du navigateur) ; une ouverture qui vient après est « différée ».
+    enGeste = true;
+    clearTimeout(finGeste);
+    finGeste = plusTard(() => { enGeste = false; }, 0);
     if (act && act.el === el && now() - act.t < 800) { act.t = now(); return; }
-    act = { t: now(), el, hit: interactiveIn(path), cover: el ? overlay(el) : null, opens: 0 };
+    // Appui puis relâchement : un seul geste, même si un calque s'est glissé entre les deux.
+    const suite = act && !/^(pointerdown|keydown)$/.test(e.type) && now() - act.t < 1500 ? act : null;
+    const lien = el && el.closest ? el.closest('a[href]') : null;
+    act = { t: now(), el, hit: interactiveIn(path), cover: el ? overlay(el) : null, opens: suite ? suite.opens : 0,
+      x: e.clientX, y: e.clientY, lien, href: lien ? lien.href : '' };
   };
 
   // ───────── Caches invisibles posés sur les boutons ─────────
@@ -340,6 +354,18 @@
   };
   for (const type of ['pointerdown', 'mousedown', 'touchstart', 'click', 'keydown', 'keypress']) window.addEventListener(type, proteger, { capture: true, passive: true, signal: ecoute.signal });
 
+  // Lien dont l'adresse a été échangée pendant le clic, vers un autre site : la vraie adresse est remise, le clic continue.
+  const echange = (e) => {
+    if (!e.isTrusted || !act || !act.lien || !act.href || act.lien.href === act.href) return;
+    const avant = webSite(act.href), apres = webSite(act.lien.href);
+    if (!avant || !apres || avant === apres || apres === mySite || bare(act.href) === bare(location.href)) return;
+    learn(true);
+    act.lien.href = act.href;
+    tell('popup');
+    tell('piege');
+  };
+  for (const type of ['click', 'auxclick']) for (const capture of [true, false]) window.addEventListener(type, echange, { capture, signal: ecoute.signal });
+
   // Lien géant et invisible posé sur la page qui mène ailleurs : le clic est rendu à la page.
   const trap = (e) => {
     if (!e.isTrusted || !act || !act.cover) return;
@@ -349,6 +375,7 @@
     e.stopImmediatePropagation();
     act.cover.remove();
     tell('popup');
+    tell('piege');
   };
   window.addEventListener('click', trap, { capture: true, signal: ecoute.signal });
   window.addEventListener('auxclick', trap, { capture: true, signal: ecoute.signal });
@@ -362,12 +389,23 @@
   // l'utilisateur sur ce lien, visible, ouvre sa pub, une seule par clic ; tout autre moyen de l'ouvrir reste bloqué.
   let redirs = [];
   let mur = false;
+  let permis = false; // fenêtres de ce site toujours autorisées par l'utilisateur
+  let strict = false; // site déjà pris plusieurs fois à piéger les clics
+  // Clé partagée avec relais.js avant le premier script de la page : elle seule permet de changer ces réglages.
+  const cle = Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(36)).join('');
+  const donnerCle = () => document.dispatchEvent(new CustomEvent('astrablocker-cle', { detail: cle }));
+  document.addEventListener('astrablocker-cle?', donnerCle);
+  document.addEventListener('astrablocker-cle-ok', () => document.removeEventListener('astrablocker-cle?', donnerCle), { once: true });
+  donnerCle();
   document.addEventListener('astrablocker-redirs', (e) => {
     try {
       const v = JSON.parse(String(e.detail));
-      const p = Array.isArray(v) ? v : v && Array.isArray(v.p) ? v.p : [];
+      if (!v || v.cle !== cle) return;
+      permis = v.libre === true;
+      strict = v.strict === true;
+      const p = Array.isArray(v.p) ? v.p : [];
       redirs = p.filter((x) => typeof x === 'string' && /^\/[\w-]{1,24}\/$/.test(x)).slice(0, 8);
-      mur = !Array.isArray(v) && !!v && v.mur === true;
+      mur = v.mur === true;
     } catch (_) { /* rien */ }
   });
   const TOKEN = /^[A-Za-z0-9_-]{20,}/;
@@ -377,27 +415,283 @@
     if (!x || !/^https?:$/.test(x.protocol) || siteOf(x.hostname) !== mySite) return false;
     return redirs.some((p) => x.pathname.startsWith(p) && TOKEN.test(x.pathname.slice(p.length)));
   };
+  // Mur de pubs reconnu à sa façon de faire, sans connaître le site : un lien du site vers un nouvel onglet, réduit à un
+  // jeton (/mot/<jeton>), dans un encadré qui parle de pubs à ouvrir ou à passer. Retenu ensuite pour ce site.
+  const PUBS = /\b(pub(licit[ée])?s?|ads?|advert\w*|sponsor\w*|anuncios?|publicidad|werbung|annonces?)\b/i;
+  const PASSER = /onglet|ouvr|contin|passer|d[ée]bloqu|attend|\b(tab|open|skip|unlock|wait|watch)|abrir|continuar/i;
+  const murVu = (a) => {
+    const x = urlOf(a.href);
+    const m = x && siteOf(x.hostname) === mySite && !thirdParty && newWindow(a) && /^(\/[\w-]{1,24}\/)([A-Za-z0-9_-]{32,})\/?$/.exec(x.pathname);
+    if (!m || !/\d/.test(m[2]) || !/[a-z]/i.test(m[2])) return false;
+    for (let n = a, i = 0; n && i < 8 && n !== document.body; n = n.parentElement, i++) {
+      const t = (n.innerText || '').trim();
+      if (t.length > 1500) return false;
+      if (PUBS.test(t) && PASSER.test(t)) {
+        if (!redirs.includes(m[1])) redirs = [...redirs, m[1]].slice(-8);
+        tell('mur-vu:' + x.pathname);
+        return true;
+      }
+    }
+    return false;
+  };
+  // Même mur sans lien à jeton : un bouton, ou un lien direct vers la régie. Reconnu à sa phrase (« 5 publicités à passer »,
+  // « Watch 3 ads to unlock ») autour d'un bouton pour continuer, dans toutes les langues courantes. Une page qui parle
+  // simplement de pubs ou d'annonces n'a pas cette phrase.
+  const NOM = '(?:pub(?:licit[ée])?s?|ads?|advert(?:isement)?s?|sponsors?|sponsored (?:links?|pages?|sites?)|anuncios?|publicidad(?:es)?|an[úu]ncios?|werbung(?:en)?|werbeanzeigen?|pubblicit[àa]|reklam\\w*)';
+  const BUT = '(?:unlock|continue|watch|access|start|get|play|view|see|proceed|reach|d[ée]bloque[rz]?|continuer|lancer|acc[ée]der|voir|regarder|d[ée]marrer|obtenir|desbloquear|continuar|ver|acceder|acessar|assistir|sbloccare|continuare|guardare|freizuschalten|fortzufahren)';
+  const VOIR = '(?:watch|view|open|click|visit|see|complete|regarde\\w*|ouvr\\w*|visite\\w*|voir|passe\\w*|clique\\w*|mira\\w*|abr\\w*|ve|assist\\w*|veja|guarda\\w*|apri\\w*|öffne\\w*|sieh)';
+  const OBSTACLE = [
+    '(?:^|[^\\p{L}\\d])\\d+\\s+' + NOM + '\\s+(?:à (?:passer|voir|regarder|ouvrir)|restante?s?|to (?:watch|view|go|skip|open|unlock|complete)|left|remaining|por ver|para (?:ver|continuar|desbloquear)|rimanenti|übrig)(?!\\p{L})',
+    '(?:^|\\P{L})' + VOIR + '\\s+(?:[\\p{L}\\d]+\\s+){0,3}' + NOM + '(?!\\p{L})[^.!?\\n]{0,60}?(?:to|pour|para|per|um)\\s+(?:[\\p{L}\\d]+\\s+){0,4}' + BUT + '(?!\\p{L})',
+    '(?:^|\\P{L})' + BUT + '(?!\\p{L})[^.!?\\n]{0,60}\\s(?:by|en)\\s+(?:watching|viewing|opening|clicking|visiting|regardant|ouvrant|cliquant|visitant|viendo|abriendo)\\s[^.!?\\n]{0,40}?' + NOM + '(?!\\p{L})',
+  ].map((r) => new RegExp(r, 'iu'));
+  const SUITE = /contin|suivant|next|ouvr|open|voir|regard|watch|view|visit|d[ée]bloqu|unlock|passer|skip|lanc|start|d[ée]marr|cliqu|click|abrir|\bver\b|mira|siguiente|pr[óo]ximo|assist|apri|avanti|weiter|öffnen|\b(pub|ad|anuncio)\b/i;
+  const HORS = /premium|\bvip\b|abonn|subscri|suscri|connex|connect|log ?in|sign ?(in|up)|inscri|regist|\bpay|achet|\bbuy\b|compr|checkout|partag|share|sans pub|ad-?free|(remove|no) ads|sin anuncios|sem an/i;
+  const murBouton = (el) => {
+    if (thirdParty || permis || !(el instanceof HTMLElement)) return false;
+    const t = (el.innerText || el.value || el.getAttribute('aria-label') || '').trim();
+    if (!t || t.length > 80 || !SUITE.test(t) || HORS.test(t)) return false;
+    if (el instanceof HTMLAnchorElement && el.href) {
+      const u = urlOf(el.href);
+      if (u && /^https?:$/.test(u.protocol) && ((bare(u.href) !== bare(location.href) && !newWindow(el)) || utile(u))) return false;
+    }
+    for (let n = el, i = 0; n && i < 8 && n !== document.documentElement; n = n.parentElement, i++) {
+      const x = (n.innerText || '').trim();
+      if (x.length > 1500) return false;
+      if (OBSTACLE.some((r) => r.test(x))) return true;
+    }
+    return false;
+  };
+  const BOUTONS = 'a,button,[role="button"],input[type="button"],input[type="submit"]';
+  // Mur de pubs : c'est l'utilisateur qui clique, un clic pour une pub. Le site ignore un clic fait pendant qu'il vérifie encore le
+  // précédent (et bloque son bouton au troisième) : ce clic-là est gardé, puis transmis dès que le site est prêt. Jamais un clic de
+  // plus que ceux de l'utilisateur, aucune pub ouverte. Vérification (robot, captcha) : les clics gardés sont oubliés.
+  const clicNatif = HTMLElement.prototype.click;
+  const ROBOT = /captcha|robot|v[ée]rifi(e|ez|er|cation)\b|\bverif(y|ication)\b|humain|\bhuman\b/i;
+  let autoClic = false; // pendant la transmission d'un clic gardé : rien ne s'ouvre
+  let suivi = null;
+  const NOMBRE = new RegExp('(\\d+)\\s+' + NOM + '(?!\\p{L})', 'iu');
+  const boiteMur = (a) => {
+    let n = a;
+    for (let i = 0; n.parentElement && n.parentElement !== document.body && i < 8; i++) {
+      n = n.parentElement;
+      const t = n.innerText || '';
+      if (PUBS.test(t) && /\d/.test(t)) break;
+    }
+    return n;
+  };
+  const visible = (a) => {
+    if (!a.isConnected || !a.getClientRects().length || a.closest('[disabled],[aria-disabled="true"],[inert]')) return false;
+    const s = getComputedStyle(a);
+    return s.visibility !== 'hidden' && s.pointerEvents !== 'none';
+  };
+  // Attente imposée après chaque clic par l'horloge de la page (« la pub s'est-elle ouverte ? ») : l'horloge est avancée d'autant, et le
+  // site pose tout de suite sa question à son serveur, qui décide. Seulement si l'utilisateur est sur la page (le site ne doit pas
+  // croire qu'il regardait la pub). Après le mur, l'avance est rendue peu à peu : l'heure ne recule jamais.
+  const heure = Date.now;
+  let avanceH = 0, renduH = 0, horloge = null;
+  const avanceDe = () => (suivi ? avanceH : Math.max(0, avanceH - (now() - renduH) / 2));
+  const avancer = (ms) => {
+    avanceH += ms;
+    if (!horloge) Date.now = horloge = native(function now() { return heure.call(Date) + Math.round(avanceDe()); }, 'now');
+  };
+  const suivreMur = (lien, bouton) => {
+    const s = { a: lien, clic: now(), texte: '', change: now(), etape: '', avance: false, sans: 0, file: 0, cache: 0, pret: false, vus: new Set(), fini: false, tic: now(), lent: false,
+      bouton, nom: (lien.innerText || lien.value || '').trim(), url: lien instanceof HTMLAnchorElement && /^https?:/.test(lien.href) ? lien.href : '', defile: 0, eteint: false, reagi: false, courts: 0, fns: new Map(), tour: 0, saute: false, retour: false, places: [] };
+    avanceH = avanceDe();
+    const lireMur = () => {
+      const brut = (boiteMur(s.a).innerText || '').slice(0, 1500), t = brut.replace(/\s+/g, ' ');
+      const c = /(\d+)\s*(?:\/|sur|of|de)\s*(\d+)/i.exec(t);
+      const r = c ? null : NOMBRE.exec(t); // « 3 pubs restantes » ; un chrono n'est pas une étape
+      return { t, brut, etape: c ? c[1] + '/' + c[2] : r ? r[1] : '' };
+    };
+    const depart = lireMur();
+    s.texte = depart.t; s.etape = depart.etape;
+    const phrase = (l) => l.replace(/\d+/g, '#').trim();
+    const consignes = new Set(depart.brut.split('\n').map(phrase)); // déjà là avant le premier clic
+    const dire = (quoi) => { const c = /^\d+\/\d+$/.exec(s.etape); tell('mur-etat:' + quoi + ':' + s.file + ':' + (c ? c[0] : '')); };
+    // Le site redemande plusieurs fois à son serveur si la pub s'est ouverte, avec une pause entre deux : ces pauses sont raccourcies
+    // pendant qu'il vérifie un clic (même fonction relancée sans que rien ne change à l'écran, ou pause qui n'est pas une seconde
+    // ronde). Un compte à rebours affiché garde sa vitesse ; les demandes et les réponses du serveur restent les mêmes.
+    const pause = window.setTimeout;
+    const courte = native(function setTimeout(f, d, ...r) {
+      if (!s.pret && d >= 1000 && d <= 3000 && s.courts < 4 && s.a.isConnected) {
+        const ici = lireMur().t, encore = s.fns.get(f) === ici;
+        s.fns.set(f, ici);
+        if (encore || (d > 1000 && d <= 1250)) { s.courts++; d = 20; }
+      }
+      return pause.call(window, f, d, ...r);
+    }, 'setTimeout');
+    window.setTimeout = courte;
+    const fin = () => {
+      clearInterval(s.minuterie);
+      if (window.setTimeout === courte) window.setTimeout = pause;
+      if (suivi === s) { suivi = null; renduH = now(); }
+      tell('mur-fin');
+    };
+    const sauter = () => pause.call(window, () => {
+      if (s.bouton || s.sans >= 2 || suivi !== s || document.hidden || !document.hasFocus()) return; // deux refus de suite : rythme du site
+      s.saute = true;
+      avancer(1500); // pas plus : son serveur n'accepte une pub bloquée qu'après toutes ses vérifications
+    }, 0);
+    // Un clic part vers le site : le sien, ou un clic gardé.
+    const parti = (t) => {
+      s.avance = false; s.pret = false; s.fini = false; s.retour = false; s.lent = false; s.vus.clear(); s.defile = 0; s.eteint = false; s.courts = 0; s.reagi = false; s.saute = false; s.clic = t; s.change = t;
+      sauter();
+      dire('attente');
+    };
+    // Vrai : le site est prêt, ce clic lui revient tel quel. Faux : il est gardé.
+    const trouver = () => [...document.querySelectorAll(s.bouton ? BOUTONS : 'a[href]')].find((x) => visible(x)
+      && (s.bouton ? (x.innerText || x.value || '').trim() === s.nom && murBouton(x) : adLink(x.href)));
+    s.zone = lien.getBoundingClientRect();
+    s.cliquer = (a) => {
+      if (a) {
+        s.a = a; s.zone = a.getBoundingClientRect();
+        if (s.pret && !s.file) { parti(now()); return true; }
+      }
+      if (s.file < 10) s.file++;
+      dire('garde');
+      return false;
+    };
+    s.minuterie = setInterval(() => {
+      const t = now();
+      if (document.hidden || t - s.tic > 400) s.lent = true; // onglet caché ou page à la peine : tout y arrive en retard
+      s.tic = t;
+      if (s.pret && !s.file && (s.tour = (s.tour + 1) % 5)) return; // rien en cours : le mur est relu bien moins souvent
+      if (t - s.clic > 60000) { fin(); return; } // plus de clic depuis une minute : le suivant repart de zéro
+      // Le bouton disparaît un instant après chaque clic : le mur est lu quand même, sinon son message d'attente passerait inaperçu.
+      if (!s.a.isConnected) s.a = trouver() || s.a;
+      if (!s.a.isConnected) { if (!s.cache) s.cache = t; if (t - s.cache > 2500) fin(); return; }
+      const m = lireMur();
+      if (ROBOT.test(m.t) && !ROBOT.test(depart.t)) { fin(); return; }
+      if (m.t !== s.texte) {
+        if (s.texte.replace(/\d+/g, '#') === m.t.replace(/\d+/g, '#')) s.defile = t; // seul un nombre change : compte à rebours
+        s.texte = m.t; s.change = t; s.reagi = true;
+        // Phrase jamais vue depuis ce clic, bien après lui : c'est la réponse du site (celles de l'attente viennent tout de suite ;
+        // un chrono qui tourne ou un bouton qui change ne comptent pas).
+        for (const l of m.brut.split('\n')) {
+          const p = phrase(l);
+          if (p.length < 12 || s.vus.has(p)) continue;
+          s.vus.add(p);
+          if (t - s.clic <= (s.lent ? 3500 : s.saute ? 350 : 1200)) continue;
+          // Consigne de départ réaffichée : souvent un passage entre deux demandes du site, retenue si elle reste.
+          if (consignes.has(p)) s.retour = true; else s.fini = true;
+        }
+      }
+      if (m.etape !== s.etape) { s.etape = m.etape; s.avance = true; s.sans = 0; }
+      if (!visible(s.a)) {
+        const b = trouver();
+        if (b) s.a = b;
+        else {
+          const eteint = s.a.matches(':disabled,[aria-disabled="true"]'); // bouton grisé le temps d'un compte à rebours
+          if (eteint) s.eteint = true;
+          if (!s.cache) s.cache = t;
+          if (t - s.cache > (eteint ? 60000 : 12000)) fin();
+          return;
+        }
+      }
+      const r = s.a.getBoundingClientRect(), ici = s.places.find((p) => Math.abs(p.r.top - r.top) < 2 && Math.abs(p.r.left - r.left) < 2);
+      if (ici) ici.t = t; else s.places = [...s.places, { r, t }].slice(-6);
+      s.cache = 0;
+      if (s.eteint) { s.eteint = false; s.fini = true; } // le bouton est rendu
+      if (s.pret && !s.file) return;
+      if (t - s.change < 60 || t - s.clic < (s.saute ? 350 : 1200)) return; // le mur est en train de changer
+      // Le site a fini de regarder si la pub s'est ouverte : l'étape a avancé, ou il a donné sa réponse.
+      // Sans réaction du tout, il n'attend rien ; pendant un compte à rebours, il attend encore.
+      if (!s.avance && !s.fini && !(s.retour && t - s.change > 2500) && (t - s.defile < 1700 || t - s.clic < (s.reagi ? 13000 : 2500))) return; // il a réagi au clic : il vérifie encore
+      s.pret = true;
+      if (!s.avance && ++s.sans === 3) tell('avis-mur:' + (s.url || location.origin + '/#astra-sans')); // trois clics traités sans avancer
+      if (!s.file) { dire(s.avance ? 'compte' : 'refuse'); return; }
+      s.file--;
+      parti(t);
+      autoClic = true;
+      try { clicNatif.call(s.a); } catch (_) { /* rien */ }
+      autoClic = false;
+    }, 40);
+    suivi = s;
+    sauter();
+    dire('attente');
+  };
+  // Le bouton du mur se déplace et disparaît un instant à chaque clic : un clic là où il a été cliqué, ou là où il était juste
+  // avant, dans le mur et sur rien d'autre, est pour lui.
+  const surMur = (e) => {
+    const s = suivi, n = e.target, dans = (r) => e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+    return !!s && e.type === 'click' && e.button === 0 && (dans(s.zone) || s.places.some((p) => now() - p.t < 1500 && dans(p.r)))
+      && n instanceof Element && !n.closest('a,button,input,select,textarea,label,summary,video,iframe,[role="button"],[onclick]')
+      && s.a.isConnected && (n.contains(s.a) || boiteMur(s.a).contains(n)); // le bouton a pu bouger pendant l'appui
+  };
   const adClick = (e) => {
-    if (!e.isTrusted || !redirs.length) return;
-    const a = (e.composedPath ? e.composedPath() : [e.target]).find((n) => n instanceof HTMLAnchorElement);
-    if (!a || !adLink(a.href)) return;
+    const chemin = e.composedPath ? e.composedPath() : [e.target];
+    let a = chemin.find((n) => n instanceof HTMLAnchorElement);
+    if (!e.isTrusted) { if (autoClic && a) e.preventDefault(); return; }
+    if (!a && surMur(e)) { e.preventDefault(); e.stopImmediatePropagation(); suivi.cliquer(null); return; }
+    const bouton = !a || (!adLink(a.href) && !murVu(a));
+    if (bouton) {
+      a = e.button === 0 ? chemin.find((n) => n instanceof Element && n.matches(BOUTONS)) : null;
+      if (!a || !murBouton(a)) return;
+      if (mur) { if (act && !act.cover) { act.wallTout = true; tell('mur'); } return; }
+    }
     // Mode « mur de pubs » : le lien cliqué ouvre sa pub (annoncé au service de fond, qui garde l'onglet), sauf s'il
     // est posé en calque invisible sur la page.
     if (mur && act && !act.cover) { act.wall = bare(a.href); tell('mur'); return; }
-    e.preventDefault(); // le site garde son clic (il saura que rien ne s'est ouvert), l'onglet ne s'ouvre pas
+    if (a instanceof HTMLAnchorElement) e.preventDefault(); // le site garde son clic (il saura que rien ne s'est ouvert), l'onglet ne s'ouvre pas
     if (act) act.ad = true;
     tell('popup');
+    if (e.type !== 'click') return;
+    if (!suivi) suivreMur(a, bouton);
+    else if (!suivi.cliquer(a)) e.stopImmediatePropagation();
   };
   window.addEventListener('click', adClick, { capture: true, signal: ecoute.signal });
   window.addEventListener('auxclick', adClick, { capture: true, signal: ecoute.signal });
-  const adGesture = () => !!act && !!act.ad && now() - act.t < 5000;
+  // Vise une autre fenêtre : cible du lien ou du formulaire, sinon celle de la page (<base target>).
+  function newWindow(a) {
+    const b = document.querySelector('base[target]');
+    const t = (a.target || (b && b.target) || '').toLowerCase();
+    return !!t && t !== '_self' && t !== '_top' && t !== '_parent';
+  }
+  const adGesture = () => autoClic || (!!act && !!act.ad && now() - act.t < 5000);
   // Le site ouvre lui-même, par script, le lien de pub que l'utilisateur vient de cliquer (mode « mur de pubs »).
-  const wallOk = (u) => mur && !!act && !!act.wall && !act.cover && act.opens < 1 && now() - act.t < 5000 && act.wall === bare(u);
+  const wallOk = (u) => mur && !!act && (!!act.wall || !!act.wallTout) && !act.cover && act.opens < 1 && now() - act.t < 5000 && (act.wallTout || act.wall === bare(u));
 
   // ───────── Décision : ouverture autorisée ? ─────────
   let lastTry = -1e9;
   let quiet = false; // refus déjà compté (clic sur un lien de pub du site)
-  const refused = () => { if (!quiet) tell('popup'); quiet = false; };
+  let doute = ''; // adresse retenue sans certitude : proposée à l'utilisateur
+  const refused = () => {
+    if (!quiet) tell('popup');
+    if (doute) tell('avis:' + doute);
+    quiet = false;
+    doute = '';
+  };
+  // Connexion, paiement, partage : ouverts par script même quand tout est en règle.
+  const UTILE = /(^|[/._-])(oauth2?|openid|sso|saml|auth|authorize|accounts?|login|signin|sign-in|connexion|share|sharer|sharing|intent|checkout|payments?|paiement|pay|3ds?2?)([/._?-]|$)/i;
+  const utile = (u) => UTILE.test(u.hostname + u.pathname);
+  // Adresse typique d'une régie, quel que soit son domaine (numéro de zone ou de bannière).
+  const SIGNE = /\/afu\.php\?|[?&](zone_?id|banner_?id|popunder|ad_?zone)=[\w-]|^\/4\/\d{6,9}\/?(\?|$)/i;
+  const signe = (u) => SIGNE.test(u.pathname + u.search);
+  // Lien de sortie du site suivi d'un jeton : renvoie ailleurs.
+  const SORTIE = /^\/(go|out|away|exit|redir(ect)?|click|clk|visit|ads?|adv|pub|aff|r|l|links?|jump|leave)\/[A-Za-z0-9_-]{20,}/i;
+  // Bouton de lecture, de fermeture ou posé sur une vidéo : il n'a jamais besoin d'un autre site.
+  const LECT = /^(▶|►|⏵|play|pause|lecture|lire|(lancer|démarrer) la (lecture|vidéo)|play video|close|fermer|skip|passer|ignorer|×|✕|✖|x)$/i;
+  const LECT_CLASSE = /(^|[\s_-])(vjs|jw|plyr|big-play|play-?(btn|button|icon)|(btn|button)-?(play|close)|close-?(btn|button|icon))/i;
+  const lecteur = () => {
+    const h = act.hit;
+    if (h && ([h.innerText, h.getAttribute('aria-label'), h.title].some((t) => t && LECT.test(t.trim())) || LECT_CLASSE.test(h.getAttribute('class') || ''))) return true;
+    if (!act.x && !act.y) return false;
+    for (const v of document.querySelectorAll('video,iframe')) {
+      const r = v.getBoundingClientRect();
+      if (r.width >= 200 && r.height >= 100 && act.x > r.left && act.x < r.right && act.y > r.top && act.y < r.bottom
+        && (v.tagName === 'VIDEO' || v.allowFullscreen || /fullscreen/.test(v.allow))) return true;
+    }
+    return false;
+  };
+  // Script d'un autre site, sauf si ce domaine sert aussi la mise en page du site (c'est alors le site lui-même).
+  const etranger = () => {
+    const s = siteOf(culprit());
+    if (!s) return false;
+    for (const e of document.querySelectorAll('link[rel~="stylesheet"][href]:not([data-astra-by]),script[type="module"][src]:not([data-astra-by])')) if (webSite(e.href || e.src) === s) return false;
+    return true;
+  };
   // Adresse sans l'ancre (#…).
   const bare = (u) => { const x = urlOf(u); return x && /^https?:$/.test(x.protocol) ? x.origin + x.pathname + x.search : ''; };
   // « Tab-under » : la page s'ouvre elle-même dans un nouvel onglet, demandé par un script d'un autre site ou par un
@@ -414,28 +708,44 @@
   // sur un calque, ou lien détourné).
   const allowed = (target, anchor) => {
     lastTry = now();
+    doute = '';
     if (wallOk(target)) { act.opens++; tell('mur'); return true; } // pub du mur demandée par le clic : ouverte
-    if (adGesture()) { quiet = true; return false; } // clic sur un lien de pub du site : rien ne s'ouvre
+    if (adGesture()) { if (suivi && /^https?:/.test(target || '')) suivi.url = target; quiet = true; return false; } // clic sur un lien de pub du site : rien ne s'ouvre
     if (adLink(target)) return false;
     const dest = webSite(target || 'about:blank');
     const fresh = act && (navigator.userActivation ? navigator.userActivation.isActive : now() - act.t < 5000);
     if (!fresh) { learn(false); return false; } // aucun clic récent
     if (act.opens >= 1) { learn(false); return false; } // un clic, une fenêtre
-    let ok;
+    let ok, sur = false; // sur : piège certain, sans avis
+    const u = urlOf(target || 'about:blank') || location;
     if (anchor && act.hit && (act.hit === anchor || act.hit.contains(anchor))) ok = true; // le lien cliqué lui-même
-    else if (!thirdParty && selfCopy(target)) { learn(true); ok = false; } // la page qui s'ouvre elle-même : tab-under
-    else if (dest && dest === mySite && !thirdParty) ok = true;
-    else if (act.cover || !act.hit) { learn(true); ok = false; } // clic sur un calque ou dans le vide
+    else if (signe(u) && !(act.hit && act.hit.closest('a[href]') && bare(act.hit.closest('a[href]').href) === bare(target))) { learn(false); sur = true; ok = false; }
+    else if (!thirdParty && selfCopy(target)) { learn(true); sur = true; ok = false; } // la page qui s'ouvre elle-même : tab-under
+    else if (dest && dest === mySite && !thirdParty) {
+      const l = act.hit && act.hit.closest('a[href]');
+      ok = permis || !SORTIE.test(u.pathname) || (!!l && bare(l.href) === bare(target));
+    }
+    else if (act.cover || !act.hit) { learn(true); sur = !!act.cover; ok = false; } // clic sur un calque ou dans le vide
     else {
       const link = act.hit.closest('a[href]');
-      const linkSite = link ? webSite(link.href) : '';
-      if (linkSite) { ok = linkSite === dest; if (!ok) learn(true); } // un lien qui mène ailleurs que ce qui s'ouvre : détournement
+      // « href="#" » : un bouton écrit comme un lien.
+      const linkSite = link && bare(link.href) !== bare(location.href) ? webSite(link.href) : '';
+      if (linkSite) { ok = linkSite === dest; if (!ok) { learn(true); sur = true; } } // un lien qui mène ailleurs que ce qui s'ouvre : détournement
       else if (thirdParty) { learn(false); ok = false; } // bouton dans un cadre de pub
-      // Bouton, mais l'ouverture vient d'un écouteur posé sur toute la page : c'est la signature des pop-unders.
-      else if (inGlobal > 0 && dest && !trusted(dest)) { learn(false); ok = false; }
-      else ok = true;
+      // Bouton : ce qui trahit un pop-up, c'est la façon d'ouvrir. Écouteur posé sur toute la page (signature des
+      // pop-unders), script d'un autre site, ouverture différée après le clic, bouton de lecture ou de fermeture, ou
+      // site déjà pris à piéger les clics. Une fenêtre vide compte comme un autre site : elle est redirigée ensuite.
+      else if (permis || (dest && trusted(dest))) ok = true;
+      else {
+        const global = inGlobal > 0, film = lecteur();
+        if (dest && !film && utile(u)) ok = true;
+        else if (global || film) { learn(false); sur = global && !!culprit(); ok = false; }
+        else ok = !(etranger() || !enGeste || (strict && dest));
+      }
     }
     if (ok) act.opens++;
+    else if (sur) tell('piege');
+    else if (dest && !thirdParty) doute = u.href;
     return ok;
   };
 
@@ -478,28 +788,59 @@
   } catch (_) { /* rien */ }
 
   // ───────── Liens cliqués par un script ─────────
-  const newWindow = (a) => { const t = (a.target || '').toLowerCase(); return t && t !== '_self' && t !== '_top' && t !== '_parent'; };
-  const anchorOk = (a) => {
-    if (!(a instanceof HTMLAnchorElement) || !a.href || a.hasAttribute('download')) return true;
+  const anchorOk = (a, ailleurs) => {
+    if (!a.href || a.hasAttribute('download')) return true;
     if (adLink(a.href)) {
       if (wallOk(a.href)) { act.opens++; tell('mur'); return true; }
       if (adGesture()) quiet = true;
       return false;
     }
-    if (!newWindow(a) && webSite(a.href) === mySite) return true;
-    if (!newWindow(a) && !thirdParty) return true; // même onglet : géré par la garde de navigation
+    const nouvelle = ailleurs || newWindow(a);
+    if (!nouvelle && webSite(a.href) === mySite) return true;
+    if (!nouvelle && !thirdParty) return true; // même onglet : géré par la garde de navigation
     return allowed(a.href, a);
   };
+  const lienDe = (n) => { const a = n.closest('a[href],area[href]'); return a instanceof HTMLElement ? a : null; };
+  // Bouton d'envoi cliqué par script : son formulaire.
+  const formDe = (n) => { const b = n.closest('button,input'); return b && b.form && /^(submit|image)$/.test(b.type) ? b.form : null; };
+  const attr = (o, nom) => { try { return Object.getOwnPropertyDescriptor(HTMLFormElement.prototype, nom).get.call(o); } catch (_) { return ''; } };
+  function formOk(f, bouton) {
+    const cible = (bouton && bouton.getAttribute && bouton.getAttribute('formtarget')) || attr(f, 'target');
+    if (!newWindow({ target: cible })) return true;
+    if (act && act.hit && act.hit.form === f && now() - act.t < 5000 && !act.cover) return true; // le formulaire que l'on envoie soi-même
+    return allowed((bouton && bouton.getAttribute && bouton.getAttribute('formaction')) || attr(f, 'action'));
+  }
   const realClick = HTMLElement.prototype.click;
   HTMLElement.prototype.click = native(function click() {
-    if (this instanceof HTMLAnchorElement && !anchorOk(this)) { refused(); return; }
+    const a = lienDe(this), f = !a && formDe(this);
+    if ((a && !anchorOk(a)) || (f && !formOk(f, this))) { refused(); return; }
     return realClick.apply(this, arguments);
   }, 'click');
   const realDispatch = EventTarget.prototype.dispatchEvent;
   EventTarget.prototype.dispatchEvent = native(function dispatchEvent(ev) {
-    if (this instanceof HTMLAnchorElement && ev && ev.type === 'click' && !anchorOk(this)) { refused(); return false; }
+    if (ev && ev.type === 'click' && !ev.isTrusted && this instanceof Element) {
+      const a = ev.bubbles || this.matches('a,area') ? lienDe(this) : null, f = !a && formDe(this);
+      // Clic fabriqué avec Ctrl, Maj ou la molette : ne sert qu'à ouvrir un onglet derrière la page.
+      const force = !!a && (ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.button === 1) && !permis;
+      if (force && webSite(a.href) !== mySite) { lastTry = now(); if (act && !thirdParty) doute = a.href; refused(); return false; }
+      if ((a && !anchorOk(a, force)) || (f && !formOk(f, this))) { refused(); return false; }
+    }
     return realDispatch.apply(this, arguments);
   }, 'dispatchEvent');
+
+  // ───────── Formulaires envoyés dans une nouvelle fenêtre, et document.open(adresse, nom, options) ─────────
+  for (const nom of ['submit', 'requestSubmit']) {
+    const real = HTMLFormElement.prototype[nom];
+    if (typeof real !== 'function') continue;
+    HTMLFormElement.prototype[nom] = native(function () {
+      if (!formOk(this, arguments[0])) { refused(); return undefined; }
+      return real.apply(this, arguments);
+    }, nom);
+  }
+  const realDocOpen = Document.prototype.open;
+  Document.prototype.open = native(function open() {
+    return arguments.length > 2 ? guardedOpen.apply(window, arguments) : realDocOpen.apply(this, arguments);
+  }, 'open');
 
   // ───────── Redirection de l'onglet juste après un pop-up ─────────
   if (window.top === window && window.navigation) {
@@ -507,14 +848,20 @@
       // Lien de pub du site ouvert dans l'onglet même : la page reste où elle est.
       if (e.cancelable && e.navigationType !== 'traverse' && adLink(e.destination.url)) { e.preventDefault(); if (!adGesture()) tell('popup'); return; }
       if (e.userInitiated || !e.cancelable || e.navigationType === 'traverse' || e.navigationType === 'reload') return;
-      if (now() - lastTry > 2500) return;
       const dest = webSite(e.destination.url);
       if (!dest || dest === mySite) return;
       const link = act && act.hit && act.hit.closest('a[href]');
       if (link && webSite(link.href) === dest) return;
+      // Juste après une tentative de pop-up ; ou au clic, par un calque ou un écouteur posé sur toute la page.
+      const suite = now() - lastTry <= 2500, u = urlOf(e.destination.url);
+      const vol = !!act && now() - act.t < 1500 && (!!act.cover || inGlobal > 0 || signe(u));
+      if (!suite && (!vol || permis || trusted(dest) || (utile(u) && !act.cover))) return;
       e.preventDefault();
       learn(false);
+      // Une fenêtre vient de s'ouvrir et l'onglet veut partir ailleurs : c'est la même manœuvre, elle est refermée aussi.
+      if (under && now() - under.t < 1500) { killUnder(); tell('piege'); }
       tell('popup');
+      if (vol && !act.cover && !signe(u)) tell('avis:' + u.href); else tell('piege');
     }, { signal: ecoute.signal });
   }
 

@@ -8,7 +8,7 @@
   { "id": 7, "priority": 1, "action": { "type": "block" }, "condition": { "urlFilter": "||youtube.com/ptracking", "excludedResourceTypes": ["main_frame"] } },
   { "id": 9, "priority": 1, "action": { "type": "block" }, "condition": { "urlFilter": "||google.*/pagead/1p-", "excludedResourceTypes": ["main_frame"] } },
   { "id": 8, "priority": 1, "action": { "type": "block" }, "condition": { "excludedResourceTypes": ["main_frame"], "requestDomains": [
-    "popads.net", "popcash.net", "propellerads.com", "propellerclick.com", "adsterra.com", "exoclick.com", "exosrv.com",
+    "edge.ads.twitch.tv", "popads.net", "popcash.net", "propellerads.com", "propellerclick.com", "adsterra.com", "exoclick.com", "exosrv.com",
     "juicyads.com", "trafficjunky.net", "trafficjunky.com", "hilltopads.net", "hilltopads.com", "clickadu.com", "adcash.com",
     "onclickads.net", "onclkds.com", "richads.com", "galaksion.com", "monetag.com", "uplcm.com", "directyp.org", "aarems.org", "a-ads.com", "popmyads.com", "clickaine.com",
     "plugrush.com", "trafficstars.com", "tsyndicate.com",
@@ -22,5 +22,6 @@
     "zebestof.com", "360yield.com", "improvedigital.com", "outbrainimg.com", "richaudience.com", "presage.io", "a-mo.net",
     "panxo-sys.com", "btloader.com", "postrelease.com", "ntv.io", "proxistore.com", "smilewanted.com", "adyoulike.com",
     "onetag-sys.com", "rtbhouse.com", "creativecdn.com", "sublime.xyz", "invibes.com", "quantum-advertising.com"
-  ] } }
+  ] } },
+  {"id": 10, "priority": 6, "action": {"type": "allow"}, "condition": {"urlFilter": "||ads.videoadex.com/jw/advertisement.js|", "resourceTypes": ["script"], "initiatorDomains": ["ultimedia.com", "digiteka.com"]}}
 ]

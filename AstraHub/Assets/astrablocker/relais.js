@@ -10,6 +10,15 @@
   if (window.__astraRelais) return;
   window.__astraRelais = true;
 
+  // Clé donnée par l'anti pop-up (garde.js) avant le premier script de la page : prouve que les réglages viennent d'ici.
+  let cle = '';
+  document.addEventListener('astrablocker-cle', (e) => {
+    if (cle) return;
+    cle = String(e.detail);
+    document.dispatchEvent(new CustomEvent('astrablocker-cle-ok'));
+  });
+  document.dispatchEvent(new CustomEvent('astrablocker-cle?'));
+
   // ───────── Compteurs ─────────
   let pending = { pub: 0, popup: 0 };
   let timer = 0;
@@ -75,20 +84,111 @@
     // Liens de pub du site lui-même (« murs de pubs ») connus pour ce site : donnés à l'anti pop-up de la page.
     try {
       chrome.runtime.sendMessage({ redirs: 1 }).then((wall) => {
-        if (!wall || !Array.isArray(wall.p) || !wall.p.length) return;
+        if (!wall || !Array.isArray(wall.p) || !(wall.p.length || wall.mur || wall.libre || wall.strict)) return;
         giveRedirs(wall);
         if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => giveRedirs(wall), { once: true });
       }, () => {});
     } catch (_) { /* extension rechargée */ }
   }
   function giveRedirs(wall) {
-    const detail = JSON.stringify({ p: wall.p.slice(0, 8), mur: wall.mur === true });
+    const detail = JSON.stringify({ cle, p: wall.p.slice(0, 8), mur: wall.mur === true, libre: wall.libre === true, strict: wall.strict === true });
     try { document.dispatchEvent(new CustomEvent('astrablocker-redirs', { detail })); } catch (_) { /* rien */ }
+  }
+  // ───────── Avis « pop-up bloqué » ─────────
+  // Petit message en bas de la page, hors de portée de ses scripts (racine fermée, clic arrêté avant eux).
+  let avis = 0, pieges = 0, boite = null;
+  const vus = new Set();
+  function montrerAvis(url, mur) {
+    if (boite) boite.fin();
+    montrerSuite('');
+    let site = '';
+    try { site = new URL(url).hostname.replace(/^www\./, ''); } catch (_) { return; }
+    const hote = document.createElement('div');
+    hote.setAttribute('data-astra-avis', '');
+    hote.style.cssText = 'all:initial!important;position:fixed!important;right:16px!important;bottom:16px!important;z-index:2147483647!important';
+    const r = hote.attachShadow({ mode: 'closed' });
+    const style = document.createElement('style');
+    style.textContent = 'div{font:13px/1.45 "Segoe UI",system-ui,sans-serif;color:#f4f4f7;background:#1c1c24;border:1px solid #3a3a48;border-radius:10px;padding:12px 14px;max-width:320px;box-shadow:0 8px 28px rgba(0,0,0,.45)}p{margin:0 0 10px;overflow-wrap:anywhere}b{font-weight:600}button{font:inherit;color:#f4f4f7;background:#30303d;border:0;border-radius:7px;padding:6px 11px;margin:0 6px 0 0;cursor:pointer}button:hover{background:#3d3d4d}button:focus-visible{outline:2px solid #a89dff}button:first-of-type{background:#6d5df6}button:first-of-type:hover{background:#7f70ff}';
+    const d = document.createElement('div');
+    d.setAttribute('role', 'status');
+    const p = document.createElement('p');
+    const b = document.createElement('b');
+    b.textContent = mur ? 'La pub de ce site est bloquée.' : 'Fenêtre bloquée : ' + site.slice(0, 60);
+    p.append(b);
+    if (mur) p.append(document.createTextNode(' S\'il n\'avance pas sans elle, vous pouvez l\'ouvrir, ou laisser ce site ouvrir les siennes.'));
+    d.append(p);
+    for (const [act, texte] of [...(url.endsWith('#astra-sans') ? [] : [['ouvrir', mur ? 'Ouvrir la pub' : 'Ouvrir']]), mur ? ['mur', 'Laisser ce site ouvrir ses pubs'] : ['toujours', 'Toujours autoriser ici'], ['fermer', 'Fermer']]) {
+      const x = document.createElement('button');
+      x.type = 'button'; x.dataset.act = act; x.textContent = texte;
+      d.append(x);
+    }
+    r.append(style, d);
+    const fin = () => { clearTimeout(t); hote.remove(); for (const k of TYPES) window.removeEventListener(k, geste, true); boite = null; };
+    const TYPES = ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'touchstart', 'touchend', 'click', 'auxclick'];
+    const geste = (e) => {
+      if (e.target !== hote) return;
+      e.stopImmediatePropagation();
+      if (e.type !== 'click' || !e.isTrusted) return;
+      const x = e.detail === 0 ? r.activeElement : r.elementFromPoint(e.clientX, e.clientY);
+      const quoi = x && x.dataset && x.dataset.act;
+      if (!quoi) return;
+      if (quoi === 'mur') try { chrome.runtime.sendMessage({ murIci: 1 }).catch(() => {}); } catch (_) { /* extension rechargée */ }
+      else if (quoi !== 'fermer') try { chrome.runtime.sendMessage({ ouvrir: url, toujours: quoi === 'toujours' }).catch(() => {}); } catch (_) { /* extension rechargée */ }
+      fin();
+    };
+    for (const k of TYPES) window.addEventListener(k, geste, true);
+    const t = setTimeout(fin, 9000);
+    boite = { fin };
+    (document.body || document.documentElement).append(hote);
+  }
+  // Mur de pubs (garde.js) : ce que devient chaque clic de l'utilisateur, tant que le mur dure.
+  let suite = null, suiteFin = 0;
+  function montrerSuite(texte) {
+    clearTimeout(suiteFin);
+    if (!texte || boite) { if (suite) suite.hote.remove(); suite = null; return; } // un avis attend une réponse : il garde la place
+    if (!suite) {
+      const hote = document.createElement('div');
+      hote.setAttribute('data-astra-suite', '');
+      hote.style.cssText = 'all:initial!important;position:fixed!important;right:16px!important;bottom:16px!important;z-index:2147483647!important;pointer-events:none!important';
+      const r = hote.attachShadow({ mode: 'closed' });
+      const d = document.createElement('div');
+      d.setAttribute('role', 'status');
+      d.style.cssText = 'font:13px/1.45 "Segoe UI",system-ui,sans-serif;color:#f4f4f7;background:#1c1c24;border:1px solid #3a3a48;border-radius:10px;padding:12px 14px;max-width:320px;box-shadow:0 8px 28px rgba(0,0,0,.4)';
+      r.append(d);
+      suite = { hote, d };
+      (document.body || document.documentElement).append(hote);
+    }
+    suite.d.textContent = texte;
+    suiteFin = setTimeout(() => montrerSuite(''), 20000);
   }
   const learned = new Set();
   const add = (k) => {
+    const mur = /^mur-etat:(attente|garde|compte|refuse):(\d{1,2}):(\d{1,3}\/\d{1,3})?$/.exec(k);
+    if (mur) {
+      const ou = mur[3] ? ' : ' + mur[3] : '', n = +mur[2];
+      const garde = n ? ' ' + (n > 1 ? n + ' clics gardés, ils passeront' : 'Clic gardé, il passera') + ' juste après.' : '';
+      if (top) montrerSuite(mur[1] === 'compte' ? 'Pub bloquée et comptée' + ou + '. Vous pouvez recliquer.'
+        : mur[1] === 'refuse' ? 'Le site n\'a pas compté ce clic. Recliquez, la pub reste bloquée.'
+          : 'Pub bloquée' + ou + '. Le site vérifie votre clic…' + garde);
+      return;
+    }
+    if (k === 'mur-fin') { if (top) montrerSuite(''); return; }
+
     // Clic sur la pub d'un mur, en mode « mur de pubs » : annoncé tout de suite (l'onglet s'ouvre dans l'instant).
     if (k === 'mur') { if (top) try { chrome.runtime.sendMessage({ murOuvert: 1 }).catch(() => {}); } catch (_) { /* extension rechargée */ } return; }
+    const dire = (m) => { try { return chrome.runtime.sendMessage(m).catch(() => null); } catch (_) { return Promise.resolve(null); } };
+    const t = /^temoin:(ok|pub)(:court)?$/.exec(k); // vidéo vue sans pub, ou pub passée (alerte de panne)
+    if (t) { if (top) dire({ temoin: { ok: t[1] === 'ok', court: !!t[2] } }); return; }
+    if (k === 'piege') { if (top && pieges++ < 5) dire({ piege: 1 }); return; }
+    if (k.startsWith('mur-vu:')) { if (top) dire({ murVu: k.slice(7) }); return; }
+    const a = /^avis(-mur)?:(https?:\/\/.+)$/.exec(k);
+    if (a) {
+      // Au plus deux avis par page ; le service de fond l'évite pour une régie connue ou un site déjà pris à piéger.
+      if (!top || a[2].length > 4000 || avis >= 2 || (vus.has(a[2]) && !a[1])) return;
+      vus.add(a[2]);
+      dire({ avis: a[2], mur: !!a[1] }).then((r) => { if (r && r.montrer) { avis++; montrerAvis(a[2], !!a[1]); } });
+      return;
+    }
     const m = /^appris:([a-z0-9.-]+)(:fort)?$/.exec(k);
     if (m) {
       if (learned.has(k)) return;
@@ -110,11 +210,23 @@
         detail: JSON.stringify(regles || { badges: [], cles: [] })
       }));
       const iphone = voulu => document.dispatchEvent(new CustomEvent('astra-iphone-yt', { detail: voulu === false ? 'non' : 'oui' }));
-      chrome.storage.local.get(['reglesYT', 'iphoneYT']).then(r => { envoyer(r.reglesYT); iphone(r.iphoneYT); }).catch(() => {});
+      // Demande sans pub : marques trouvées par fond.js, et marque qui marche.
+      const marques = m => { if (m) document.dispatchEvent(new CustomEvent('astra-marques-yt', { detail: JSON.stringify({ liste: m.liste || [], bonne: m.bonne || null }) })); };
+      document.addEventListener('astra-marque-etat', (e) => {
+        try { chrome.runtime.sendMessage({ marque: JSON.parse(String(e.detail)) }).catch(() => {}); } catch (_) { /* extension rechargée */ }
+      });
+      // Règles du fil : celles de l'utilisateur, plus celles des réparations publiées.
+      const fil = () => chrome.storage.local.get(['reglesYT', 'reparations']).then(r => {
+        const u = r.reglesYT || { badges: [], cles: [] }, p = r.reparations?.youtube || {};
+        envoyer({ badges: [...new Set([...u.badges, ...(p.badges || [])])].slice(0, 32), cles: [...new Set([...u.cles, ...(p.cles || [])])].slice(0, 32) });
+      }).catch(() => {});
+      fil();
+      chrome.storage.local.get(['iphoneYT', 'marquesYT']).then(r => { iphone(r.iphoneYT); marques(r.marquesYT); }).catch(() => {});
       chrome.storage.onChanged.addListener((changes, zone) => {
         if (zone !== 'local') return;
-        if (changes.reglesYT) envoyer(changes.reglesYT.newValue);
+        if (changes.reglesYT || changes.reparations) fil();
         if (changes.iphoneYT) iphone(changes.iphoneYT.newValue);
+        if (changes.marquesYT) marques(changes.marquesYT.newValue);
       });
     }
     document.addEventListener('astrablocker-sante', (e) => {
@@ -125,6 +237,7 @@
   // ───────── Cadres et images de pub bloqués ─────────
   chrome.runtime.onMessage.addListener((m, _s, reply) => {
     if (m && typeof m.partenaire === 'string') { if (top) reply(partner(m.partenaire)); return; }
+    if (m && typeof m.avis === 'string') { if (top && avis < 2 && /^https?:\/\//.test(m.avis)) { avis++; montrerAvis(m.avis, false); } return; }
     if (m && m.redirs && Array.isArray(m.redirs.p)) { if (top) giveRedirs(m.redirs); return; } // lien appris ou mode changé
     if (!m || typeof m.masquer !== 'string') return;
     const hide = () => {
@@ -143,7 +256,7 @@
   // ───────── Fenêtres qui couvrent la page ─────────
   // Message anti-bloqueur : il parle d'un bloqueur de pub ET demande quelque chose. Un seul de ces mots ne suffit pas
   // (recherche, forum ou article qui parle d'un bloqueur).
-  const ANTI = /\bad\s?-?block|bloqueurs?\s+(de\s+|d')?(contenus?\s+)?(pub|annonce)|bloqueurs? publicitaires?|\banti-?pub|disable\s+(your\s+)?ad\b/i;
+  const ANTI = /\bad\s?-?block|bloqueurs?\s+(de\s+|d')?(contenus?\s+)?(pub|annonce)|bloqueurs? publicitaires?|\banti-?pub|disable\s+(your\s+)?ad\b|\b(votre|ton|vos|tes)\s+bloqueurs?\b(?!\s+(de|des|d')\s*(pop|fen|appel|script))|\byour\s+(content\s+)?blocker\b(?!\s+for\s+pop)/i;
   const ASK = /désactiv|disable|turn(ed)? off|whitelist|liste blanche|autoris|allow|détect|detect|support|souten|exception|pause|\busing\b|utilise/i;
   // Partie utile de la page : jamais retirée (menus, contenu principal, recherche), ni le champ où l'on est en train d'écrire.
   const PAGE = 'main,[role="main"],nav,[role="navigation"],input[type="search"],[role="search"],[role="searchbox"],[role="combobox"]';
@@ -173,6 +286,15 @@
     return r.width * r.height >= innerWidth * innerHeight * share;
   };
 
+  // Fenêtre rangée dans une racine fantôme (composant isolé) : le navigateur ne montre que son hôte. L'extension peut la lire.
+  const ombre = (el) => { try { return chrome.dom.openOrClosedShadowRoot(el); } catch (_) { return el.shadowRoot || null; } };
+  const dedans = (sr) => [...sr.children].map((c) => (c.tagName === 'STYLE' || c.tagName === 'SCRIPT' ? '' : c.innerText || '')).join(' ');
+  const hoteFixe = (el) => {
+    const sr = el === document.body || el === document.documentElement ? null : ombre(el);
+    if (!sr || sr.querySelector(PAGE)) return null;
+    return [...sr.querySelectorAll('*')].slice(0, 300).some((n) => getComputedStyle(n).position === 'fixed' && covers(n, 0.1)) ? el : null;
+  };
+
   let removed = false;
   const scan = () => {
     if (!document.body) return;
@@ -182,10 +304,11 @@
     const stack = document.elementsFromPoint(vw / 2, vh / 2).slice(0, 8);
     let hit = false;
     for (const el of stack) {
-      const root = fixedRoot(el) || (el.matches && el.matches('dialog[open]') ? el : null);
+      const root = fixedRoot(el) || (el.matches && el.matches('dialog[open]') ? el : null) || hoteFixe(el);
       if (!root || seen.has(root)) continue;
       seen.add(root);
-      const text = (root.innerText || '').slice(0, 4000);
+      const sr = ombre(root) || (el !== root && ombre(el));
+      const text = ((root.innerText || '') + (sr ? ' ' + dedans(sr) : '')).trim().slice(0, 4000);
       if (!text || useful(root)) continue;
       const anti = text.length < 2500 && ANTI.test(text) && ASK.test(text);
       const news = !anti && NEWS.test(text) && root.querySelector('input[type="email"]') && !root.querySelector('input[type="password"]')
@@ -213,14 +336,36 @@
       const cs = getComputedStyle(el);
       if (cs.overflow === 'hidden' || cs.overflowY === 'hidden') el.style.setProperty('overflow', 'auto', 'important');
     }
+    // Texte de la page laissé flou ou impossible à toucher derrière la fenêtre : rendu lisible.
+    let rang = document.body ? [document.body] : [], n = 0;
+    for (let i = 0; i < 5 && rang.length; i++) {
+      const suite = [];
+      for (const el of rang) {
+        if (++n > 400) return;
+        const cs = getComputedStyle(el);
+        if (/blur\(/.test(cs.filter) && covers(el, 0.2) && (el.textContent || '').length > 200) {
+          for (const [p, v] of [['filter', 'none'], ['user-select', 'auto'], ['pointer-events', 'auto']]) el.style.setProperty(p, v, 'important');
+        }
+        suite.push(...el.children);
+      }
+      rang = suite;
+    }
   };
 
-  let queued = false;
-  const later = () => {
-    if (queued) return;
-    queued = true;
-    setTimeout(() => { queued = false; try { scan(); unlock(); } catch (_) { /* rien */ } }, 800);
+  // Onglet caché : rien à y voir, le tour est fait dès qu'il est regardé. Page lourde : tours espacés selon ce qu'ils coûtent.
+  let queued = false, du = false, pause = 800;
+  const tour = () => {
+    if (document.hidden) { du = true; return; }
+    const t = performance.now();
+    try { scan(); unlock(); } catch (_) { /* rien */ }
+    pause = Math.min(3000, Math.max(800, (performance.now() - t) * 100));
   };
+  const later = () => {
+    if (queued || du) return;
+    queued = true;
+    setTimeout(() => { queued = false; tour(); }, pause);
+  };
+  document.addEventListener('visibilitychange', () => { if (du && !document.hidden) { du = false; tour(); } });
   const start = () => {
     later();
     new MutationObserver(later).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'open'] });

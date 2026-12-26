@@ -1,3 +1,4 @@
+[hidden] { display: none !important; }
 :root { color-scheme: dark; }
 body {
   margin: 0; padding: 14px 16px 12px; width: 270px;
@@ -46,3 +47,15 @@ header { display: flex; align-items: center; gap: 8px; font-size: 15px; }
 #regles { width: 100%; box-sizing: border-box; background: #15141d; color: inherit; border: 1px solid #514c68; border-radius: 6px; resize: vertical; }
 #origine { margin-left: 12px; }
 #youtube button:focus-visible { outline: 2px solid #a89cff; }
+#bilan { margin-top: 10px; }
+#barres { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; align-items: end; height: 44px; margin-top: 6px; }
+#barres div { background: #6d5df6; border-radius: 3px 3px 0 0; min-height: 2px; }
+#barres div.auj { background: #a89cff; }
+#bilanTexte { margin-top: 6px; }
+.coche { display: flex; align-items: center; gap: 7px; font-size: 12px; margin-top: 8px; cursor: pointer; }
+.coche input { accent-color: #6d5df6; margin: 0; }
+#alerte { margin: 12px 0 10px; padding: 10px 12px; border: 1px solid #7a5316; border-radius: 12px; background: #2b2213; }
+#alerte strong { color: #f5b54a; font-size: 13px; }
+#alerte p { margin-top: 4px; }
+#alerte.finie { border-color: #2c5a40; background: #16251d; }
+#alerte.finie strong { color: #7ad3a0; }

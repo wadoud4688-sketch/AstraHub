@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <title>Site dangereux bloqué</title>
+  <link rel="icon" href="icon48.png">
+  <style>
+    :root { color-scheme: dark; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #15141c; color: #ecebf3; font: 16px/1.55 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
+    main { max-width: 560px; padding: 32px; }
+    h1 { font-size: 26px; line-height: 1.25; margin: 0 0 14px; }
+    #hote { overflow-wrap: anywhere; font-weight: 600; color: #ffb4a8; }
+    p { margin: 0 0 14px; }
+    .dim { color: #9d9bae; font-size: 13.5px; }
+    button { font: inherit; border: 0; border-radius: 10px; padding: 11px 20px; cursor: pointer; background: #6d5df6; color: #fff; }
+    button:hover { background: #7f70ff; }
+    button:focus-visible { outline: 2px solid #a89cff; outline-offset: 2px; }
+    .lien { background: none; color: #9d9bae; padding: 11px 4px; margin-left: 14px; font-size: 13.5px; text-decoration: underline; }
+    .lien:hover { background: none; color: #ecebf3; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Ce site est signalé comme dangereux</h1>
+    <p id="hote"></p>
+    <p id="pourquoi"></p>
+    <p>Si vous êtes arrivé ici par un SMS, un e-mail ou une pub, ne donnez ni mot de passe ni carte bancaire.</p>
+    <p><button id="retour" type="button">Revenir en sécurité</button><button id="continuer" class="lien" type="button">Continuer quand même</button></p>
+    <p class="dim">AstraBlocker n'a envoyé cette adresse à personne : elle a été cherchée dans une liste enregistrée sur cet ordinateur. Une liste peut se tromper.</p>
+  </main>
+  <script src="arnaque.js"></script>
+</body>
+</html>

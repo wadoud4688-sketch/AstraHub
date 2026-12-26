@@ -1,10 +1,10 @@
 {
   "manifest_version": 3,
   "name": "AstraBlocker",
-  "version": "1.7.5",
-  "description": "Le bloqueur d'AstraHub : pubs YouTube et de tous les sites, traceurs, pop-ups et demandes de notifications. Rien n'est envoyé nulle part.",
+  "version": "1.22.0",
+  "description": "Le bloqueur d'AstraHub : pubs, traceurs, pop-ups, sponsors dans les vidéos et sites d'arnaque. Aucune page visitée n'est envoyée.",
   "minimum_chrome_version": "120",
-  "permissions": ["declarativeNetRequest", "declarativeNetRequestFeedback", "nativeMessaging", "scripting", "storage", "webNavigation"],
+  "permissions": ["declarativeNetRequest", "declarativeNetRequestFeedback", "nativeMessaging", "scripting", "storage", "webNavigation", "webRequest"],
   "host_permissions": ["<all_urls>"],
   "background": { "service_worker": "fond.js" },
   "action": {

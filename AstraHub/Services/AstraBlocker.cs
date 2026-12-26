@@ -16,7 +16,7 @@ namespace AstraHub.Services;
 /// </summary>
 public static class AstraBlocker
 {
-    private static readonly string[] Files = { "manifest.json", "fond.js", "garde.js", "relais.js", "chasseur.js", "picker.js", "cookies.js", "cosmetique.css", "reglages-youtube.js", "page.js", "page.css",
+    private static readonly string[] Files = { "manifest.json", "fond.js", "listes.js", "apprentissage.js", "masques.js", "garde.js", "relais.js", "chasseur.js", "picker.js", "cookies.js", "sponsors.js", "twitch.js", "bouclier.js", "reparations.js", "avancees.js", "pannes.js", "arnaque.html", "arnaque.js", "cosmetique.css", "reglages-youtube.js", "page.js", "page.css",
         "rules.json", "traceurs.json", "liens.json", "panneau.html", "panneau.css", "panneau.js", "icon48.png", "icon128.png" };
     private const string ListsFile = "listes.json";
 
