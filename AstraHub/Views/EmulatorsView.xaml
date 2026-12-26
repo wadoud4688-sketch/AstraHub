@@ -104,8 +104,7 @@
                     <Grid x:Name="Hero" Height="300" Margin="0,0,0,22" SizeChanged="Hero_SizeChanged" Visibility="Collapsed">
                         <Border Background="{DynamicResource Card}"/>
                         <!-- Étirée exactement à la vitrine : le flou n'a pas de bord visible (le zoom pousse ses bords hors du cadre) -->
-                        <Image x:Name="HeroBackdrop" Stretch="Fill" Opacity="0.5" RenderTransformOrigin="0.5,0.5" IsHitTestVisible="False">
-                            <Image.Effect><BlurEffect Radius="48" RenderingBias="Performance"/></Image.Effect>
+                        <Image x:Name="HeroBackdrop" Stretch="Fill" Margin="-48" Opacity="0.5" RenderTransformOrigin="0.5,0.5" IsHitTestVisible="False">
                             <Image.RenderTransform><ScaleTransform x:Name="HeroZoom" ScaleX="1.15" ScaleY="1.15"/></Image.RenderTransform>
                         </Image>
                         <Border IsHitTestVisible="False">

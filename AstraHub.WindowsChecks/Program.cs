@@ -44,6 +44,7 @@ internal static class Program
         }
         if (args is ["--network-session"]) { NetworkSessionChecks.Verify().GetAwaiter().GetResult(); return; }
         if (args is ["--participant-child"]) { Console.ReadLine(); return; }
+        if (args is ["--compteurs", var part, var time]) Environment.Exit(CounterChecks.Run(part, int.Parse(time)));   // sous débogueur
         if (args is ["--boost-participants"]) { BoostParticipantChecks.Verify(); return; }
         if (args is ["--adaptive-cyberpunk"])
         {

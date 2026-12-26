@@ -672,10 +672,10 @@ public sealed class PictureView : UserControl
     {
         if (on == _hdrAnimated || _hdrPill.Background is not LinearGradientBrush { RelativeTransform: RotateTransform turn }) return;
         _hdrAnimated = on;
-        if (!on) { turn.BeginAnimation(RotateTransform.AngleProperty, null); return; }
+        if (!on) { turn.Loop(RotateTransform.AngleProperty, null); return; }
         var spin = new System.Windows.Media.Animation.DoubleAnimation(0, 360, TimeSpan.FromSeconds(6)) { RepeatBehavior = System.Windows.Media.Animation.RepeatBehavior.Forever };
         System.Windows.Media.Animation.Timeline.SetDesiredFrameRate(spin, 30);
-        turn.BeginAnimation(RotateTransform.AngleProperty, spin);
+        turn.Loop(RotateTransform.AngleProperty, spin);
     }
 
     // ───────────── Actions ─────────────

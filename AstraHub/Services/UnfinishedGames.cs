@@ -305,16 +305,29 @@ public static class SteamAppInfo
         }
     }
 
-    private static void Add(Dictionary<uint, Entry> result, uint id, Dictionary<string, object> root)
+    // Une fiche contient des centaines de textes (langues, dépôts, images…) et quatre seulement servent ici. Tout lire créait
+    // une soixantaine de Mo d'objets jetés aussitôt, à chaque ouverture d'AstraHub : le reste est sauté sans rien créer.
+    private const int Skip = 0, Root = 1, AppInfo = 2, Common = 3, Category = 4, Name = 5, Kind = 6, Parent = 7, Number = 100;
+
+    /// <summary>Clé utile d'une fiche ; « category_9 » donne Number + 9 ; Skip pour toutes les autres.</summary>
+    private static int Role(ReadOnlySpan<byte> key)
     {
-        if (!root.TryGetValue("appinfo", out var ai) || ai is not Dictionary<string, object> appinfo
-            || !appinfo.TryGetValue("common", out var co) || co is not Dictionary<string, object> common) return;
-        var cats = new HashSet<int>();
-        if (common.TryGetValue("category", out var c) && c is Dictionary<string, object> category)
-            foreach (string k in category.Keys)
-                if (k.StartsWith("category_") && int.TryParse(k[9..], out int n)) cats.Add(n);
-        result[id] = new Entry(common.TryGetValue("name", out var name) ? name as string ?? "" : "",
-            (common.TryGetValue("type", out var type) ? type as string ?? "" : "").ToLowerInvariant(), cats, common.ContainsKey("parent"));
+        if (key.SequenceEqual("appinfo"u8)) return AppInfo;
+        if (key.SequenceEqual("common"u8)) return Common;
+        if (key.SequenceEqual("category"u8)) return Category;
+        if (key.SequenceEqual("name"u8)) return Name;
+        if (key.SequenceEqual("type"u8)) return Kind;
+        if (key.SequenceEqual("parent"u8)) return Parent;
+        return key.StartsWith("category_"u8) && int.TryParse(key[9..], out int n) && n is >= 0 and < 1_000_000 ? Number + n : Skip;
+    }
+
+    private struct Draft { public string Name, Type; public HashSet<int> Categories; public bool Parent; }
+
+    private static void Add(Dictionary<uint, Entry> result, uint id, byte[] b, int pos, int[]? roles)
+    {
+        Draft? found = null;
+        Node(b, ref pos, roles, Root, ref found);
+        if (found is { } d) result[id] = new Entry(d.Name, d.Type.ToLowerInvariant(), d.Categories, d.Parent);
     }
 
     /// <summary>
@@ -328,9 +341,9 @@ public static class SteamAppInfo
         if (b.Length < header) throw new InvalidDataException("Fiches Steam : en-tête coupé.");
         uint count = BitConverter.ToUInt32(b, 16), index = BitConverter.ToUInt32(b, 20), keys = BitConverter.ToUInt32(b, 24), table = BitConverter.ToUInt32(b, 28), data = BitConverter.ToUInt32(b, 32);
         if ((ulong)header + index + table + data != (ulong)b.Length || (ulong)count * 16 > index || keys > table) throw new InvalidDataException("Fiches Steam : tailles incohérentes.");
-        var strings = new string[keys];
+        var roles = new int[keys];
         int at = header + (int)index;
-        for (int i = 0; i < strings.Length; i++) strings[i] = Text(b, ref at);
+        for (int i = 0; i < roles.Length; i++) roles[i] = Role(Text(b, ref at));
         int start = header + (int)index + (int)table;
         at = header;
         for (int i = 0; i < count; i++)
@@ -339,11 +352,7 @@ public static class SteamAppInfo
             if (extra > index) throw new InvalidDataException("Fiches Steam : index incohérent.");
             at += 16 + (int)extra;
             if (place + print >= data) continue;
-            try
-            {
-                int from = start + (int)place + print;
-                Add(result, id, Node(b, ref from, strings));
-            }
+            try { Add(result, id, b, start + (int)place + print, roles); }
             catch { /* fiche illisible : ignorée */ }
         }
         return result;
@@ -356,21 +365,16 @@ public static class SteamAppInfo
         if (magic == 0x0756442A) return ParsePart(b);
         int version = magic switch { 0x07564427 => 27, 0x07564428 => 28, 0x07564429 => 29, _ => 0 };
         if (version == 0) return result;
-        string[]? strings = null;
+        int[]? roles = null;
         int pos = 8;
         if (version == 29)
         {
             long table = BitConverter.ToInt64(b, 8);
             pos = 16;
             int count = BitConverter.ToInt32(b, (int)table);
-            strings = new string[count];
+            roles = new int[count];
             int at = (int)table + 4;
-            for (int i = 0; i < count; i++)
-            {
-                int end = Array.IndexOf(b, (byte)0, at);
-                strings[i] = Encoding.UTF8.GetString(b, at, end - at);
-                at = end + 1;
-            }
+            for (int i = 0; i < count; i++) roles[i] = Role(Text(b, ref at));
         }
         int head = version == 27 ? 40 : 60;   // état, mise à jour, jeton, empreinte, numéro de changement (+ empreinte binaire)
         while (pos + 8 <= b.Length)
@@ -379,11 +383,7 @@ public static class SteamAppInfo
             if (id == 0) break;
             int size = BitConverter.ToInt32(b, pos + 4);
             int next = pos + 8 + size;
-            try
-            {
-                int at = pos + 8 + head;
-                Add(result, id, Node(b, ref at, strings));
-            }
+            try { Add(result, id, b, pos + 8 + head, roles); }
             catch { /* fiche illisible : ignorée */ }
             if (size <= 0 || next <= pos) break;
             pos = next;
@@ -392,32 +392,46 @@ public static class SteamAppInfo
     }
 
     /// <summary>Section binaire de Steam (KeyValues) : 0 section, 1 texte, 2 entier, 3 réel, 7 / 10 entier 64 bits, 8 fin.</summary>
-    private static Dictionary<string, object> Node(byte[] b, ref int pos, string[]? strings)
+    /// <param name="inside">Section lue : Root, AppInfo, Common, Category, ou Skip pour une section sans intérêt.</param>
+    private static void Node(byte[] b, ref int pos, int[]? roles, int inside, ref Draft? found)
     {
-        var d = new Dictionary<string, object>();
         while (true)
         {
             byte t = b[pos++];
-            if (t == 8) return d;
-            string key;
-            if (strings != null) { key = strings[BitConverter.ToInt32(b, pos)]; pos += 4; }
-            else key = Text(b, ref pos);
+            if (t == 8) return;
+            int key;
+            if (roles != null) { key = roles[BitConverter.ToInt32(b, pos)]; pos += 4; }
+            else key = Role(Text(b, ref pos));
+            if (found is { } d)
+            {
+                if (inside == Common && key == Parent) found = d with { Parent = true };
+                else if (inside == Category && key >= Number) d.Categories.Add(key - Number);
+            }
             switch (t)
             {
-                case 0: d[key] = Node(b, ref pos, strings); break;
-                case 1: d[key] = Text(b, ref pos); break;
-                case 2: case 3: case 4: case 6: d[key] = BitConverter.ToInt32(b, pos); pos += 4; break;
-                case 7: case 10: d[key] = BitConverter.ToInt64(b, pos); pos += 8; break;
+                case 0:
+                    int child = (inside, key) is (Root, AppInfo) or (AppInfo, Common) or (Common, Category) ? key : Skip;
+                    if (child == Common) found = new Draft { Name = "", Type = "", Categories = new() };
+                    Node(b, ref pos, roles, child, ref found);
+                    break;
+                case 1:
+                    var text = Text(b, ref pos);
+                    if (inside == Common && key == Name) found = found!.Value with { Name = Encoding.UTF8.GetString(text) };
+                    else if (inside == Common && key == Kind) found = found!.Value with { Type = Encoding.UTF8.GetString(text) };
+                    break;
+                case 2: case 3: case 4: case 6: pos += 4; break;
+                case 7: case 10: pos += 8; break;
                 default: throw new InvalidDataException("type " + t);
             }
         }
     }
 
-    private static string Text(byte[] b, ref int pos)
+    private static ReadOnlySpan<byte> Text(byte[] b, ref int pos)
     {
-        int end = Array.IndexOf(b, (byte)0, pos);
-        string s = Encoding.UTF8.GetString(b, pos, end - pos);
-        pos = end + 1;
-        return s;
+        int length = b.AsSpan(pos).IndexOf((byte)0);
+        if (length < 0) throw new InvalidDataException("Texte coupé.");
+        var text = b.AsSpan(pos, length);
+        pos += length + 1;
+        return text;
     }
 }

@@ -32,8 +32,8 @@ public partial class SettingsView : UserControl
         BiosToggle.IsChecked = App.Settings.Bios.Notify;
         bool busy = App.Updates.Busy;
         UpdateButton.IsEnabled = !busy;
-        if (busy) UpdateSpin.BeginAnimation(RotateTransform.AngleProperty, new System.Windows.Media.Animation.DoubleAnimation(0, 360, TimeSpan.FromSeconds(0.9)) { RepeatBehavior = System.Windows.Media.Animation.RepeatBehavior.Forever });
-        else UpdateSpin.BeginAnimation(RotateTransform.AngleProperty, null);
+        if (busy) UpdateSpin.Loop(RotateTransform.AngleProperty, new System.Windows.Media.Animation.DoubleAnimation(0, 360, TimeSpan.FromSeconds(0.9)) { RepeatBehavior = System.Windows.Media.Animation.RepeatBehavior.Forever });
+        else UpdateSpin.Loop(RotateTransform.AngleProperty, null);
         var available = App.Updates.Available;
         UpdateButtonText.Text = busy ? "Recherche…" : available != null ? $"Installer la {available.Label}" : "Rechercher une mise à jour";
         UpdateButtonIcon.Text = available != null && !busy ? "\uE896" : "\uE72C";

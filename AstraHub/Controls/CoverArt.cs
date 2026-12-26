@@ -72,6 +72,23 @@ public static class CoverArt
         }
     }
 
+    /// <summary>Oublie les grandes images (fiches et mode canapé) : une page qui en montre une la garde de son côté.</summary>
+    internal static void ReleaseLarge()
+    {
+        lock (Loaded)
+            for (var node = Recent.First; node != null;)
+            {
+                var next = node.Next;
+                if (node.Value.Bytes > 1024 * 1024)
+                {
+                    Recent.Remove(node);
+                    Loaded.Remove(node.Value.Key);
+                    _loadedBytes -= node.Value.Bytes;
+                }
+                node = next;
+            }
+    }
+
     private static void TrimLocked()
     {
         while (_loadedBytes > _budget && Recent.Last is { } old)
@@ -83,11 +100,32 @@ public static class CoverArt
     }
 
     /// <summary>Image décodée à la hauteur utile (nette sur écran haute densité), sans verrouiller le fichier.</summary>
-    public static BitmapSource? Load(string? path, int decodeHeight = 420) => Decode(path, decodeHeight, false);
+    /// <param name="keep">Faux : l'appelant en garde sa propre copie, inutile de la retenir ici aussi.</param>
+    public static BitmapSource? Load(string? path, int decodeHeight = 420, bool keep = true) => Decode(path, decodeHeight, false, keep);
 
-    internal static BitmapSource? Thumbnail(string? path, int width) => Decode(path, width, true);
+    internal static BitmapSource? Thumbnail(string? path, int width, bool keep = true) => Decode(path, width, true, keep);
 
-    private static BitmapSource? Decode(string? path, int size, bool byWidth)
+    /// <summary>
+    /// Copie au format natif du rendu (Pbgra32), figée, sans aucun lien avec l'image d'origine. Un CachedBitmap garde sa source
+    /// en vie : chaque image pesait le double de ses pixels (mesuré : 168 Mo pour 82 Mo d'images, 83 avec cette copie). Les
+    /// pixels ne passent jamais par un tableau .NET, qui déclencherait un nettoyage complet.
+    /// </summary>
+    internal static BitmapSource Detach(BitmapSource source)
+    {
+        BitmapSource from = source.Format == PixelFormats.Pbgra32 ? source : new FormatConvertedBitmap(source, PixelFormats.Pbgra32, null, 0);
+        int width = from.PixelWidth, height = from.PixelHeight, stride = width * 4, size = stride * height;
+        nint pixels = System.Runtime.InteropServices.Marshal.AllocHGlobal(size);
+        try
+        {
+            from.CopyPixels(new Int32Rect(0, 0, width, height), pixels, size, stride);
+            var copy = BitmapSource.Create(width, height, source.DpiX, source.DpiY, PixelFormats.Pbgra32, null, pixels, size, stride);
+            copy.Freeze();
+            return copy;
+        }
+        finally { System.Runtime.InteropServices.Marshal.FreeHGlobal(pixels); }
+    }
+
+    private static BitmapSource? Decode(string? path, int size, bool byWidth, bool keep)
     {
         if (string.IsNullOrEmpty(path)) return null;
         try
@@ -106,7 +144,7 @@ public static class CoverArt
             bmp.UriSource = new Uri(path);
             bmp.EndInit();
             bmp.Freeze();
-            Keep(key, bmp);
+            if (keep) Keep(key, bmp);
             return bmp;
         }
         catch (Exception e) { Log.Error("Jaquette " + Path.GetFileName(path), e); return null; }

@@ -211,8 +211,22 @@ public class TiltCover : FrameworkElement
         AddVisualChild(_viewport);
         Action onPause = UpdateIdle;
         Unloaded += (_, _) => { Track(null); StopAnimation(); StopShine(); PausedChanged -= onPause; };
-        Loaded += (_, _) => { Track(HoverTarget); PausedChanged -= onPause; PausedChanged += onPause; UpdateIdle(); };
+        Loaded += (_, _) => { Track(HoverTarget); PausedChanged -= onPause; PausedChanged += onPause; Settle(); UpdateIdle(); };
         IsVisibleChanged += (_, _) => UpdateIdle();
+    }
+
+    /// <summary>
+    /// La jaquette se dessine dans une petite texture à sa taille. Posée directement dans la fenêtre, une seule scène 3D
+    /// obligeait WPF à garder une surface de lissage aussi grande qu'elle (mesuré : 62 Mo de carte graphique pour une jaquette
+    /// survolée, 4 avec la texture ; image identique au repos). Le mode canapé, dont la boîte bouge sans arrêt, n'y touche pas.
+    /// </summary>
+    private void Settle()
+    {
+        if (Window.GetWindow(this) is not MainWindow window || PresentationSource.FromVisual(this)?.CompositionTarget is not { } target) return;
+        double scale = target.TransformToDevice.M11;
+        if (TransformToAncestor(window) is Transform { Value: var place }) scale *= Math.Sqrt(Math.Abs(place.Determinant));
+        scale = Math.Clamp(Math.Round(scale, 2), 1, 3);
+        if (_viewport.CacheMode is not BitmapCache cache || cache.RenderAtScale != scale) _viewport.CacheMode = new BitmapCache(scale);
     }
 
     protected override int VisualChildrenCount => 1;

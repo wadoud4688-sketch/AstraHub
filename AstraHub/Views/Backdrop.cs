@@ -271,9 +271,7 @@ internal sealed class Backdrop : Grid
         int bottom = Band(h, w, i => new Int32Rect(0, h - 1 - i, w, 1), h / 25, .7), top = Band(h, w, i => new Int32Rect(0, i, w, 1), h / 25, .7);
         int left = Band(w, h, i => new Int32Rect(i, 0, 1, h), 6, .85), right = Band(w, h, i => new Int32Rect(w - 1 - i, 0, 1, h), 6, .85);
         if (bottom + top + left + right == 0) return image;
-        var cut = new CachedBitmap(new CroppedBitmap(image, new Int32Rect(left, top, w - left - right, h - top - bottom)), BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
-        cut.Freeze();
-        return cut;
+        return CoverArt.Detach(new CroppedBitmap(image, new Int32Rect(left, top, w - left - right, h - top - bottom)));
 
         // Épaisseur à retirer depuis un bord : des lignes d'une même couleur, puis l'image, qui commence en quelques lignes.
         int Band(int depth, int length, Func<int, Int32Rect> line, int reach, double enough)

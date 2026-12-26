@@ -26,7 +26,15 @@
     <SatelliteResourceLanguages>fr</SatelliteResourceLanguages>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CA1416</NoWarn>
+    <!-- AstraHub reste ouvert à côté des jeux : .NET ne réécrit pas sans cesse son propre code en arrière-plan (mesuré : deux à
+         quatre fois moins de processeur au repos, aucun écart visible à l'usage). -->
+    <TieredPGO>false</TieredPGO>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Ménage de .NET tous les 16 Mo d'objets jetés. Sans cela il attend selon le cache du processeur, 48 Mo et plus sur un X3D. -->
+    <RuntimeHostConfigurationOption Include="System.GC.Gen0MaxBudget" Value="16777216" />
+  </ItemGroup>
 
   <ItemGroup>
     <InternalsVisibleTo Include="AstraHub.WindowsChecks" />

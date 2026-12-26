@@ -227,13 +227,13 @@ public partial class CouchWindow
         if (!on)
         {
             cover.Glass?.BeginAnimation(OpacityProperty, To(cover.Hovered ? HoverGlass : 0, 170));
-            cover.Sparks?.BeginAnimation(OpacityProperty, To(0, 120));
+            cover.Sparks?.Loop(OpacityProperty, To(0, 120));
             return;
         }
         Glaze(cover);
         int turn = ++_breath;
         cover.Glass!.BeginAnimation(OpacityProperty, To(1, 300, wait: _passing ? 0 : 50));
-        if (_passing) { cover.Sparks!.BeginAnimation(OpacityProperty, To(.8, 200)); return; }
+        if (_passing) { cover.Sparks!.Loop(OpacityProperty, To(.8, 200)); return; }
         var spark = F(new DoubleAnimationUsingKeyFrames());
         foreach (var (ms, value) in new[] { (420, 0.0), (900, 1.0), (1500, .86) }) spark.KeyFrames.Add(new EasingDoubleKeyFrame(value, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(ms)), Glide));
         spark.Completed += (_, _) =>
@@ -241,9 +241,9 @@ public partial class CouchWindow
             if (turn != _breath || !cover.On || _raised != cover) return;
             var breath = new DoubleAnimation(.86, 1, TimeSpan.FromSeconds(2.4)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = Glide };
             Timeline.SetDesiredFrameRate(breath, 60);   // si lent qu'une cadence plus haute ne se verrait pas
-            cover.Sparks!.BeginAnimation(OpacityProperty, breath);
+            cover.Sparks!.Loop(OpacityProperty, breath);
         };
-        cover.Sparks!.BeginAnimation(OpacityProperty, spark);
+        cover.Sparks!.Loop(OpacityProperty, spark);
     }
 
     private int _breath;
@@ -262,7 +262,7 @@ public partial class CouchWindow
     {
         _resting = true;
         Breathe(false);
-        SpinnerTurn.BeginAnimation(RotateTransform.AngleProperty, null);
+        SpinnerTurn.Loop(RotateTransform.AngleProperty, null);
     }
 
     private bool _resting;
@@ -554,7 +554,7 @@ public partial class CouchWindow
 
     private static void Hold(UIElement element, double opacity)
     {
-        element.BeginAnimation(OpacityProperty, null);
+        element.Loop(OpacityProperty, null);
         element.Opacity = opacity;
     }
 
@@ -682,7 +682,7 @@ public partial class CouchWindow
         if (path.Length == 0) return null;
         if (_reelArt.TryGetValue(key, out var art)) return art;
         await _reelDecoders.WaitAsync();
-        try { art = await Task.Run(() => Displayable(CoverArt.Thumbnail(path, width))); }
+        try { art = await Task.Run(() => Displayable(CoverArt.Thumbnail(path, width, keep: false))); }
         catch (Exception ex) { Log.Error("Mode canapé : jaquette fine", ex); }
         finally { _reelDecoders.Release(); }
         if (art != null) _reelArt[key] = art;

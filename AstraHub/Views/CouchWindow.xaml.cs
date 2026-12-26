@@ -131,6 +131,7 @@ public partial class CouchWindow : Window
             Mouse.OverrideCursor = null;
             App.UpdateMonitoring();
             if (!UpdateService.Playing) App.Shell?.Aside.Return();
+            App.Shell?.AfterCouch();
         };
         Activated += (_, _) => { if (IsLoaded) Fast(true); App.UpdateMonitoring(); if (_launching && _started) EndLaunch(); WakeUp(); UpdateAmbience(); };
         StateChanged += (_, _) => _scene.Show(WindowState != WindowState.Minimized);
@@ -363,14 +364,14 @@ public partial class CouchWindow : Window
             CompositionTarget.Rendering += OnFrame;
             Watch(true);
             if (App.Settings.Couch.Priority) CouchBoost.Set(true);
-            _beat.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0, 1, TimeSpan.FromSeconds(1)) { RepeatBehavior = RepeatBehavior.Forever }));
+            _beat.Loop(OpacityProperty, F(new DoubleAnimation(0, 1, TimeSpan.FromSeconds(1)) { RepeatBehavior = RepeatBehavior.Forever }));
         }
         else
         {
             CompositionTarget.Rendering -= OnFrame;
             Watch(false);
             CouchBoost.Set(false);
-            _beat.BeginAnimation(OpacityProperty, null);
+            _beat.Loop(OpacityProperty, null);
             if (IsLoaded) _input.Start();
         }
     }
@@ -813,7 +814,7 @@ public partial class CouchWindow : Window
             var hq = RomCovers.ResolveHqAsync(emu.Query);
             var found = RomCovers.SheetAsync(emu.Query);
             // Grande jaquette (1400 px) décodée hors du fil d'interface : 25 à 80 ms, en plein zoom de la boîte sinon.
-            if (await hq is string file && _sheet && Current == item && await Task.Run(() => CoverArt.Load(file, 1400)) is { } image && _sheet && Current == item)
+            if (await hq is string file && _sheet && Current == item && await Task.Run(() => CoverArt.Load(file, 1400, keep: false)) is { } image && _sheet && Current == item)
                 Box.Source = image;
             var sheet = await found;
             if (!_sheet || Current != item) return;
@@ -1217,7 +1218,7 @@ public partial class CouchWindow : Window
         GameTitle.Effect = theme?.Glass == true ? new System.Windows.Media.Effects.DropShadowEffect { ShadowDepth = 0, BlurRadius = 34, Color = theme.B, Opacity = 0.75 } : null;
         bool floats = theme != null && (theme.Glass || theme.Covers == CoverStyle.Bubble);
         for (int i = 0; i < _float.Length; i++)
-            _float[i].BeginAnimation(TranslateTransform.YProperty, !floats ? null : F(new DoubleAnimation(-3.5, 3.5, TimeSpan.FromSeconds(1.9 + i * 0.23))
+            _float[i].Loop(TranslateTransform.YProperty, !floats ? null : F(new DoubleAnimation(-3.5, 3.5, TimeSpan.FromSeconds(1.9 + i * 0.23))
                 { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } }));
         UpdateAmbience();
     }
@@ -1423,7 +1424,7 @@ public partial class CouchWindow : Window
         if (emu != null) return emu.IsFrozen ? emu : emu.CanFreeze ? (BitmapSource)emu.GetAsFrozen() : null;
         if (item.Game is not { CoverIsIcon: false } g || g.CoverPath.Length == 0) return null;
         string path = SharpArt.Best(g.CoverPath);
-        try { return await Task.Run(() => CoverArt.Load(path, 900)); }
+        try { return await Task.Run(() => CoverArt.Load(path, 900, keep: false)); }
         catch (Exception ex) { Log.Error("Mode canapé : jaquette", ex); return null; }
     }
 
@@ -1659,7 +1660,7 @@ public partial class CouchWindow : Window
         {
             // Jeu seulement traversé pendant un défilement rapide : sa grande jaquette n'est pas lue pour rien.
             if (_passing) { await Task.Delay(120); if (Current != item || Instance != this) return; }
-            try { big = await Task.Run(() => Displayable(CoverArt.Load(path, 900))); }
+            try { big = await Task.Run(() => Displayable(CoverArt.Load(path, 900, keep: false))); }
             catch (Exception ex) { Log.Error("Mode canapé : jaquette en grand", ex); return; }
             if (big == null) return;
             _sharp[path] = big;
@@ -1671,13 +1672,8 @@ public partial class CouchWindow : Window
     /// Image décodée une fois pour toutes au format natif du rendu (Pbgra32), figée : prête à afficher sans travail sur le fil
     /// de rendu. Les pixels restent hors de la mémoire de .NET : un tableau de plusieurs Mo par image déclenchait un nettoyage complet.
     /// </summary>
-    private static BitmapSource? Displayable(BitmapSource? source)
-    {
-        if (source == null || source.Format == PixelFormats.Pbgra32) return source;
-        var ready = new CachedBitmap(new FormatConvertedBitmap(source, PixelFormats.Pbgra32, null, 0), BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
-        ready.Freeze();
-        return ready;
-    }
+    private static BitmapSource? Displayable(BitmapSource? source) =>
+        source == null || source.Format == PixelFormats.Pbgra32 ? source : CoverArt.Detach(source);
 
     /// <summary>
     /// Rend les grandes images gardées d'avance (jeux voisins, fond précédent) quand une partie a pris l'écran ou que le mode canapé
@@ -1692,6 +1688,7 @@ public partial class CouchWindow : Window
         _marks.Clear();
         _reelArt.Clear();
         _tiles.Forget();
+        _blurDesk = null;
         if (_art != null) foreach (var back in Backs) back.Keep(_artSlot);
     }
 
@@ -1756,7 +1753,7 @@ public partial class CouchWindow : Window
             var emu = item.Emu?.Cover as BitmapSource;
             if (emu is { IsFrozen: false }) emu = emu.CanFreeze ? (BitmapSource)emu.GetAsFrozen() : null;
             string? path = item.Emu == null && item.Game is { CoverIsIcon: false } g ? g.CoverPath : null;
-            try { back = await Task.Run(() => (emu ?? CoverArt.Load(path, 220)) is { } source ? Blur(source) : null); }
+            try { back = await Task.Run(() => (emu ?? CoverArt.Load(path, 220, keep: false)) is { } source ? Blur(source) : null); }
             catch (Exception ex) { Log.Error("Mode canapé : fond flouté", ex); back = null; }
             if (back != null) _blurred[item.Key] = back;
         }
@@ -1767,40 +1764,40 @@ public partial class CouchWindow : Window
     /// Jaquette recadrée en 16:9 et floutée une seule fois, en petit (320×180) : aucun effet à recalculer en grand.
     /// Calcul direct sur les pixels (trois passes de flou en boîte, proches d'un flou gaussien), possible hors du fil d'interface.
     /// </summary>
-    [ThreadStatic] private static byte[]? _px;
-    [ThreadStatic] private static float[]? _blurA, _blurB;
-    [ThreadStatic] private static byte[]? _out;
-
     private static BitmapSource Blur(BitmapSource source)
     {
-        const int w = 320, h = 180, margin = 40, r = 8;
+        const int w = 320, h = 180, margin = 40, r = 8;   // trois passes de rayon 8 : l'image finale ne dépend que des 24 pixels autour d'elle
         BitmapSource bgra = source.Format == PixelFormats.Pbgra32 ? source : new FormatConvertedBitmap(source, PixelFormats.Pbgra32, null, 0);   // format natif du rendu WPF : rien à convertir à l'affichage
         // Remplissage d'une zone un peu plus grande que l'image finale (les bords flous restent pleins), puis recadrage au centre.
         double scale = Math.Max((w + 2.0 * margin) / bgra.PixelWidth, (h + 2.0 * margin) / bgra.PixelHeight);
         var scaled = new TransformedBitmap(bgra, new ScaleTransform(scale, scale));
-        int sw = scaled.PixelWidth, sh = scaled.PixelHeight;
-        // Tampons gardés d'un jeu à l'autre (un par fil) : pas 3 Mo de mémoire neuve à chaque jeu, donc pas de grand
-        // nettoyage mémoire de .NET qui figerait l'image de temps en temps.
-        int size = sw * sh * 4;
-        if (_px == null || _px.Length < size) { _px = new byte[size]; _blurA = new float[size]; _blurB = new float[size]; }
-        byte[] px = _px;
-        float[] a = _blurA!, b = _blurB!;
-        scaled.CopyPixels(new Int32Rect(0, 0, sw, sh), px, sw * 4, 0);
-        for (int i = 0; i < size; i++) a[i] = px[i];
-        for (int pass = 0; pass < 3; pass++)
+        int sw = Math.Min(scaled.PixelWidth, w + 2 * margin), sh = Math.Min(scaled.PixelHeight, h + 2 * margin), size = sw * sh * 4;
+        int ox = (scaled.PixelWidth - w) / 2, oy = (scaled.PixelHeight - h) / 2, left = (scaled.PixelWidth - sw) / 2, top = (scaled.PixelHeight - sh) / 2;
+        // Tampons gardés d'un jeu à l'autre : pas de mémoire neuve à chaque jeu, donc pas de grand nettoyage de .NET qui figerait
+        // l'image de temps en temps. Une seule série pour tous les fils (un flou à la fois), rendue avec Spare.
+        lock (BlurDesk)
         {
-            BoxBlur(a, b, sw, sh, r, true);
-            BoxBlur(b, a, sw, sh, r, false);
+            if (_blurDesk is not { } desk || desk.Pixels.Length < size)
+                _blurDesk = desk = (new byte[size], new float[size], new float[size], new byte[w * h * 4]);
+            var (px, a, b, output) = desk;
+            scaled.CopyPixels(new Int32Rect(left, top, sw, sh), px, sw * 4, 0);
+            for (int i = 0; i < size; i++) a[i] = px[i];
+            for (int pass = 0; pass < 3; pass++)
+            {
+                BoxBlur(a, b, sw, sh, r, true);
+                BoxBlur(b, a, sw, sh, r, false);
+            }
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w * 4; x++)
+                    output[y * w * 4 + x] = (byte)Math.Clamp(a[((y + oy - top) * sw + ox - left) * 4 + x] + 0.5f, 0, 255);
+            var bmp = BitmapSource.Create(w, h, 96, 96, bgra.Format, null, output, w * 4);   // recopie les pixels
+            bmp.Freeze();
+            return bmp;
         }
-        int ox = (sw - w) / 2, oy = (sh - h) / 2;
-        var output = _out ??= new byte[w * h * 4];   // recopié par BitmapSource.Create : réutilisable
-        for (int y = 0; y < h; y++)
-            for (int x = 0; x < w * 4; x++)
-                output[y * w * 4 + x] = (byte)Math.Clamp(a[((y + oy) * sw + ox) * 4 + x] + 0.5f, 0, 255);
-        var bmp = BitmapSource.Create(w, h, 96, 96, bgra.Format, null, output, w * 4);
-        bmp.Freeze();
-        return bmp;
     }
+
+    private static readonly object BlurDesk = new();
+    private static (byte[] Pixels, float[] A, float[] B, byte[] Output)? _blurDesk;
 
     /// <summary>Moyenne glissante sur 2r+1 pixels, dans un sens (bords prolongés).</summary>
     private static void BoxBlur(float[] from, float[] to, int width, int height, int r, bool horizontal)
@@ -2288,7 +2285,7 @@ public partial class CouchWindow : Window
         LaunchLayer.Visibility = Visibility.Visible;
         LaunchLayer.IsHitTestVisible = true;
         UiSounds.Play(UiSounds.Kind.Launch);
-        SpinnerTurn.BeginAnimation(RotateTransform.AngleProperty, F(new DoubleAnimation(0, 360, TimeSpan.FromSeconds(1.6)) { RepeatBehavior = RepeatBehavior.Forever }));
+        SpinnerTurn.Loop(RotateTransform.AngleProperty, F(new DoubleAnimation(0, 360, TimeSpan.FromSeconds(1.6)) { RepeatBehavior = RepeatBehavior.Forever }));
         if (Wide)
         {
             // La nuit tombe peu à peu sous le logo qui s'envole ; les mots suivent.
@@ -2336,7 +2333,7 @@ public partial class CouchWindow : Window
         if (LaunchLayer.Visibility == Visibility.Visible) Leave(LaunchLayer, () =>
         {
             LaunchLayer.Visibility = Visibility.Collapsed;
-            SpinnerTurn.BeginAnimation(RotateTransform.AngleProperty, null);   // une animation sans fin, même cachée, ferait tout redessiner sans arrêt
+            SpinnerTurn.Loop(RotateTransform.AngleProperty, null);   // une animation sans fin, même cachée, ferait tout redessiner sans arrêt
             LaunchBack.Source = LaunchCover.Source = LaunchLogo.Source = null;
         });
         if (Home) ShowStrip(true);   // la tuile enfoncée au lancement reprend sa taille

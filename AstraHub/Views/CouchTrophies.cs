@@ -321,7 +321,7 @@ public partial class CouchWindow
     private async void Load(Image image, string path, double height)
     {
         int pixels = (int)Math.Round(height * _scale);
-        try { if (await Task.Run(() => Displayable(CoverArt.Load(path, pixels))) is { } source) image.Source = source; }
+        try { if (await Task.Run(() => Displayable(CoverArt.Load(path, pixels, keep: false))) is { } source) image.Source = source; }
         catch (Exception ex) { Log.Error("Image de trophée", ex); }
     }
 }

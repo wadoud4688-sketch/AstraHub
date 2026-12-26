@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using AstraHub.Controls;
 using AstraHub.Core;
 using AstraHub.Models;
 using AstraHub.Services;
@@ -74,14 +75,28 @@ public partial class MainWindow : Window
         if (!parked && !dropped) { ReleaseIfIdle(generation); return; }
         await Task.Delay(1000);   // le fil de rendu rend ses surfaces
         if (Stale()) return;
-        // Une seule fois par réduction, même en jeu : 18 ms mesurées, sur les fils d'AstraHub. Les images ne quittent vraiment
-        // la mémoire qu'au second passage.
-        await Task.Run(() =>
-        {
-            GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
-            GC.WaitForPendingFinalizers();
-            GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
-        });
+        // Une seule fois par réduction, même en jeu : 18 ms mesurées, sur les fils d'AstraHub.
+        await Task.Run(Sweep);
+    }
+
+    /// <summary>Rend au système la mémoire qui ne sert plus. Les images ne la quittent vraiment qu'au second passage.</summary>
+    private static void Sweep()
+    {
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+        GC.WaitForPendingFinalizers();
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+    }
+
+    /// <summary>
+    /// Mode canapé quitté : ses grandes images et ses surfaces quittent la mémoire dès que la fenêtre principale est posée,
+    /// au lieu d'y rester jusqu'à la fermeture d'AstraHub. Rien si le canapé est rouvert entre-temps, ou pendant une partie.
+    /// </summary>
+    internal async void AfterCouch()
+    {
+        await Task.Delay(1800);
+        if (Views.CouchWindow.Instance != null || UpdateService.Playing || App.Perf.Measuring || App.Quitting || Dispatcher.HasShutdownStarted) return;
+        Controls.CoverArt.ReleaseLarge();
+        await Task.Run(Sweep);
     }
 
     // ───────────── Pages rendues quand AstraHub est caché ─────────────
@@ -636,12 +651,12 @@ public partial class MainWindow : Window
                 sweep.KeyFrames.Add(new DiscreteDoubleKeyFrame(1, KeyTime.FromTimeSpan(TimeSpan.Zero)));
                 sweep.KeyFrames.Add(new EasingDoubleKeyFrame(-1, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(0.9)), new SineEase { EasingMode = EasingMode.EaseInOut }));
                 sweep.KeyFrames.Add(new DiscreteDoubleKeyFrame(-1, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(1.6))));
-                BoostChargeMove.BeginAnimation(TranslateTransform.YProperty, sweep);
+                BoostChargeMove.Loop(TranslateTransform.YProperty, sweep);
                 BoostCharge.BeginAnimation(OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(250)));
             }
             else
             {
-                BoostChargeMove.BeginAnimation(TranslateTransform.YProperty, null);
+                BoostChargeMove.Loop(TranslateTransform.YProperty, null);
                 BoostCharge.BeginAnimation(OpacityProperty, new DoubleAnimation(boost ? 0.55 : 0, TimeSpan.FromMilliseconds(250)));
             }
         }
@@ -652,8 +667,8 @@ public partial class MainWindow : Window
         if (latencyMove != _latencyMoving)
         {
             _latencyMoving = latencyMove;
-            if (latencyMove) LatencyTurn.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(0, 360, TimeSpan.FromSeconds(1.4)) { RepeatBehavior = RepeatBehavior.Forever });
-            else LatencyTurn.BeginAnimation(RotateTransform.AngleProperty, null);
+            if (latencyMove) LatencyTurn.Loop(RotateTransform.AngleProperty, new DoubleAnimation(0, 360, TimeSpan.FromSeconds(1.4)) { RepeatBehavior = RepeatBehavior.Forever });
+            else LatencyTurn.Loop(RotateTransform.AngleProperty, null);
         }
         LatencyRadar.BeginAnimation(OpacityProperty, new DoubleAnimation(latency ? 1 : 0, TimeSpan.FromMilliseconds(300)));
     }

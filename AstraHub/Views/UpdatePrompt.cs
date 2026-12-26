@@ -59,7 +59,8 @@ public static class UpdatePrompt
             Child = new TextBlock { Text = "", FontFamily = Res<FontFamily>("IconFont"), FontSize = 24, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
         var bob = new TranslateTransform();
         tile.Child.RenderTransform = bob;
-        bob.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(-2, 3, TimeSpan.FromSeconds(0.9)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } });
+        tile.Unloaded += (_, _) => bob.Loop(TranslateTransform.YProperty, null);
+        bob.Loop(TranslateTransform.YProperty, new DoubleAnimation(-2, 3, TimeSpan.FromSeconds(0.9)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } });
         var head = new DockPanel { Margin = new Thickness(0, 0, 0, 16) };
         DockPanel.SetDock(tile, Dock.Left);
         head.Children.Add(tile);

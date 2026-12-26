@@ -368,7 +368,7 @@ public sealed class ModsView : UserControl
     {
         _artFor = g.Id;
         _art.BeginAnimation(OpacityProperty, null);
-        _art.Opacity = 0; _art.Source = null; _art.Effect = null; _art.Margin = new Thickness(0);
+        _art.Opacity = 0; _art.Source = null; _art.Margin = new Thickness(0);
         _logo.Visibility = Visibility.Collapsed; _name.Visibility = Visibility.Visible;
         try
         {
@@ -379,8 +379,14 @@ public sealed class ModsView : UserControl
             if (_artFor != g.Id) return;
             if (hero != null)
             {
+                if (blurred)
+                {
+                    double width = Math.Max(600, ActualWidth) + 120;
+                    hero = await Task.Run(() => SoftBlur.Of(hero, width, width * hero.PixelHeight / hero.PixelWidth, 40, false));
+                    if (_artFor != g.Id) return;
+                    _art.Margin = new Thickness(-60);
+                }
                 _art.Source = hero;
-                if (blurred) { _art.Effect = new System.Windows.Media.Effects.BlurEffect { Radius = 40 }; _art.Margin = new Thickness(-60); }
                 _art.BeginAnimation(OpacityProperty, new DoubleAnimation(blurred ? 0.6 : 1, TimeSpan.FromMilliseconds(260)));
             }
             if (logo != null) { _logo.Source = logo; _logo.Visibility = Visibility.Visible; _name.Visibility = Visibility.Collapsed; }

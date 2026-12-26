@@ -56,6 +56,42 @@ public static class Disks
         17 => "NVMe", 11 => "SATA", 3 => "ATA", 7 => "USB", 8 => "RAID", 10 => "SAS", 1 => "SCSI", 12 => "SD", 13 => "MMC", 14 => "virtuel", 15 => "virtuel", 18 => "SCM", 19 => "UFS", _ => "autre"
     };
 
+    /// <summary>
+    /// Compteurs d'activité que Windows tient pour un disque (« PhysicalDrive0 ») ou un volume (« C: ») depuis son démarrage :
+    /// octets, temps passé à lire et écrire, temps de repos, accès. Temps en 100 ns.
+    /// </summary>
+    internal readonly record struct DiskTimes(long Read, long Written, long Busy, long Idle, uint Accesses, long At)
+    {
+        /// <summary>Durée moyenne d'un accès depuis <paramref name="before"/>, en ms ; 0 sans accès.</summary>
+        public double AccessMs(DiskTimes before)
+        {
+            uint accesses = unchecked(Accesses - before.Accesses);   // compteur sur 32 bits : il repart de zéro
+            return accesses == 0 ? 0 : Math.Max(0, Busy - before.Busy) / 10000.0 / accesses;
+        }
+
+        /// <summary>Part du temps occupée et octets par seconde depuis <paramref name="before"/> ; null sans temps écoulé.</summary>
+        public (double Active, double Read, double Written)? Since(DiskTimes before)
+        {
+            double span = At - before.At;
+            if (span <= 0) return null;
+            return (Math.Clamp(100 - 100 * (Idle - before.Idle) / span, 0, 100), Math.Max(0, Read - before.Read) * 1e7 / span, Math.Max(0, Written - before.Written) * 1e7 / span);
+        }
+    }
+
+    /// <summary>
+    /// Lecture directe de ces compteurs (IOCTL_DISK_PERFORMANCE), sans droit particulier. Passer par les catégories de
+    /// compteurs de Windows chargeait dans AstraHub plus de soixante modules étrangers (téléphonie, impression, recherche…).
+    /// </summary>
+    internal static DiskTimes? Times(string name)
+    {
+        using var device = Open(@"\\.\" + name);
+        if (device.IsInvalid) return null;
+        byte[] b = new byte[88];   // DISK_PERFORMANCE
+        if (!DeviceIoControl(device, 0x00070020, null, 0, b, b.Length, out int n, IntPtr.Zero) || n < 64) return null;
+        long At(int i) => BitConverter.ToInt64(b, i);
+        return new(At(0), At(8), At(16) + At(24), At(32), unchecked(BitConverter.ToUInt32(b, 40) + BitConverter.ToUInt32(b, 44)), At(56));
+    }
+
     /// <summary>Lettre de lecteur → numéros des disques physiques qui portent ce volume.</summary>
     private static List<int> DiskNumbersOf(string letter)
     {

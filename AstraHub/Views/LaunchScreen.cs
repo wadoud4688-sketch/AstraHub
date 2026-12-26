@@ -263,16 +263,16 @@ internal sealed class LaunchScreen : Grid
         var shift = (TranslateTransform)_runner.RenderTransform;
         if (!on || _closed || !PopupMotion.Enabled || ActualWidth <= 0)
         {
-            shift.BeginAnimation(TranslateTransform.XProperty, null);
+            shift.Loop(TranslateTransform.XProperty, null);
             shift.X = ActualWidth * .34;
-            _opening.Spinner?.BeginAnimation(RotateTransform.AngleProperty, null);
-            _mode.Spinner?.BeginAnimation(RotateTransform.AngleProperty, null);
-            _profile?.Spinner?.BeginAnimation(RotateTransform.AngleProperty, null);
+            _opening.Spinner?.Loop(RotateTransform.AngleProperty, null);
+            _mode.Spinner?.Loop(RotateTransform.AngleProperty, null);
+            _profile?.Spinner?.Loop(RotateTransform.AngleProperty, null);
             return;
         }
-        shift.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(-ActualWidth * .3, ActualWidth, TimeSpan.FromSeconds(2.2)) { RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } });
+        shift.Loop(TranslateTransform.XProperty, new DoubleAnimation(-ActualWidth * .3, ActualWidth, TimeSpan.FromSeconds(2.2)) { RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } });
         foreach (var turn in new[] { _opening.Spinner, _mode.Spinner, _profile?.Spinner })
-            turn?.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(0, 360, TimeSpan.FromSeconds(.9)) { RepeatBehavior = RepeatBehavior.Forever });
+            turn?.Loop(RotateTransform.AngleProperty, new DoubleAnimation(0, 360, TimeSpan.FromSeconds(.9)) { RepeatBehavior = RepeatBehavior.Forever });
     }
 
     // ───────────── Étapes du lanceur ─────────────

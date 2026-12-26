@@ -433,8 +433,8 @@ internal sealed class ModeTile : Grid
             _moving = move;
             if (_latency)
             {
-                if (move) _turn!.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(0, 360, TimeSpan.FromSeconds(1.4)) { RepeatBehavior = RepeatBehavior.Forever });
-                else _turn!.BeginAnimation(RotateTransform.AngleProperty, null);
+                if (move) _turn!.Loop(RotateTransform.AngleProperty, new DoubleAnimation(0, 360, TimeSpan.FromSeconds(1.4)) { RepeatBehavior = RepeatBehavior.Forever });
+                else _turn!.Loop(RotateTransform.AngleProperty, null);
             }
             else if (move)
             {
@@ -442,9 +442,9 @@ internal sealed class ModeTile : Grid
                 sweep.KeyFrames.Add(new DiscreteDoubleKeyFrame(1, KeyTime.FromTimeSpan(TimeSpan.Zero)));
                 sweep.KeyFrames.Add(new EasingDoubleKeyFrame(-1, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(0.9)), new SineEase { EasingMode = EasingMode.EaseInOut }));
                 sweep.KeyFrames.Add(new DiscreteDoubleKeyFrame(-1, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(1.6))));
-                _chargeMove!.BeginAnimation(TranslateTransform.YProperty, sweep);
+                _chargeMove!.Loop(TranslateTransform.YProperty, sweep);
             }
-            else _chargeMove!.BeginAnimation(TranslateTransform.YProperty, null);
+            else _chargeMove!.Loop(TranslateTransform.YProperty, null);
         }
         if (_charge != null) _charge.BeginAnimation(OpacityProperty, new DoubleAnimation(!_active ? 0 : move ? 1 : 0.55, TimeSpan.FromMilliseconds(250)));
         _radar?.BeginAnimation(OpacityProperty, new DoubleAnimation(_active ? 1 : 0, TimeSpan.FromMilliseconds(300)));

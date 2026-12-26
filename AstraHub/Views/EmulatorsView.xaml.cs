@@ -6,6 +6,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
 using AstraHub.Controls;
 using AstraHub.Core;
 using AstraHub.Models;
@@ -270,45 +271,84 @@ public partial class EmulatorsView : UserControl
         HeroCover.Shape = game.CaseShape;
         HeroCover.RimColor = game.RimColor;
         HeroCover.Source = game.Cover;
-        HeroBackdrop.Source = game.Cover;
+        SetHeroArt(game.Cover);
         if (changed)
         {
             // Entrée de la vitrine : fondu et léger glissement, puis le fond zoome très lentement (effet « vivant »).
             var fade = new DoubleAnimation(0, 1, TimeSpan.FromSeconds(0.5)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
             HeroCaseHost.BeginAnimation(OpacityProperty, fade);
             HeroTitle.BeginAnimation(OpacityProperty, fade);
-            var zoom = new DoubleAnimation(1.12, 1.24, TimeSpan.FromSeconds(22)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } };
-            Timeline.SetDesiredFrameRate(zoom, 30);   // zoom de 22 s : 30 images par seconde suffisent
-            _heroZoom = zoom.CreateClock();
-            _heroPaused = false;
-            HeroZoom.ApplyAnimationClock(ScaleTransform.ScaleXProperty, _heroZoom);
-            HeroZoom.ApplyAnimationClock(ScaleTransform.ScaleYProperty, _heroZoom);
+            StopHeroZoom();
+            _heroAt = 0;
+            HeroZoom.ScaleX = HeroZoom.ScaleY = 1.12;
             HeroMotion();
             HeroCover.Shine(0.35);
         }
     }
 
-    private AnimationClock? _heroZoom;
-    private bool _heroPaused;
+    private const double HeroBlur = 48;   // rayon du flou, et marge qui le laisse dépasser (EmulatorsView.xaml)
+    private BitmapSource? _heroArt;
+    private double _heroArtWidth;
+
+    /// <summary>Fond de la vitrine : la jaquette étirée et floutée, calculée une seule fois par jeu et par largeur.</summary>
+    private async void SetHeroArt(ImageSource? cover)
+    {
+        var art = cover as BitmapSource;
+        if (art is { IsFrozen: false }) art = art.CanFreeze ? (BitmapSource)art.GetAsFrozen() : null;
+        if (art != _heroArt) { _heroArt = art; _heroArtWidth = 0; HeroBackdrop.Source = null; }
+        double width = Hero.ActualWidth, height = Hero.Height;
+        if (art == null || width <= 0 || width == _heroArtWidth) return;   // pas encore affichée : Hero_SizeChanged rappelle
+        bool first = _heroArtWidth == 0;
+        _heroArtWidth = width;
+        try
+        {
+            if (!first) await Task.Delay(150);   // fenêtre en cours de redimensionnement : l'image déjà là s'étire en attendant
+            if (_heroArt != art || _heroArtWidth != width) return;
+            var soft = await Task.Run(() => SoftBlur.Of(art, width, height, HeroBlur, true));
+            if (_heroArt == art && _heroArtWidth == width) HeroBackdrop.Source = soft;
+        }
+        catch (Exception e) { Log.Error("Émulateurs, fond de la vitrine", e); }
+    }
+
+    private long _heroAt, _heroSince;   // avancement du zoom, en millisecondes
+    private bool _heroMoving;
     private Window? _heroWindow;
 
     private void HeroActivationChanged(object? sender, EventArgs e) => HeroMotion();
 
     /// <summary>
-    /// Le fond de la vitrine ne zoome que s'il est vu : onglet affiché et AstraHub au premier plan. Avant, l'animation
-    /// tournait sans fin une fois l'onglet ouvert, même sur un autre onglet ou fenêtre réduite.
+    /// Le fond de la vitrine ne zoome que s'il est vu : onglet affiché et AstraHub au premier plan. Sinon l'animation est
+    /// vraiment arrêtée, et reprend où elle en était : même en pause, Windows la recalculerait à chaque image.
     /// </summary>
     private void HeroMotion()
     {
-        if (_heroZoom?.Controller is not { } c) return;
-        bool pause = !(HeroBackdrop.IsVisible && _heroWindow?.IsActive == true);
-        if (pause == _heroPaused) return;
-        _heroPaused = pause;
-        if (pause) c.Pause(); else c.Resume();
+        bool move = _hero != null && HeroBackdrop.IsVisible && _heroWindow?.IsActive == true;
+        if (move == _heroMoving) return;
+        if (!move) { StopHeroZoom(); return; }
+        _heroMoving = true;
+        _heroSince = Environment.TickCount64;
+        var zoom = new DoubleAnimation(1.12, 1.24, TimeSpan.FromSeconds(22)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, BeginTime = TimeSpan.FromMilliseconds(-_heroAt), EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } };
+        Timeline.SetDesiredFrameRate(zoom, 30);   // zoom de 22 s : 30 images par seconde suffisent
+        HeroZoom.Loop(ScaleTransform.ScaleXProperty, zoom);
+        HeroZoom.Loop(ScaleTransform.ScaleYProperty, zoom);
     }
 
-    private void Hero_SizeChanged(object sender, SizeChangedEventArgs e) =>
+    private void StopHeroZoom()
+    {
+        if (!_heroMoving) return;
+        _heroMoving = false;
+        _heroAt = (_heroAt + Environment.TickCount64 - _heroSince) % 44000;
+        double scale = HeroZoom.ScaleX;
+        HeroZoom.Loop(ScaleTransform.ScaleXProperty, null);
+        HeroZoom.Loop(ScaleTransform.ScaleYProperty, null);
+        HeroZoom.ScaleX = HeroZoom.ScaleY = scale;
+    }
+
+    private void Hero_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
         Hero.Clip = new RectangleGeometry(new Rect(e.NewSize), 18, 18);
+        if (_heroArt != null) SetHeroArt(_heroArt);
+    }
 
     private async void HeroPlay_Click(object sender, RoutedEventArgs e)
     {
@@ -618,7 +658,7 @@ public partial class EmulatorsView : UserControl
             if (hdSpine != null) InspectCover.SpineSource = hdSpine;
             if (hdBack != null) InspectCover.BackSource = hdBack;
         }
-        if (await hqTask is string hq && _inspected == game && await Task.Run(() => CoverArt.Load(hq, 1080)) is { } hqImage && _inspected == game) InspectCover.Source = hqImage;
+        if (await hqTask is string hq && _inspected == game && await Task.Run(() => CoverArt.Load(hq, 1080, keep: false)) is { } hqImage && _inspected == game) InspectCover.Source = hqImage;
         var sheet = await sheetTask;
         if (_inspected != game) return;
         if (sheet == null)

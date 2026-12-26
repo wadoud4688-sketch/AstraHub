@@ -664,9 +664,11 @@ public sealed class DysonView : UserControl
                 value &= _active || !value;
                 if (_working == value) return;
                 _working = value;
+                foreach (UIElement speck in _dust.Children)
+                    foreach (var moved in new[] { Canvas.LeftProperty, Canvas.TopProperty, OpacityProperty }) speck.Loop(moved, null);
                 _dust.Children.Clear();
-                if (!value) { _turn.BeginAnimation(RotateTransform.AngleProperty, null); return; }
-                _turn.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(-2.5, 2.5, TimeSpan.FromSeconds(0.22))
+                if (!value) { _turn.Loop(RotateTransform.AngleProperty, null); return; }
+                _turn.Loop(RotateTransform.AngleProperty, new DoubleAnimation(-2.5, 2.5, TimeSpan.FromSeconds(0.22))
                     { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new SineEase() });
                 for (int i = 0; i < 14; i++)
                 {
@@ -677,9 +679,9 @@ public sealed class DysonView : UserControl
                     var time = TimeSpan.FromSeconds(0.5 + _random.NextDouble() * 0.3);
                     var begin = TimeSpan.FromSeconds(_random.NextDouble() * 0.8);
                     DoubleAnimation To(double from, double to) => new(from, to, time) { BeginTime = begin, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn } };
-                    speck.BeginAnimation(Canvas.LeftProperty, To(Nozzle.X + 40 + _random.NextDouble() * 260, Nozzle.X));
-                    speck.BeginAnimation(Canvas.TopProperty, To(Nozzle.Y - 90 + _random.NextDouble() * 110, Nozzle.Y));
-                    speck.BeginAnimation(OpacityProperty, To(0.9, 0));
+                    speck.Loop(Canvas.LeftProperty, To(Nozzle.X + 40 + _random.NextDouble() * 260, Nozzle.X));
+                    speck.Loop(Canvas.TopProperty, To(Nozzle.Y - 90 + _random.NextDouble() * 110, Nozzle.Y));
+                    speck.Loop(OpacityProperty, To(0.9, 0));
                 }
             }
         }
@@ -697,7 +699,7 @@ public sealed class DysonView : UserControl
 
         public void SetChips(IEnumerable<(string Id, string Name, string Size)> items)
         {
-            foreach (var (_, chip) in _chips) _canvas.Children.Remove(chip);
+            foreach (var (_, chip) in _chips) { Float(chip, false); _canvas.Children.Remove(chip); }
             _chips.Clear();
             foreach (var (id, name, size) in items)
             {
@@ -750,9 +752,9 @@ public sealed class DysonView : UserControl
         private void Float(Border chip, bool on)
         {
             var move = (TranslateTransform)((Border)chip.Child).RenderTransform;
-            if (!on) { move.BeginAnimation(TranslateTransform.YProperty, null); return; }
+            if (!on) { move.Loop(TranslateTransform.YProperty, null); return; }
             int i = _chips.FindIndex(c => c.Chip == chip);
-            move.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(-3, 3, TimeSpan.FromSeconds(1.6))
+            move.Loop(TranslateTransform.YProperty, new DoubleAnimation(-3, 3, TimeSpan.FromSeconds(1.6))
                 { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, BeginTime = TimeSpan.FromSeconds(-0.7 * i), EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } });
         }
 

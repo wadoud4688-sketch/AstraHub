@@ -63,9 +63,10 @@ public sealed class PowerMonitor : IDisposable
 
     private Timer? _timer;
     private int _busy, _interval, _waiting;
-    private PerformanceCounterCategory? _energy;
+    private PdhQuery? _energy;
+    private IntPtr _energyCounter, _timeCounter;
     private bool _noEnergy, _noNvidia;
-    private Dictionary<string, (long Energy, long Time)> _previous = new();
+    private Dictionary<string, (double Energy, double Time)> _previous = new();
     private static double? _rest;
 
     public void Start() => _timer ??= new Timer(Tick, null, Timeout.Infinite, Timeout.Infinite);
@@ -118,25 +119,29 @@ public sealed class PowerMonitor : IDisposable
         {
             if (_energy == null)
             {
-                if (!PerformanceCounterCategory.Exists("Energy Meter")) { _noEnergy = true; return (null, null); }
-                _energy = new PerformanceCounterCategory("Energy Meter");
+                _energy = new PdhQuery();
+                _energyCounter = _energy.Add(@"\Energy Meter(*)\Energy");
+                _timeCounter = _energy.Add(@"\Energy Meter(*)\Time");
+                if (_energyCounter == IntPtr.Zero || _timeCounter == IntPtr.Zero) { _noEnergy = true; _energy.Dispose(); return (null, null); }
             }
-            var data = _energy.ReadCategory();
-            if (!data.Contains("Energy") || !data.Contains("Time")) { _noEnergy = true; return (null, null); }
+            if (!_energy.Collect()) return (null, null);
             double? cpu = null, ram = null;
-            var now = new Dictionary<string, (long, long)>();
-            foreach (InstanceData i in data["Energy"]!.Values)
+            var times = new Dictionary<string, double>();
+            var now = new Dictionary<string, (double, double)>();
+            _energy.Each(_timeCounter, (name, ms) => times[name.ToString()] = ms);
+            _energy.Each(_energyCounter, (instance, value) =>
             {
-                bool pkg = i.InstanceName.EndsWith("_PKG", StringComparison.OrdinalIgnoreCase), dram = i.InstanceName.EndsWith("_DRAM", StringComparison.OrdinalIgnoreCase);
-                if (!pkg && !dram || data["Time"]![i.InstanceName] is not InstanceData t) continue;
-                now[i.InstanceName] = (i.RawValue, t.RawValue);
-                if (!_previous.TryGetValue(i.InstanceName, out var old)) continue;
-                double ms = t.RawValue - old.Time, energy = i.RawValue - old.Energy;
-                if (ms is <= 0 or > 15000 || energy < 0) continue;   // reprise après une pause : la moyenne de la pause ne dit rien de l'instant
+                string name = instance.ToString();
+                bool pkg = name.EndsWith("_PKG", StringComparison.OrdinalIgnoreCase), dram = name.EndsWith("_DRAM", StringComparison.OrdinalIgnoreCase);
+                if (!pkg && !dram || !times.TryGetValue(name, out double time)) return;
+                now[name] = (value, time);
+                if (!_previous.TryGetValue(name, out var old)) return;
+                double ms = time - old.Time, energy = value - old.Energy;
+                if (ms is <= 0 or > 15000 || energy < 0) return;   // reprise après une pause : la moyenne de la pause ne dit rien de l'instant
                 double watts = energy * 3.6e-9 / (ms / 1000);   // picowattheures → joules → watts
-                if (watts > 1000) continue;
+                if (watts > 1000) return;
                 if (pkg) cpu = (cpu ?? 0) + watts; else ram = (ram ?? 0) + watts;
-            }
+            });
             _previous = now;
             if (now.Count == 0) _noEnergy = true;
             return (cpu, ram);

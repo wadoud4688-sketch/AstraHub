@@ -38,8 +38,8 @@ public record SystemSecond(double? VramPercent, double RamAvailPercent, double C
 }
 
 /// <summary>
-/// Relevés d'une seconde pendant la partie, lus avec les API de Windows : mémoire vidéo, temps des pilotes (DPC et
-/// interruptions), latence des disques et bridage du processeur (compteurs de performance PDH), mémoire vive
+/// Relevés d'une seconde pendant la partie, lus avec les API de Windows : mémoire vidéo et bridage du processeur (compteurs
+/// de performance PDH), temps des pilotes (DPC et interruptions) et latence du disque lus au noyau, mémoire vive
 /// (GlobalMemoryStatusEx), lectures disque, défauts de page et processeur de chaque programme (NtQuerySystemInformation),
 /// et écritures dans les caches de shaders des pilotes. Lecture seule ; ne tourne que pendant une partie mesurée.
 /// </summary>
@@ -119,7 +119,9 @@ public sealed class StutterProbe : IDisposable
     [DllImport("pdh.dll")] private static extern int PdhCloseQuery(IntPtr query);
 
     private const uint FmtDouble = 0x200, FmtLarge = 0x400, FmtNoCap = 0x8000;
-    private IntPtr _query, _vramCounter, _dpcCounter, _isrCounter, _diskCounter, _limitCounter;
+    private IntPtr _query, _vramCounter, _limitCounter;
+    private readonly ProcessorTimes _times = new();
+    private Disks.DiskTimes? _driveTimes;
     private bool _pdhTried;
     private IntPtr _processVram;
     private bool _multiple;
@@ -127,7 +129,7 @@ public sealed class StutterProbe : IDisposable
     private int _drivePid;
     private string? _drive;
     // Habitude de chaque cœur (temps pilote) et du bridage pendant la partie : moyennes glissantes, hors pics.
-    private readonly Dictionary<string, double> _driverUsual = new();
+    private readonly Dictionary<int, double> _driverUsual = new();
     private double _limitUsual = -1;
     private int _samples;
 
@@ -138,9 +140,6 @@ public sealed class StutterProbe : IDisposable
         {
             if (PdhOpenQueryW(null, IntPtr.Zero, out _query) != 0) { _query = IntPtr.Zero; return; }
             IntPtr Add(string path) => PdhAddEnglishCounterW(_query, path, IntPtr.Zero, out IntPtr c) == 0 ? c : IntPtr.Zero;
-            _dpcCounter = Add(@"\Processor(*)\% DPC Time");
-            _isrCounter = Add(@"\Processor(*)\% Interrupt Time");
-            _diskCounter = Add(@"\LogicalDisk(*)\Avg. Disk sec/Transfer");
             _limitCounter = Add(@"\Processor Information(_Total)\% Performance Limit");
             try
             {
@@ -211,44 +210,38 @@ public sealed class StutterProbe : IDisposable
         return null;
     }
 
-    internal static double VolumeMs(IEnumerable<(string Name, double Value)> values, string? volume)
-    {
-        foreach (var (name, seconds) in values)
-            if (name.Equals(volume, StringComparison.OrdinalIgnoreCase) && seconds is >= 0 and < 3600) return seconds * 1000;
-        return -1;
-    }
-
     private Counters ReadCounters(int pid)
     {
         if (!_pdhTried) OpenCounters();
-        if (_query == IntPtr.Zero || PdhCollectQueryData(_query) != 0) return new(null, 0, -1, false, -1, 0, false);
+        bool counters = _query != IntPtr.Zero && PdhCollectQueryData(_query) == 0;
         _samples++;
 
-        double? vram = VideoUsage(_capacities, Read(_vramCounter, true), _multiple ? Read(_processVram, true) : null, pid);
+        double? vram = !counters ? null : VideoUsage(_capacities, Read(_vramCounter, true), _multiple ? Read(_processVram, true) : null, pid);
 
         // Temps pilote par cœur : DPC + interruptions ; pic = au moins 5 % de la seconde et 2,5 fois l'habitude du cœur.
-        var isr = Read(_isrCounter).Where(x => x.Name != "_Total").ToDictionary(x => x.Name, x => x.Value);
+        _times.Read();
         double driver = 0; int core = -1; bool spike = false;
-        foreach (var (name, dpc) in Read(_dpcCounter))
+        foreach (var (id, v) in _times.DriverLoad)
         {
-            if (name == "_Total") continue;
-            double v = dpc + isr.GetValueOrDefault(name);
-            bool known = _driverUsual.TryGetValue(name, out double usual);
+            bool known = _driverUsual.TryGetValue(id, out double usual);
             bool high = known && _samples > 20 && v >= 5 && v >= usual * 2.5;
-            if (!high) _driverUsual[name] = known ? usual * 0.95 + v * 0.05 : v;
-            if (v > driver) { driver = v; core = int.TryParse(name, out int c) ? c : -1; }
+            if (!high) _driverUsual[id] = known ? usual * 0.95 + v * 0.05 : v;
+            if (v > driver) { driver = v; core = id; }
             spike |= high;
         }
 
         if (_drivePid != pid)
         {
             _drivePid = pid;
+            _driveTimes = null;
             _drive = pid > 0 ? Path.GetPathRoot(ProcessUtil.GetPath(pid))?.TrimEnd('\\') : null;
         }
-        double diskMs = VolumeMs(Read(_diskCounter), _drive);
+        var drive = _drive == null ? null : Disks.Times(_drive);
+        double diskMs = drive is { } n && _driveTimes is { } before ? n.AccessMs(before) : -1;
+        _driveTimes = drive;
 
         // « % Performance Limit » : performance que le processeur peut garantir (100 = aucun bridage ; moins = chauffe, alimentation…).
-        var limits = Read(_limitCounter);
+        var limits = counters ? Read(_limitCounter) : new();
         double limit = limits.Count > 0 ? limits.Max(x => x.Value) : 0;
         if (limit is not (> 0 and <= 100)) limit = 0;
         bool limited = _limitUsual >= 0 && _samples > 20 && limit > 0 && limit <= 85 && limit <= _limitUsual - 15;

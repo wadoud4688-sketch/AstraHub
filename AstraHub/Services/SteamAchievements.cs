@@ -223,10 +223,10 @@ internal static class SteamAchievements
         {
             byte type = d[at++];
             if (type is 8 or 11) return map;
-            string key = String(d, ref at);
+            string key = Key(d, ref at);
             switch (type)
             {
-                case 0: map[key] = Map(d, ref at, depth + 1); break;
+                case 0: map[key] = key is "name" or "desc" ? Texts(d, ref at, depth + 1) : Map(d, ref at, depth + 1); break;
                 case 1: map[key] = String(d, ref at); break;
                 case 2: map[key] = BitConverter.ToUInt32(Take(d, ref at, 4)); break;
                 case 3 or 4 or 6: Take(d, ref at, 4); break;
@@ -246,12 +246,55 @@ internal static class SteamAchievements
         return d.AsSpan(at - count, count);
     }
 
-    private static string String(byte[] d, ref int at)
+    private static ReadOnlySpan<byte> Raw(byte[] d, ref int at)
     {
         int length = d.AsSpan(at).IndexOf((byte)0);
         if (length < 0) throw new InvalidDataException("Succès Steam : fichier coupé.");
         at += length + 1;
-        return Encoding.UTF8.GetString(d, at - length - 1, length);
+        return d.AsSpan(at - length - 1, length);
+    }
+
+    private static string String(byte[] d, ref int at) => Encoding.UTF8.GetString(Raw(d, ref at));
+
+    /// <summary>Les mêmes noms reviennent pour chaque succès : gardés une seule fois.</summary>
+    private static string Key(byte[] d, ref int at)
+    {
+        var raw = Raw(d, ref at);
+        foreach (string known in Keys)
+            if (raw.Length == known.Length && Ascii.Equals(raw, known)) return known;
+        return Encoding.UTF8.GetString(raw);
+    }
+    private static readonly string[] Keys = ["name", "display", "desc", "hidden", "icon", "icon_gray", "bit", "english", "french", "bits", "type", "data", "AchievementTimes"];
+
+    /// <summary>
+    /// Textes d'un succès dans une trentaine de langues : seuls le français, l'anglais et la première autre langue sont gardés.
+    /// Tout garder créait plus de trente Mo d'objets jetés aussitôt, à chaque ouverture d'AstraHub.
+    /// </summary>
+    private static Dictionary<string, object> Texts(byte[] d, ref int at, int depth)
+    {
+        if (depth > MaxDepth) throw new InvalidDataException("Succès Steam : trop de niveaux.");
+        var map = new Dictionary<string, object>(3);
+        bool other = false;
+        while (at < d.Length)
+        {
+            byte type = d[at++];
+            if (type is 8 or 11) return map;
+            var key = Raw(d, ref at);
+            switch (type)
+            {
+                case 0: Map(d, ref at, depth + 1); break;
+                case 1:
+                    var text = Raw(d, ref at);
+                    if (key.SequenceEqual("french"u8)) map["french"] = Encoding.UTF8.GetString(text);
+                    else if (key.SequenceEqual("english"u8)) map["english"] = Encoding.UTF8.GetString(text);
+                    else if (!other && text.Length > 0 && !key.SequenceEqual("token"u8)) { other = true; map["autre"] = Encoding.UTF8.GetString(text); }
+                    break;
+                case 2 or 3 or 4 or 6: Take(d, ref at, 4); break;
+                case 7 or 10: Take(d, ref at, 8); break;
+                default: throw new InvalidDataException("Succès Steam : valeur inconnue " + type + ".");
+            }
+        }
+        throw new InvalidDataException("Succès Steam : fichier coupé.");
     }
 
     // ───────────── Rapprochement avec le journal ─────────────

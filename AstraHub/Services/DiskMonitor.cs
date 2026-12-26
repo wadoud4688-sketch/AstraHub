@@ -1,10 +1,9 @@
-using System.Diagnostics;
 using AstraHub.Core;
 
 namespace AstraHub.Services;
 
 /// <summary>
-/// Suivi des disques : activité chaque seconde (compteurs « PhysicalDisk » de Windows), espace et santé
+/// Suivi des disques : activité chaque seconde (compteurs que Windows tient pour chaque disque), espace et santé
 /// toutes les cinq secondes (journal SMART du disque, lecture seule).
 /// </summary>
 public sealed class DiskMonitor : IDisposable
@@ -18,9 +17,7 @@ public sealed class DiskMonitor : IDisposable
     private Timer? _timer;
     private int _busy, _tick;
     private List<DiskInfo> _disks = new();
-    private PerformanceCounterCategory? _category;
-    private Dictionary<string, CounterSample> _previous = new();
-    private bool _countersUnavailable;
+    private readonly Dictionary<int, Disks.DiskTimes> _previous = new();
 
     public void Start() => _timer ??= new Timer(Tick, null, Timeout.Infinite, Timeout.Infinite);
 
@@ -43,52 +40,22 @@ public sealed class DiskMonitor : IDisposable
         {
             // Espace et santé (journal SMART interrogé sur chaque disque) : toutes les 30 secondes suffisent.
             if (_tick++ == 0 || DateTime.UtcNow - _lastHealth > TimeSpan.FromSeconds(30)) { _disks = Disks.Read(); _lastHealth = DateTime.UtcNow; }
-            Last = new Snapshot(_disks, ReadActivity());
+            Last = new Snapshot(_disks, ReadActivity(_disks.Select(d => d.Index)));
             Updated?.Invoke(Last);
         }
         catch (Exception e) { Log.Error("Moniteur de disques", e); }
         finally { _busy = 0; }
     }
 
-    /// <summary>Activité par numéro de disque. Les instances se nomment « 0 C: », « 1 D: E: »…</summary>
-    private Dictionary<int, Activity> ReadActivity()
+    /// <summary>Activité par numéro de disque depuis le relevé précédent ; rien au premier.</summary>
+    internal Dictionary<int, Activity> ReadActivity(IEnumerable<int> disks)
     {
         var result = new Dictionary<int, Activity>();
-        if (_countersUnavailable) return result;
-        try
+        foreach (int index in disks)
         {
-            if (_category == null)
-            {
-                if (!PerformanceCounterCategory.Exists("PhysicalDisk")) { _countersUnavailable = true; return result; }
-                _category = new PerformanceCounterCategory("PhysicalDisk");
-            }
-            var data = _category.ReadCategory();
-            var now = new Dictionary<string, CounterSample>();
-            double Value(string counter, string instance)
-            {
-                if (!data.Contains(counter) || data[counter]![instance] is not InstanceData item) return 0;
-                string key = counter + "|" + instance;
-                now[key] = item.Sample;
-                if (!_previous.TryGetValue(key, out var old)) return double.NaN;
-                double v = CounterSample.Calculate(old, item.Sample);
-                return double.IsNaN(v) || double.IsInfinity(v) ? 0 : v;
-            }
-            if (!data.Contains("% Idle Time")) { _countersUnavailable = true; return result; }
-            foreach (InstanceData inst in data["% Idle Time"]!.Values)
-            {
-                string name = inst.InstanceName;
-                int space = name.IndexOf(' ');
-                if (!int.TryParse(space < 0 ? name : name[..space], out int index)) continue;   // ignore « _Total »
-                double idle = Value("% Idle Time", name), read = Value("Disk Read Bytes/sec", name), write = Value("Disk Write Bytes/sec", name);
-                if (double.IsNaN(idle)) continue;   // première mesure : pas encore de référence
-                result[index] = new Activity(Math.Clamp(100 - idle, 0, 100), Math.Max(0, double.IsNaN(read) ? 0 : read), Math.Max(0, double.IsNaN(write) ? 0 : write));
-            }
-            _previous = now;
-        }
-        catch (Exception e)
-        {
-            Log.Error("Compteurs de disque", e);
-            _countersUnavailable = true;
+            if (Disks.Times("PhysicalDrive" + index) is not { } now) { _previous.Remove(index); continue; }
+            if (_previous.TryGetValue(index, out var before) && now.Since(before) is { } s) result[index] = new Activity(s.Active, s.Read, s.Written);
+            _previous[index] = now;
         }
         return result;
     }

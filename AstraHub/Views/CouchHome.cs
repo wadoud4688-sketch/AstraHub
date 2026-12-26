@@ -55,7 +55,7 @@ public partial class CouchWindow
         LowLayer.Visibility = Wide && !_sheet ? Visibility.Hidden : Visibility.Visible;   // la rangée habituelle a sa propre fenêtre
         ConsoleHost.Margin = new Thickness(0, Home ? 106 : 118, 0, 0);   // un peu plus haut : la place du nom du jeu
         Legend.Margin = Home ? new Thickness(0, 0, 103, 35) : new Thickness(0, 0, 96, 30);
-        if (!on) foreach (var r in _rounds) r.Beat.BeginAnimation(OpacityProperty, null);
+        if (!on) foreach (var r in _rounds) r.Beat.Loop(OpacityProperty, null);
     }
 
     private double HomeTarget()
@@ -134,7 +134,7 @@ public partial class CouchWindow
                 {
                     if (!_done.TryGetValue(key, out var art))
                     {
-                        if ((path == null ? null : CoverArt.Load(path, size)) is not { } source && (source = cover) == null) continue;
+                        if ((path == null ? null : CoverArt.Load(path, size, keep: false)) is not { } source && (source = cover) == null) continue;
                         _done[key] = art = CoverMark.Tile(source, size);
                     }
                     done(art);
@@ -153,14 +153,14 @@ public partial class CouchWindow
         HomeNameClip.Width = shown;
         Canvas.SetLeft(HomeNameClip, Math.Clamp(centre - shown / 2, HomeNameLeft, 1920 - HomeNameLeft - shown));
         double over = width - shown;
-        if (over < 1) HomeNameShift.BeginAnimation(TranslateTransform.XProperty, null);
+        if (over < 1) HomeNameShift.Loop(TranslateTransform.XProperty, null);
         else
         {
             var slide = F(new DoubleAnimationUsingKeyFrames { RepeatBehavior = RepeatBehavior.Forever });
             double travel = over / 90;
             foreach (var (at, x) in new[] { (0.0, 0.0), (1.6, 0.0), (1.6 + travel, -over), (3.0 + travel, -over), (3.01 + travel, 0.0) })
                 slide.KeyFrames.Add(new LinearDoubleKeyFrame(x, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(at))));
-            HomeNameShift.BeginAnimation(TranslateTransform.XProperty, slide);
+            HomeNameShift.Loop(TranslateTransform.XProperty, slide);
         }
         HomeNameClip.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(110))));
     }
@@ -265,7 +265,7 @@ public partial class CouchWindow
         for (int i = 0; i < _rounds.Count; i++)
         {
             _rounds[i].Ring.Opacity = i == at ? 1 : 0;
-            _rounds[i].Beat.BeginAnimation(OpacityProperty, i != at ? null : F(CoverMark.Pulse()));
+            _rounds[i].Beat.Loop(OpacityProperty, i != at ? null : F(CoverMark.Pulse()));
         }
         _homeLabel!.Text = _rounds[at].Name;
         Canvas.SetLeft(_homeLabel, Canvas.GetLeft(_rounds[at].Disc) + RoundSize / 2 - _homeLabel.Width / 2);
@@ -281,7 +281,7 @@ public partial class CouchWindow
         if (_homeAt < 0) return;
         if (!quiet) UiSounds.Play(UiSounds.Kind.Move);
         _homeAt = -1;
-        foreach (var r in _rounds) { r.Ring.Opacity = 0; r.Beat.BeginAnimation(OpacityProperty, null); }
+        foreach (var r in _rounds) { r.Ring.Opacity = 0; r.Beat.Loop(OpacityProperty, null); }
         _homeLabel?.BeginAnimation(OpacityProperty, F(new DoubleAnimation(0, TimeSpan.FromMilliseconds(90))));
         HomeNameClip.BeginAnimation(OpacityProperty, F(new DoubleAnimation(1, TimeSpan.FromMilliseconds(110))));
         ShowStrip();
@@ -381,7 +381,7 @@ public partial class CouchWindow
         _albumText!.Text = $"{to + 1} / {_shots.Count}   ·   {taken:d MMMM yyyy, HH:mm}   ·   fermer : {(_pad.Kind == "playstation" ? "○" : _pad.Kind.Length > 0 ? "B" : "Échap")}";
         int height = (int)Math.Round(960 * _scale);
         BitmapSource? image = null;
-        try { image = await Task.Run(() => Displayable(CoverArt.Load(path, height))); }
+        try { image = await Task.Run(() => Displayable(CoverArt.Load(path, height, keep: false))); }
         catch (Exception ex) { Log.Error("Album du mode canapé", ex); }
         if (_album != album || _shot != to) return;
         _albumImage!.Source = image;

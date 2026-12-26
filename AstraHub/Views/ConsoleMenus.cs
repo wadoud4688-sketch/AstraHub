@@ -5,6 +5,7 @@ using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
+using AstraHub.Controls;
 using AstraHub.Core;
 
 namespace AstraHub.Views;
@@ -59,7 +60,7 @@ internal sealed class CoverMark
     {
         Front.Opacity = on ? 1 : 0;
         if (Behind != null) Behind.Opacity = on ? 1 : 0;
-        _beats?.BeginAnimation(UIElement.OpacityProperty, !on ? null : rate(Pulse(_from, _to, _seconds)));
+        _beats?.Loop(UIElement.OpacityProperty, !on ? null : rate(Pulse(_from, _to, _seconds)));
     }
 
     /// <summary>Battement sans fin. Sans valeurs : celui du contour de la Switch, un aller-retour entre ses deux bleus en 1,1 s.</summary>
