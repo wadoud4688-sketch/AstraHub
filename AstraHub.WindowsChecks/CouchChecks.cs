@@ -253,11 +253,9 @@ internal static class CouchChecks
                 foreach (var item in covers)
                 {
                     Call("HoverAt", item, new Point(6, 6));
-                    Pump(400);
-                    if (Lit(item, "Edge") < .99 || Lit(item, "Glass") < .54) throw new InvalidOperationException("Jaquette survolée : sa lumière ne s'allume pas");
+                    if (!Until(() => Lit(item, "Edge") >= .99 && Lit(item, "Glass") >= .54)) throw new InvalidOperationException("Jaquette survolée : sa lumière ne s'allume pas");
                     Call("LeaveCover");
-                    Pump(400);
-                    if (Lit(item, "Edge") > .01 || Lit(item, "Glass") is > .01 and < .99) throw new InvalidOperationException("Jaquette quittée : sa lumière reste");
+                    if (!Until(() => Lit(item, "Edge") <= .01 && Lit(item, "Glass") is <= .01 or >= .99)) throw new InvalidOperationException("Jaquette quittée : sa lumière reste");
                 }
             }
             seen++;
@@ -505,6 +503,13 @@ internal static class CouchChecks
             w.Write(rate); w.Write(rate * 4); w.Write((short)4); w.Write((short)16); w.Write("data"u8); w.Write(frames * 4);
             for (int i = 0; i < frames; i++) { short v = (short)(28000 * Math.Sin(2 * Math.PI * hz * i / rate)); w.Write(v); w.Write(v); }
         }
+    }
+
+    /// <summary>Laisse finir une animation : 2,5 s au plus, car un PC occupé peut en retarder la dernière image.</summary>
+    private static bool Until(Func<bool> done)
+    {
+        for (int i = 0; i < 50; i++) { Pump(50); if (done()) return true; }
+        return false;
     }
 
     private static void Pump(int ms)

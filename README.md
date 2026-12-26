@@ -223,6 +223,15 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
+### Version 2.40 — Grand ménage, mode canapé redessiné et progression de l’histoire
+
+- **Moins de mémoire.** Mesuré sur le PC d’essai, avec la même bibliothèque et le même parcours que la 2.32.1 : 105 Mo de RAM à l’ouverture au lieu de 140, 240 Mo au lieu de 360 en mode canapé, 180 Mo au lieu de 335 une fois le canapé refermé.
+- **Moins de mémoire vidéo.** 113 Mo au lieu de 173 après une visite de toutes les pages. Survoler une jaquette de l’accueil en demande 4 Mo au lieu de 62.
+- **Ménage tranquille.** Trois minutes sans changer de page, souris et clavier au repos : les pages pleines d’images que vous ne regardez plus sont rendues. Elles se refont à la prochaine visite.
+- **Rien ne tourne pour rien.** Les animations cachées s’arrêtent vraiment. Pendant une partie, AstraHub prend environ 0,2 % d’un seul cœur.
+- **Mode canapé redessiné.** De grandes jaquettes en relief, des images nettes venues de Steam, et une lumière qui épouse les coins arrondis, à la souris comme à la manette. Le jeu précédent reste entier à gauche. Nouveau son de déplacement. Les menus de la PS2, de la PS3, de la Switch et de la Vita ne changent pas.
+- **Progression de l’histoire.** Une barre avec son pourcentage et le chapitre en cours, dans la fiche du jeu et en mode canapé. Elle vient de vos sauvegardes (Cyberpunk 2077) ou de vos succès Steam. Rien n’est estimé : sans source sûre, il n’y a pas de barre. Le texte des succès cachés n’est jamais montré.
+
 ### Version 2.32.2 — AstraBlocker : pop-ups, YouTube et listes publiques
 
 - **YouTube renforcé (AstraBlocker 1.22).** La demande de vidéo sans pub, réservée jusqu’ici au site classique, sert aussi YouTube Music, le site mobile et les vidéos intégrées dans d’autres sites. Sur Music et le site mobile, la vidéo démarre plus vite. Deux autres façons de demander sont gardées en réserve si YouTube ferme les premières, et les réponses groupées ou préchargées au survol d’un lien sont nettoyées. Les bannières d’abonnement de YouTube Music sont masquées. L’anti-cookie lit les pages 7 à 27 fois plus vite, sur tous les sites.

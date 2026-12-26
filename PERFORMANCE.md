@@ -1,5 +1,19 @@
 # AstraHub Windows • performances
 
+## 2.40 • Mémoire
+
+Deux versions compilées de la même façon, lancées en même temps sur un bureau isolé avec une copie de la même bibliothèque. Le parcours visite toutes les pages deux fois, puis deux rangées du mode canapé. Valeurs en Mo, RAM résidente et mémoire de la carte graphique.
+
+| Moment | 2.32.1, RAM | 2.40, RAM | 2.32.1, vidéo | 2.40, vidéo |
+|---|---:|---:|---:|---:|
+| Ouverture | 138 | 103 | 59 | 59 |
+| Toutes les pages vues deux fois | 225 | 205 | 171 | 112 |
+| Même moment, après le ménage tranquille | 225 | 161 | 171 | 93 |
+| Mode canapé | 362 | 243 | 384 | 364 |
+| Canapé refermé | 324 | 179 | 312 | 307 |
+
+Le temps d’ouverture des pages n’a pas changé : 4 à 76 ms pour la plus longue opération, à la première visite. Retirer l’arbre d’accessibilité ferait gagner 10 % de ce calcul, mais rendrait AstraHub muet pour les lecteurs d’écran : il est conservé.
+
 ## 2.30 • Cartes, boutons et transitions courtes
 
 Le parcours Windows Release `--interaction-bench` fait parcourir à une jaquette de 140 × 210 une trajectoire synthétique de 1,8 s par passage. Il compte les changements d’angle observés séparément des appels de présentation Direct3D. Sur ce PC, Windows indique 280 Hz et WPF le niveau 2.
