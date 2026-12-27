@@ -40,7 +40,7 @@ Pire cas : un mini jeu de calcul, sans image, tient deux cœurs à fond et le su
 | 2 (12 blocs, cœurs échangés) | −1,8 % (±0,1) | −1,0 % (±1,0) | −19 % (±6) | −4 % (±1) |
 | 3 (16 blocs) | −1,5 % (±0,2) | −1,2 % (±0,5) | −16 % (±4) | −6 % (±5) |
 
-Le PC servait à autre chose pendant les passages 2 et 3. Dans le passage 1, seule la liste des programmes et la réception des images passaient derrière le jeu ; ensuite, tout le relevé. Le gain porte sur les petits à-coups, pas sur les FPS moyens. DWM n’est plus cherché toutes les 5 secondes (6 ms à chaque fois), seulement quand un nouveau programme affiche des images. Aucune mesure avant et après dans un vrai jeu.
+Un vrai jeu tournait sur le PC pendant les trois passages, sur les autres cœurs : les marges sont larges et seul le sens du résultat est sûr. Dans le passage 1, seule la liste des programmes et la réception des images passaient derrière le jeu ; ensuite, tout le relevé. Le gain porte sur les petits à-coups, pas sur les FPS moyens. DWM n’est plus cherché toutes les 5 secondes (6 ms à chaque fois), seulement quand un nouveau programme affiche des images. Aucune mesure avant et après dans un vrai jeu.
 
 ## 2.30 • Cartes, boutons et transitions courtes
 
