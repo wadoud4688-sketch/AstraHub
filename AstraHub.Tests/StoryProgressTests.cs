@@ -116,7 +116,71 @@ public class StoryProgressTests
     [InlineData("Complete Level 1*|Complete Level 2*|Complete Level 3")]
     [InlineData("Completed Season 1 Episode 1*|Completed Season 1 Episode 2|Completed Season 3 Episode 1")]             // une saison manque
     [InlineData("Finish the game*|Finish the game on Hard|Play for 10 hours*")]
+    [InlineData("Complete the prologue*|Complete the final chapter|Complete the epilogue")]                             // rien entre les deux
+    [InlineData("Complete the prologue*|Complete Chapter 1|Defeat the final boss")]
+    [InlineData("Complete Chapter 1 on any difficulty without dying*|Complete Chapter 2 on any difficulty without dying|Complete Chapter 3 on any difficulty without dying")]
+    [InlineData("Complete Chapter One*|Complete Chapter Three|Complete Chapter Four")]
     public void Dans_le_doute_pas_de_barre(string texts) => Assert.Null(Steam("1", Texts(texts.Split('|'))));
+
+    [Fact]
+    public void Chapitres_ecrits_autrement()
+    {
+        Assert.Equal(new Story(1, 3, "chapitre", "Chapitre 2", Whole: false), Steam("1", Texts("You completed Chapter One.*", "You've completed chapter two.", "You have completed Chapter Three.")));
+        Assert.Equal(new Story(2, 3, "mission", "Mission 3", Whole: false), Steam("1", Texts("Complete Mission 1 on any difficulty.*", "Complete Mission 2 on any difficulty setting.*", "Complete Mission 3 on any difficulty level.")));
+        Assert.Equal("Épisode 2~: Out of Time".Replace('~', '\u00A0'), Steam("1", Texts("Finish Episode 1 \"Chrysalis\"*", "Finish Episode 2 \"Out of Time\"", "Finish Episode 3 \"Chaos Theory\""))!.Now);
+    }
+
+    [Fact]
+    public void Prologue_et_fin_encadrent_les_chapitres()
+    {
+        string[] book = ["Complete the prologue.", "Complete Chapter 1.", "Complete Chapter 2.", "Completed the final chapter."];
+        Story At(int done) => Steam("1", Texts(book.Select((t, i) => i < done ? t + "*" : t).ToArray()))!;
+        Assert.Equal(["Prologue", "Chapitre 1", "Chapitre 2", "Dernier chapitre", ""], Enumerable.Range(0, 5).Select(i => At(i).Now));
+        Assert.True(At(4) is { Total: 4, Finished: true });
+    }
+
+    [Fact]
+    public void Listes_verifiees_bien_formees()
+    {
+        Assert.True(StoryLists.Steps.Count >= 60);
+        foreach (var (app, line) in StoryLists.Steps)
+        {
+            string[] steps = line.Split(' '), ids = line.Split(' ', '|');
+            Assert.True(app.All(char.IsAsciiDigit) && steps.Length >= StoryRules.MinSteps && ids.All(i => i.Length > 0) && ids.Distinct().Count() == ids.Length, app);
+            // Personne n'est à 100 % avant la dernière étape, et la dernière termine toujours l'histoire.
+            var all = ids.Select(i => (i, "", false)).ToArray();
+            Assert.Equal(0, Steam(app, all)!.Percent);
+            Assert.False(Steam(app, all.Select(a => (a.i, "", !steps[^1].Split('|').Contains(a.i))).ToArray())!.Finished, app);
+            Assert.True(Steam(app, all.Select(a => (a.i, "", steps[^1].Split('|').Contains(a.i))).ToArray())!.Finished, app);
+        }
+        Assert.All(StoryLists.Names, n => Assert.Equal(StoryLists.Steps[n.Key].Split(' ').Length, n.Value.Length));
+        Assert.All(StoryLists.Lengths, n => Assert.Equal(StoryLists.Steps[n.Key].Split(' ').Length, n.Value.Length));
+        Assert.All(StoryLists.Whole, app => Assert.False(StoryLists.Steps.ContainsKey(app)));
+    }
+
+    [Fact]
+    public void Chapitre_en_cours_d_une_liste_verifiee()
+    {
+        string[] steps = StoryLists.Steps["1174180"].Split(' ');
+        Story At(int done) => Steam("1174180", steps.Select((id, i) => (id, "", i < done)).ToArray())!;
+        Assert.Equal(("Chapitre 1", 0), (At(0).Now, At(0).Percent));
+        Assert.Equal(("Chapitre 6", "Épilogue", ""), (At(5).Now, At(7).Now, At(8).Now));
+    }
+
+    [Fact]
+    public void Succes_d_un_jeu_sans_histoire_jamais_en_pourcentage()
+    {
+        var list = Enumerable.Range(0, 21).Select(i => new StoryStep("a" + i, "Sell a TV", i == 0)).ToList();
+        var story = StoryRules.Trophies(list)!;
+        Assert.Equal(("1/21", "1 succès sur 21", "1 succès sur 21", false), (story.Short, story.Text, story.Detail, story.Finished));
+        Assert.Equal("5 succès sur 21", (story with { Done = 5 }).Detail);
+        Assert.False((story with { Done = 21 }).Finished);   // tous les succès : pas « Histoire terminée »
+        Assert.Null(StoryRules.Trophies(list.Take(2).ToList()));
+        // Pas encore de succès : la barre n'apparaît que si le jeu a été joué.
+        Assert.Equal((false, ""), ((story with { Done = 0 }).Shown, (story with { Done = 0 }).Short));
+        Assert.Equal((true, "0/21"), ((story with { Done = 0, Started = true }).Shown, (story with { Done = 0, Started = true }).Short));
+        Assert.Equal("0 %".Replace(' ', '\u00A0'), new Story(0, 6, Started: true).Short);
+    }
 
     [Fact]
     public void Aucun_succes_aucune_barre() => Assert.Null(Steam("1"));

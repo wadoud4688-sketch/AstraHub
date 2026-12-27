@@ -6,7 +6,8 @@ using AstraHub.Services;
 namespace AstraHub.Controls;
 
 /// <summary>
-/// Barre de progression de l'histoire, remplie selon le pourcentage fini : sous la pochette, et en plus grand sur la fiche du jeu.
+/// Barre de progression de l'histoire (ou des succès, pour un jeu qui ne dit rien de son histoire), remplie selon la part finie :
+/// sous la pochette, et en plus grand sur la fiche du jeu.
 /// Sans progression sûre, elle disparaît.
 /// </summary>
 public sealed class StoryBar : FrameworkElement
@@ -42,7 +43,7 @@ public sealed class StoryBar : FrameworkElement
         SetResourceReference(FullProperty, "Good");
     }
 
-    private void Update() => Visibility = Story is { Total: > 0 } s && (Always || s.Done > 0) ? Visibility.Visible : Visibility.Collapsed;
+    private void Update() => Visibility = Story is { Total: > 0 } s && (Always || s.Shown) ? Visibility.Visible : Visibility.Collapsed;
 
     protected override void OnRender(DrawingContext dc)
     {
@@ -54,11 +55,11 @@ public sealed class StoryBar : FrameworkElement
 
     protected override AutomationPeer OnCreateAutomationPeer() => new Peer(this);
 
-    /// <summary>Lecteur d'écran : « Histoire : 43 % ».</summary>
+    /// <summary>Lecteur d'écran : « Histoire : 43 % », « 5 succès sur 21 ».</summary>
     private sealed class Peer(StoryBar bar) : FrameworkElementAutomationPeer(bar)
     {
         protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.ProgressBar;
         protected override string GetClassNameCore() => nameof(StoryBar);
-        protected override string GetNameCore() => bar.Story is { } s ? s.Finished ? s.Text : "Histoire : " + s.Text : "";
+        protected override string GetNameCore() => bar.Story is { } s ? s.Finished || s.Trophies ? s.Text : "Histoire : " + s.Text : "";
     }
 }

@@ -4,22 +4,28 @@ using System.Text.RegularExpressions;
 
 namespace AstraHub.Services;
 
-/// <summary>Où en est l'histoire d'un jeu : étapes finies et étapes en tout, comptées dans ses sauvegardes ou dans ses succès.</summary>
+/// <summary>
+/// Où en est l'histoire d'un jeu : étapes finies et étapes en tout, comptées dans ses sauvegardes ou dans ses succès. Pour un jeu
+/// solo qui ne dit rien de son histoire, ce sont ses succès eux-mêmes, montrés pour ce qu'ils sont : « 5/21 », jamais un pourcentage.
+/// </summary>
 /// <param name="Weight">Part finie selon la durée réelle des étapes, de 0 à 1 ; négatif : elles comptent toutes autant.</param>
 /// <param name="Now">Nom du chapitre ou de la mission en cours ; vide si le jeu ne le donne pas.</param>
-public sealed record Story(int Done, int Total, string Unit = "étape", string Now = "", bool Whole = true, bool FromSaves = false, double Weight = -1)
+/// <param name="Trophies">Ce sont tous les succès du jeu, pas son histoire.</param>
+/// <param name="Started">Jeu solo déjà joué : la barre se montre dès le début, vide.</param>
+public sealed record Story(int Done, int Total, string Unit = "étape", string Now = "", bool Whole = true, bool FromSaves = false, double Weight = -1, bool Trophies = false, bool Started = false)
 {
+    public bool Shown => Total > 0 && (Done > 0 || Started);
     public double Share => Total > 0 ? Math.Clamp(Weight >= 0 ? Weight : (double)Done / Total, 0, 1) : 0;
     /// <summary>L'histoire entière est finie. Une suite de chapitres trouvée toute seule ne suffit pas pour le dire.</summary>
-    public bool Finished => Whole && Total > 0 && Done >= Total;
+    public bool Finished => Whole && !Trophies && Total > 0 && Done >= Total;
     /// <summary>Part finie, en pour cent : 100 seulement quand toutes les étapes sont faites.</summary>
     public int Percent => Done >= Total ? 100 : Math.Min(99, (int)Math.Round(Share * 100));
-    /// <summary>« 43 % » sous une pochette ; rien tant qu'aucune étape n'est finie.</summary>
-    public string Short => Done > 0 ? $"{Percent} %" : "";
-    /// <summary>« 43 % », ou « Histoire terminée ».</summary>
-    public string Text => Finished ? "Histoire terminée" : $"{Percent} %";
+    /// <summary>« 43 % » sous une pochette, « 5/21 » pour des succès ; rien tant que le jeu n'est pas commencé.</summary>
+    public string Short => !Shown ? "" : Trophies ? $"{Done}/{Total}" : $"{Percent} %";
+    /// <summary>« 43 % », « Histoire terminée », ou « 5 succès sur 21 ».</summary>
+    public string Text => Trophies ? $"{Done} succès sur {Total}" : Finished ? "Histoire terminée" : $"{Percent} %";
     /// <summary>D'où vient le pourcentage : « 6 étapes sur 14 ».</summary>
-    public string Detail => $"{Done} {Unit}{(Done > 1 ? "s" : "")} sur {Total}{(Weight >= 0 ? ", selon leur durée" : "")}";
+    public string Detail => $"{Done} {Unit}{(Done > 1 && !Unit.EndsWith('s') ? "s" : "")} sur {Total}{(Weight >= 0 ? ", selon leur durée" : "")}";
 }
 
 /// <summary>Un succès vu par la progression : son nom interne, son texte anglais, s'il est débloqué, et si Steam cache son texte.</summary>
@@ -30,7 +36,7 @@ internal sealed record CyberSave(string Playthrough, DateTime When, string[] Fin
 
 /// <summary>
 /// Progression de l'histoire, sans jamais l'estimer : missions principales finies pour Cyberpunk 2077, succès d'histoire pour les
-/// jeux dont la liste a été vérifiée à la main, sinon chapitres, actes ou épisodes numérotés qui se suivent. Rien de sûr : null, pas de barre.
+/// jeux dont la liste a été vérifiée (<see cref="StoryLists"/>), sinon chapitres, actes ou épisodes numérotés qui se suivent. Rien de sûr : null.
 /// </summary>
 internal static class StoryRules
 {
@@ -109,50 +115,56 @@ internal static class StoryRules
     }
 
     // ───────────── Succès Steam ─────────────
-    // Étapes que l'histoire principale fait forcément passer, relevées dans la liste de chaque jeu. Le dernier succès ne se gagne qu'à la fin.
-    private static readonly string[] Metro = ["exodus", "lower_the_b", "spoiled_dinner", "new_order", "sword_of_damocles", "all_good|all_bad"];
-    private static readonly Dictionary<string, string[]> Known = new()
-    {
-        ["292030"] = ["LILAC", "FAMILY_COUNSELOR", "FRIEND_IN_NEED", "NECROMANCER", "SOMETHING_MORE", "XENONAUT", "THE_KING", "PASSED_THE_TRIAL"],   // The Witcher 3
-        ["3764200"] = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"],   // Resident Evil Requiem
-        ["412020"] = Metro, ["1449560"] = Metro,   // Metro Exodus et son édition améliorée
-    };
-
-    /// <summary>Minutes de chaque étape, relevées sur une partie complète filmée, pour les jeux dont les étapes sont très inégales.</summary>
-    private static readonly Dictionary<string, double[]> Lengths = new() { ["292030"] = [185, 521, 479, 249, 179, 192, 135, 26] };
-
     // Le texte entier doit être « Complete Act 2. » ou « Finish Episode 1: Chrysalis » : une condition en plus (difficulté, sans mourir…) l'écarte.
-    private static readonly Regex Numbered = new(@"\A(?:complete|completed|finish|finished|beat|clear|cleared)\s+(?:season\s+(?<s>\d{1,2})\s+)?(?<u>chapter|act|episode)\s+(?<n>\d{1,2}|[ivx]{1,5})(?::\s*(?<t>[^.!:]{1,60}))?[.!]?\z",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture);
+    // Les niveaux n'en sont pas : « Complete Level 3 » parle aussi bien du joueur que d'une salle d'essai.
+    private const string Start = @"\A(?:(?:you(?:['’]ve|\s+have)?|successfully)\s+)?(?:complete|completed|finish|finished|beat|clear|cleared)\s+",
+        Ending = @"(?:\s+on\s+any\s+difficulty(?:\s+(?:level|setting|mode))?)?[.!]?\z";
+    private const RegexOptions Loose = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture;
+    private static readonly string[] Words = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty"];
+    private static readonly Regex Numbered = new(Start + @"(?:season\s+(?<s>\d{1,2}),?\s+)?(?<u>chapter|act|episode|mission|world)\s+(?<n>\d{1,2}|[ivx]{1,5}|" + string.Join('|', Words) + @")(?:(?::|\s+(?=[""“]))\s*(?<t>[^.!:]{1,60}?))?" + Ending, Loose);
+    /// <summary>Ce qui vient avant le premier chapitre, ou après le dernier.</summary>
+    private static readonly Regex Edge = new(Start + @"the\s+(?<e>prologue|epilogue|final\s+chapter|last\s+chapter)" + Ending, Loose);
+    private const int Last = 1000;
 
     internal static Story? Achievements(string appId, IReadOnlyCollection<StoryStep> list)
     {
         if (list.Count == 0) return null;
-        if (Known.TryGetValue(appId, out var steps))
+        if (StoryLists.Steps.TryGetValue(appId, out string? line))
         {
+            string[] steps = line.Split(' ');
             var state = list.GroupBy(a => a.Id).ToDictionary(g => g.Key, g => g.Any(a => a.Won));
             // Une étape absente : le jeu a changé sa liste, le compte serait faux.
             if (steps.Any(s => !s.Split('|').All(state.ContainsKey))) return null;
-            return Count(steps, state.GetValueOrDefault, Lengths.GetValueOrDefault(appId));
+            return Count(steps, state.GetValueOrDefault, StoryLists.Lengths.GetValueOrDefault(appId), StoryLists.Names.GetValueOrDefault(appId));
         }
 
         var found = new Dictionary<(int Season, int Number), (bool Won, string Title)>();
         string unit = "";
         foreach (var a in list)
         {
-            if (Numbered.Match(a.Text.Trim()) is not { Success: true } m) continue;
+            string text = a.Text.Trim();
+            if (Edge.Match(text) is { Success: true } edge)
+            {
+                string e = edge.Groups["e"].Value.ToLowerInvariant();
+                bool first = e == "prologue";
+                if (!found.TryAdd(first ? (0, 0) : (Last, 0), (a.Won, first ? "Prologue" : e == "epilogue" ? "Épilogue" : "Dernier chapitre"))) return null;
+                continue;
+            }
+            if (Numbered.Match(text) is not { Success: true } m) continue;
             string u = m.Groups["u"].Value.ToLowerInvariant();
             if (unit.Length > 0 && u != unit) return null;   // des actes et des chapitres : impossible de savoir lesquels font l'histoire
             unit = u;
             int season = m.Groups["s"].Success ? int.Parse(m.Groups["s"].Value, CultureInfo.InvariantCulture) : 0;
-            if (!found.TryAdd((season, Number(m.Groups["n"].Value)), (a.Won, a.Hidden ? "" : m.Groups["t"].Value.Trim()))) return null;
+            int number = Number(m.Groups["n"].Value);
+            if (number < 1 || !found.TryAdd((season, number), (a.Won, a.Hidden ? "" : m.Groups["t"].Value.Trim(' ', '"', '“', '”')))) return null;
         }
         if (found.Count < MinSteps) return null;
-        var seasons = found.Keys.GroupBy(k => k.Season).OrderBy(g => g.Key).ToList();
+        var seasons = found.Keys.Where(k => k.Number > 0).GroupBy(k => k.Season).OrderBy(g => g.Key).ToList();
+        if (seasons.Sum(s => s.Count()) < 2) return null;   // un prologue et un épilogue ne disent rien de ce qu'il y a entre les deux
         bool one = seasons is [{ Key: 0 }];
         for (int i = 0; i < seasons.Count; i++)
             if ((!one && seasons[i].Key != i + 1) || !seasons[i].Select(k => k.Number).Order().SequenceEqual(Enumerable.Range(1, seasons[i].Count()))) return null;
-        unit = unit switch { "act" => "acte", "episode" => "épisode", _ => "chapitre" };
+        unit = unit switch { "act" => "acte", "episode" => "épisode", "mission" => "mission", "world" => "monde", _ => "chapitre" };
         // Chapitre en cours : celui qui suit le dernier fini (un épisode bonus sauté ne compte pas).
         var order = found.OrderBy(f => f.Key).ToList();
         int next = order.FindLastIndex(f => f.Value.Won) + 1;
@@ -160,23 +172,30 @@ internal static class StoryRules
         if (next < order.Count)
         {
             var (key, value) = order[next];
-            now = (key.Season > 0 ? $"Saison {key.Season}, {unit}" : char.ToUpper(unit[0]) + unit[1..]) + $" {key.Number}" + (value.Title.Length > 0 ? " : " + value.Title : "");
+            now = key.Number == 0 ? value.Title
+                : (key.Season > 0 ? $"Saison {key.Season}, {unit}" : char.ToUpper(unit[0]) + unit[1..]) + $" {key.Number}" + (value.Title.Length > 0 ? " : " + value.Title : "");
         }
-        return new(order.Count(f => f.Value.Won), order.Count, unit, now, Whole: false);
+        return new(order.Count(f => f.Value.Won), order.Count, unit, now, Whole: StoryLists.Whole.Contains(appId) || found.ContainsKey((Last, 0)));
     }
 
+    /// <summary>Les succès d'un jeu, quand rien n'y suit l'histoire. Trop peu de succès : rien à montrer.</summary>
+    internal static Story? Trophies(IReadOnlyCollection<StoryStep> list) => list.Count < MinSteps ? null : new(list.Count(a => a.Won), list.Count, "succès", Whole: false, Trophies: true);
+
     /// <summary>Étapes faites ; « a|b » : l'une ou l'autre. La dernière faite, tout l'est.</summary>
-    private static Story Count(string[] steps, Func<string, bool> done, double[]? minutes)
+    private static Story Count(string[] steps, Func<string, bool> done, double[]? minutes, string[]? names)
     {
         bool Passed(string step) => step.Split('|').Any(done);
         bool ended = Passed(steps[^1]);
         var passed = Enumerable.Range(0, steps.Length).Where(i => ended || Passed(steps[i])).ToList();
-        return new(passed.Count, steps.Length, Weight: minutes == null ? -1 : passed.Sum(i => minutes[i]) / minutes.Sum());
+        int next = passed.Count > 0 ? passed[^1] + 1 : 0;
+        return new(passed.Count, steps.Length, Now: names != null && next < names.Length ? names[next] : "", Weight: minutes == null ? -1 : passed.Sum(i => minutes[i]) / minutes.Sum());
     }
 
     private static int Number(string text)
     {
         if (char.IsAsciiDigit(text[0])) return int.Parse(text, CultureInfo.InvariantCulture);
+        int word = Array.FindIndex(Words, w => w.Equals(text, StringComparison.OrdinalIgnoreCase));
+        if (word >= 0) return word + 1;
         int total = 0, before = 0;
         foreach (char c in text.ToLowerInvariant().Reverse())
         {

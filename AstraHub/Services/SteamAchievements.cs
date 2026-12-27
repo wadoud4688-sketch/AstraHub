@@ -60,32 +60,46 @@ internal static class SteamAchievements
     }
 
     /// <summary>La liste du jeu et le fichier du joueur, ou null s'il en manque un.</summary>
-    private static (FileInfo Schema, FileInfo User)? Files(string steamPath, string appId)
+    private static (FileInfo Schema, FileInfo User)? Files(string steamPath, string appId) =>
+        AllFiles(steamPath, appId) is { Users: [var user, ..] } files ? (files.Schema, user) : null;   // sans les siens, impossible de dire lesquels sont débloqués
+
+    /// <summary>La liste du jeu et les fichiers de chaque compte de ce PC : celui qui est connecté à Steam, puis ceux qui y ont joué en dernier.</summary>
+    private static (FileInfo Schema, List<FileInfo> Users)? AllFiles(string steamPath, string appId)
     {
         string folder = FolderOverride ?? Path.Combine(steamPath, "appcache", "stats");
         if ((FolderOverride == null && steamPath.Length == 0) || !Directory.Exists(folder)) return null;
         var schema = new FileInfo(Path.Combine(folder, $"UserGameStatsSchema_{appId}.bin"));
         if (!schema.Exists) return null;
-        // Plusieurs comptes sur ce PC : celui qui est connecté à Steam, sinon celui qui a joué à ce jeu en dernier.
         string mine = $"UserGameStats_{Account(steamPath)}_{appId}.bin";
-        var user = new DirectoryInfo(folder).EnumerateFiles($"UserGameStats_*_{appId}.bin")
-            .OrderByDescending(f => f.Name.Equals(mine, StringComparison.OrdinalIgnoreCase)).ThenByDescending(f => f.LastWriteTimeUtc).FirstOrDefault();
-        return user == null ? null : (schema, user);   // sans les siens, impossible de dire lesquels sont débloqués
+        return (schema, new DirectoryInfo(folder).EnumerateFiles($"UserGameStats_*_{appId}.bin")
+            .OrderByDescending(f => f.Name.Equals(mine, StringComparison.OrdinalIgnoreCase)).ThenByDescending(f => f.LastWriteTimeUtc).ToList());
     }
 
-    private static readonly Dictionary<string, (string User, DateTime Schema, DateTime At, Story? Story)> Stories = new();
+    private static readonly Dictionary<string, (string Key, Story? Story)> Stories = new();
 
-    /// <summary>Progression de l'histoire d'après les succès du jeu ; seule elle est gardée en mémoire, pas la liste. À appeler hors du fil d'interface.</summary>
+    /// <summary>
+    /// Progression de l'histoire d'après les succès du jeu, sinon ses succès eux-mêmes ; seule elle est gardée en mémoire, pas la liste.
+    /// Le compte connecté d'abord ; s'il n'a rien fait dans ce jeu, celui de ce PC qui y a joué en dernier. À appeler hors du fil d'interface.
+    /// </summary>
     internal static Story? StoryOf(string steamPath, string appId)
     {
         try
         {
-            if (appId.Length is 0 or > 10 || !appId.All(char.IsAsciiDigit) || Files(steamPath, appId) is not var (schema, user)) return null;
-            DateTime schemaAt = schema.LastWriteTimeUtc, userAt = user.LastWriteTimeUtc;
-            lock (Stories) if (Stories.TryGetValue(appId, out var known) && known.User == user.FullName && known.Schema == schemaAt && known.At == userAt) return known.Story;
-            var story = StoryRules.Achievements(appId, Parse(Bytes(schema), Bytes(user)).Select(a => new StoryStep(a.Id, a.English, a.Unlocked, a.Hidden)).ToList());
-            lock (Stories) Stories[appId] = (user.FullName, schemaAt, userAt, story);
-            return story;
+            if (appId.Length is 0 or > 10 || !appId.All(char.IsAsciiDigit) || AllFiles(steamPath, appId) is not { Users.Count: > 0 } files) return null;
+            var (schema, users) = files;
+            string key = string.Join('|', users.Select(u => u.FullName + u.LastWriteTimeUtc.Ticks).Prepend(schema.LastWriteTimeUtc.Ticks.ToString()));
+            lock (Stories) if (Stories.TryGetValue(appId, out var known) && known.Key == key) return known.Story;
+            byte[] list = Bytes(schema);
+            Story? best = null;
+            foreach (var user in users)
+            {
+                var steps = Parse(list, Bytes(user)).Select(a => new StoryStep(a.Id, a.English, a.Unlocked, a.Hidden)).ToList();
+                var story = StoryRules.Achievements(appId, steps) ?? StoryRules.Trophies(steps);
+                best ??= story;
+                if (story is { Done: > 0 }) { best = story; break; }
+            }
+            lock (Stories) Stories[appId] = (key, best);
+            return best;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {

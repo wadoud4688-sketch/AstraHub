@@ -404,7 +404,8 @@ public sealed class GameView : UserControl
 
     private void ShowStory()
     {
-        var story = _game.Story;
+        // Les succès ont déjà leur propre panneau sur la fiche.
+        var story = _game.Story is { Trophies: false } s ? s : null;
         _story.Visibility = story == null ? Visibility.Collapsed : Visibility.Visible;
         if (story == null) return;
         _storyBar.Story = story;

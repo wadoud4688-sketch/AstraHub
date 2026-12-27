@@ -526,12 +526,12 @@ public partial class CouchWindow
         LeadBar.BeginAnimation(StoryBar.ShownProperty, passing ? null : From(0, 1, 900, null, 200));
     }
 
-    /// <summary>La barre de l'histoire, sous la ligne du chapitre ; rien tant qu'aucune étape n'est finie.</summary>
+    /// <summary>La barre de l'histoire (ou des succès), sous la ligne du chapitre ; rien tant que le jeu n'est pas commencé.</summary>
     private void ShowStory(Story? story)
     {
         LeadBar.Story = story;
-        LeadStory.Visibility = story is { Total: > 0, Done: > 0 } ? Visibility.Visible : Visibility.Collapsed;
-        LeadPercent.Text = story == null ? "" : $"{story.Percent}\u00A0%";
+        LeadStory.Visibility = story is { Shown: true } ? Visibility.Visible : Visibility.Collapsed;
+        LeadPercent.Text = story == null ? "" : story.Trophies ? story.Text : $"{story.Percent}\u00A0%";
     }
 
     private Game? _storyOf;

@@ -54,6 +54,8 @@
                             <Button.Template>
                                 <ControlTemplate TargetType="Button">
                                     <StackPanel x:Name="Root" Background="Transparent" Width="132">
+                                        <!-- « Grow » porte la taille animée de la jaquette (voir Feature), « Artwork » le petit soulèvement au survol -->
+                                        <Grid x:Name="Grow" RenderTransformOrigin="0,1">
                                         <Grid x:Name="Artwork" Height="198">
                                             <!-- Jeu affiché en grand : lueur de sa couleur, sans plaque derrière la jaquette (elle se verrait quand elle s'incline) -->
                                             <Border x:Name="Halo" CornerRadius="14" Background="{DynamicResource HeroGlow}" Opacity=".7" Visibility="Collapsed">
@@ -71,10 +73,11 @@
                                                 </Border.Background>
                                             </Border>
                                         </Grid>
-                                        <c:StoryBar Story="{Binding Story}" Height="3" Margin="0,5,0,-8"/>
+                                        </Grid>
+                                        <c:StoryBar x:Name="Progress" Story="{Binding Story}" Height="3" Margin="0,5,0,-8"/>
                                         <TextBlock Text="{Binding Name}" Margin="0,9,0,0" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Text}"/>
                                         <DockPanel Margin="0,1,0,0">
-                                            <TextBlock DockPanel.Dock="Right" Text="{Binding Story.Short, FallbackValue=''}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Text}"/>
+                                            <c:StoryLabel x:Name="Percent" DockPanel.Dock="Right" Story="{Binding Story}" Margin="8,0,0,0" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource Text}"/>
                                             <TextBlock Text="{Binding Converter={StaticResource HomePlayed}}" FontSize="12" Foreground="{DynamicResource TextDim}" TextTrimming="CharacterEllipsis"/>
                                         </DockPanel>
                                     </StackPanel>

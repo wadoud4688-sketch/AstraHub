@@ -251,7 +251,10 @@ public class TiltCover : FrameworkElement
         if (size.Width > 0 && size.Height > 0)
         {
             double h = size.Height / size.Width;   // largeur du plan = 1
-            _mesh.Positions = new Point3DCollection { new(-0.5, h / 2, 0), new(0.5, h / 2, 0), new(0.5, -h / 2, 0), new(-0.5, -h / 2, 0) };
+            // En relief, la bordure transparente déborde de la place donnée au lieu d'être prise sur l'image : au premier survol, la
+            // jaquette qui passe de l'image ordinaire à la 3D garde exactement sa taille (elle perdait 1,5 px de chaque côté).
+            double feather = Relief && Shape == null && Depth <= 0 ? EdgeFeather : 0, x = 0.5 + feather / size.Width, y = h / 2 + feather / size.Width;
+            _mesh.Positions = new Point3DCollection { new(-x, y, 0), new(x, y, 0), new(x, -y, 0), new(-x, -y, 0) };
             if (Shape is CaseShape shape) BuildCase(shape, h, size); else BuildBox(h);
             // Champ de vision horizontal tel que la carte, au repos, occupe exactement sa place à l'écran.
             double worldWidth = (size.Width + 2 * Overhang) / size.Width;
@@ -259,10 +262,10 @@ public class TiltCover : FrameworkElement
             _camera.FieldOfView = 2 * Math.Atan(worldWidth / 2 / Far) * 180 / Math.PI;
             foreach (var surface in new[] { _face, _backFace })
             {
-                surface.Width = size.Width;
-                surface.Height = size.Height;
-                surface.Measure(size);
-                surface.Arrange(new Rect(size));
+                surface.Width = size.Width + 2 * feather;
+                surface.Height = size.Height + 2 * feather;
+                surface.Measure(new Size(surface.Width, surface.Height));
+                surface.Arrange(new Rect(0, 0, surface.Width, surface.Height));
             }
             FrameSurfaces();
             UpdateFace();

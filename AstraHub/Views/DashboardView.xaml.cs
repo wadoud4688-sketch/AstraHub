@@ -2,6 +2,7 @@
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using AstraHub.Controls;
 using AstraHub.Core;
 using AstraHub.Models;
@@ -67,6 +68,7 @@ public partial class DashboardView : UserControl
 
     private readonly string _cpuName, _gpuName;
     private bool _night;
+    private SolidColorBrush? _glow;
 
     /// <summary>Palette de nuit quand l'image du jeu occupe le fond ; lueur de la jaquette choisie, à la couleur du jeu.</summary>
     private void Dress()
@@ -78,10 +80,11 @@ public partial class DashboardView : UserControl
             if (_night) Resources.MergedDictionaries.Add(ThemeService.Night());
             SetResourceReference(ForegroundProperty, "Text");
         }
-        var glow = new System.Windows.Media.SolidColorBrush(_top.Tone);
-        glow.Freeze();
-        Resources["HeroGlow"] = glow;
-        Selected = _top.Current;
+        var old = _glow;
+        _glow = new SolidColorBrush(_top.Tone);
+        if (old != null && old.Color != _top.Tone && PopupMotion.Enabled && IsVisible) _glow.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(old.Color, _top.Tone, Growth.Duration));
+        Resources["HeroGlow"] = _glow;
+        Feature(_top.Current, old);
     }
 
     // ───────────── État du PC (barre du bas) ─────────────
@@ -117,7 +120,7 @@ public partial class DashboardView : UserControl
 
     private void RefreshRecent()
     {
-        Selected = _top.Current;
+        Feature(_top.Current, _glow);
         var games = App.Library.Games;
         bool changed = _recentInputs?.Length != games.Count;
         if (_recentInputs?.Length != games.Count) _recentInputs = new RecentInput[games.Count];
@@ -151,6 +154,102 @@ public partial class DashboardView : UserControl
         _recentStale = false;
         RecentList.ItemsSource = shown;
         RecentHead.Visibility = shown.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    // ───────────── Jaquette mise en avant ─────────────
+    private static readonly IEasingFunction Gentle = new QuadraticEase { EasingMode = EasingMode.EaseInOut };
+    private static DoubleAnimation Growth => new() { Duration = TimeSpan.FromMilliseconds(320), EasingFunction = Gentle, FillBehavior = FillBehavior.Stop };
+
+    private static void Glide(Animatable target, DependencyProperty property, double from, double to)
+    {
+        var motion = Growth;
+        (motion.From, motion.To) = (from, to);
+        target.BeginAnimation(property, Math.Abs(from - to) < .0005 ? null : motion);
+    }
+
+    /// <summary>Les parties d'une jaquette de la rangée qui bougent quand elle est mise en avant.</summary>
+    private sealed record Cover(Border Halo, FrameworkElement Grow, TranslateTransform Place, ScaleTransform Size, ScaleTransform Bar, TranslateTransform Text);
+
+    private List<(Game Game, Cover Cover)> Covers()
+    {
+        var found = new List<(Game, Cover)>();
+        foreach (var item in RecentList.Items)
+        {
+            if (item is not Game game || RecentList.ItemContainerGenerator.ContainerFromItem(item) is not ContentPresenter host || VisualTreeHelper.GetChildrenCount(host) == 0 ||
+                VisualTreeHelper.GetChild(host, 0) is not Button button || button.Template.FindName("Root", button) is not FrameworkElement root) continue;
+            FrameworkElement Part(string name) => (FrameworkElement)button.Template.FindName(name, button);
+            T Move<T>(FrameworkElement part) where T : Transform, new()
+            {
+                if (part.RenderTransform is T { IsFrozen: false } known) return known;
+                var fresh = new T();
+                part.RenderTransform = fresh;
+                return fresh;
+            }
+            var grow = Part("Grow");
+            found.Add((game, new((Border)Part("Halo"), grow, Move<TranslateTransform>(root), Move<ScaleTransform>(grow), Move<ScaleTransform>(Part("Progress")), Move<TranslateTransform>(Part("Percent")))));
+        }
+        return found;
+    }
+
+    /// <summary>
+    /// Met en avant la jaquette du jeu affiché en grand. La rangée prend tout de suite sa place finale, puis chaque jaquette part
+    /// de l'endroit et de la taille où l'on vient de la voir : l'une grandit pendant que l'autre rétrécit, les voisines glissent.
+    /// Rien n'est remis en page à chaque image. Un nouveau choix en plein mouvement repart de là où en sont les jaquettes.
+    /// </summary>
+    private void Feature(Game? game, Brush? glow)
+    {
+        if (ReferenceEquals(Selected, game)) return;
+        var last = Selected;
+        var covers = PopupMotion.Enabled && RecentList.IsVisible ? Covers() : [];
+        Rect Seen(Cover c) => c.Grow.TransformToAncestor(RecentList).TransformBounds(new Rect(c.Grow.RenderSize));
+        var before = covers.Select(c => (Place: Seen(c.Cover), Light: c.Cover.Halo.IsVisible ? c.Cover.Halo.Opacity : 0)).ToList();
+        Selected = game;
+        if (covers.Count == 0) return;
+        foreach (var (_, c) in covers)
+        {
+            c.Place.BeginAnimation(TranslateTransform.XProperty, null);
+            c.Size.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+            c.Size.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+        }
+        RecentList.UpdateLayout();
+        for (int i = 0; i < covers.Count; i++)
+        {
+            var (shown, c) = covers[i];
+            var now = Seen(c);
+            if (now.Width <= 0 || before[i].Place.Width <= 0) continue;
+            double ratio = before[i].Place.Width / now.Width;
+            Glide(c.Place, TranslateTransform.XProperty, before[i].Place.X - now.X, 0);
+            Glide(c.Size, ScaleTransform.ScaleXProperty, ratio, 1);
+            Glide(c.Size, ScaleTransform.ScaleYProperty, ratio, 1);
+            Glide(c.Bar, ScaleTransform.ScaleXProperty, ratio, 1);
+            Glide(c.Text, TranslateTransform.XProperty, before[i].Place.Width - now.Width, 0);
+            bool on = ReferenceEquals(shown, game);
+            if (on || ReferenceEquals(shown, last) || before[i].Light > 0) Light(c.Halo, before[i].Light, on, glow, () => ReferenceEquals(shown, Selected));
+        }
+    }
+
+    /// <summary>La lueur s'allume derrière la jaquette choisie et s'éteint, avec sa propre couleur, derrière celle qu'on quitte.</summary>
+    private static void Light(Border halo, double from, bool on, Brush? glow, Func<bool> back)
+    {
+        var fade = Growth;
+        (fade.From, fade.To) = (from, on ? .7 : 0);
+        if (on)
+        {
+            halo.ClearValue(VisibilityProperty);
+            halo.ClearValue(Border.BackgroundProperty);
+        }
+        else
+        {
+            halo.Visibility = Visibility.Visible;
+            if (glow != null && halo.ReadLocalValue(Border.BackgroundProperty) == DependencyProperty.UnsetValue) halo.Background = glow.CloneCurrentValue();
+            fade.Completed += (_, _) =>
+            {
+                if (back()) return;   // remise en avant entre-temps
+                halo.ClearValue(VisibilityProperty);
+                halo.ClearValue(Border.BackgroundProperty);
+            };
+        }
+        halo.BeginAnimation(OpacityProperty, fade);
     }
 
     // Au repos la face est plane. Conserver la scène 3D dès le premier survol pour animer aussi le retour.

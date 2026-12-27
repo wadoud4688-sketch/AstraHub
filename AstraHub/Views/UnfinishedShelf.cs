@@ -167,7 +167,7 @@ public sealed class UnfinishedShelf : UserControl
         var name = new TextBlock { Text = u.Name, Margin = new Thickness(2, 8, 2, 0), FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis };
         name.SetResourceReference(TextBlock.ForegroundProperty, "Text");
         root.Children.Add(name);
-        var info = new TextBlock { Text = story is { Finished: true } ? story.Text : story is { Done: > 0 } ? $"{story.Short} · {Info(u)}" : Info(u), Margin = new Thickness(2, 2, 2, 0), FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis };
+        var info = new TextBlock { Text = story is { Finished: true } ? story.Text : story is { Done: > 0 } ? $"{(story.Trophies ? story.Short + " succès" : story.Short)} · {Info(u)}" : Info(u), Margin = new Thickness(2, 2, 2, 0), FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis };
         info.SetResourceReference(TextBlock.ForegroundProperty, "TextDim");
         root.Children.Add(info);
 

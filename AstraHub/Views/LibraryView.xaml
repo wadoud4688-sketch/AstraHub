@@ -63,7 +63,7 @@
                 <c:StoryBar Story="{Binding Story}" Height="3" Margin="2,5,2,-8"/>
                 <TextBlock Text="{Binding Name}" Margin="2,9,2,0" FontSize="12.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Text}"/>
                 <DockPanel Margin="2,2,2,0">
-                    <TextBlock DockPanel.Dock="Right" Text="{Binding Story.Short, FallbackValue=''}" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource Text}"/>
+                    <c:StoryLabel DockPanel.Dock="Right" Story="{Binding Story}" Margin="6,0,0,0" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource Text}"/>
                     <TextBlock Text="{Binding SourceLabel}" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource Accent2}" TextTrimming="CharacterEllipsis"/>
                 </DockPanel>
             </StackPanel>
@@ -123,9 +123,7 @@
                             <TextBlock Text="{Binding Converter={StaticResource Played}}" Style="{StaticResource Dim}" TextTrimming="CharacterEllipsis"/>
                             <DockPanel HorizontalAlignment="Left">
                                 <c:StoryBar Story="{Binding Story}" Height="3" Width="140" Margin="0,4,9,0"/>
-                                <TextBlock Text="{Binding Story.Short, FallbackValue=''}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Text}">
-                                    <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Margin" Value="0,4,0,0"/><Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger></Style.Triggers></Style></TextBlock.Style>
-                                </TextBlock>
+                                <c:StoryLabel Story="{Binding Story}" Margin="0,4,0,0" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Text}"/>
                             </DockPanel>
                         </StackPanel>
                     </Grid>

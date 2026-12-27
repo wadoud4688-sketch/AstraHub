@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -203,6 +204,9 @@ internal static class GraphicsChecks
             throw new InvalidOperationException("Jaquette initiale absente ou scène 3D prématurée");
         void Hover() => button.RaiseEvent(new System.Windows.Input.MouseEventArgs(
             System.Windows.Input.Mouse.PrimaryDevice, 0) { RoutedEvent = UIElement.MouseEnterEvent });
+        // La mise en avant (DashboardView.Feature) retrouve ces éléments par leur nom : un oubli ne se verrait qu'en survolant.
+        if (new[] { "Root", "Grow", "Halo", "Progress", "Percent" }.Any(n => button.Template.FindName(n, button) is not FrameworkElement))
+            throw new InvalidOperationException("Jaquette de l'accueil : un élément animé a disparu du modèle");
         game.CoverIsIcon = true;
         Flush();
         Hover();
