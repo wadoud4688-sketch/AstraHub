@@ -46,7 +46,7 @@ public sealed class WindowsRecoveryTests
         }
         finally
         {
-            Log.Redirect = null;
+            global::AstraHub.Tests.TestLog.Redirect();
             root.DeleteSubKeyTree(key, false);
             Directory.Delete(dir, true);
         }

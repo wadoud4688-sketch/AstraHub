@@ -57,7 +57,7 @@ public sealed class RecoveryTests : IDisposable
     }
     public void Dispose()
     {
-        Log.Redirect = null;
+        global::AstraHub.Tests.TestLog.Redirect();
         Directory.Delete(root, true);
     }
 

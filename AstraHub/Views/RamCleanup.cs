@@ -37,8 +37,9 @@ internal static class RamCleanup
     public static Button HomeButton()
     {
         var sweep = new RotateTransform();
-        var broom = Glyph("\uEA99", 13).Tweak(t => { t.RenderTransform = sweep; t.RenderTransformOrigin = new Point(.5, .2); });
-        var b = new Button { Style = Res<Style>("IconButton"), Width = 28, Height = 28, Content = broom, VerticalAlignment = VerticalAlignment.Center, ToolTip = Deep };
+        var broom = Glyph("\uEA99", 15).Tweak(t => { t.RenderTransform = sweep; t.RenderTransformOrigin = new Point(.5, .2); });
+        var b = new Button { Style = Res<Style>("IconButton"), Width = 32, Height = 32, BorderThickness = new Thickness(0), Foreground = Brushes.White, Content = broom, VerticalAlignment = VerticalAlignment.Center, ToolTip = Deep };
+        b.SetResourceReference(Control.BackgroundProperty, "AccentGradient");   // gris sur gris, il ne se remarquait pas
         System.Windows.Automation.AutomationProperties.SetName(b, "Libérer la RAM");
         b.Click += async (_, e) =>
         {
