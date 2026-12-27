@@ -14,6 +14,20 @@ Deux versions compilées de la même façon, lancées en même temps sur un bure
 
 Le temps d’ouverture des pages n’a pas changé : 4 à 76 ms pour la plus longue opération, à la première visite. Retirer l’arbre d’accessibilité ferait gagner 10 % de ce calcul, mais rendrait AstraHub muet pour les lecteurs d’écran : il est conservé.
 
+## 2.40 • Défilement et animations
+
+Une page seule dans une fenêtre hors de l’écran, sans son fond, sur le vrai bureau d’un écran 280 Hz : quatorze crans de molette vers le bas, quatorze vers le haut. Avant, la page saute de 48 points par cran. Maintenant, elle glisse.
+
+| Page | Positions montrées, 2.32.1 | Positions montrées, 2.40 | Déplacement moyen, 2.40 | Écart moyen entre deux images, 2.40 |
+|---|---:|---:|---:|---:|
+| Journal | 27 | 658 | 4,1 points | 3,8 ms |
+| Sauvegardes | 27 | 565 | 4,0 points | 3,8 ms |
+| Fiche d’un jeu | 23 | 300 | 3,5 points | 4,1 ms |
+
+Le fil d’interface travaille 0,2 ms par image. La plus longue pause relevée est de 23 à 28 ms, comme sur une page témoin vide de tout calcul. Pendant le mouvement, la page est gardée en une seule image : le programme entier passe de 6,5 à 0,8 ms de travail par image dans Sauvegardes. Cette image est rendue à l’arrêt.
+
+Animations courtes, même écran : une fenêtre qui s’ouvre montre 48 étapes au lieu de 12, une icône qui s’allume 92 au lieu de 20. Les animations sans fin restent à 60 images par seconde.
+
 ## 2.30 • Cartes, boutons et transitions courtes
 
 Le parcours Windows Release `--interaction-bench` fait parcourir à une jaquette de 140 × 210 une trajectoire synthétique de 1,8 s par passage. Il compte les changements d’angle observés séparément des appels de présentation Direct3D. Sur ce PC, Windows indique 280 Hz et WPF le niveau 2.

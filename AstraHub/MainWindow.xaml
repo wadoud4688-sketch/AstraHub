@@ -85,12 +85,12 @@
                                 <Setter Property="Foreground" Value="White"/>
                                 <Trigger.EnterActions>
                                     <BeginStoryboard><Storyboard>
-                                        <DoubleAnimation Storyboard.TargetName="TileOn" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.22"/>
+                                        <DoubleAnimation Storyboard.TargetName="TileOn" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.22" EasingFunction="{StaticResource Soft}"/>
                                     </Storyboard></BeginStoryboard>
                                 </Trigger.EnterActions>
                                 <Trigger.ExitActions>
                                     <BeginStoryboard><Storyboard>
-                                        <DoubleAnimation Storyboard.TargetName="TileOn" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.22"/>
+                                        <DoubleAnimation Storyboard.TargetName="TileOn" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.22" EasingFunction="{StaticResource Soft}"/>
                                     </Storyboard></BeginStoryboard>
                                 </Trigger.ExitActions>
                             </Trigger>

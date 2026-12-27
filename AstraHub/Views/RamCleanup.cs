@@ -1,5 +1,8 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using AstraHub.Controls;
 using AstraHub.Core;
 using AstraHub.Services;
 using static AstraHub.Views.PerfParts;
@@ -7,22 +10,45 @@ using static AstraHub.Views.PerfParts;
 namespace AstraHub.Views;
 
 /// <summary>
-/// Libérer la RAM, en discret : un petit bouton sur la carte Mémoire et un autre dans la page Mémoire du Monitoring. Clic droit
-/// (ou « … ») : nettoyage profond. Les programmes critiques de Windows et les jeux ne sont jamais touchés.
+/// Libérer la RAM, en discret : un petit bouton dans la case Mémoire de l'accueil (nettoyage profond d'office), un sur la carte
+/// Mémoire et un autre dans la page Mémoire du Monitoring. Dans le Monitoring, clic droit (ou « … ») : nettoyage profond. Les programmes critiques de Windows et les jeux ne sont jamais touchés.
 /// </summary>
 internal static class RamCleanup
 {
     /// <summary>Dernier résultat, commun aux boutons.</summary>
     public static event Action<RamCleaner.Result>? Done;
     private static bool _busy;
+    /// <summary>Le nettoyage ; les contrôles mettent le leur, pour ne jamais vider la vraie mémoire.</summary>
+    internal static Func<bool, RamCleaner.Result> Clean = App.CleanRam;
 
     private const string Tip = "Libérer la RAM : réduit la mémoire des programmes non essentiels. Les programmes critiques de Windows et les jeux ne sont jamais touchés.";
+
+    private const string Deep = "Libérer la RAM, nettoyage profond : réduit la mémoire des programmes non essentiels et vide le cache de fichiers. Les programmes critiques de Windows et les jeux ne sont jamais touchés.";
 
     public static Button SmallButton()
     {
         var b = new Button { Style = Res<Style>("IconButton"), Width = 30, Height = 30, FontSize = 13, Content = "\uEA99", ToolTip = Tip + "\nClic droit : nettoyage profond.", ContextMenu = Menu() };
         System.Windows.Automation.AutomationProperties.SetName(b, "Libérer la RAM");
         b.Click += async (_, _) => { b.IsEnabled = false; try { await Run(); } finally { b.IsEnabled = true; } };
+        return b;
+    }
+
+    /// <summary>Case Mémoire de l'accueil : un clic, nettoyage profond. Le balai balaie tant que ça travaille.</summary>
+    public static Button HomeButton()
+    {
+        var sweep = new RotateTransform();
+        var broom = Glyph("\uEA99", 13).Tweak(t => { t.RenderTransform = sweep; t.RenderTransformOrigin = new Point(.5, .2); });
+        var b = new Button { Style = Res<Style>("IconButton"), Width = 28, Height = 28, Content = broom, VerticalAlignment = VerticalAlignment.Center, ToolTip = Deep };
+        System.Windows.Automation.AutomationProperties.SetName(b, "Libérer la RAM");
+        b.Click += async (_, e) =>
+        {
+            e.Handled = true;   // sinon le clic remonte à la case, qui ouvre le Monitoring
+            b.IsEnabled = false;
+            if (PopupMotion.Enabled)
+                sweep.Loop(RotateTransform.AngleProperty, new DoubleAnimation(-16, 16, TimeSpan.FromMilliseconds(170)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } });
+            try { await Run(deep: true); }
+            finally { b.IsEnabled = true; sweep.Loop(RotateTransform.AngleProperty, null); }
+        };
         return b;
     }
 
@@ -63,14 +89,14 @@ internal static class RamCleanup
         return menu;
     }
 
-    private static async Task Run()
+    private static async Task Run(bool deep = false)
     {
         if (_busy) return;
         _busy = true;
         try
         {
-            var r = await Task.Run(App.CleanRam);
-            string skipped = App.Settings.DeepClean && !r.StandbyPurged && !Admin.IsElevated ? " Nettoyage profond ignoré : administrateur requis." : "";
+            var r = await Task.Run(() => Clean(deep));
+            string skipped = (deep || App.Settings.DeepClean) && !r.StandbyPurged && !Admin.IsElevated ? " Nettoyage profond ignoré : administrateur requis." : "";
             App.Toast((r.Freed > 0 ? $"{Fmt.Bytes(r.Freed)} de RAM libérés ({Fmt.Bytes(r.UsedBefore)} → {Fmt.Bytes(r.UsedAfter)})." : "La mémoire était déjà optimisée.") + skipped);
             Done?.Invoke(r);
         }

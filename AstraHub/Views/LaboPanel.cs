@@ -36,7 +36,14 @@ public static partial class LaboPanel
     private static readonly CultureInfo Fr = CultureInfo.GetCultureInfo("fr-FR");
     private static readonly int[] Targets = { 60, 90, 120, 144, 165, 240 };
 
-    private static Brush Res(string key) => (Brush)Application.Current.FindResource(key);
+    /// <summary>Le Labo est toujours posé sur l'image d'un jeu : en mode Clair aussi, il prend la palette de nuit.</summary>
+    private static Brush Res(string key)
+    {
+        if (!Services.ThemeService.IsLight) return (Brush)Application.Current.FindResource(key);
+        if (_night?.Theme != Services.ThemeService.Current) _night = (Services.ThemeService.Current, Services.ThemeService.Night());
+        return (Brush)(_night.Value.Palette[key] ?? Application.Current.FindResource(key));
+    }
+    private static (string Theme, ResourceDictionary Palette)? _night;
 
     private static TextBlock Text(string text, double size = 12, string brush = "Text", FontWeight? weight = null) => new()
     {

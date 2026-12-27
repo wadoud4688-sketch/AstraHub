@@ -386,19 +386,17 @@ internal sealed class PerformanceView : UserControl
             best = values.IndexOf(record);
         }
 
-        // ── Ce qui a changé entre deux parties ──
+        // ── Ce qui a changé entre deux parties : le trait ici, l'étiquette en dernier, là où il reste de la place ──
+        var changes = new List<(double X, double Gap, string Text)>();
+        var taken = new List<Rect>();
         for (int i = 1; i < _shown.Count; i++)
         {
             var (a, b) = (_shown[i - 1].Perf!, _shown[i].Perf!);
             string? change = Change(a, b) ?? (b.SettingsChanged ? "Réglages changés pendant la partie" : null);
             if (change == null) continue;
-            double x = change.EndsWith("partie") ? X(i) : (X(i - 1) + X(i)) / 2, gap = X(i) - X(i - 1);
+            double x = change.EndsWith("partie") ? X(i) : (X(i - 1) + X(i)) / 2;
             Put(new Line { X1 = 0, X2 = 0, Y1 = top + 6, Y2 = bottom + 22, Stroke = new SolidColorBrush(Color.FromRgb(0xDD, 0xD0, 0xFF)), StrokeThickness = 1.5, StrokeDashArray = [2, 3.4] }, x, 0);
-            var text = Shadowed(new TextBlock { Text = change, FontSize = 12.5, FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, MaxWidth = Math.Max(110, gap * 1.35), Foreground = new SolidColorBrush(Color.FromRgb(0xE4, 0xDA, 0xFF)) });
-            text.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-            double half = text.DesiredSize.Width / 2;
-            if (best >= 0 && _shown[best] != _selected && _points[best].Y - 70 < top - 8 && Math.Abs(x - X(best)) < half + 46) x = X(best) + (x < X(best) ? -1 : 1) * (half + 46);   // l'étiquette RECORD garde sa place
-            Center(text, x, top - 8, above: true, win);
+            changes.Add((x, X(i) - X(i - 1), change));
         }
 
         // ── Points, valeurs et dates ──
@@ -425,14 +423,15 @@ internal sealed class PerformanceView : UserControl
                 }
             }
             Dot(p, r, on ? Brushes.White : Ink, null, 3, null, _metric.Color(s.Perf!));
+            taken.Add(new Rect(p.X - r, p.Y - r, r * 2, r * 2));
             string value = values[i].ToString(_metric.Format);
             if (!on)
             {
                 var label = Shadowed(new TextBlock { Text = value, FontSize = 19, FontWeight = FontWeights.Bold, Foreground = Brushes.White });
-                Center(label, p.X, p.Y - 14, above: true, win);
+                taken.Add(Center(label, p.X, p.Y - 14, above: true, win));
             }
             if (i == best && !on)
-                Center(new Border { CornerRadius = new CornerRadius(10), Padding = new Thickness(13, 1, 13, 3), Background = AchievementRing.Gold, Child = new TextBlock { Text = "RECORD", FontSize = 11.5, FontWeight = FontWeights.ExtraBold, Foreground = new SolidColorBrush(Color.FromRgb(0x24, 0x15, 0)) } }, p.X, p.Y - 42, above: true, win);
+                taken.Add(Center(new Border { CornerRadius = new CornerRadius(10), Padding = new Thickness(13, 1, 13, 3), Background = AchievementRing.Gold, Child = new TextBlock { Text = "RECORD", FontSize = 11.5, FontWeight = FontWeights.ExtraBold, Foreground = new SolidColorBrush(Color.FromRgb(0x24, 0x15, 0)) } }, p.X, p.Y - 42, above: true, win));
 
             var date = new StackPanel { Children = { Under(s.Start.ToString("d MMM"), on), Under($"{s.Start.Hour} h {s.Start.Minute:00}", on) } };
             var modes = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 3, 0, 0) };
@@ -441,7 +440,9 @@ internal sealed class PerformanceView : UserControl
             date.Children.Add(modes);
             Center(date, p.X, bottom + 32, above: false, win);
         }
-        ShowCard(win, best);
+        if (ShowCard(win, best) is { } card) taken.Add(card);
+        changes.Reverse();   // le changement le plus récent se place en premier
+        foreach (var c in changes) Explain(c.X, c.Gap, c.Text, top - 8, taken, win);
         if (animate) Rise();
     }
 
@@ -462,11 +463,38 @@ internal sealed class PerformanceView : UserControl
         _chart.Children.Add(e);
     }
 
-    private void Center(FrameworkElement e, double x, double y, bool above, Rect win)
+    /// <summary>Étiquette d'un changement, au-dessus de son trait ou juste à côté. Sans place : un petit engrenage, le texte au survol.</summary>
+    private void Explain(double x, double gap, string change, double low, List<Rect> taken, Rect win)
+    {
+        var tint = new SolidColorBrush(Color.FromRgb(0xE4, 0xDA, 0xFF));
+        var text = Shadowed(new TextBlock { Text = change, FontSize = 12.5, FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, MaxWidth = Math.Max(110, gap * 1.35), Foreground = tint });
+        var gear = new Border { Background = Brushes.Transparent, Padding = new Thickness(3), ToolTip = change, Child = Shadowed(Glyph("\uE713", 14).Tweak(g => g.Foreground = tint)) };
+        foreach (var e in new FrameworkElement[] { text, gear })
+        {
+            e.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            var size = e.DesiredSize;
+            foreach (double end in e == gear ? new[] { low, low + 14 + size.Height, low + 52 + size.Height } : [low])
+            foreach (double middle in new[] { x, x + size.Width / 2 + 9, x - size.Width / 2 - 9 })
+            {
+                if (end != low && middle == x) continue;   // plus bas, le trait passe là
+                double left = Math.Clamp(middle - size.Width / 2, win.X - 6, win.Width - size.Width - 10);
+                var spot = new Rect(left, end - size.Height, size.Width, size.Height);
+                var around = Rect.Inflate(spot, e == gear ? 2 : 7, 1);
+                if (Math.Abs(left + size.Width / 2 - x) > size.Width / 2 + 12 || taken.Any(t => t.IntersectsWith(around))) continue;
+                Put(e, spot.X, spot.Y);
+                taken.Add(spot);
+                return;
+            }
+        }
+    }
+
+    private Rect Center(FrameworkElement e, double x, double y, bool above, Rect win)
     {
         e.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         double w = e.DesiredSize.Width;
-        Put(e, Math.Clamp(x - w / 2, win.X - 6, win.Width - w - 10), above ? y - e.DesiredSize.Height : y);
+        var place = new Rect(Math.Clamp(x - w / 2, win.X - 6, win.Width - w - 10), above ? y - e.DesiredSize.Height : y, w, e.DesiredSize.Height);
+        Put(e, place.X, place.Y);
+        return place;
     }
 
     private void Dot(Point p, double r, Brush? fill, Brush? stroke, double thickness, string? fillKey = null, string? strokeKey = null)
@@ -492,9 +520,9 @@ internal sealed class PerformanceView : UserControl
     }
 
     // ───────────── Partie choisie ─────────────
-    private void ShowCard(Rect win, int best)
+    private Rect? ShowCard(Rect win, int best)
     {
-        if (_selected is not { Perf: { } p } s) return;
+        if (_selected is not { Perf: { } p } s) return null;
         int at = _shown.IndexOf(s);
         double value = _metric.Value(p)!.Value;
         string unit = Array.IndexOf(Metrics, _metric) switch { 0 => " FPS", 1 => " ms", 2 => " °C", _ => " par minute" };
@@ -561,6 +589,7 @@ internal sealed class PerformanceView : UserControl
             topY = Math.Max(Limit(left), Math.Min(pt.Y - h / 2, win.Height - 118 - h));
         }
         Put(_card, left, topY);
+        return new Rect(left, topY, w, h);
     }
 
     private bool _wired;

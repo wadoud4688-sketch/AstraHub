@@ -42,7 +42,19 @@ public sealed class LibraryPanel : VirtualizingPanel
 
     private void OnScroll(object sender, ScrollChangedEventArgs e)
     {
-        if (e.VerticalChange != 0 || e.ViewportHeightChange != 0) InvalidateMeasure();
+        // Les cartes déjà faites glissent sans calcul : rien à refaire tant qu'aucune rangée n'entre ni ne sort.
+        if (e.ViewportHeightChange != 0 || e.VerticalChange != 0 && Shown(e.VerticalOffset, e.ViewportHeight) != _shown) InvalidateMeasure();
+    }
+
+    private (int First, int End) _shown;
+    private int _count;
+
+    /// <summary>Rangées à l'écran, plus une de chaque côté.</summary>
+    private (int First, int End) Shown(double offset, double viewport)
+    {
+        int rows = (_count + _columns - 1) / _columns;
+        double top = Math.Clamp(offset, 0, Math.Max(0, rows * RowHeight - viewport));
+        return (Math.Max(0, (int)(top / RowHeight) - 1) * _columns, Math.Min(_count, ((int)Math.Ceiling((top + viewport) / RowHeight) + 1) * _columns));
     }
 
     protected override void OnItemsChanged(object sender, ItemsChangedEventArgs args)
@@ -64,16 +76,13 @@ public sealed class LibraryPanel : VirtualizingPanel
         double width = double.IsFinite(availableSize.Width) ? availableSize.Width : 156;
         _columns = Rows ? 1 : Math.Max(1, (int)(width / 156));
         int rows = (count + _columns - 1) / _columns;
-        double height = rows * RowHeight;
         if (_scroll is { ViewportHeight: > 0 })
         {
             _lastViewport = _scroll.ViewportHeight;
             _lastOffset = _scroll.VerticalOffset;
         }
-        double viewport = _lastViewport;
-        double top = Math.Clamp(_lastOffset, 0, Math.Max(0, height - viewport));
-        int first = Math.Max(0, (int)(top / RowHeight) - 1) * _columns;
-        int end = Math.Min(count, ((int)Math.Ceiling((top + viewport) / RowHeight) + 1) * _columns);
+        _count = count;
+        var (first, end) = _shown = Shown(_lastOffset, _lastViewport);
 
         var children = InternalChildren;
         var generator = ItemContainerGenerator;

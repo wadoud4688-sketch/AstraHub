@@ -35,6 +35,14 @@ internal sealed class HomeBar : Border
             Root.Click += (_, _) => open();
         }
 
+        /// <summary>Petit bouton au bout de la case, à part du clic qui ouvre le détail.</summary>
+        internal void Append(FrameworkElement item)
+        {
+            item.Margin = new Thickness(8, 0, 0, 0);
+            DockPanel.SetDock(item, Dock.Right);
+            _row.Children.Insert(1, item);
+        }
+
         /// <summary>Fenêtre étroite : marges réduites, la valeur en direct reste lisible en entier.</summary>
         internal void Tighten(bool tight)
         {
@@ -68,6 +76,7 @@ internal sealed class HomeBar : Border
         Cpu = new("\uE950", "Processeur", true, () => open("cpu"));
         Gpu = new("\uE7F4", "Carte graphique", false, () => open("gpu"));
         Ram = new("\uE964", "Mémoire", false, () => open("ram"));
+        Ram.Append(RamCleanup.HomeButton());
         Power = new("\uE945", "Alimentation", false, () => open("ensemble"));
         Disks = new("\uEDA2", "Stockage", false, () => open("disques"));
         var cells = new UniformGrid { Rows = 1, Margin = new Thickness(0, 4, 0, 4) };

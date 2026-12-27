@@ -224,7 +224,7 @@ internal sealed class LaunchScreen : Grid
             }
             Arrange();
             _image.Opacity = 1;
-            if (PopupMotion.Enabled) _image.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(260)) { FillBehavior = FillBehavior.Stop });
+            if (PopupMotion.Enabled) _image.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(260)) { FillBehavior = FillBehavior.Stop, EasingFunction = Motion.Soft });
         }
         catch (Exception e) { Log.Error("Écran de lancement de " + _game.Name, e); }
     }
@@ -314,7 +314,7 @@ internal sealed class LaunchScreen : Grid
         if (_hint.Opacity == 0 && now - _born > 6000)
         {
             _hint.Opacity = 1;
-            if (PopupMotion.Enabled) _hint.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(400)) { FillBehavior = FillBehavior.Stop });
+            if (PopupMotion.Enabled) _hint.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(400)) { FillBehavior = FillBehavior.Stop, EasingFunction = Motion.Soft });
         }
         if (_running == 0 || _checking || _opening.State != Mark.Busy) return;
         if (now - _running > 60000) { Close(); return; }   // le jeu tourne sans fenêtre visible : inutile d'attendre plus

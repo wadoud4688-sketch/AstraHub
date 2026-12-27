@@ -13,6 +13,8 @@ namespace AstraHub;
 
 public partial class MainWindow : Window
 {
+    static MainWindow() => ScrollMotion.Attach();
+
     private readonly Dictionary<string, UserControl> _pages = new();
     private string _current = "";
     private bool _background;
@@ -26,13 +28,14 @@ public partial class MainWindow : Window
     private void OnBackdrop(bool on)
     {
         foreach (var ring in new[] { SideCpu, SideGpu, SideRam }) ring.Base = on ? RingBase : null;
-        foreach (var part in new FrameworkElement[] { SideDock, ModeIcons, WindowButtons })
+        foreach (var part in new FrameworkElement[] { SideDock, ModeIcons, WindowButtons, LimitedBanner })
         {
             part.Resources.MergedDictionaries.Clear();
             if (on)
             {
                 var night = ThemeService.Night();
                 if (part == WindowButtons) night["TextDim"] = night["Text"];   // réduire, agrandir, fermer : bien visibles sur l'image
+                if (part == LimitedBanner) night["WarnWash"] = night["Card"];   // un avertissement se lit sur n'importe quelle image
                 part.Resources.MergedDictionaries.Add(night);
             }
             if (on) part.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "Text");
@@ -513,8 +516,8 @@ public partial class MainWindow : Window
         bool settings = key == "settings";
         if (settings != (_current == "settings"))
         {
-            SettingsOn.BeginAnimation(OpacityProperty, new DoubleAnimation(settings ? 1 : 0, TimeSpan.FromMilliseconds(250)));
-            SettingsOutline.BeginAnimation(OpacityProperty, new DoubleAnimation(settings ? 0 : 1, TimeSpan.FromMilliseconds(250)));
+            SettingsOn.BeginAnimation(OpacityProperty, Motion.To(settings ? 1 : 0, 250));
+            SettingsOutline.BeginAnimation(OpacityProperty, Motion.To(settings ? 0 : 1, 250));
         }
         static int Index(string pageKey) => pageKey switch
         {
@@ -689,15 +692,15 @@ public partial class MainWindow : Window
                 sweep.KeyFrames.Add(new EasingDoubleKeyFrame(-1, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(0.9)), new SineEase { EasingMode = EasingMode.EaseInOut }));
                 sweep.KeyFrames.Add(new DiscreteDoubleKeyFrame(-1, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(1.6))));
                 BoostChargeMove.Loop(TranslateTransform.YProperty, sweep);
-                BoostCharge.BeginAnimation(OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(250)));
+                BoostCharge.BeginAnimation(OpacityProperty, Motion.To(1, 250));
             }
             else
             {
                 BoostChargeMove.Loop(TranslateTransform.YProperty, null);
-                BoostCharge.BeginAnimation(OpacityProperty, new DoubleAnimation(boost ? 0.55 : 0, TimeSpan.FromMilliseconds(250)));
+                BoostCharge.BeginAnimation(OpacityProperty, Motion.To(boost ? 0.55 : 0, 250));
             }
         }
-        else if (!boost) BoostCharge.BeginAnimation(OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(250)));
+        else if (!boost) BoostCharge.BeginAnimation(OpacityProperty, Motion.To(0, 250));
 
         // Latency : le radar tourne autour de la cible.
         bool latencyMove = latency && visible;
@@ -707,14 +710,14 @@ public partial class MainWindow : Window
             if (latencyMove) LatencyTurn.Loop(RotateTransform.AngleProperty, new DoubleAnimation(0, 360, TimeSpan.FromSeconds(1.4)) { RepeatBehavior = RepeatBehavior.Forever });
             else LatencyTurn.Loop(RotateTransform.AngleProperty, null);
         }
-        LatencyRadar.BeginAnimation(OpacityProperty, new DoubleAnimation(latency ? 1 : 0, TimeSpan.FromMilliseconds(300)));
+        LatencyRadar.BeginAnimation(OpacityProperty, Motion.To(latency ? 1 : 0, 300));
     }
 
     /// <summary>Allume ou éteint une icône ; à l'allumage, petit rebond.</summary>
     private static void Light(UIElement on, UIElement outline, ScaleTransform pop, bool active, ref bool was)
     {
-        on.BeginAnimation(OpacityProperty, new DoubleAnimation(active ? 1 : 0, TimeSpan.FromMilliseconds(350)));
-        outline.BeginAnimation(OpacityProperty, new DoubleAnimation(active ? 0 : 1, TimeSpan.FromMilliseconds(350)));
+        on.BeginAnimation(OpacityProperty, Motion.To(active ? 1 : 0, 350));
+        outline.BeginAnimation(OpacityProperty, Motion.To(active ? 0 : 1, 350));
         if (active && !was)
         {
             var bounce = new DoubleAnimationUsingKeyFrames();
@@ -744,7 +747,7 @@ public partial class MainWindow : Window
     {
         bool on = App.Settings.Stats.Enabled && App.Settings.Stats.Overlay;
         StatsIcon.Opacity = App.Settings.Stats.Enabled ? 1 : 0.5;
-        StatsOn.BeginAnimation(OpacityProperty, new DoubleAnimation(on ? 1 : 0, TimeSpan.FromMilliseconds(220)));
+        StatsOn.BeginAnimation(OpacityProperty, Motion.To(on ? 1 : 0, 220));
         System.Windows.Automation.AutomationProperties.SetHelpText(StatsIcon, on ? "affichage en jeu actif" : "affichage en jeu inactif");
     }
 

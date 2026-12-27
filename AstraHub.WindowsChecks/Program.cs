@@ -131,6 +131,7 @@ internal static class Program
         if (args is ["--ouverture"]) { OpeningChecks.Verify(); return; }
         if (args is ["--jeux"]) { GameSearchChecks.Verify(); return; }
         if (args is ["--monitoring"]) { MonitoringChecks.Verify(); return; }
+        if (args is ["--defilement"]) { ScrollChecks.Verify(); return; }
         if (args is ["--en-jeu"]) { InGameChecks.Verify(); return; }
         LaboChecks.Verify();
         if (args is ["--labo-trials"]) return;
@@ -193,6 +194,7 @@ internal static class Program
         }
         Console.WriteLine("50 arrêts du suivi FPS vérifiés");
         LibraryChecks.Verify();
+        ScrollChecks.Verify();
         ClassicChecks.Verify();
         StoryChecks.Verify();
         OpeningChecks.Verify();

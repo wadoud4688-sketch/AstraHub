@@ -88,9 +88,10 @@ public partial class App : Application
     public static void SaveSettings() => Store.Save(AppPaths.Settings, Settings);
 
     /// <summary>Nettoyage RAM avec toutes les protections (jeux en cours, dossiers de jeux, exclusions).</summary>
-    public static RamCleaner.Result CleanRam()
+    /// <param name="deep">Nettoyage profond quel que soit le réglage.</param>
+    public static RamCleaner.Result CleanRam(bool deep = false)
     {
-        return RamCleaner.Clean(Settings.DeepClean, Launcher.RunningPids.Keys.ToList(), Library.InstallDirs(), Settings.RamExclusions.ToList());
+        return RamCleaner.Clean(deep || Settings.DeepClean, Launcher.RunningPids.Keys.ToList(), Library.InstallDirs(), Settings.RamExclusions.ToList());
     }
 
     public static void Toast(string message, bool error = false)
@@ -308,8 +309,6 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
-        // Animations à 60 images par seconde : un écran 240 ou 280 Hz ne fait pas tout redessiner quatre fois plus souvent.
-        try { System.Windows.Media.Animation.Timeline.DesiredFrameRateProperty.OverrideMetadata(typeof(System.Windows.Media.Animation.Timeline), new FrameworkPropertyMetadata { DefaultValue = 60 }); } catch { }
         try { AppPaths.Ensure(); }
         catch (Exception ex) { AbortStartup(AppPaths.Root, ex, e.Args.Contains("--background")); return; }
         // Erreurs hors du fil d'interface : tâches non attendues (consignées, sans fermer l'application) et erreurs
@@ -374,6 +373,7 @@ public partial class App : Application
             AdBlock.EnsureDefaults(Settings.Security);
         }
         catch (Exception ex) { AbortStartup(AppPaths.Settings, ex, background); return; }
+        Controls.Motion.Start(Controls.Motion.ScreenRate(Settings.SoftwareRendering));
         if (Settings.SoftwareRendering)
             System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
         Log.Info(Shield.Report);

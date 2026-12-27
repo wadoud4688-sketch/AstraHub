@@ -21,6 +21,8 @@ internal static class Endless
         if (animation == null) target.BeginAnimation(property, null);
         else
         {
+            if (animation.RepeatBehavior == RepeatBehavior.Forever && !animation.IsFrozen && animation.ReadLocalValue(Timeline.DesiredFrameRateProperty) == DependencyProperty.UnsetValue)
+                Timeline.SetDesiredFrameRate(animation, Motion.Calm);
             var clock = animation.CreateClock();
             if (animation.RepeatBehavior == RepeatBehavior.Forever) Clocks.GetOrCreateValue(target)[property] = clock;
             target.ApplyAnimationClock(property, clock);

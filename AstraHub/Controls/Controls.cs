@@ -30,6 +30,7 @@ public class Gauge : FrameworkElement
     {
         var anim = new DoubleAnimation(Math.Clamp(value, 0, 100), TimeSpan.FromMilliseconds(700))
         { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
+        Timeline.SetDesiredFrameRate(anim, Motion.Calm);   // relancée à chaque mesure : inutile de la redessiner 280 fois par seconde
         BeginAnimation(ValueProperty, anim);
     }
 

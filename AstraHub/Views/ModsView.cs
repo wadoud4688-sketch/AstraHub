@@ -387,7 +387,7 @@ public sealed class ModsView : UserControl
                     _art.Margin = new Thickness(-60);
                 }
                 _art.Source = hero;
-                _art.BeginAnimation(OpacityProperty, new DoubleAnimation(blurred ? 0.6 : 1, TimeSpan.FromMilliseconds(260)));
+                _art.BeginAnimation(OpacityProperty, Motion.To(blurred ? 0.6 : 1, 260));
             }
             if (logo != null) { _logo.Source = logo; _logo.Visibility = Visibility.Visible; _name.Visibility = Visibility.Collapsed; }
         }

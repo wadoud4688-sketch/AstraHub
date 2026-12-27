@@ -137,7 +137,7 @@ public static class UpdatePrompt
             buttons.Children.Add(Dialogs.MakeButton("Mettre à jour", "PrimaryButton", () => _ = Run()));
         }
         win.Show();
-        tile.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(300)));
+        tile.BeginAnimation(UIElement.OpacityProperty, Motion.To(0, 1, 300));
     }
 
     /// <summary>Nouvelle version trouvée : proposée, ou installée d'office (jamais pendant une partie).</summary>

@@ -209,9 +209,16 @@ public class TiltCover : FrameworkElement
         _viewport.Camera = _camera;
         _viewport.Children.Add(new ModelVisual3D { Content = group });
         AddVisualChild(_viewport);
-        Action onPause = UpdateIdle;
-        Unloaded += (_, _) => { Track(null); StopAnimation(); StopShine(); PausedChanged -= onPause; };
-        Loaded += (_, _) => { Track(HoverTarget); PausedChanged -= onPause; PausedChanged += onPause; Settle(); UpdateIdle(); };
+        Action onPause = UpdateIdle, onSettled = AfterScroll;
+        Unloaded += (_, _) => { Track(null); StopAnimation(); StopShine(); PausedChanged -= onPause; ScrollMotion.Settled -= onSettled; };
+        Loaded += (_, _) =>
+        {
+            Track(HoverTarget);
+            PausedChanged -= onPause; PausedChanged += onPause;
+            ScrollMotion.Settled -= onSettled; ScrollMotion.Settled += onSettled;
+            Settle();
+            UpdateIdle();
+        };
         IsVisibleChanged += (_, _) => UpdateIdle();
     }
 
@@ -574,7 +581,17 @@ public class TiltCover : FrameworkElement
         }
     }
 
-    private void OnMove(object sender, MouseEventArgs e) => UpdateHover(e.GetPosition(this));
+    private void OnMove(object sender, MouseEventArgs e)
+    {
+        // Page qui glisse : une jaquette qui passe sous la souris ne s'incline pas, seulement celle où elle s'arrête.
+        if (ScrollMotion.Rolling && !_hovered) return;
+        UpdateHover(e.GetPosition(this));
+    }
+
+    private void AfterScroll()
+    {
+        if (_tracked is { IsMouseOver: true }) UpdateHover(Mouse.GetPosition(this));
+    }
 
     private int _hoverHz;
     private long _returnStart;

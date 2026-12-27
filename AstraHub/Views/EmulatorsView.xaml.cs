@@ -643,7 +643,7 @@ public partial class EmulatorsView : UserControl
         InspectSource.Text = "";
         SizeInspectCover();
         Inspector.Visibility = Visibility.Visible;
-        Inspector.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromSeconds(0.25)));
+        Inspector.BeginAnimation(OpacityProperty, Motion.To(0, 1, 250));
         InspectCover.Shine(0.2);
         Focusable = true;
         Focus();

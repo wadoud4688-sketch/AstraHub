@@ -305,7 +305,7 @@ internal sealed class ModeHero : Grid
     public void Show(bool on)
     {
         Tile.Show(on);
-        _glow.BeginAnimation(OpacityProperty, new DoubleAnimation(on ? 1 : 0, TimeSpan.FromMilliseconds(350)));
+        _glow.BeginAnimation(OpacityProperty, Motion.To(on ? 1 : 0, 350));
         Kicker.SetResourceReference(TextBlock.ForegroundProperty, on ? "Accent" : "TextDim");
         _dot.SetResourceReference(Shape.FillProperty, on ? "Good" : "TextDim");
         _dot.Effect = on ? new DropShadowEffect { Color = ((SolidColorBrush)PerfParts.Res<Brush>("Good")).Color, BlurRadius = 10, ShadowDepth = 0, Opacity = 0.9 } : null;
@@ -409,9 +409,9 @@ internal sealed class ModeTile : Grid
     public void Show(bool on)
     {
         _active = on;
-        _on.BeginAnimation(OpacityProperty, new DoubleAnimation(on ? 1 : 0, TimeSpan.FromMilliseconds(350)));
-        _outline.BeginAnimation(OpacityProperty, new DoubleAnimation(on ? 0 : 1, TimeSpan.FromMilliseconds(350)));
-        BeginAnimation(OpacityProperty, new DoubleAnimation(on ? 1 : 0.55, TimeSpan.FromMilliseconds(350)));
+        _on.BeginAnimation(OpacityProperty, Motion.To(on ? 1 : 0, 350));
+        _outline.BeginAnimation(OpacityProperty, Motion.To(on ? 0 : 1, 350));
+        BeginAnimation(OpacityProperty, Motion.To(on ? 1 : 0.55, 350));
         if (on && !_was && IsLoaded)
         {
             var bounce = new DoubleAnimationUsingKeyFrames();
@@ -446,7 +446,7 @@ internal sealed class ModeTile : Grid
             }
             else _chargeMove!.Loop(TranslateTransform.YProperty, null);
         }
-        if (_charge != null) _charge.BeginAnimation(OpacityProperty, new DoubleAnimation(!_active ? 0 : move ? 1 : 0.55, TimeSpan.FromMilliseconds(250)));
-        _radar?.BeginAnimation(OpacityProperty, new DoubleAnimation(_active ? 1 : 0, TimeSpan.FromMilliseconds(300)));
+        if (_charge != null) _charge.BeginAnimation(OpacityProperty, Motion.To(!_active ? 0 : move ? 1 : 0.55, 250));
+        _radar?.BeginAnimation(OpacityProperty, Motion.To(_active ? 1 : 0, 300));
     }
 }

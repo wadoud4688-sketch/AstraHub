@@ -166,7 +166,7 @@ internal static class PageTransition
     private static BitmapCache CreateCache()
     {
         // Le cache disparaît au repos. Pendant le mouvement, conserver les fractions de pixel.
-        var cache = new BitmapCache { SnapsToDevicePixels = false };
+        var cache = new BitmapCache { SnapsToDevicePixels = false, EnableClearType = true };
         cache.Freeze();
         return cache;
     }

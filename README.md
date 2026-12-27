@@ -229,6 +229,10 @@ désactivation, qui remet tout comme avant.
 - **Moins de mémoire vidéo.** 113 Mo au lieu de 173 après une visite de toutes les pages. Survoler une jaquette de l’accueil en demande 4 Mo au lieu de 62.
 - **Ménage tranquille.** Trois minutes sans changer de page, souris et clavier au repos : les pages pleines d’images que vous ne regardez plus sont rendues. Elles se refont à la prochaine visite.
 - **Rien ne tourne pour rien.** Les animations cachées s’arrêtent vraiment. Pendant une partie, AstraHub prend environ 0,2 % d’un seul cœur.
+- **Pages qui glissent.** À la molette, chaque page glisse jusqu’à sa place au lieu de sauter de 48 points en 48 points, à la fréquence de l’écran. Un geste commencé sur la page n’est plus arrêté par une liste qui passe sous la souris, et la molette ne change plus une liste de choix par accident.
+- **Animations à la fréquence de l’écran.** Fenêtres, icônes et fondus étaient limités à 60 images par seconde. Sur un écran 280 Hz, une fenêtre qui s’ouvre montre maintenant 48 étapes au lieu de 12.
+- **Libérer la RAM depuis l’accueil.** Un petit bouton dans la case Mémoire, en bas de l’accueil : un clic, nettoyage profond. Il demande les droits administrateur ; sans eux, AstraHub fait le nettoyage simple et le dit.
+- **Corrections visuelles.** « Mes performances » : les étiquettes « Réglages changés » ne se chevauchent plus et ne passent plus sous la bulle. En thème clair, le Labo et le bandeau « Mode limité » se lisent sur l’image d’un jeu.
 - **Mode canapé redessiné.** De grandes jaquettes en relief, des images nettes venues de Steam, et une lumière qui épouse les coins arrondis, à la souris comme à la manette. Le jeu précédent reste entier à gauche. Nouveau son de déplacement. Les menus de la PS2, de la PS3, de la Switch et de la Vita ne changent pas.
 - **Progression de l’histoire.** Une barre avec son pourcentage et le chapitre en cours, dans la fiche du jeu et en mode canapé. Elle vient de vos sauvegardes (Cyberpunk 2077) ou de vos succès Steam. Rien n’est estimé : sans source sûre, il n’y a pas de barre. Le texte des succès cachés n’est jamais montré.
 
