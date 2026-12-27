@@ -6,6 +6,8 @@ using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using AstraHub;
 using AstraHub.Models;
 using AstraHub.Services;
@@ -34,6 +36,7 @@ internal static class SoundChecks
             SoundEngine.TestFolder = folder;
             using (var root = Registry.CurrentUser.CreateSubKey(name)) { Wiring(root); }
             Engine(folder);
+            using (var root = Registry.CurrentUser.CreateSubKey(name)) Connecting(root, folder);
             Games(folder);
             Published();
             Listening();
@@ -274,6 +277,89 @@ internal static class SoundChecks
         var options = new AudioOptions();
         options.Output("a").Boost = 250;
         Must(options.Output("a").Boost == 250 && options.Output("b").Boost == 100, "amplificateur partagé entre deux sorties");
+    }
+
+    /// <summary>
+    /// Le branchement entier, de la demande à la preuve, avec un faux Windows qui lit le registre puis le réglage comme le vrai.
+    /// Le 28/12, la preuve refusait un branchement réussi : le réglage partait deux fois, et elle attendait le premier numéro.
+    /// </summary>
+    private static void Connecting(RegistryKey root, string folder)
+    {
+        string map = @"Local\AstraHub.Son.Branchement" + Environment.ProcessId, apo = Path.Combine(folder, "apo"), key = Output(root, 6, k => k.SetValue(Fx + ",13", new[] { Dts })), device = Prefix + key;
+        string clean = Dump(root, Render + key);
+        Directory.CreateDirectory(apo);
+        var settings = App.Settings.Audio;
+        SoundEngine.Place? heard = null;   // place que ce Windows-là appelle vraiment
+        bool frozen = false, stop = false, on = false;
+        int restarts = 0;
+        string? file = null;
+        using var shared = MemoryMappedFile.CreateNew(map, 16 + 16 * 240);
+        using var v = shared.CreateViewAccessor();
+        v.Write(0, 0x4E4F5341); v.Write(4, 1); v.Write(8, 16);
+        v.Write(16, 1u); v.Write(20, 48000); v.Write(24, 2);
+        v.WriteArray(16 + 48, device.PadRight(96, '\0').ToCharArray(), 0, 96);
+        bool Has(SoundEngine.Place p) { using var fx = root.OpenSubKey(Render + key + @"\FxProperties"); return fx?.GetValue($"{Fx},{13 + (int)p}") is string[] list && list.Contains(SoundEngine.ModuleId); }
+        bool Restart()
+        {
+            restarts++;
+            file = Directory.GetFiles(folder, key + ".bin", SearchOption.AllDirectories).SingleOrDefault();
+            Volatile.Write(ref on, frozen || heard is { } p && Has(p));
+            return true;
+        }
+        var engine = new Thread(() =>
+        {
+            for (; !Volatile.Read(ref stop); Thread.Sleep(10))
+            {
+                if (!Volatile.Read(ref on) || file == null) continue;
+                using var f = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                var b = new byte[16];
+                f.ReadExactly(b);
+                v.Write(16 + 12, frozen ? 5u : BitConverter.ToUInt32(b, 12));
+                v.Write(16 + 24, (ulong)Environment.TickCount64);
+            }
+        }) { IsBackground = true };
+        try
+        {
+            (SoundEngine.TestRestart, SoundEngine.TestMap, SoundEngine.Patience, EqualizerApo.ConfigDirOverride) = (Restart, map, 500, apo);
+            App.Settings.Audio = new AudioOptions { Active = "film" };
+            var audio = new AudioService();
+            engine.Start();
+            void Good(SoundEngine.Place place, int times, string what)
+            {
+                (heard, restarts) = (place, 0);
+                var (ok, message) = audio.Connect(device);
+                Must(ok && restarts == times && Has(place) && SoundEngine.LinkOf(device) == SoundEngine.Link.Ours, $"{what} : « {message} », {restarts} relance(s)");
+                (ok, message) = audio.Disconnect(device);
+                Must(ok && Dump(root, Render + key) == clean, $"{what}, puis débranché : « {message} »");
+            }
+            void Bad(string reason, string what)
+            {
+                restarts = 0;
+                var (ok, message) = audio.Connect(device);
+                Must(!ok && restarts == 4 && message.Contains(reason) && !message.Contains("n°") && message.EndsWith("Tout est remis comme avant.") && Dump(root, Render + key) == clean, $"{what} : « {message} », {restarts} relance(s)");
+            }
+            Good(SoundEngine.Place.End, 1, "branchement du premier coup");
+            Good(SoundEngine.Place.Mode, 2, "seconde place");
+            Good(SoundEngine.Place.Stream, 3, "dernière place");
+            heard = null;
+            Bad("", "aucune place entendue");
+            frozen = true;
+            Bad("le réglage n'arrive pas", "réglage jamais lu");
+            frozen = false;
+            // L'amplificateur bouge pendant la vérification : le réglage vu est plus récent que celui attendu, et c'est bon aussi.
+            bool moving = true;
+            var hand = Task.Run(() => { while (Volatile.Read(ref moving)) { audio.SendOutput(device); Thread.Sleep(3); } });
+            try { Good(SoundEngine.Place.End, 1, "curseur déplacé pendant la vérification"); }
+            finally { Volatile.Write(ref moving, false); hand.Wait(); }
+        }
+        finally
+        {
+            Volatile.Write(ref stop, true);
+            if (engine.IsAlive) engine.Join();
+            (SoundEngine.TestRestart, SoundEngine.TestMap, SoundEngine.Patience, EqualizerApo.ConfigDirOverride) = (null, null, 8000, null);
+            App.Settings.Audio = settings;
+        }
+        Console.WriteLine("  Branchement complet rejoué : trois places, refus et curseur en mouvement");
     }
 
     /// <summary>Réglages publiés par jeu : bien formés, reconnus au bon titre, gardés à part du thème Jeux, et le plateau « LS » lu comme Equalizer APO.</summary>

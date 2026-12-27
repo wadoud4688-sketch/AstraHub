@@ -410,8 +410,8 @@ public class AudioService
                 step?.Invoke("Branchement…");
                 var (ok, message) = SoundEngine.Plug(deviceId, place);
                 if (!ok) return (false, message);
-                uint number = SendOutput(deviceId);
                 lock (_gate) ApplyEq(ValuesOf(Opt.Active));   // autres sorties, et Equalizer APO retiré s'il agit sur la même
+                uint number = SendOutput(deviceId);
                 step?.Invoke("Windows relance le son…");
                 if (!SoundEngine.RestartAudio()) return (true, "Branché. Windows n'a pas voulu relancer le son : redémarrez le PC pour que ce soit actif.");
                 step?.Invoke("Vérification…");

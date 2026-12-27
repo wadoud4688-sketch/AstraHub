@@ -70,6 +70,12 @@ public static class SoundEngine
     internal static Func<RegistryKey>? TestRoot { get; set; }
     /// <summary>Dossier du module imposé (contrôles).</summary>
     internal static string? TestFolder { get; set; }
+    /// <summary>Avec un registre fictif, ce qui tient lieu de relance du son : le vrai service n'est alors jamais touché.</summary>
+    internal static Func<bool>? TestRestart { get; set; }
+    /// <summary>Nom de l'état lu à la place du vrai (contrôles).</summary>
+    internal static string? TestMap { get; set; }
+    /// <summary>Temps laissé à Windows pour rouvrir la sortie avant de conclure, en ms.</summary>
+    internal static int Patience { get; set; } = 8000;
 
     private static readonly object Gate = new();
 
@@ -377,6 +383,7 @@ public static class SoundEngine
     /// <summary>Relance le service audio de Windows : le son est coupé une à deux secondes, puis tous les effets sont relus.</summary>
     public static bool RestartAudio()
     {
+        if (TestRoot != null) return TestRestart?.Invoke() ?? false;
         // Certains pilotes (Realtek…) ont un service qui s'appuie sur lui : arrêté avant, relancé après.
         var around = ServiceControl.RunningDependents("Audiosrv");
         foreach (string s in around) ServiceControl.Stop(s);
@@ -389,7 +396,7 @@ public static class SoundEngine
 
     /// <summary>
     /// Preuve que le son de cette sortie passe par AstraHub : un son inaudible (-80 dB) y est joué, et le module doit annoncer l'avoir
-    /// traité avec le bon réglage. Jusqu'à huit secondes, le temps que Windows rouvre la sortie.
+    /// traité avec ce réglage ou un plus récent. Jusqu'à huit secondes, le temps que Windows rouvre la sortie.
     /// </summary>
     /// <param name="why">En cas d'échec, ce que Windows a fait du module, pour savoir où chercher.</param>
     public static bool Proof(string deviceId, uint number, out string why)
@@ -402,7 +409,7 @@ public static class SoundEngine
         why = "";
         try
         {
-            long now = Environment.TickCount64, end = now + 8000, since = 0, retry = 0;
+            long now = Environment.TickCount64, end = now + Patience, since = 0, retry = 0;
             for (; now < end && !(sound != null && now - since > enough); Thread.Sleep(40), now = Environment.TickCount64)
             {
                 if (sound != null && !sound.Feed()) { sound.Dispose(); sound = null; retry = now + 200; }
@@ -415,17 +422,20 @@ public static class SoundEngine
                 }
                 if (monitor.Read(deviceId) is not { AgeMs: < 400 } s) continue;
                 last = s;
-                if (s.Number == number || number == 0) return true;
+                if (Reached(s.Number, number)) return true;
             }
             var effects = sound?.Effects();
-            why = sound == null ? $"la sortie ne s'ouvre plus (code {code:X8})"
-                : last != null ? $"le son y passe, mais avec un autre réglage (n° {last.Number} au lieu de {number})"
+            why = last != null ? "le son y passe, mais le réglage n'arrive pas"
+                : sound == null ? $"la sortie ne s'ouvre plus (code {code:X8})"
                 : Loaded() switch { false => "Windows n'a pas chargé le module", true => "Windows a chargé le module, mais aucun son n'y passe", null => "aucun son n'y passe" };
-            Log.Info($"Moteur de son : {why}. Effets annoncés par Windows : {(effects == null ? "inconnus" : effects.Count == 0 ? "aucun" : string.Join(", ", effects.Select(e => e == Announced ? "AstraHub" : e.ToString())))}.");
+            Log.Info($"Moteur de son : {why}{(last != null ? $" (n° {last.Number}, attendu : {number} à {Volatile.Read(ref _number)})" : "")}. Effets annoncés par Windows : {(effects == null ? "inconnus" : effects.Count == 0 ? "aucun" : string.Join(", ", effects.Select(e => e == Announced ? "AstraHub" : e.ToString())))}.");
             return false;
         }
         finally { sound?.Dispose(); }
     }
+
+    /// <summary>Le réglage vu par le module est-il celui-là, ou un autre envoyé depuis (curseur déplacé, thème renvoyé à toutes les sorties) ?</summary>
+    private static bool Reached(uint seen, uint number) => number == 0 || seen - number <= Volatile.Read(ref _number) - number;
 
     /// <summary>Le moteur audio de Windows a-t-il le module en mémoire ? Null : impossible à savoir.</summary>
     private static bool? Loaded()
@@ -584,7 +594,7 @@ public static class SoundEngine
         private MemoryMappedViewAccessor? _view;
         private long _retry;
         private readonly string _name;
-        public Monitor(string? name = null) => _name = name ?? MapName;
+        public Monitor(string? name = null) => _name = name ?? TestMap ?? MapName;
 
         /// <summary>Null : le moteur ne tourne pas sur cette sortie en ce moment (Windows l'arrête quand rien ne joue).</summary>
         public SoundState? Read(string? deviceId)
