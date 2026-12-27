@@ -285,7 +285,25 @@ public sealed class HomeTop : UserControl
         _latency.Show(latency, latency ? $"Actif depuis le {App.Latency.ActiveSince:dd/MM}" : "Désactivé");
         string picture = App.Settings.Picture.Active, audio = App.Settings.Audio.Active;
         _picture.Show(picture != "defaut", PictureService.Profile(picture).Name);
-        _audio.Show(audio != "defaut", AudioService.Theme(audio).Name);
+        _ = ShowAudioAsync(audio);
+    }
+
+    /// <summary>« Film · 200 % », ou « Pas branché » quand AstraHub n'agit pas sur la sortie du moment.</summary>
+    private async Task ShowAudioAsync(string theme)
+    {
+        try
+        {
+            var (motor, boost) = await Task.Run(() =>
+            {
+                string? output = Core.Audio.DefaultOutput();
+                return (AudioService.MotorOf(output), SoundEngine.KeyOf(output) is { } key ? App.Settings.Audio.Output(key).Boost : 100);
+            });
+            if (motor != AudioService.Motor.Astra) boost = 100;
+            string name = AudioService.Theme(theme).Name;
+            if (theme != "defaut" && motor == AudioService.Motor.None) _audio.Show(false, "Pas branché");
+            else _audio.Show(theme != "defaut" || boost > 100, boost > 100 ? $"{name} · {boost} %" : name);
+        }
+        catch (Exception e) { Core.Log.Error("Tuile du son", e); }
     }
 
     private async void ToggleBoost(bool wanted)

@@ -407,9 +407,9 @@ public partial class App : Application
         // Profil de lancement interrompu par une coupure : pilote AMD remis comme avant la partie.
         _ = Task.Run(() => { try { AmdProfile.RestoreAny(); } catch (Exception ex) { Log.Error("Profil AMD au démarrage", ex); } });
         // Thème sonore : réappliqué au démarrage pour retrouver exactement le son choisi (égaliseur et son spatial).
+        // Et le moteur de son reçoit sa nouvelle version après une mise à jour d'AstraHub.
         string soundTheme = Settings.Audio.Active;
-        if (soundTheme != "defaut")
-            _ = Task.Run(() => { try { Audio.Apply(soundTheme); } catch (Exception ex) { Log.Error("Thème sonore au démarrage", ex); } });
+        _ = Task.Run(() => { try { Audio.Resume(); if (soundTheme != "defaut") Audio.Apply(soundTheme); } catch (Exception ex) { Log.Error("Thème sonore au démarrage", ex); } });
         Log.Fallback(StateSummary("État au démarrage"));
 
         StartEngine(background);

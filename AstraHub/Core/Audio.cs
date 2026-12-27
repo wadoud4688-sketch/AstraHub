@@ -123,6 +123,55 @@ public static class Audio
         return list.OrderByDescending(d => d.IsDefault).ThenBy(d => d.Name).ToList();
     }
 
+    /// <summary>Identifiant de la sortie par défaut (multimédia), ou null s'il n'y en a aucune.</summary>
+    public static string? DefaultOutput()
+    {
+        try
+        {
+            var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumerator();
+            try
+            {
+                if (enumerator.GetDefaultAudioEndpoint(0, 1, out var device) != 0) return null;
+                try { return device.GetId(out string id) == 0 ? id : null; }
+                finally { Marshal.ReleaseComObject(device); }
+            }
+            finally { Marshal.ReleaseComObject(enumerator); }
+        }
+        catch (Exception e) { Log.Error("Sortie par défaut", e); return null; }
+    }
+
+    [ComImport, Guid("C02216F6-8C67-4B5B-9D00-D008E73E0064"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IAudioMeterInformation { [PreserveSig] int GetPeakValue(out float peak); }
+
+    /// <summary>Niveau réel de ce qui sort (0 à 1), lu dans Windows en continu. À créer, lire et fermer hors du fil d'interface.</summary>
+    public sealed class Meter : IDisposable
+    {
+        private readonly object? _meter;
+        public string? DeviceId { get; }
+
+        public Meter()
+        {
+            DeviceId = DefaultOutput();
+            if (DeviceId == null) return;
+            try
+            {
+                var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumerator();
+                if (enumerator.GetDevice(DeviceId, out var device) == 0)
+                {
+                    Guid iid = typeof(IAudioMeterInformation).GUID;
+                    if (device.Activate(ref iid, 23, IntPtr.Zero, out object instance) == 0) _meter = instance;
+                    Marshal.ReleaseComObject(device);
+                }
+                Marshal.ReleaseComObject(enumerator);
+            }
+            catch (Exception e) { Log.Error("Niveau sonore", e); }
+        }
+
+        /// <summary>Négatif : la sortie ne répond plus.</summary>
+        public float Peak() => _meter is IAudioMeterInformation m && m.GetPeakValue(out float peak) == 0 ? peak : -1;
+        public void Dispose() { if (_meter != null) Marshal.ReleaseComObject(_meter); }
+    }
+
     /// <summary>Définit la sortie par défaut pour tous les usages (son, multimédia, communications).</summary>
     public static bool SetDefault(string deviceId)
     {

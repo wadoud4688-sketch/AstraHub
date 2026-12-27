@@ -233,6 +233,7 @@ désactivation, qui remet tout comme avant.
 - **Jaquette mise en avant en douceur.** Sur l’accueil, la jaquette survolée grandit et ses voisines glissent, au lieu de changer de taille d’un coup.
 - **Animations à la fréquence de l’écran.** Fenêtres, icônes et fondus étaient limités à 60 images par seconde. Sur un écran 280 Hz, une fenêtre qui s’ouvre montre maintenant 48 étapes au lieu de 12.
 - **Libérer la RAM depuis l’accueil.** Un petit bouton dans la case Mémoire, en bas de l’accueil : un clic, nettoyage profond. Il demande les droits administrateur ; sans eux, AstraHub fait le nettoyage simple et le dit.
+- **Dolby Atmos refait, avec un amplificateur.** Jusqu’à 400 % du volume maximum de Windows, avec un limiteur qui empêche le son de saturer. « Sons faibles » remonte les pas, les voix et les petits bruits, ou garde tout au même niveau la nuit. AstraHub a maintenant son propre moteur de son : un clic sur « Brancher AstraHub », et thèmes, amplificateur et limiteur agissent sur tout ce que joue le PC, sans autre logiciel. La page montre en direct le son avant et après, et dit franchement quand rien n’agit. Un bouton compare avec le son d’origine, un autre débranche et remet tout comme avant. Droits administrateur nécessaires pour brancher ; le son est coupé une à deux secondes.
 - **Corrections visuelles.** « Mes performances » : les étiquettes « Réglages changés » ne se chevauchent plus et ne passent plus sous la bulle. En thème clair, le Labo et le bandeau « Mode limité » se lisent sur l’image d’un jeu.
 - **Mode canapé redessiné.** De grandes jaquettes en relief, des images nettes venues de Steam, et une lumière qui épouse les coins arrondis, à la souris comme à la manette. Le jeu précédent reste entier à gauche. Nouveau son de déplacement. Les menus de la PS2, de la PS3, de la Switch et de la Vita ne changent pas.
 - **Progression de l’histoire.** Une barre avec son pourcentage, sous la jaquette, dans la fiche du jeu et en mode canapé, avec le chapitre en cours quand le jeu le donne. Elle vient de vos sauvegardes (Cyberpunk 2077, même quand Steam les a mises de côté en changeant de compte) ou des succès Steam liés à l’histoire : plus de 60 jeux solo vérifiés un par un, et tous ceux qui numérotent leurs chapitres. Un jeu solo qui ne dit rien de son histoire montre ses succès, avec une étoile : « 5/21 ». Rien n’est estimé, et le texte des succès cachés n’est jamais montré. Sans succès ni sauvegarde lisible (jeu en ligne, jeu copié sans Steam), il n’y a pas de barre.
@@ -1612,15 +1613,24 @@ retouché garde vos valeurs (« Réinitialiser ce thème » revient aux valeurs 
 |---|---|---|
 | Sortie par défaut, volume, muet | Core Audio de Windows | aucune |
 | Son spatial (Dolby Atmos, DTS, Windows Sonic, désactivé) | `Windows.Media.Audio` | Windows 10 2004 ; licence valide pour Dolby Atmos et DTS |
-| Égaliseur et courbes des thèmes | Equalizer APO, piloté par AstraHub | **Equalizer APO installé** |
+| Thèmes, amplificateur, sons faibles, limiteur (depuis la 2.40) | moteur de son d'AstraHub (`tools/son`), un effet audio de Windows | branché sur la sortie, en administrateur |
+| Thèmes seulement | Equalizer APO, piloté par AstraHub | Equalizer APO installé et branché sur la sortie |
 
 - **Dolby Atmos** est un format de son spatial fourni par l'application Dolby Access et sa licence, pas par
   AstraHub. Les thèmes Jeux et Film essaient Dolby Atmos, puis DTS, puis Windows Sonic, et gardent le premier
   que Windows accepte ; le refus (licence absente, par exemple) est affiché tel que Windows le donne.
-- **Windows n'a pas d'égaliseur système.** Sans Equalizer APO (gratuit, open source), les curseurs sont
-  enregistrés mais n'agissent pas sur le son, et l'onglet le dit. Avec lui, AstraHub écrit son propre fichier
-  (`astrahub.txt`) et ajoute une seule ligne `Include:` à la configuration existante, sans toucher au reste ;
-  « Retirer l'égaliseur » supprime les deux. AstraHub n'installe pas Equalizer APO à votre place.
+- **Windows n'a pas d'égaliseur système**, et son volume s'arrête à 100 %. Depuis la 2.40, AstraHub ajoute son
+  propre module au moteur audio de Windows, sortie par sortie, avec « Brancher AstraHub ». Il s'ajoute aux
+  effets déjà en place (DTS, Dolby, Realtek…). « Débrancher », ou la désinstallation, remet les valeurs
+  d'origine, notées avant tout changement. Le son est coupé une à deux secondes à chaque fois, et AstraHub
+  refuse de le faire pendant une partie.
+- **À savoir** : Windows n'accepte d'ordinaire dans son moteur audio que des modules signés par Microsoft. Si
+  besoin, AstraHub lève cette règle pour le son (`DisableProtectedAudioDG`), l'annonce avant et la remet au
+  débranchement ; de rares films protégés peuvent refuser de se lire entre-temps. Un programme qui prend la
+  sortie pour lui seul (mode exclusif, ASIO) ne passe par aucun effet.
+- **Equalizer APO** reste pris en charge sur les sorties où il est branché : AstraHub y écrit son propre fichier
+  (`astrahub.txt`) et ajoute une seule ligne `Include:`, sans toucher au reste. Les thèmes y agissent, pas
+  l'amplificateur. « Retirer d'Equalizer APO » supprime les deux.
 - Le thème Défaut remet l'égaliseur à plat et le son spatial que vous aviez avant le premier changement.
 
 ### Drivers (pilotes) — version 1.0.22
@@ -1888,7 +1898,8 @@ AstraHub/
   Controls/CoverArt.cs                 chargement des jaquettes, jaquette provisoire aux couleurs de la console
   Services/ThemeService.cs             thèmes de couleurs
   Services/TrayService.cs              icône et menu de la zone de notification
-  Services/AudioService.cs             thèmes sonores, égaliseur (Equalizer APO)
+  Services/AudioService.cs             thèmes sonores, réglages par sortie, Equalizer APO
+  Services/SoundEngine.cs              moteur de son : brancher, débrancher, réglages, état en direct
   Services/EqCurve.cs                  filtres paramétriques, réponse en fréquence, compensation
   Controls/ResponseCurve.cs            courbe de réponse de l'égaliseur
   Controls/TiltCover.cs                pochette en 3D qui s'incline vers la souris
@@ -1897,6 +1908,7 @@ AstraHub/
   Views/                               Tableau de bord, Bibliothèque, Réglages du jeu, Mods, Émulateurs, Sécurité, Boost, Dolby Vision, Dolby Atmos, Latency, Drivers, Paramètres
 build.ps1, install.ps1                 compilation en .exe, installation / désinstallation
 installer/AstraHub.iss                 script Inno Setup (facultatif)
+tools/son/                             module audio (C++), contrôles et script de compilation
 tools/make-icon.ps1                    génération de l'icône
 publish/AstraHub.exe                   exécutable compilé
 ```

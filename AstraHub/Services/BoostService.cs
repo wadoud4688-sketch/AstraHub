@@ -37,6 +37,37 @@ public static class ServiceControl
         finally { Native.CloseServiceHandle(scm); }
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Dependent { public IntPtr Name, Display; public uint Type, State, Controls, ExitCode, SpecificCode, CheckPoint, WaitHint; }
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool EnumDependentServicesW(IntPtr service, uint state, IntPtr buffer, uint size, out uint needed, out uint count);
+
+    /// <summary>Services en cours qui s'appuient sur celui-ci, dans l'ordre où il faut les arrêter : Windows refuse d'arrêter le premier avant eux.</summary>
+    public static List<string> RunningDependents(string name)
+    {
+        var list = new List<string>();
+        IntPtr scm = Native.OpenSCManagerW(null, null, Native.SC_MANAGER_CONNECT);
+        if (scm == IntPtr.Zero) return list;
+        try
+        {
+            IntPtr svc = Native.OpenServiceW(scm, name, 0x8 /*SERVICE_ENUMERATE_DEPENDENTS*/);
+            if (svc == IntPtr.Zero) return list;
+            IntPtr buffer = IntPtr.Zero;
+            try
+            {
+                EnumDependentServicesW(svc, 1 /*en cours*/, IntPtr.Zero, 0, out uint needed, out _);
+                if (needed == 0) return list;
+                buffer = Marshal.AllocHGlobal((int)needed);
+                if (!EnumDependentServicesW(svc, 1, buffer, needed, out _, out uint count)) return list;
+                for (int i = 0; i < count; i++)
+                    if (Marshal.PtrToStringUni(Marshal.PtrToStructure<Dependent>(buffer + i * Marshal.SizeOf<Dependent>()).Name) is { Length: > 0 } s) list.Add(s);
+                return list;
+            }
+            finally { Marshal.FreeHGlobal(buffer); Native.CloseServiceHandle(svc); }
+        }
+        finally { Native.CloseServiceHandle(scm); }
+    }
+
     public static bool Stop(string name, int timeoutMs = 12000) => Change(name, false, timeoutMs);
     public static bool Start(string name, int timeoutMs = 12000) => Change(name, true, timeoutMs);
 

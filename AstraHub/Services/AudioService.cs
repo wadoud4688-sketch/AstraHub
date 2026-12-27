@@ -13,9 +13,9 @@ public record AudioTheme(string Id, string Name, string Icon, string Description
 }
 
 /// <summary>
-/// Moteur d'égalisation. Windows n'a pas d'égaliseur système : AstraHub pilote Equalizer APO (gratuit, open
-/// source) quand il est installé, en écrivant son propre fichier de réglages, inclus dans la configuration
-/// existante sans la modifier. Equalizer APO relit ses fichiers dès qu'ils changent : l'effet est immédiat.
+/// Equalizer APO (gratuit, open source), pour qui l'a déjà : AstraHub y écrit son propre fichier de réglages, inclus dans la
+/// configuration existante sans la modifier. Il n'agit que sur les sorties choisies à son installation
+/// (<see cref="SoundEngine.HasEqualizerApo"/>) ; ailleurs, et pour l'amplificateur, c'est le moteur d'AstraHub (<see cref="SoundEngine"/>).
 /// </summary>
 public static class EqualizerApo
 {
@@ -108,8 +108,7 @@ public static class EqualizerApo
         var sb = new StringBuilder();
         sb.Append("# Fichier géré par AstraHub : il est réécrit à chaque changement de thème ou de curseur.\r\n");
         sb.Append("Preamp: ").Append(preamp.ToString("0.0", inv)).Append(" dB\r\n");
-        foreach (var f in filters ?? Array.Empty<EqFilter>()) if (f.Gain != 0) sb.Append(f.ToApo()).Append("\r\n");
-        sb.Append("GraphicEQ: ").Append(string.Join("; ", Frequencies.Select((f, i) => $"{f} {(i < bands.Length ? bands[i] : 0).ToString("0.0", inv)}"))).Append("\r\n");
+        foreach (var f in (filters ?? Array.Empty<EqFilter>()).Concat(EqCurve.BandFilters(bands))) if (f.Gain != 0) sb.Append(f.ToApo()).Append("\r\n");
         return sb.ToString();
     }
 
@@ -172,9 +171,9 @@ public class AudioService
 
     public static readonly AudioTheme[] Themes =
     {
-        new("defaut", "Défaut", "", "Son d'origine : égaliseur à plat, son spatial tel que vous l'aviez réglé.",
+        new("defaut", "Défaut", "", "Son d'origine : rien n'est changé, et le son 3D reste tel que vous l'aviez réglé.",
             new AudioValues()),
-        new("musique", "Musique", "", "Courbe en V classique : graves pleins et percutants, aigus brillants, médiums naturels, stéréo pure sans effet spatial.",
+        new("musique", "Musique", "", "Courbe en V classique : graves pleins et percutants, aigus brillants, médiums naturels, stéréo pure sans effet 3D.",
             new AudioValues { Spatial = "off" }, new EqFilter[]
             {
                 new("LSC", 105, 5, 0.71, "graves"),
@@ -183,7 +182,7 @@ public class AudioService
                 new("PK", 2800, -1.5, 1.5, "moins de fatigue"),
                 new("HSC", 9000, 4, 0.71, "brillance"),
             }),
-        new("jeux", "Jeux", "", "Pas, tirs et rechargements mis en avant, grondements et explosions atténués pour qu'ils ne masquent plus rien, son spatial pour situer les ennemis.",
+        new("jeux", "Jeux", "", "Pas, tirs et rechargements mis en avant, grondements et explosions atténués pour qu'ils ne masquent plus rien, son 3D pour situer les ennemis.",
             new AudioValues { Spatial = "auto" }, new EqFilter[]
             {
                 new("LSC", 120, -7, 0.71, "grondements, explosions"),
@@ -193,7 +192,7 @@ public class AudioService
                 new("PK", 7500, 2, 2.0, "détails"),
                 new("HSC", 12000, -2, 0.71, "souffle"),
             }),
-        new("film", "Film", "", "Explosions et effets amples, dialogues nets et intelligibles, ambiances aérées, son spatial activé.",
+        new("film", "Film", "", "Explosions et effets amples, dialogues nets et intelligibles, ambiances aérées, son 3D activé.",
             new AudioValues { Spatial = "auto" }, new EqFilter[]
             {
                 new("LSC", 80, 6, 0.71, "explosions, effets"),
@@ -202,7 +201,7 @@ public class AudioService
                 new("PK", 5000, 1.5, 2.0, "présence"),
                 new("HSC", 12000, 2, 0.71, "ambiances"),
             }),
-        new(CustomId, "Personnalisé", "", "Votre propre réglage : courbe d'égalisation libre et son spatial de votre choix, gardés d'une session à l'autre.",
+        new(CustomId, "Personnalisé", "", "Votre propre réglage : courbe libre et son 3D de votre choix, gardés d'une session à l'autre.",
             new AudioValues()),
     };
 
@@ -261,12 +260,7 @@ public class AudioService
         lock (_gate)
         {
             // 1) Égaliseur
-            if (!EqualizerApo.Installed) report.Add("• égaliseur non appliqué : Equalizer APO n'est pas installé sur ce PC");
-            else
-            {
-                var (ok, message) = EqualizerApo.Apply(v.Bands, v.Preamp, SignatureOf(Opt.Active, v.Intensity));
-                report.Add((ok ? "✓ " : "✗ ") + message);
-            }
+            report.Add(ApplyEq(v));
 
             // 2) Son spatial de la sortie par défaut
             if (withSpatial)
@@ -309,6 +303,128 @@ public class AudioService
             LastReport = report;
         }
         return report;
+    }
+
+    // ───────────── Moteur ─────────────
+    /// <summary>Qui agit vraiment sur le son de la sortie par défaut.</summary>
+    public enum Motor { None, Astra, EqualizerApo }
+
+    public static Motor MotorOf(string? deviceId) =>
+        SoundEngine.LinkOf(deviceId) == SoundEngine.Link.Ours ? Motor.Astra
+        : EqualizerApo.Installed && SoundEngine.HasEqualizerApo(deviceId) ? Motor.EqualizerApo : Motor.None;
+
+    /// <summary>Envoie le thème aux sorties branchées, chacune avec son amplificateur. Rend une ligne de compte rendu.</summary>
+    private static string ApplyEq(AudioValues v)
+    {
+        var filters = SignatureOf(Opt.Active, v.Intensity);
+        var plugged = SoundEngine.Plugged();
+        var refused = plugged.Where(key => SoundEngine.Write(key, SettingsFor(v, filters, key)) == 0).ToList();
+        string apo = "";
+        if (EqualizerApo.Installed)
+        {
+            // Jamais les deux moteurs à la suite sur une même sortie : le thème y serait appliqué deux fois.
+            if (plugged.Any(SoundEngine.HasEqualizerApo)) { if (EqualizerApo.IsHooked) EqualizerApo.Remove(); }
+            else if (EqualizerApo.Apply(v.Bands, v.Preamp, filters) is (false, var why)) apo = why;
+        }
+        string? current = Audio.DefaultOutput();
+        return MotorOf(current) switch
+        {
+            Motor.Astra => SoundEngine.KeyOf(current) is { } key && refused.Contains(key) ? "✗ Réglage refusé par Windows : relancez AstraHub en administrateur." : "✓ Égaliseur appliqué par AstraHub.",
+            Motor.EqualizerApo => apo.Length > 0 ? "✗ " + apo : "✓ Égaliseur appliqué par Equalizer APO.",
+            _ => "• égaliseur sans effet : AstraHub n'est pas branché sur cette sortie"
+        };
+    }
+
+    /// <summary>Force du volume régulier pour chaque choix (d'origine, sons faibles remontés, nuit).</summary>
+    private static readonly double[] Levels = { 0, 0.5, 1 };
+
+    internal static SoundSettings SettingsFor(AudioValues v, IReadOnlyList<EqFilter> filters, string key)
+    {
+        var o = Opt.Output(key);
+        return new SoundSettings(20 * Math.Log10(Math.Clamp(o.Boost, 100, SoundOutput.MaxBoost) / 100.0), v.Preamp + EqCurve.LoudnessPreamp(v.Bands, filters),
+            Levels[Math.Clamp(o.Level, 0, Levels.Length - 1)], filters.Concat(EqCurve.BandFilters(v.Bands)).ToArray());
+    }
+
+    /// <summary>Amplificateur ou sons faibles changés : le réglage part tout de suite vers cette sortie, sans couper le son.</summary>
+    public uint SendOutput(string deviceId)
+    {
+        if (SoundEngine.KeyOf(deviceId) is not { } key) return 0;
+        lock (_gate) return SoundEngine.Write(key, SettingsFor(ValuesOf(Opt.Active), SignatureOf(Opt.Active, ValuesOf(Opt.Active).Intensity), key));
+    }
+
+    private readonly object _sendGate = new();
+    private string? _sendTo;
+    private bool _sending;
+
+    /// <summary>Pendant le déplacement du curseur : envoyé hors du fil d'interface, et seule la dernière valeur compte.</summary>
+    public void PreviewOutput(string deviceId)
+    {
+        lock (_sendGate) { _sendTo = deviceId; if (_sending) return; _sending = true; }
+        Task.Run(() =>
+        {
+            while (true)
+            {
+                string? to;
+                lock (_sendGate) { to = _sendTo; _sendTo = null; if (to == null) { _sending = false; return; } }
+                try { SendOutput(to); } catch (Exception e) { Log.Error("Amplificateur", e); }
+            }
+        });
+    }
+
+    /// <summary>Au démarrage : chaque sortie branchée retrouve son réglage, même après une comparaison interrompue.</summary>
+    public void Resume()
+    {
+        SoundEngine.Refresh();
+        lock (_gate) if (SoundEngine.Plugged().Count > 0) ApplyEq(ValuesOf(Opt.Active));
+    }
+
+    /// <summary>
+    /// Branche AstraHub sur la sortie par défaut, relance le son de Windows, puis vérifie que le son y passe vraiment. Sinon, essaie
+    /// l'autre place de la chaîne ; et si aucune ne marche, remet tout comme avant. Quelques secondes, hors du fil d'interface.
+    /// </summary>
+    public (bool Ok, string Message) Connect(string deviceId, Action<string>? step = null)
+    {
+        try
+        {
+            foreach (bool early in new[] { false, true })
+            {
+                step?.Invoke("Branchement…");
+                var (ok, message) = SoundEngine.Plug(deviceId, early);
+                if (!ok) return (false, message);
+                uint number = SendOutput(deviceId);
+                lock (_gate) ApplyEq(ValuesOf(Opt.Active));   // autres sorties, et Equalizer APO retiré s'il agit sur la même
+                step?.Invoke("Windows relance le son…");
+                if (!SoundEngine.RestartAudio()) return (true, "Branché. Windows n'a pas voulu relancer le son : redémarrez le PC pour que ce soit actif.");
+                step?.Invoke("Vérification…");
+                if (SoundEngine.Proof(deviceId, number)) return (true, "AstraHub agit maintenant sur cette sortie.");
+                Log.Info("Le son ne passe pas par AstraHub à cette place" + (early ? "." : ", essai de l'autre."));
+            }
+            step?.Invoke("Remise comme avant…");
+            SoundEngine.Unplug(deviceId);
+            lock (_gate) ApplyEq(ValuesOf(Opt.Active));
+            SoundEngine.RestartAudio();
+            return (false, "Windows ne fait pas passer le son de cette sortie par AstraHub. Tout est remis comme avant.");
+        }
+        finally { Changed?.Invoke(); }
+    }
+
+    public (bool Ok, string Message) Disconnect(string deviceId)
+    {
+        try
+        {
+            var (ok, message) = SoundEngine.Unplug(deviceId);
+            if (!ok) return (false, message);
+            lock (_gate) ApplyEq(ValuesOf(Opt.Active));
+            return SoundEngine.RestartAudio() ? (true, "Débranché : cette sortie a retrouvé ses effets d'origine.") : (true, "Débranché. Ce sera effectif au prochain démarrage du PC.");
+        }
+        finally { Changed?.Invoke(); }
+    }
+
+    /// <summary>Le son d'origine, le temps d'une comparaison. <see cref="SendOutput"/> remet le réglage.</summary>
+    public uint SendOriginal(string deviceId)
+    {
+        if (SoundEngine.KeyOf(deviceId) is not { } key) return 0;
+        lock (_gate) return SoundEngine.Write(key, SoundSettings.Off);
     }
 
     public static string SpatialName(string id, IEnumerable<SpatialFormat> formats) =>

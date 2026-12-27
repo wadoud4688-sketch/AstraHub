@@ -1,0 +1,4 @@
+LIBRARY AstraSon
+EXPORTS
+    DllGetClassObject PRIVATE
+    DllCanUnloadNow PRIVATE

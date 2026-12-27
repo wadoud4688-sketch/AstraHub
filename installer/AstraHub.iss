@@ -57,6 +57,10 @@ Filename: "{app}\AstraHub.exe"; Description: "{cm:LaunchProgram,AstraHub}"; Flag
 ; Mise à jour depuis AstraHub (installation silencieuse) : AstraHub se rouvre de lui-même.
 Filename: "{app}\AstraHub.exe"; Flags: nowait runasoriginaluser; Check: WizardSilent
 
+[UninstallRun]
+; Moteur de son : débranché de toutes les sorties, valeurs d'origine de Windows remises, module effacé.
+Filename: "{app}\AstraHub.exe"; Parameters: "--son-retirer"; Flags: runhidden waituntilterminated; RunOnceId: "MoteurDeSon"
+
 [Code]
 // Un seul raccourci sur le Bureau. Une ancienne installation (install.ps1) en a mis un sur le Bureau de l'utilisateur :
 // on n'en ajoute pas un second sur le Bureau commun (avant, chaque mise à jour le recréait : deux icônes AstraHub).

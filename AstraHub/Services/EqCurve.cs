@@ -60,32 +60,45 @@ public static class EqCurve
         return 20 * Math.Log10((b0 + b1 * z1 + b2 * z2).Magnitude / (a0 + a1 * z1 + a2 * z2).Magnitude);
     }
 
-    /// <summary>Égaliseur graphique : interpolation linéaire en dB sur une échelle de fréquence logarithmique.</summary>
-    public static double GraphicDb(double[] bands, double f)
+    /// <summary>
+    /// Les dix bandes en filtres. Deux bandes voisines se mêlent toujours un peu : les gains sont corrigés pour que la courbe passe
+    /// exactement par chaque curseur. Le moteur reçoit ces filtres-là, donc la courbe dessinée est bien celle qu'on entend.
+    /// </summary>
+    public static EqFilter[] BandFilters(double[] bands)
     {
         var freqs = EqualizerApo.Frequencies;
-        if (bands.Length == 0) return 0;
-        if (f <= freqs[0]) return bands[0];
-        for (int i = 1; i < freqs.Length && i < bands.Length; i++)
-            if (f <= freqs[i])
-            {
-                double t = (Math.Log(f) - Math.Log(freqs[i - 1])) / (Math.Log(freqs[i]) - Math.Log(freqs[i - 1]));
-                return bands[i - 1] + (bands[i] - bands[i - 1]) * t;
-            }
-        return bands[Math.Min(bands.Length, freqs.Length) - 1];
+        if (bands.All(b => b == 0)) return Array.Empty<EqFilter>();
+        double Wanted(int i) => i < bands.Length ? bands[i] : 0;
+        var f = freqs.Select((hz, i) => new EqFilter("PK", hz, Wanted(i), 1.41, "")).ToArray();
+        for (int turn = 0; turn < 12; turn++)
+            for (int i = 0; i < f.Length; i++)
+                f[i] = f[i] with { Gain = Math.Clamp(f[i].Gain + Wanted(i) - f.Sum(x => FilterDb(x, freqs[i])), -24, 24) };
+        return f.Select(x => x with { Gain = Math.Round(x.Gain, 2) }).ToArray();
     }
-
-    public static double TotalDb(double[] bands, IEnumerable<EqFilter> filters, double f) => GraphicDb(bands, f) + filters.Sum(x => FilterDb(x, f));
 
     /// <summary>Fréquences de 20 Hz à 20 kHz, réparties sur une échelle logarithmique.</summary>
     public static double[] Grid(int points = 240) =>
         Enumerable.Range(0, points).Select(i => 20 * Math.Pow(1000, i / (double)(points - 1))).ToArray();
 
     public static double[] Response(double[] bands, IReadOnlyList<EqFilter> filters, int points = 240) =>
-        Grid(points).Select(f => TotalDb(bands, filters, f)).ToArray();
+        Response(filters.Concat(BandFilters(bands)).ToArray(), points);
+
+    private static double[] Response(EqFilter[] all, int points) => Grid(points).Select(f => all.Sum(x => FilterDb(x, f))).ToArray();
 
     /// <summary>
-    /// Préampli automatique : retire l'excédent au-delà de la marge, pour que les fortes amplifications ne
+    /// Compensation du moteur d'AstraHub : le thème garde le volume moyen du son d'origine (bruit rose, même énergie par octave), et le
+    /// limiteur retient les seules pointes. Sans cette égalité, un thème paraîtrait meilleur ou moins bon juste parce qu'il est plus fort.
+    /// </summary>
+    public static double LoudnessPreamp(double[] bands, IReadOnlyList<EqFilter> filters)
+    {
+        var all = filters.Concat(BandFilters(bands)).ToArray();
+        if (all.Length == 0) return 0;
+        var heard = Grid(120).Where(f => f is >= 40 and <= 14000).Select(f => Math.Pow(10, all.Sum(x => FilterDb(x, f)) / 10)).Average();
+        return Math.Round(Math.Clamp(-10 * Math.Log10(heard), -12, 3), 1);
+    }
+
+    /// <summary>
+    /// Préampli automatique d'Equalizer APO, qui n'a pas de limiteur : retire l'excédent au-delà de la marge, pour que les fortes amplifications ne
     /// saturent pas. Les réglages qui ne font que baisser des fréquences ne coûtent donc aucun volume.
     /// </summary>
     public static double AutoPreamp(double[] bands, IReadOnlyList<EqFilter> filters)

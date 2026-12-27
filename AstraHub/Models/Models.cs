@@ -461,10 +461,27 @@ public class AudioValues
     public AudioValues Clone() => new() { Bands = (double[])Bands.Clone(), Preamp = Preamp, Spatial = Spatial, Intensity = Intensity };
 }
 
+/// <summary>Réglages du moteur de son pour une sortie.</summary>
+public class SoundOutput
+{
+    public const int MaxBoost = 400;
+    /// <summary>Amplificateur, en % du volume d'origine (100 à 400, soit 0 à +12 dB).</summary>
+    public int Boost { get; set; } = 100;
+    /// <summary>Sons faibles : 0 d'origine, 1 remontés, 2 mode nuit.</summary>
+    public int Level { get; set; }
+}
+
 public class AudioOptions
 {
     public string Active { get; set; } = "defaut";
     public Dictionary<string, AudioValues> Custom { get; set; } = new();
+    /// <summary>Amplificateur et sons faibles, propres à chaque sortie : le volume des enceintes n'arrive jamais dans le casque.</summary>
+    public Dictionary<string, SoundOutput> Outputs { get; set; } = new();
+    public SoundOutput Output(string key)
+    {
+        if (!Outputs.TryGetValue(key, out var o)) lock (Outputs) if (!Outputs.TryGetValue(key, out o)) Outputs[key] = o = new SoundOutput();
+        return o;
+    }
     /// <summary>Format de son spatial trouvé avant le premier changement fait par AstraHub.</summary>
     public string? OriginalSpatial { get; set; }
     /// <summary>Version des courbes des thèmes. Passage à la 2 : les anciennes retouches des thèmes Musique, Jeux et

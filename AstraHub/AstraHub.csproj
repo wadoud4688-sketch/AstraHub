@@ -52,6 +52,8 @@
     <EmbeddedResource Include="Assets\amd\Licence-AMD.txt" LogicalName="AstraHub.amd.Licence-AMD.txt" />
     <!-- Module de la barre des tâches (page Esthétique), compilé par tools\barre\compiler.ps1. -->
     <EmbeddedResource Include="Assets\barre\AstraBarre.dll" LogicalName="AstraHub.barre.AstraBarre.dll" />
+    <!-- Moteur de son (page Dolby Atmos), compilé par tools\son\compiler.ps1. -->
+    <EmbeddedResource Include="Assets\son\AstraSon.dll" LogicalName="AstraHub.son.AstraSon.dll" />
     <EmbeddedResource Include="Assets\astrablocker\*" LogicalName="AstraHub.astrablocker.%(Filename)%(Extension)" />
   </ItemGroup>
 
