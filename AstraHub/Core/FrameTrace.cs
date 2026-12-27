@@ -101,6 +101,9 @@ public sealed unsafe class FrameTrace : IDisposable
     private readonly Dictionary<string, int> _modes = new();
     private readonly List<double> _times = new();
     private readonly HashSet<int> _dwm = new();
+    // Programmes déjà vus en train d'afficher. Un inconnu peut être DWM qui vient de redémarrer : on ne le cherche qu'à ce moment-là.
+    private readonly HashSet<int> _seen = new();
+    private bool _stranger = true;
     private readonly long _freq = Stopwatch.Frequency;
     private long _events, _lastPrune, _lastDwmScan;
 
@@ -154,7 +157,8 @@ public sealed unsafe class FrameTrace : IDisposable
                 _trace = OpenTraceW(log);
             }
             if (_trace == ulong.MaxValue) { Error = $"lecture ETW refusée ({Marshal.GetLastWin32Error()})"; StopSession(); return false; }
-            _thread = new Thread(() => { ulong h = _trace; ProcessTrace(&h, 1, null, null); }) { IsBackground = true, Name = "AstraHub images", Priority = ThreadPriority.AboveNormal };
+            // Derrière le jeu : Windows date les images et les garde dans ses tampons, les lire un peu plus tard ne fausse rien.
+            _thread = new Thread(() => { ulong h = _trace; ProcessTrace(&h, 1, null, null); }) { IsBackground = true, Name = "AstraHub images", Priority = ThreadPriority.BelowNormal };
             _thread.Start();
             return true;
         }
@@ -332,9 +336,9 @@ public sealed unsafe class FrameTrace : IDisposable
         long ts = h.TimeStamp;
         // Liste des processus DWM lue hors du verrou (elle prend quelques ms) : la lecture des mesures n'attend jamais.
         List<int>? dwm = null;
-        if (ts - _lastDwmScan > _freq * 5)
+        if (_stranger && ts - _lastDwmScan > _freq * 5)
         {
-            _lastDwmScan = ts; dwm = new();
+            _lastDwmScan = ts; _stranger = false; dwm = new();
             foreach (var d in Process.GetProcessesByName("dwm")) { dwm.Add(d.Id); d.Dispose(); }
         }
         lock (_gate)
@@ -471,7 +475,11 @@ public sealed unsafe class FrameTrace : IDisposable
 
     private Proc ProcOf(int pid, long ts)
     {
-        if (!_procs.TryGetValue(pid, out var p)) _procs[pid] = p = new Proc();
+        if (!_procs.TryGetValue(pid, out var p))
+        {
+            _procs[pid] = p = new Proc();
+            if (_seen.Add(pid)) _stranger = true;
+        }
         p.LastSeen = ts;
         return p;
     }

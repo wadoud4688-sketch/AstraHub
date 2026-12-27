@@ -269,7 +269,8 @@ public sealed class StutterProbe : IDisposable
 
     /// <summary>
     /// Relevé de la seconde écoulée ; <paramref name="gamePids"/> : processus du jeu (exclus des coupables).
-    /// Températures : celles des mesures en jeu (null si inconnues).
+    /// Températures : celles des mesures en jeu (null si inconnues). Quelques millisecondes, le temps de lire
+    /// la liste des programmes : à appeler sur un fil qui passe derrière le jeu (voir <see cref="GameStats"/>).
     /// </summary>
     public SystemSecond Sample(ICollection<int> gamePids, double cpuTotal, double? gpuUsage, double? cpuTemp = null, double? gpuTemp = null, double? gpuHotspot = null, int pidGame = 0)
     {

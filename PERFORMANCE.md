@@ -28,6 +28,20 @@ Le fil d’interface travaille 0,2 ms par image. La plus longue pause relevée e
 
 Animations courtes, même écran : une fenêtre qui s’ouvre montre 48 étapes au lieu de 12, une icône qui s’allume 92 au lieu de 20. Les animations sans fin restent à 60 images par seconde.
 
+## 2.40 • Coût du suivi en jeu
+
+Le suivi complet (réception des images, capteurs de la carte, liste des programmes) prend 17 ms de processeur par seconde, soit 1,7 % d’un cœur et 0,1 % d’un processeur à 16 fils. Mesuré avec 378 programmes ouverts. La liste des programmes en est la plus grosse part : 4 à 6 ms par seconde.
+
+Pire cas : un mini jeu de calcul, sans image, tient deux cœurs à fond et le suivi est enfermé sur ces deux mêmes cœurs. Blocs de 4 secondes, sans et avec suivi, les deux versions en même temps. Un vrai jeu peut changer de cœur : l’effet y est plus faible.
+
+| Passage | FPS, avant | FPS, après | 1 % low, avant | 1 % low, après |
+|---|---:|---:|---:|---:|
+| 1 (12 blocs) | −0,5 % (±0,2) | 0,0 % (±0,2) | −39 % (±1) | −6 % (±6) |
+| 2 (12 blocs, cœurs échangés) | −1,8 % (±0,1) | −1,0 % (±1,0) | −19 % (±6) | −4 % (±1) |
+| 3 (16 blocs) | −1,5 % (±0,2) | −1,2 % (±0,5) | −16 % (±4) | −6 % (±5) |
+
+Le PC servait à autre chose pendant les passages 2 et 3. Dans le passage 1, seule la liste des programmes et la réception des images passaient derrière le jeu ; ensuite, tout le relevé. Le gain porte sur les petits à-coups, pas sur les FPS moyens. DWM n’est plus cherché toutes les 5 secondes (6 ms à chaque fois), seulement quand un nouveau programme affiche des images. Aucune mesure avant et après dans un vrai jeu.
+
 ## 2.30 • Cartes, boutons et transitions courtes
 
 Le parcours Windows Release `--interaction-bench` fait parcourir à une jaquette de 140 × 210 une trajectoire synthétique de 1,8 s par passage. Il compte les changements d’angle observés séparément des appels de présentation Direct3D. Sur ce PC, Windows indique 280 Hz et WPF le niveau 2.

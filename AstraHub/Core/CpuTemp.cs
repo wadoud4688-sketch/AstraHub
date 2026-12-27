@@ -180,6 +180,8 @@ public static class CpuTemp
         int parent = args.SkipWhile(a => a != HelperArg).Skip(1).Select(a => int.TryParse(a, out int v) ? v : 0).FirstOrDefault();
         // Fermeture d'AstraHub (entrée fermée) : on s'arrête aussitôt.
         new Thread(() => { try { while (Console.In.Read() >= 0) { } } catch { } Environment.Exit(0); }) { IsBackground = true }.Start();
+        // Une température par seconde n'est jamais pressée : ce petit programme passe derrière le jeu.
+        try { using var me = Process.GetCurrentProcess(); me.PriorityClass = ProcessPriorityClass.BelowNormal; } catch { }
         try
         {
             // Empreintes vérifiées juste avant le chargement : seules les bibliothèques livrées avec AstraHub sont chargées.

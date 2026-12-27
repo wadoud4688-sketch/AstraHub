@@ -228,7 +228,8 @@ désactivation, qui remet tout comme avant.
 - **Moins de mémoire.** Mesuré sur le PC d’essai, avec la même bibliothèque et le même parcours que la 2.32.1 : 105 Mo de RAM à l’ouverture au lieu de 140, 240 Mo au lieu de 360 en mode canapé, 180 Mo au lieu de 335 une fois le canapé refermé.
 - **Moins de mémoire vidéo.** 113 Mo au lieu de 173 après une visite de toutes les pages. Survoler une jaquette de l’accueil en demande 4 Mo au lieu de 62.
 - **Ménage tranquille.** Trois minutes sans changer de page, souris et clavier au repos : les pages pleines d’images que vous ne regardez plus sont rendues. Elles se refont à la prochaine visite.
-- **Rien ne tourne pour rien.** Les animations cachées s’arrêtent vraiment. Pendant une partie, AstraHub prend environ 0,2 % d’un seul cœur.
+- **Rien ne tourne pour rien.** Les animations cachées s’arrêtent vraiment. Pendant une partie, la fenêtre d’AstraHub prend environ 0,2 % d’un seul cœur.
+- **Le suivi en jeu passe derrière le jeu.** Images, températures et causes des saccades : environ 0,1 % du processeur sur le PC d’essai. Quand le jeu occupe tout le processeur, le relevé attend un creux au lieu de lui prendre un cœur : les petits à-coups que le suivi pouvait causer diminuent nettement.
 - **Pages qui glissent.** À la molette, chaque page glisse jusqu’à sa place au lieu de sauter de 48 points en 48 points, à la fréquence de l’écran. Un geste commencé sur la page n’est plus arrêté par une liste qui passe sous la souris, et la molette ne change plus une liste de choix par accident.
 - **Jaquette mise en avant en douceur.** Sur l’accueil, la jaquette survolée grandit et ses voisines glissent, au lieu de changer de taille d’un coup.
 - **Animations à la fréquence de l’écran.** Fenêtres, icônes et fondus étaient limités à 60 images par seconde. Sur un écran 280 Hz, une fenêtre qui s’ouvre montre maintenant 48 étapes au lieu de 12.

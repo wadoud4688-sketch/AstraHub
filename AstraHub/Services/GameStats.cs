@@ -365,8 +365,12 @@ public sealed class GameStats : IDisposable
     private void Tick()
     {
         if (!Monitor.TryEnter(_lifecycle)) return;
+        // Derrière le jeu : quand il occupe tout le processeur, le relevé attend un creux au lieu de lui prendre un cœur.
+        var thread = Thread.CurrentThread;
+        var usual = thread.Priority;
         try
         {
+            thread.Priority = ThreadPriority.BelowNormal;
             if (_disposed) return;
             _tick++;
             int generation = _sampling.Generation;
@@ -468,7 +472,7 @@ public sealed class GameStats : IDisposable
             Updated?.Invoke(Last);
         }
         catch (Exception e) { Log.Error("Mesures en jeu", e); }
-        finally { Monitor.Exit(_lifecycle); }
+        finally { thread.Priority = usual; Monitor.Exit(_lifecycle); }
     }
 
     private static double? Max(double? a, double? b) => a == null ? b : b == null ? a : Math.Max(a.Value, b.Value);
