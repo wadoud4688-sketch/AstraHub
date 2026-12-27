@@ -6,6 +6,7 @@ using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Text;
+using AstraHub;
 using AstraHub.Models;
 using AstraHub.Services;
 using Microsoft.Win32;
@@ -33,6 +34,7 @@ internal static class SoundChecks
             SoundEngine.TestFolder = folder;
             using (var root = Registry.CurrentUser.CreateSubKey(name)) { Wiring(root); }
             Engine(folder);
+            Games(folder);
             Published();
             Listening();
             foreach (var (full, shown) in new[] { ("Haut-parleurs (HyperX Cloud II Wireless)", "HyperX Cloud II Wireless"), ("2 - XG27AQWMG (2- AMD High Definition Audio Device)", "XG27AQWMG"),
@@ -241,15 +243,15 @@ internal static class SoundChecks
             Must(delay is > 60 and < 80 && Enumerable.Range(0, 2 * (rate - delay)).All(i => same[i + 2 * delay] == raw[i]), "son d'origine modifié");
 
             // Chaque thème : ce qui sort du moteur est la courbe dessinée dans la page, à la compensation près.
-            foreach (var theme in AudioService.Themes)
+            foreach (var theme in AudioService.Themes.Select(t => (t.Name, Filters: AudioService.SignatureOf(t.Id, 100))).Concat(GameSound.Presets.Select(p => (p.Name, p.Filters))))
                 foreach (double[] bands in new[] { new double[10], new double[] { 6, 3, -2, 0, 4, -5, 0, 2, 8, -12 } })
                 {
-                    var filters = AudioService.SignatureOf(theme.Id, 100);
+                    var filters = theme.Filters;
                     double pre = EqCurve.LoudnessPreamp(bands, filters);
                     var pulse = new float[n];
                     pulse[0] = 0.05f;
                     byte[] settings = SoundEngine.Encode(new SoundSettings(0, pre, 0, filters.Concat(EqCurve.BandFilters(bands)).ToArray()), 1);
-                    Must(run(settings, settings.Length, rate, 1, pulse, n, null) > 0, "thème refusé par le module : " + theme.Id);
+                    Must(run(settings, settings.Length, rate, 1, pulse, n, null) > 0, "thème refusé par le module : " + theme.Name);
                     double[] drawn = EqCurve.Response(bands, filters, 60), at = EqCurve.Grid(60);
                     for (int i = 3; i < 60; i += 4)
                     {
@@ -272,6 +274,55 @@ internal static class SoundChecks
         var options = new AudioOptions();
         options.Output("a").Boost = 250;
         Must(options.Output("a").Boost == 250 && options.Output("b").Boost == 100, "amplificateur partagé entre deux sorties");
+    }
+
+    /// <summary>Réglages publiés par jeu : bien formés, reconnus au bon titre, gardés à part du thème Jeux, et le plateau « LS » lu comme Equalizer APO.</summary>
+    private static void Games(string folder)
+    {
+        Must(GameSound.Presets.Select(p => p.Id).Distinct().Count() == GameSound.Presets.Length && GameSound.Presets.SelectMany(p => p.Titles).Distinct().Count() == GameSound.Presets.Sum(p => p.Titles.Length), "réglage de jeu en double");
+        foreach (var p in GameSound.Presets)
+            Must(p.Filters.Length is > 1 and <= SoundEngine.MaxFilters && p.Filters.All(f => f is { Type: "PK" or "LS", Freq: > 20 and < 20000, Gain: >= -12 and <= 12, Q: >= 0.5 and <= 10 }) &&
+                p.Page.StartsWith("https://") && p.Titles.All(t => t == GameSound.Plain(t)) && p.Spatial is "off" or "keep", "réglage de jeu mal formé : " + p.Id);
+        foreach (var (title, id) in new[] { ("Counter-Strike 2", "cs2"), ("Counter-Strike: Source", null), ("Counter-Strike", null), ("Escape from Tarkov", "tarkov"), ("Escape from Tarkov: Arena", null),
+            ("Tom Clancy's Rainbow Six® Siege X", "siege"), ("Tom Clancy’s Rainbow Six® Siege", "siege"), ("Apex Legends™", "apex"), ("PUBG: BATTLEGROUNDS", "pubg"), ("Call of Duty®: Warzone™", "warzone"),
+            ("Call of Duty®: Modern Warfare® 4", "mw4"), ("Call of Duty®: Modern Warfare®", null), ("Battlefield™ 6", "bf6"), ("Battlefield™ 2042", null), ("ARC Raiders", "arc"), ("VALORANT", "valorant"), ("™", null) })
+            Must(GameSound.ForTitle(title)?.Id == id, $"« {title} » reconnu comme « {GameSound.ForTitle(title)?.Id} »");
+
+        // « LS 70 Hz -12 dB Q 0,93 » : Equalizer APO place le centre du plateau à 88 Hz. Valeurs calculées à part, d'après son code source.
+        var shelf = new EqFilter("LS", 70, -12, 0.93, "");
+        Must(Math.Abs(shelf.Centered().Freq - 87.983) < 0.01 && shelf.Centered().Type == "LSC" && new[] { (20, -12.252), (40, -12.504), (70, -9.361), (120, -1.683), (200, 0.518) }.All(x => Math.Abs(EqCurve.FilterDb(shelf, x.Item1) - x.Item2) < 0.002) &&
+            shelf.ToApo() == "Filter: ON LS Fc 70 Hz Gain -12.0 dB Q 0.93" && new EqFilter("PK", 222.9, 4.2, 1.25, "").ToApo() == "Filter: ON PK Fc 222.9 Hz Gain 4.2 dB Q 1.25", "plateau grave des réglages publiés");
+
+        var sheets = new Dictionary<uint, SteamAppInfo.Entry> { [1] = new("Tir", "game", new(), false, true), [2] = new("Ferme", "game", new(), false), [3] = new("Banc", "application", new(), false, true) };
+        Game G(string name, string steam, int day, bool hidden = false) => new() { Id = name, Name = name, SteamAppId = steam, LastPlayed = new DateTime(2026, 12, day), Hidden = hidden };
+        string riot = Path.Combine(folder, "riot");
+        var games = new[] { G("Tir", "1", 20), G("Ferme", "2", 21), G("Banc", "3", 22), G("Apex Legends", "", 2), G("Counter-Strike 2", "730", 9), G("Fortnite", "", 23, true) };
+        Must(GameSound.Detect(games, sheets, riot).Select(f => f.Name + ">" + f.Preset.Id).SequenceEqual(["Counter-Strike 2>cs2", "Apex Legends>apex", "Tir>fps"]), "jeux compétitifs mal trouvés");
+        Directory.CreateDirectory(Path.Combine(riot, "valorant.live"));
+        Must(GameSound.Detect(games, sheets, riot).Any(f => f.Preset.Id == "valorant"), "Valorant installé non trouvé");
+
+        var before = App.Settings.Audio;
+        try
+        {
+            App.Settings.Audio = new AudioOptions { Active = "jeux" };
+            var audio = new AudioService();
+            audio.Keep(new AudioValues { Intensity = 60, Spatial = "auto" });
+            Must(audio.IsCustom("jeux") && AudioService.PresetOf("jeux") == null && AudioService.NameOf("jeux") == "Jeux", "thème Jeux d'origine");
+            App.Settings.Audio.Game = "tarkov";
+            Must(!audio.IsCustom("jeux") && audio.ValuesOf("jeux") is { Intensity: 100, Preamp: 0, Spatial: "off" } v && v.Bands.All(b => b == 0) &&
+                AudioService.SignatureOf("jeux", 100).SequenceEqual(GameSound.Find("tarkov")!.Filters) && AudioService.SignatureOf("film", 100).Length == 5 && AudioService.NameOf("jeux") == "Jeux · Escape from Tarkov", "réglage de jeu modifié en route");
+            audio.Keep(new AudioValues { Intensity = 80 });
+            App.Settings.Audio.Game = "cs2";
+            Must(!audio.IsCustom("jeux") && audio.ValuesOf("jeux").Intensity == 100, "retouche d'un jeu passée à un autre");
+            App.Settings.Audio.Game = "tarkov";
+            Must(audio.ValuesOf("jeux").Intensity == 80, "retouche d'un jeu perdue");
+            audio.ResetTheme("jeux");
+            App.Settings.Audio.Game = "";
+            Must(audio.ValuesOf("jeux").Intensity == 60, "retouche du thème Jeux perdue");
+            App.Settings.Audio.Game = "inconnu";
+            Must(AudioService.PresetOf("jeux") == null && audio.ValuesOf("jeux").Intensity == 60, "réglage inconnu");
+        }
+        finally { App.Settings.Audio = before; }
     }
 
     /// <summary>L'état publié par le module, écrit ici à la main, est lu à la bonne place.</summary>

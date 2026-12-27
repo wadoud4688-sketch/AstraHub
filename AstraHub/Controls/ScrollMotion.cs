@@ -116,6 +116,17 @@ internal static class ScrollMotion
         return delta > 0 ? at > .5 : at < view.ScrollableHeight - .5;
     }
 
+    /// <summary>Fait glisser la page juste assez pour montrer cette partie en entier, sans jamais cacher <paramref name="above"/>, qui la commande.</summary>
+    internal static void Reveal(FrameworkElement part, FrameworkElement above)
+    {
+        DependencyObject? up = part;
+        while (up is not (null or ScrollViewer)) up = VisualTreeHelper.GetParent(up);
+        if (up is not ScrollViewer { ScrollableHeight: > 0 } view || !part.IsVisible) return;
+        double at = view.VerticalOffset, top = at + above.TranslatePoint(new Point(), view).Y - 34, bottom = at + part.TranslatePoint(new Point(0, part.ActualHeight), view).Y + 14;
+        double target = Math.Min(top, bottom - view.ViewportHeight);
+        if (target > at + 1) Go(view, target, Travel);
+    }
+
     private static void By(ScrollViewer view, double distance, double pull)
     {
         double from = view.VerticalOffset;

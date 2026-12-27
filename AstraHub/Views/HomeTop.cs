@@ -299,7 +299,7 @@ public sealed class HomeTop : UserControl
                 return (AudioService.MotorOf(output), SoundEngine.KeyOf(output) is { } key ? App.Settings.Audio.Output(key).Boost : 100);
             });
             if (motor != AudioService.Motor.Astra) boost = 100;
-            string name = AudioService.Theme(theme).Name;
+            string name = AudioService.NameOf(theme);
             if (theme != "defaut" && motor == AudioService.Motor.None) _audio.Show(false, "Pas branché");
             else _audio.Show(theme != "defaut" || boost > 100, boost > 100 ? $"{name} · {boost} %" : name);
         }

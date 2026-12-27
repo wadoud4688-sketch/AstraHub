@@ -475,6 +475,8 @@ public class AudioOptions
 {
     public string Active { get; set; } = "defaut";
     public Dictionary<string, AudioValues> Custom { get; set; } = new();
+    /// <summary>Réglage publié choisi dans le thème Jeux (« cs2 », « tarkov »…) ; vide : le thème d'origine. Ses retouches sont gardées à part.</summary>
+    public string Game { get; set; } = "";
     /// <summary>Amplificateur et sons faibles, propres à chaque sortie : le volume des enceintes n'arrive jamais dans le casque.</summary>
     public Dictionary<string, SoundOutput> Outputs { get; set; } = new();
     public SoundOutput Output(string key)

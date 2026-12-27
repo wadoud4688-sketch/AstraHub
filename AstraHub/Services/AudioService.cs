@@ -207,9 +207,18 @@ public class AudioService
 
     public const string CustomId = "perso";
 
-    /// <summary>Filtres du thème, à l'intensité choisie.</summary>
+    public const string GamesId = "jeux";
+
+    /// <summary>Réglage publié pour un jeu, choisi dans le thème Jeux ; null : le thème lui-même.</summary>
+    public static GamePreset? PresetOf(string themeId) => themeId == GamesId ? GameSound.Find(Opt.Game) : null;
+    /// <summary>Le thème, et le jeu quand un réglage lui est dédié : « Jeux · Escape from Tarkov ».</summary>
+    public static string NameOf(string themeId) => Theme(themeId).Name + (PresetOf(themeId) is { } p ? " · " + (p.General ? "jeux de tir" : p.Name) : "");
+    /// <summary>Les retouches d'un réglage de jeu ne touchent jamais celles du thème Jeux.</summary>
+    private static string Slot(string id) => PresetOf(id) is { } p ? id + ":" + p.Id : id;
+
+    /// <summary>Filtres du thème (ou du jeu choisi), à l'intensité choisie.</summary>
     public static EqFilter[] SignatureOf(string themeId, int intensity) =>
-        Theme(themeId).Filters.Select(f => f.Scaled(Math.Clamp(intensity, 0, 200) / 100.0)).ToArray();
+        (PresetOf(themeId)?.Filters ?? Theme(themeId).Filters).Select(f => f.Scaled(Math.Clamp(intensity, 0, 200) / 100.0)).ToArray();
 
     private readonly object _gate = new();
     private AudioValues? _pending;
@@ -220,9 +229,18 @@ public class AudioService
     public List<string> LastReport { get; private set; } = new();
 
     public static AudioTheme Theme(string id) => Themes.FirstOrDefault(t => t.Id == id) ?? Themes[0];
-    public bool IsCustom(string id) => Opt.Custom.ContainsKey(id);
-    public AudioValues ValuesOf(string id) => (Opt.Custom.TryGetValue(id, out var v) ? v : Theme(id).Values).Clone();
-    public void ResetTheme(string id) => Opt.Custom.Remove(id);
+    public bool IsCustom(string id) => Opt.Custom.ContainsKey(Slot(id));
+    public AudioValues ValuesOf(string id) => Opt.Custom.TryGetValue(Slot(id), out var v) ? v.Clone() : PresetOf(id) is { } p ? new AudioValues { Spatial = p.Spatial } : Theme(id).Values.Clone();
+    public void ResetTheme(string id) => Opt.Custom.Remove(Slot(id));
+    /// <summary>Garde les retouches du thème en cours.</summary>
+    public void Keep(AudioValues values) => Opt.Custom[Slot(Theme(Opt.Active).Id)] = values.Clone();
+
+    /// <summary>Applique au thème Jeux un réglage publié, tel quel ; vide : retour au thème d'origine.</summary>
+    public List<string> UseGame(string presetId)
+    {
+        Opt.Game = GameSound.Find(presetId)?.Id ?? "";
+        return Apply(GamesId);
+    }
 
     public static bool IsOff(string formatId) => string.IsNullOrEmpty(formatId) || formatId.Equals(SpatialOff, StringComparison.OrdinalIgnoreCase);
 

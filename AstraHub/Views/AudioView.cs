@@ -67,6 +67,8 @@ public sealed class AudioView : UserControl
     private readonly UniformGrid _themesGrid = new() { Rows = 1, Margin = new Thickness(0, 0, -12, 12) };
     private readonly Dictionary<string, (RadioButton Card, MiniCurve Curve, Border Tag)> _cards = new();
 
+    private readonly GameSoundCard _games;
+
     // Réglage fin
     private readonly TextBlock _eqTitle = new() { FontSize = 11, FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _themeText = Dim("", 12);
@@ -188,6 +190,7 @@ public sealed class AudioView : UserControl
         // ── Thèmes ──
         _themesGrid.Columns = AudioService.Themes.Length;
         foreach (var t in AudioService.Themes) BuildCard(t);
+        _games = new GameSoundCard(UseGame);
 
         // ── Réglage fin ──
         _reset = MediaHero.SmallButton("\uE777", "Réinitialiser", Reset, out _);
@@ -261,6 +264,7 @@ public sealed class AudioView : UserControl
         page.Children.Add(upper);
         page.Children.Add(Label("Thème du son").Tweak(t => t.Margin = new Thickness(2, 0, 0, 8)));
         page.Children.Add(_themesGrid);
+        page.Children.Add(_games);
         page.Children.Add(Columns(eqCard, right));
         Content = new ScrollViewer { Content = page, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false };
 
@@ -370,7 +374,7 @@ public sealed class AudioView : UserControl
         string id = t.Id;
         System.Windows.Automation.AutomationProperties.SetAutomationId(card, "AudioTheme_" + id);
         System.Windows.Automation.AutomationProperties.SetName(card, t.Name);
-        card.Checked += async (_, _) => { check.Visibility = Visibility.Visible; name.SetResourceReference(TextBlock.ForegroundProperty, "Accent"); if (!_loading) await ApplyTheme(id); };
+        card.Checked += async (_, _) => { check.Visibility = Visibility.Visible; name.SetResourceReference(TextBlock.ForegroundProperty, "Accent"); if (_loading) return; if (id == AudioService.GamesId) _games.RevealUnder = _themesGrid; await ApplyTheme(id); };
         card.Unchecked += (_, _) => { check.Visibility = Visibility.Collapsed; name.SetResourceReference(TextBlock.ForegroundProperty, "Text"); };
         _cards[id] = (card, curve, tag);
         _themesGrid.Children.Add(card);
@@ -592,13 +596,14 @@ public sealed class AudioView : UserControl
         _preampText.Text = Db(_preamp.Value);
         if (_cards.TryGetValue(id, out var card)) card.Card.IsChecked = true;
         FillThemeSpatial();
-        _eqTitle.Text = $"RÉGLAGE FIN DU THÈME {theme.Name.ToUpperInvariant()}";
-        _themeText.Text = theme.Description;
+        _eqTitle.Text = $"RÉGLAGE FIN DU THÈME {AudioService.NameOf(id).ToUpperInvariant()}";
+        _themeText.Text = AudioService.PresetOf(id)?.About ?? theme.Description;
         _intensity.Value = Math.Clamp(_values.Intensity, 0, 150);
         _intensityText.Text = $"{_intensity.Value:0} %";
-        _signature.Visibility = theme.Filters.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        _signature.Visibility = AudioService.SignatureOf(id, 100).Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         UpdateCurve();
         UpdateCards();
+        _games.Refresh();
         _loading = false;
     }
 
@@ -724,14 +729,19 @@ public sealed class AudioView : UserControl
     }
 
     // ───────────── Thèmes ─────────────
-    private async Task ApplyTheme(string id)
+    private Task ApplyTheme(string id) => ApplyTheme(id, () => App.Audio.Apply(id));
+
+    /// <summary>Réglage publié pour un jeu, ou retour au thème Jeux d'origine (vide).</summary>
+    private Task UseGame(string presetId) => ApplyTheme(AudioService.GamesId, () => App.Audio.UseGame(presetId));
+
+    private async Task ApplyTheme(string id, Func<List<string>> apply)
     {
         _themesGrid.IsEnabled = false;
         try
         {
-            var report = await Task.Run(() => App.Audio.Apply(id));
+            var report = await Task.Run(apply);
             App.SaveSettings();
-            string name = AudioService.Theme(id).Name;
+            string name = AudioService.NameOf(id);
             string? refused = report.FirstOrDefault(l => l.StartsWith("✗"));
             bool idle = _now?.Current != null && _now.Motor == AudioService.Motor.None && id != "defaut";
             App.Toast(refused != null ? refused[2..] : idle ? $"« {name} » choisi, mais il n'agira qu'une fois AstraHub branché sur cette sortie." : $"Thème sonore « {name} » appliqué.", refused != null || idle);
@@ -754,14 +764,14 @@ public sealed class AudioView : UserControl
     {
         if (_loading || _themeSpatial.SelectedItem is not SpatialFormat choice || choice.Id == _values.Spatial) return;
         _values.Spatial = choice.Id;
-        Opt.Custom[AudioService.Theme(Opt.Active).Id] = _values.Clone();
+        App.Audio.Keep(_values);
         await ApplyTheme(Opt.Active);
     }
 
     private void OnEdited()
     {
         UpdateCurve();
-        Opt.Custom[AudioService.Theme(Opt.Active).Id] = _values.Clone();
+        App.Audio.Keep(_values);
         App.Audio.Preview(_values);
         if (_comparing) { _comparing = false; _with.IsChecked = true; }
         _save.Stop();

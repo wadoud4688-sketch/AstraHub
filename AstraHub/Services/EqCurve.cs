@@ -5,22 +5,33 @@ namespace AstraHub.Services;
 
 /// <summary>
 /// Filtre d'égalisation paramétrique, au format d'Equalizer APO : « PK » (en cloche), « LSC » (plateau grave),
-/// « HSC » (plateau aigu). Le libellé décrit ce que le filtre vise (pas, dialogues…).
+/// « HSC » (plateau aigu), « LS » (plateau grave noté par sa fréquence de coin, comme dans les réglages publiés). Le libellé décrit ce que le filtre vise (pas, dialogues…).
 /// </summary>
 public record EqFilter(string Type, double Freq, double Gain, double Q, string Label)
 {
     public EqFilter Scaled(double factor) => this with { Gain = Math.Round(Gain * factor, 1) };
 
+    /// <summary>
+    /// « LS » ramené à « LSC » : même plateau, noté par sa fréquence centrale, la seule que connaît le moteur. Formule d'Equalizer APO
+    /// (BiQuadFilter.cpp) ; prendre 70 Hz pour le centre couperait nettement moins de graves que ce que l'auteur du réglage entendait.
+    /// </summary>
+    public EqFilter Centered()
+    {
+        if (Type != "LS") return this;
+        double a = Math.Pow(10, Gain / 40), slope = 1 / ((1 / (Q * Q) - 2) / (a + 1 / a) + 1);
+        return this with { Type = "LSC", Freq = Freq * Math.Pow(10, Math.Abs(Gain) / 80 / slope) };
+    }
+
     public string ToApo()
     {
         var inv = CultureInfo.InvariantCulture;
-        return $"Filter: ON {Type} Fc {Freq.ToString("0", inv)} Hz Gain {Gain.ToString("0.0", inv)} dB Q {Q.ToString("0.00", inv)}";
+        return $"Filter: ON {Type} Fc {Freq.ToString("0.#", inv)} Hz Gain {Gain.ToString("0.0", inv)} dB Q {Q.ToString("0.00", inv)}";
     }
 
     public string Describe()
     {
         string hz = Freq >= 1000 ? (Freq / 1000).ToString("0.#", CultureInfo.CurrentCulture) + " kHz" : Freq.ToString("0") + " Hz";
-        string where = Type switch { "LSC" => "sous " + hz, "HSC" => "dès " + hz, _ => hz };
+        string where = Type switch { "LSC" or "LS" => "sous " + hz, "HSC" => "dès " + hz, _ => hz };
         string gain = (Gain > 0 ? "+" : Gain < 0 ? "−" : "") + Math.Abs(Gain).ToString("0.#", CultureInfo.CurrentCulture) + " dB";
         return $"{where} {gain}" + (Label.Length > 0 ? $" ({Label})" : "");
     }
@@ -37,6 +48,7 @@ public static class EqCurve
     public static double FilterDb(EqFilter filter, double f)
     {
         if (filter.Gain == 0) return 0;
+        filter = filter.Centered();
         double a = Math.Pow(10, filter.Gain / 40), w0 = 2 * Math.PI * filter.Freq / SampleRate;
         double cos = Math.Cos(w0), alpha = Math.Sin(w0) / (2 * filter.Q), sqrtA2 = 2 * Math.Sqrt(a) * alpha;
         double b0, b1, b2, a0, a1, a2;

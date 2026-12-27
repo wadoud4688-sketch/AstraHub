@@ -556,7 +556,7 @@ public static class SoundEngine
     internal static byte[] Encode(SoundSettings s, uint number)
     {
         var b = new byte[SettingsSize];
-        var filters = s.Filters.Where(f => f.Gain != 0).Take(MaxFilters).ToArray();
+        var filters = s.Filters.Where(f => f.Gain != 0).Take(MaxFilters).Select(f => f.Centered()).ToArray();
         void U(int at, uint v) => BinaryPrimitives.WriteUInt32LittleEndian(b.AsSpan(at), v);
         void F(int at, double v, double min, double max) => BinaryPrimitives.WriteSingleLittleEndian(b.AsSpan(at), (float)Math.Clamp(double.IsFinite(v) ? v : 0, min, max));
         U(0, 0x4E4F5341); U(4, 1); U(8, SettingsSize); U(12, number);

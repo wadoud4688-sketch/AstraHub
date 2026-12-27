@@ -254,11 +254,11 @@ public static class UnfinishedGames
 /// <summary>
 /// Cache des fiches de jeux de Steam, lu seulement : le dossier appcache\appinfo (256 fichiers, depuis décembre 2026), ou
 /// l'ancien fichier appcache\appinfo.vdf (formats 27 à 29). Nom, type, catégories de
-/// la boutique (solo, JcJ, MMO…) et présence d'un jeu parent (serveur de test, mode séparé).
+/// la boutique (solo, JcJ, MMO…), présence d'un jeu parent (serveur de test, mode séparé), et jeu de tir ou non d'après les étiquettes.
 /// </summary>
 public static class SteamAppInfo
 {
-    public sealed record Entry(string Name, string Type, HashSet<int> Categories, bool Parent);
+    public sealed record Entry(string Name, string Type, HashSet<int> Categories, bool Parent, bool Shooter = false);
 
     private static Dictionary<uint, Entry> _cache = new();
     private static string _stamp = "";
@@ -305,9 +305,9 @@ public static class SteamAppInfo
         }
     }
 
-    // Une fiche contient des centaines de textes (langues, dépôts, images…) et quatre seulement servent ici. Tout lire créait
+    // Une fiche contient des centaines de textes (langues, dépôts, images…) et presque aucun ne sert ici. Tout lire créait
     // une soixantaine de Mo d'objets jetés aussitôt, à chaque ouverture d'AstraHub : le reste est sauté sans rien créer.
-    private const int Skip = 0, Root = 1, AppInfo = 2, Common = 3, Category = 4, Name = 5, Kind = 6, Parent = 7, Number = 100;
+    private const int Skip = 0, Root = 1, AppInfo = 2, Common = 3, Category = 4, Name = 5, Kind = 6, Parent = 7, Tags = 8, Number = 100;
 
     /// <summary>Clé utile d'une fiche ; « category_9 » donne Number + 9 ; Skip pour toutes les autres.</summary>
     private static int Role(ReadOnlySpan<byte> key)
@@ -318,16 +318,29 @@ public static class SteamAppInfo
         if (key.SequenceEqual("name"u8)) return Name;
         if (key.SequenceEqual("type"u8)) return Kind;
         if (key.SequenceEqual("parent"u8)) return Parent;
+        if (key.SequenceEqual("store_tags"u8)) return Tags;
         return key.StartsWith("category_"u8) && int.TryParse(key[9..], out int n) && n is >= 0 and < 1_000_000 ? Number + n : Skip;
     }
 
-    private struct Draft { public string Name, Type; public HashSet<int> Categories; public bool Parent; }
+    /// <summary>
+    /// Étiquettes de la boutique. Un FPS compte toujours ; un autre jeu de tir (à la troisième personne, héros, battle royale, extraction)
+    /// seulement s'il est aussi compétitif : en solo, entendre les pas des autres ne sert à rien.
+    /// </summary>
+    private static int Mark(int tag) => tag switch
+    {
+        1663 => 1,                                                  // FPS
+        1774 or 3814 or 620519 or 176981 or 1199779 => 2,           // jeu de tir
+        1775 or 3878 or 5055 => 4,                                  // JcJ, compétitif, e-sport
+        _ => 0,
+    };
+
+    private struct Draft { public string Name, Type; public HashSet<int> Categories; public bool Parent; public int Marks; }
 
     private static void Add(Dictionary<uint, Entry> result, uint id, byte[] b, int pos, int[]? roles)
     {
         Draft? found = null;
         Node(b, ref pos, roles, Root, ref found);
-        if (found is { } d) result[id] = new Entry(d.Name, d.Type.ToLowerInvariant(), d.Categories, d.Parent);
+        if (found is { } d) result[id] = new Entry(d.Name, d.Type.ToLowerInvariant(), d.Categories, d.Parent, (d.Marks & 1) != 0 || (d.Marks & 6) == 6);
     }
 
     /// <summary>
@@ -392,7 +405,7 @@ public static class SteamAppInfo
     }
 
     /// <summary>Section binaire de Steam (KeyValues) : 0 section, 1 texte, 2 entier, 3 réel, 7 / 10 entier 64 bits, 8 fin.</summary>
-    /// <param name="inside">Section lue : Root, AppInfo, Common, Category, ou Skip pour une section sans intérêt.</param>
+    /// <param name="inside">Section lue : Root, AppInfo, Common, Category, Tags, ou Skip pour une section sans intérêt.</param>
     private static void Node(byte[] b, ref int pos, int[]? roles, int inside, ref Draft? found)
     {
         while (true)
@@ -410,7 +423,7 @@ public static class SteamAppInfo
             switch (t)
             {
                 case 0:
-                    int child = (inside, key) is (Root, AppInfo) or (AppInfo, Common) or (Common, Category) ? key : Skip;
+                    int child = (inside, key) is (Root, AppInfo) or (AppInfo, Common) or (Common, Category) or (Common, Tags) ? key : Skip;
                     if (child == Common) found = new Draft { Name = "", Type = "", Categories = new() };
                     Node(b, ref pos, roles, child, ref found);
                     break;
@@ -419,7 +432,11 @@ public static class SteamAppInfo
                     if (inside == Common && key == Name) found = found!.Value with { Name = Encoding.UTF8.GetString(text) };
                     else if (inside == Common && key == Kind) found = found!.Value with { Type = Encoding.UTF8.GetString(text) };
                     break;
-                case 2: case 3: case 4: case 6: pos += 4; break;
+                case 2:
+                    if (inside == Tags && Mark(BitConverter.ToInt32(b, pos)) is > 0 and var mark) found = found!.Value with { Marks = found.Value.Marks | mark };
+                    pos += 4;
+                    break;
+                case 3: case 4: case 6: pos += 4; break;
                 case 7: case 10: pos += 8; break;
                 default: throw new InvalidDataException("type " + t);
             }

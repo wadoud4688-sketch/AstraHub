@@ -76,22 +76,24 @@ internal static class ClassicChecks
     }
 
     // ───────────── Fiches des jeux : le dossier de Steam (256 fichiers) et l'ancien fichier unique ─────────────
-    private static readonly string[] Keys = ["appinfo", "common", "name", "type", "category", "category_2", "parent"];
+    private static readonly string[] Keys = ["appinfo", "common", "name", "type", "category", "category_2", "parent", "store_tags", "0", "1"];
     private static byte[] Key(byte type, string key) => [type, .. BitConverter.GetBytes(Array.IndexOf(Keys, key))];
     private static byte[] Text(string key, string value) => [.. Key(1, key), .. Encoding.UTF8.GetBytes(value), 0];
     private static byte[] Section(string key, params byte[][] inside) => [.. Key(0, key), .. inside.SelectMany(b => b), 8];
-    private static byte[] Sheet(string name, string type) =>
-        [.. Section("appinfo", Section("common", Text("name", name), Text("type", type), Section("category", [.. Key(2, "category_2"), 1, 0, 0, 0]))), 8];
+    private static byte[] Sheet(string name, string type, params int[] tags) =>
+        [.. Section("appinfo", Section("common", Text("name", name), Text("type", type), Section("category", [.. Key(2, "category_2"), 1, 0, 0, 0]),
+            Section("store_tags", tags.Select((t, i) => (byte[])[.. Key(2, i.ToString()), .. BitConverter.GetBytes(t)]).ToArray()))), 8];
     private static byte[] Table() => Keys.SelectMany(k => Encoding.UTF8.GetBytes(k).Append((byte)0)).ToArray();
 
     /// <summary>Un fichier du dossier. L'index d'une fiche peut porter quelques octets de plus que d'habitude, comme chez Steam.</summary>
-    private static byte[] Part(params (uint Id, string Name, string Type, int Extra)[] apps)
+    private static byte[] Part(params (uint Id, string Name, string Type, int Extra)[] apps) => Part([], apps);
+    private static byte[] Part(int[] tags, params (uint Id, string Name, string Type, int Extra)[] apps)
     {
         var index = new List<byte>();
         var data = new List<byte>();
         foreach (var (id, name, type, extra) in apps)
         {
-            byte[] sheet = [.. new byte[20], .. Sheet(name, type)];
+            byte[] sheet = [.. new byte[20], .. Sheet(name, type, tags)];
             foreach (uint v in new[] { id, (uint)data.Count, (uint)sheet.Length, (uint)(64 + extra) }) index.AddRange(BitConverter.GetBytes(v));
             index.AddRange(new byte[64 + extra]);
             data.AddRange(sheet);
@@ -124,6 +126,13 @@ internal static class ClassicChecks
         Must(read.Count == 2 && read[42] is { Name: "Garry’s Mod", Type: "game", Parent: false } mod && mod.Categories.SetEquals([2]) && read[43].Name == "Deuxième", "Dossier de fiches mal lu.");
         File.WriteAllBytes(Path.Combine(folder, "appinfo_02.vdf"), second);
         Must(SteamAppInfo.Read(steam) is { Count: 3 } all && all[7].Type == "tool", "Un fichier complété doit être relu.");
+        Must(!read[42].Shooter, "Jeu sans étiquette pris pour un jeu de tir.");
+        foreach (var (tags, shooter) in new (int[], bool)[] { ([1663], true), ([19, 1663], true), ([3814], false), ([3814, 1775], true), ([1775, 3878], false), ([176981, 5055], true) })
+        {
+            File.WriteAllBytes(Path.Combine(folder, "appinfo_03.vdf"), Part(tags, (50, "Essai", "game", 0)));
+            File.SetLastWriteTimeUtc(Path.Combine(folder, "appinfo_03.vdf"), DateTime.UtcNow.AddMinutes(tags.Sum()));
+            Must(SteamAppInfo.Read(steam)[50].Shooter == shooter, "Étiquettes de Steam mal lues : " + string.Join(", ", tags));
+        }
 
         // Salle des succès : le bon compte, les vrais noms, les jeux sans succès débloqué laissés de côté.
         Directory.CreateDirectory(stats);
