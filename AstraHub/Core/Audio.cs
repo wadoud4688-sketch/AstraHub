@@ -12,7 +12,7 @@ public record SpatialFormat(string Id, string Name) { public override string ToS
 /// Accès au son de Windows : sorties audio, sortie par défaut, volume et muet (Core Audio, par COM),
 /// et son spatial — Windows Sonic, Dolby Atmos, DTS — par l'API Windows.Media.Audio.
 /// </summary>
-public static class Audio
+public static partial class Audio
 {
     // ───────────── Core Audio (COM) ─────────────
     [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] private class MMDeviceEnumerator { }

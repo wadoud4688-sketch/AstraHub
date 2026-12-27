@@ -8,6 +8,7 @@
 #include <complex>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <random>
 #include <string>
 #include <thread>
@@ -83,8 +84,26 @@ struct Sortie : IMMDevice, IMMDeviceCollection, IPropertyStore
     STDMETHOD(Commit)() override { return S_OK; }
 };
 
+/// L'objet dans lequel audiodg.exe emboîte chaque effet (systemeffectwrapper) : il répond de l'identité et des compteurs, et
+/// demande tout le reste à l'effet.
+struct Enveloppe final : IUnknown
+{
+    LONG ref = 1;
+    IUnknown* effet = nullptr;
+    ~Enveloppe() { if (effet) effet->Release(); }
+    STDMETHOD(QueryInterface)(REFIID iid, void** p) override
+    {
+        if (iid == __uuidof(IUnknown)) { *p = static_cast<IUnknown*>(this); AddRef(); return S_OK; }
+        *p = nullptr;
+        return effet ? effet->QueryInterface(iid, p) : E_NOINTERFACE;
+    }
+    STDMETHOD_(ULONG, AddRef)() override { return ++ref; }
+    STDMETHOD_(ULONG, Release)() override { return --ref; }
+};
+
 struct Piste
 {
+    Enveloppe autour;
     IAudioProcessingObject* apo = nullptr;
     IAudioProcessingObjectRT* rt = nullptr;
     IAudioProcessingObjectConfiguration* config = nullptr;
@@ -95,7 +114,9 @@ struct Piste
 
     Piste(IClassFactory* f, float hz, UINT32 v, bool place, Sortie* sortie = nullptr, int maniere = 0) : frequence(hz), voies(v), surPlace(place)
     {
-        if (FAILED(f->CreateInstance(nullptr, __uuidof(IAudioProcessingObject), (void**)&apo))) return;
+        // Comme Windows : l'effet est créé emboîté, puis ses trois interfaces sont demandées.
+        if (FAILED(f->CreateInstance(&autour, __uuidof(IUnknown), (void**)&autour.effet))) return;
+        if (FAILED(autour.effet->QueryInterface(__uuidof(IAudioProcessingObject), (void**)&apo))) return;
         apo->QueryInterface(__uuidof(IAudioProcessingObjectRT), (void**)&rt);
         apo->QueryInterface(__uuidof(IAudioProcessingObjectConfiguration), (void**)&config);
         APOInitSystemEffects2 init{};
@@ -150,6 +171,52 @@ static std::vector<float> Sinus(double hz, double ampli, double frequence, UINT3
 static float Crete(const std::vector<float>& s, size_t depuis = 0) { float m = 0; for (size_t i = depuis; i < s.size(); i++) m = std::max(m, std::fabs(s[i])); return m; }
 static double Db(double x) { return 20 * std::log10(x + 1e-30); }
 
+/// L'effet vit dans l'objet d'un autre : identité, compteurs, fin de vie, et création par Windows lui-même (CoCreateInstance).
+static void Emboiter(IClassFactory* f, HRESULT(WINAPI* libre)())
+{
+    IUnknown* u = nullptr; IAudioProcessingObject* apo = nullptr; IAudioProcessingObjectRT* rt = nullptr; IAudioProcessingObjectConfiguration* config = nullptr;
+    {
+        Enveloppe e;
+        Verifier(f->CreateInstance(&e, __uuidof(IAudioProcessingObject), (void**)&apo) == E_NOINTERFACE && !apo, "emboite : seule l'identite propre est donnee");
+        Verifier(f->CreateInstance(&e, __uuidof(IUnknown), (void**)&e.effet) == S_OK && e.effet, "emboite : creation acceptee");
+        if (!e.effet) return;
+        Verifier(e.ref == 1, "emboite : l'effet ne retient pas l'objet de Windows");
+        Verifier(e.effet->QueryInterface(__uuidof(IAudioProcessingObject), (void**)&apo) == S_OK && e.effet->QueryInterface(__uuidof(IAudioProcessingObjectRT), (void**)&rt) == S_OK
+            && e.effet->QueryInterface(__uuidof(IAudioProcessingObjectConfiguration), (void**)&config) == S_OK && e.ref == 4, "emboite : les trois interfaces demandees par Windows");
+        for (IUnknown* i : { (IUnknown*)apo, (IUnknown*)rt, (IUnknown*)config })
+        {
+            Verifier(i->QueryInterface(__uuidof(IUnknown), (void**)&u) == S_OK && u == static_cast<IUnknown*>(&e), "emboite : l'identite est celle de Windows");
+            u->Release();
+        }
+        IAudioSystemEffects* fx = nullptr; IAudioSystemEffects2* fx2 = nullptr; void* rien = nullptr;
+        Verifier(rt->QueryInterface(__uuidof(IAudioSystemEffects), (void**)&fx) == S_OK && apo->QueryInterface(__uuidof(IAudioSystemEffects2), (void**)&fx2) == S_OK, "emboite : effet reconnu comme effet de sortie");
+        Verifier(apo->QueryInterface(__uuidof(IClassFactory), &rien) == E_NOINTERFACE && !rien, "emboite : interface inconnue refusee");
+        for (IUnknown* i : { (IUnknown*)apo, (IUnknown*)rt, (IUnknown*)config, (IUnknown*)fx, (IUnknown*)fx2 }) if (i) i->Release();
+        Verifier(e.ref == 1, "emboite : compteurs justes");
+        Verifier(libre() == S_FALSE, "emboite : module garde tant que l'effet vit");
+    }
+    Verifier(f->CreateInstance(nullptr, __uuidof(IAudioProcessingObject), (void**)&apo) == S_OK && apo->Release() == 0, "seul : cree puis detruit");
+
+    // La même chose par COM, comme dans audiodg.exe, sans rien écrire dans le registre : le module est déclaré par un manifeste.
+    auto manifeste = g_dossier / L"essai.manifest";
+    std::ofstream(manifeste) << R"(<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0"><assemblyIdentity type="win32" name="AstraHub.Son.Essai" version="1.0.0.0"/>
+<file name="AstraSon.dll"><comClass clsid="{B3A7F0C2-6E1D-4C58-9A44-7D2E90C1A5F6}" threadingModel="Both"/></file></assembly>)";
+    ACTCTXW c{ sizeof c };
+    c.lpSource = manifeste.c_str();
+    HANDLE contexte = CreateActCtxW(&c);
+    ULONG_PTR jeton = 0;
+    Verifier(contexte != INVALID_HANDLE_VALUE && ActivateActCtx(contexte, &jeton), "manifeste de l'essai");
+    if (contexte == INVALID_HANDLE_VALUE) return;
+    {
+        Enveloppe e;
+        HRESULT hr = CoCreateInstance(CLSID_AstraSon, &e, CLSCTX_INPROC_SERVER, __uuidof(IUnknown), (void**)&e.effet);
+        Verifier(hr == S_OK && e.effet, "emboite par Windows (CoCreateInstance)", double(hr));
+    }
+    DeactivateActCtx(0, jeton);
+    ReleaseActCtx(contexte);
+}
+
 int wmain(int n, wchar_t** a)
 {
     setvbuf(stdout, nullptr, _IONBF, 0);
@@ -170,6 +237,7 @@ int wmain(int n, wchar_t** a)
     Verifier(classe(CLSID_AstraSon, __uuidof(IClassFactory), (void**)&f) == S_OK && f, "fabrique");
     void* rien = nullptr;
     Verifier(classe(__uuidof(IUnknown), __uuidof(IClassFactory), &rien) == CLASS_E_CLASSNOTAVAILABLE, "autre classe refusee");
+    Emboiter(f, libre);
     std::mt19937 hasard(7);
     std::uniform_real_distribution<float> bruit(-1, 1);
 

@@ -158,13 +158,21 @@ static const CRegAPOProperties<1> g_fiche(CLSID_AstraSon, L"AstraHub Son", L"Ast
 class Son final : public CBaseAudioProcessingObject, public IAudioSystemEffects2
 {
 public:
-    Son() : CBaseAudioProcessingObject(g_fiche) { g_objets++; }
+    /// Windows ne crée jamais un effet seul : il l'emboîte dans un objet à lui (« agrégation » COM, systemeffectwrapper dans
+    /// audiodg.exe). Les compteurs et les interfaces passent alors par cet objet ; un module qui le refuse n'est pas chargé, sans un mot.
+    explicit Son(IUnknown* dehors) : CBaseAudioProcessingObject(g_fiche), _dehors(dehors ? dehors : &_dedans) { g_objets++; }
+
+    IUnknown* Dedans() { return &_dedans; }
 
     // IUnknown
-    STDMETHOD(QueryInterface)(REFIID iid, void** ppv) override
+    STDMETHOD(QueryInterface)(REFIID iid, void** ppv) override { return _dehors->QueryInterface(iid, ppv); }
+    STDMETHOD_(ULONG, AddRef)() override { return _dehors->AddRef(); }
+    STDMETHOD_(ULONG, Release)() override { return _dehors->Release(); }
+
+    /// Les interfaces de l'effet lui-même, quel que soit l'objet qui l'entoure.
+    HRESULT Chercher(REFIID iid, void** ppv)
     {
-        if (!ppv) return E_POINTER;
-        if (iid == __uuidof(IUnknown) || iid == __uuidof(IAudioProcessingObject)) *ppv = static_cast<IAudioProcessingObject*>(this);
+        if (iid == __uuidof(IAudioProcessingObject)) *ppv = static_cast<IAudioProcessingObject*>(this);
         else if (iid == __uuidof(IAudioProcessingObjectRT)) *ppv = static_cast<IAudioProcessingObjectRT*>(this);
         else if (iid == __uuidof(IAudioProcessingObjectConfiguration)) *ppv = static_cast<IAudioProcessingObjectConfiguration*>(this);
         else if (iid == __uuidof(IAudioSystemEffects)) *ppv = static_cast<IAudioSystemEffects*>(this);
@@ -173,8 +181,6 @@ public:
         AddRef();
         return S_OK;
     }
-    STDMETHOD_(ULONG, AddRef)() override { return InterlockedIncrement(&_ref); }
-    STDMETHOD_(ULONG, Release)() override { ULONG n = InterlockedDecrement(&_ref); if (n == 0) delete this; return n; }
 
     // IAudioProcessingObject
     STDMETHOD(Initialize)(UINT32 taille, BYTE* donnees) override
@@ -338,7 +344,28 @@ private:
         if (auto p = _place) { _place = nullptr; p->prise = 0; }
     }
 
-    LONG _ref = 1;
+    /// L'identité propre de l'effet : c'est elle que tient l'objet de Windows, et elle seule compte les références de l'effet.
+    class Interieur final : public IUnknown
+    {
+    public:
+        explicit Interieur(Son& s) : _son(s) {}
+        STDMETHOD(QueryInterface)(REFIID iid, void** ppv) override
+        {
+            if (!ppv) return E_POINTER;
+            if (iid != __uuidof(IUnknown)) return _son.Chercher(iid, ppv);
+            *ppv = static_cast<IUnknown*>(this);
+            AddRef();
+            return S_OK;
+        }
+        STDMETHOD_(ULONG, AddRef)() override { return InterlockedIncrement(&_ref); }
+        STDMETHOD_(ULONG, Release)() override { ULONG n = InterlockedDecrement(&_ref); if (n == 0) delete &_son; return n; }
+    private:
+        Son& _son;
+        LONG _ref = 1;
+    };
+
+    Interieur _dedans{ *this };
+    IUnknown* const _dehors;                    // sans référence : c'est lui qui nous tient
     std::wstring _point, _sortie;
     Reglages _reglages{};
     float _frequence = 48000;
@@ -413,11 +440,12 @@ public:
     {
         if (!ppv) return E_POINTER;
         *ppv = nullptr;
-        if (dehors) return CLASS_E_NOAGGREGATION;
-        auto s = new (std::nothrow) Son();
+        if (dehors && iid != __uuidof(IUnknown)) return E_NOINTERFACE;      // règle de COM : l'objet qui emboîte demande l'identité propre
+        auto s = new (std::nothrow) Son(dehors);
         if (!s) return E_OUTOFMEMORY;
-        HRESULT hr = s->QueryInterface(iid, ppv);
-        s->Release();
+        auto dedans = s->Dedans();
+        HRESULT hr = dedans->QueryInterface(iid, ppv);
+        dedans->Release();
         return hr;
     }
     STDMETHOD(LockServer)(BOOL garder) override { garder ? g_objets++ : g_objets--; return S_OK; }

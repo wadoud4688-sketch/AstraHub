@@ -380,30 +380,34 @@ public class AudioService
 
     /// <summary>
     /// Branche AstraHub sur la sortie par défaut, relance le son de Windows, puis vérifie que le son y passe vraiment. Sinon, essaie
-    /// l'autre place de la chaîne ; et si aucune ne marche, remet tout comme avant. Quelques secondes, hors du fil d'interface.
+    /// les autres places de la chaîne ; et si aucune ne marche, remet tout comme avant. Quelques secondes, hors du fil d'interface.
     /// </summary>
     public (bool Ok, string Message) Connect(string deviceId, Action<string>? step = null)
     {
         try
         {
-            foreach (bool early in new[] { false, true })
+            string why = "";
+            foreach (var place in new[] { SoundEngine.Place.End, SoundEngine.Place.Mode, SoundEngine.Place.Stream })
             {
                 step?.Invoke("Branchement…");
-                var (ok, message) = SoundEngine.Plug(deviceId, early);
+                var (ok, message) = SoundEngine.Plug(deviceId, place);
                 if (!ok) return (false, message);
                 uint number = SendOutput(deviceId);
                 lock (_gate) ApplyEq(ValuesOf(Opt.Active));   // autres sorties, et Equalizer APO retiré s'il agit sur la même
                 step?.Invoke("Windows relance le son…");
                 if (!SoundEngine.RestartAudio()) return (true, "Branché. Windows n'a pas voulu relancer le son : redémarrez le PC pour que ce soit actif.");
                 step?.Invoke("Vérification…");
-                if (SoundEngine.Proof(deviceId, number)) return (true, "AstraHub agit maintenant sur cette sortie.");
-                Log.Info("Le son ne passe pas par AstraHub à cette place" + (early ? "." : ", essai de l'autre."));
+                if (SoundEngine.Proof(deviceId, number, out why))
+                {
+                    Log.Info("Le son passe par AstraHub.");
+                    return (true, "AstraHub agit maintenant sur cette sortie.");
+                }
             }
             step?.Invoke("Remise comme avant…");
             SoundEngine.Unplug(deviceId);
             lock (_gate) ApplyEq(ValuesOf(Opt.Active));
             SoundEngine.RestartAudio();
-            return (false, "Windows ne fait pas passer le son de cette sortie par AstraHub. Tout est remis comme avant.");
+            return (false, $"Pas branché : {why}. Tout est remis comme avant.");
         }
         finally { Changed?.Invoke(); }
     }

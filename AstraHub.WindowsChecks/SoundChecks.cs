@@ -34,6 +34,7 @@ internal static class SoundChecks
             using (var root = Registry.CurrentUser.CreateSubKey(name)) { Wiring(root); }
             Engine(folder);
             Published();
+            Listening();
             foreach (var (full, shown) in new[] { ("Haut-parleurs (HyperX Cloud II Wireless)", "HyperX Cloud II Wireless"), ("2 - XG27AQWMG (2- AMD High Definition Audio Device)", "XG27AQWMG"),
                 ("Haut-parleurs (2- High Definition Audio Device)", "Haut-parleurs (2- High Definition Audio Device)"), ("Headphones (AirPods Pro)", "AirPods Pro"), ("Salon", "Salon") })
                 Must(AstraHub.Views.AudioView.ShortName(full) == shown, $"« {full} » s'affiche « {AstraHub.Views.AudioView.ShortName(full)} »");
@@ -88,24 +89,31 @@ internal static class SoundChecks
         foreach (string key in new[] { plain, chained, taken, muted, bare }) Must(SoundEngine.LinkOf(Prefix + key) == SoundEngine.Link.None, "sortie vue comme branchée avant le branchement");
         Must(SoundEngine.HasEqualizerApo(Prefix + taken) && !SoundEngine.HasEqualizerApo(Prefix + plain), "Equalizer APO mal repéré");
         Must(SoundEngine.NeedsUnsigned, "règle des modules non signés mal lue");
-        foreach (bool early in new[] { false, true })
+        foreach (var place in new[] { SoundEngine.Place.End, SoundEngine.Place.Mode, SoundEngine.Place.Stream })
         {
-            int slot = early ? 6 : 7;
+            bool end = place == SoundEngine.Place.End;
+            int slot = 5 + (int)place;
             foreach (string key in new[] { plain, chained, taken, muted, bare })
             {
-                var (ok, message) = SoundEngine.Plug(Prefix + key, early);
+                var (ok, message) = SoundEngine.Plug(Prefix + key, place);
                 Must(ok, "branchement refusé : " + message);
                 Must(SoundEngine.LinkOf(Prefix + key, out string why) == SoundEngine.Link.Ours, "sortie non branchée : " + why);
-                (ok, message) = SoundEngine.Plug(Prefix + key, early);   // deux fois de suite : une seule place prise
+                (ok, message) = SoundEngine.Plug(Prefix + key, place);   // deux fois de suite : une seule place prise
                 Must(ok, "second branchement refusé : " + message);
             }
             Must(SoundEngine.Plugged().Order().SequenceEqual(new[] { plain, chained, taken, muted, bare }.Order()), "liste des sorties branchées fausse");
             Must(Value(plain, Fx + ",5") is string s && s.StartsWith("{C9453E73"), "effet de Microsoft perdu");
-            if (!early) Must(Value(plain, Fx + ",7") as string == SoundEngine.ModuleId && Value(plain, Modes + ",7") is string[] m && m.SequenceEqual(new[] { Default }), "place simple mal posée");
-            else Must(Value(plain, Fx + ",14") is string[] c && c.SequenceEqual(new[] { "{13AB3EBD-137E-4903-9D89-60BE8277FD17}", SoundEngine.ModuleId }) && Value(plain, Fx + ",13") is string[] { Length: 1 }, "effet déjà en place perdu");
-            Must(Value(chained, Fx + ",13") is string[] d && d.SequenceEqual(new[] { Dts }) && Value(chained, $"{Fx},{slot + 8}") is string[] e && e.SequenceEqual(new[] { SoundEngine.ModuleId }), "chaîne DTS touchée");
+            if (end) Must(Value(plain, Fx + ",7") as string == SoundEngine.ModuleId && Value(plain, Modes + ",7") is string[] m && m.SequenceEqual(new[] { Default }), "place simple mal posée");
+            else
+            {
+                string own = slot == 6 ? "{13AB3EBD-137E-4903-9D89-60BE8277FD17}" : "{C9453E73-8C5C-4463-9984-AF8BAB2F5447}";
+                Must(Value(plain, $"{Fx},{slot + 8}") is string[] c && c.SequenceEqual(new[] { own, SoundEngine.ModuleId }) && Value(plain, $"{Fx},{(slot == 6 ? 13 : 14)}") is string[] { Length: 1 }, "effet déjà en place perdu");
+            }
+            // Le casque de l'utilisateur : une chaîne DTS sur chaque son, rien d'autre. DTS garde sa place, la première.
+            string[] first = slot == 5 ? new[] { Dts, SoundEngine.ModuleId } : new[] { Dts };
+            Must(Value(chained, Fx + ",13") is string[] d && d.SequenceEqual(first) && (slot == 5 || Value(chained, $"{Fx},{slot + 8}") is string[] e && e.SequenceEqual(new[] { SoundEngine.ModuleId })), "chaîne DTS touchée");
             Must(SoundEngine.HasEqualizerApo(Prefix + taken), "Equalizer APO débranché par AstraHub");
-            if (!early) Must(Value(taken, Modes + ",7") is string[] { Length: 2 }, "modes du pilote perdus");
+            if (end) Must(Value(taken, Modes + ",7") is string[] { Length: 2 }, "modes du pilote perdus");
             Must(Value(muted, NoEffects) is 0, "effets restés coupés");
             Must(!SoundEngine.NeedsUnsigned, "modules non signés toujours refusés");
 
@@ -148,6 +156,51 @@ internal static class SoundChecks
         Must(SoundEngine.LinkOf(Prefix + plain) == SoundEngine.Link.Ours, "sortie prête pour la suite");
     }
 
+    [ComImport, Guid("00000001-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IClassFactory { [PreserveSig] int CreateInstance(IntPtr outer, ref Guid iid, out IntPtr made); [PreserveSig] int LockServer(bool keep); }
+    private delegate int GetClass(ref Guid clsid, ref Guid iid, [MarshalAs(UnmanagedType.Interface)] out IClassFactory factory);
+
+    /// <summary>
+    /// Le module livré accepte d'être créé comme le fait Windows : emboîté dans un objet à lui. Le premier module ne l'acceptait pas,
+    /// et Windows l'ignorait sans un mot (27/12).
+    /// </summary>
+    private static void Nested(IntPtr module)
+    {
+        Guid clsid = new(SoundEngine.ModuleId), factoryId = typeof(IClassFactory).GUID, unknown = new("00000000-0000-0000-C000-000000000046"), apo = new("FD7F2B29-24D0-4B5C-B177-592C39F9CA10");
+        Must(Marshal.GetDelegateForFunctionPointer<GetClass>(NativeLibrary.GetExport(module, "DllGetClassObject"))(ref clsid, ref factoryId, out var factory) == 0, "fabrique du module");
+        IntPtr outer = Marshal.GetIUnknownForObject(new object());
+        try
+        {
+            int code = factory.CreateInstance(outer, ref unknown, out IntPtr made);
+            Must(code == 0 && made != IntPtr.Zero, $"Windows ne pourrait pas créer l'effet (code {code:X8})");
+            Must(Marshal.QueryInterface(made, in apo, out IntPtr effect) == 0, "effet sans son interface de traitement");
+            Marshal.Release(effect);
+            Must(Marshal.Release(made) == 0, "effet jamais libéré");
+        }
+        finally { Marshal.Release(outer); Marshal.ReleaseComObject(factory); }
+    }
+
+    /// <summary>
+    /// Écoute du vrai Windows, en lecture seule : un son inaudible sur une sortie qui n'est pas celle utilisée, et Windows dit quel
+    /// programme tient les effets.
+    /// </summary>
+    private static void Listening()
+    {
+        string? used = AstraHub.Core.Audio.DefaultOutput();
+        string? other = AstraHub.Core.Audio.Outputs().Where(o => o.Id != used).OrderByDescending(o => o.Name.Contains("Steam")).Select(o => o.Id).FirstOrDefault();
+        if (other == null) { Console.WriteLine("  (une seule sortie audio : écoute non contrôlée)"); return; }
+        using (var sound = new AstraHub.Core.Audio.Whisper(other))
+        {
+            Must(sound.Playing, $"son inaudible refusé (code {sound.Code:X8})");
+            for (int i = 0; i < 10; i++) { Must(sound.Feed(), "son inaudible interrompu"); System.Threading.Thread.Sleep(40); }
+            var pids = AstraHub.Core.FileUse.Pids(Path.Combine(Environment.SystemDirectory, "AudioEng.dll"));
+            var hosts = System.Diagnostics.Process.GetProcessesByName("audiodg").Select(p => p.Id).ToArray();
+            Must(pids != null && hosts.Length > 0 && hosts.Any(pids.Contains), "moteur audio de Windows non reconnu");
+            Console.WriteLine($"  Effets annoncés par Windows sur une autre sortie : {sound.Effects()?.Count.ToString() ?? "inconnus"}");
+        }
+        using (var none = new AstraHub.Core.Audio.Whisper("{0.0.0.00000000}.{99999999-1111-2222-3333-444444444444}")) Must(!none.Playing && none.Code != 0 && !none.Feed(), "sortie inconnue ouverte");
+    }
+
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate int Try(byte[] settings, int size, float rate, int channels, float[] sound, int frames, float[]? levels);
 
@@ -166,6 +219,7 @@ internal static class SoundChecks
         IntPtr h = NativeLibrary.Load(dll);
         try
         {
+            Nested(h);
             var run = Marshal.GetDelegateForFunctionPointer<Try>(NativeLibrary.GetExport(h, "AstraSonEssai"));
             const int rate = 48000, n = 32768;
             float[] Tone(double level) { var t = new float[rate * 2]; for (int i = 0; i < rate; i++) t[i * 2] = t[i * 2 + 1] = (float)(level * Math.Sin(2 * Math.PI * 1000 * i / rate)); return t; }

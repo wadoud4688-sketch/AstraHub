@@ -38,6 +38,8 @@ public static class SoundEngine
     public const string RemoveArg = "--son-retirer";
     private const string ModuleFile = "AstraSon.dll", CommonFile = "reglages.bin";
     private const string MapName = @"Global\AstraHub.Son";
+    /// <summary>Nom sous lequel le module s'annonce à Windows (GetEffectsList de son.cpp).</summary>
+    private static readonly Guid Announced = new("5D0C2B7E-93F4-4B1A-8E60-1F7A3CD84E29");
 
     // Clés de Windows
     private const string Render = @"SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Render";
@@ -50,6 +52,16 @@ public static class SoundEngine
     private const string Notes = @"SOFTWARE\AstraHub\Son";
 
     private const int StreamSlot = 0, ModeSlot = 1, EndSlot = 2;
+    /// <summary>Places possibles dans la chaîne de Windows, de la meilleure à la moins bonne.</summary>
+    public enum Place
+    {
+        /// <summary>Tout à la fin : le son entier du PC, une seule fois.</summary>
+        End = EndSlot,
+        /// <summary>Juste avant le mélange final.</summary>
+        Mode = ModeSlot,
+        /// <summary>Sur chaque son avant le mélange : dernier recours.</summary>
+        Stream = StreamSlot
+    }
     private static string Single(int slot) => $"{Fx},{5 + slot}";
     private static string Chain(int slot) => $"{Fx},{13 + slot}";
     private static string ModesOf(int slot) => $"{Modes},{5 + slot}";
@@ -160,9 +172,9 @@ public static class SoundEngine
 
     /// <summary>
     /// Branche AstraHub sur une sortie. Le son n'y passe qu'après <see cref="RestartAudio"/>. Droits administrateur requis.
-    /// <paramref name="early"/> : plus tôt dans la chaîne, pour les sorties qui n'appellent pas les effets de fin de chaîne.
+    /// <paramref name="place"/> : plus tôt dans la chaîne, pour les sorties qui n'appellent pas les effets de fin de chaîne.
     /// </summary>
-    public static (bool Ok, string Message) Plug(string deviceId, bool early = false)
+    public static (bool Ok, string Message) Plug(string deviceId, Place place = Place.End)
     {
         if (KeyOf(deviceId) is not { } key) return (false, "Cette sortie n'a pas d'identifiant Windows reconnu.");
         lock (Gate)
@@ -174,7 +186,7 @@ public static class SoundEngine
                 Register(root);
                 using var notes = root.CreateSubKey($@"{Notes}\{key}");
                 using var fx = OpenFx(root, key);
-                int slot = early ? ModeSlot : EndSlot;
+                int slot = (int)place;
                 bool chained = Slots.Any(s => fx.GetValue(Chain(s)) is string[] { Length: > 0 });
                 if (!chained && fx.GetValue(Single(slot)) is string taken && taken.Length > 0)
                 {
@@ -192,7 +204,7 @@ public static class SoundEngine
                 if (fx.GetValue(ModesOf(slot)) is not string[] modes || modes.Length == 0) Put(fx, notes, ModesOf(slot), new[] { DefaultMode }, RegistryValueKind.MultiString);
                 else if (!modes.Contains(DefaultMode, StringComparer.OrdinalIgnoreCase)) Put(fx, notes, ModesOf(slot), modes.Append(DefaultMode).ToArray(), RegistryValueKind.MultiString);
                 if (fx.GetValue(NoEffects) is int off && off != 0) Put(fx, notes, NoEffects, 0, RegistryValueKind.DWord);
-                Log.Info($"Moteur de son branché sur {key} ({(early ? "avant le mixage final" : "fin de chaîne")}, {(chained ? "chaîne" : "place libre")}).");
+                Log.Info($"Moteur de son branché sur {key} ({place switch { Place.End => "fin de chaîne", Place.Mode => "avant le mélange final", _ => "sur chaque son" }}, {(chained ? "chaîne" : "place libre")}).");
                 return (true, "");
             }
             catch (Exception e)
@@ -379,32 +391,54 @@ public static class SoundEngine
     /// Preuve que le son de cette sortie passe par AstraHub : un son inaudible (-80 dB) y est joué, et le module doit annoncer l'avoir
     /// traité avec le bon réglage. Jusqu'à huit secondes, le temps que Windows rouvre la sortie.
     /// </summary>
-    public static bool Proof(string deviceId, uint number)
+    /// <param name="why">En cas d'échec, ce que Windows a fait du module, pour savoir où chercher.</param>
+    public static bool Proof(string deviceId, uint number, out string why)
     {
+        const int enough = 3000;   // l'effet est créé à l'ouverture et tourne dès le premier son : au bout de trois secondes, il ne viendra plus
         using var monitor = new Monitor();
-        using var player = new System.Media.SoundPlayer(new MemoryStream(Whisper()));
-        for (long end = Environment.TickCount64 + 8000, play = 0; Environment.TickCount64 < end; Thread.Sleep(60))
+        Audio.Whisper? sound = null;
+        SoundState? last = null;
+        int code = 0;
+        why = "";
+        try
         {
-            if (Environment.TickCount64 >= play && deviceId.Equals(Audio.DefaultOutput(), StringComparison.OrdinalIgnoreCase))
+            long now = Environment.TickCount64, end = now + 8000, since = 0, retry = 0;
+            for (; now < end && !(sound != null && now - since > enough); Thread.Sleep(40), now = Environment.TickCount64)
             {
-                try { player.Play(); play = Environment.TickCount64 + 900; }
-                catch (Exception e) when (e is InvalidOperationException or IOException) { play = Environment.TickCount64 + 300; }
+                if (sound != null && !sound.Feed()) { sound.Dispose(); sound = null; retry = now + 200; }
+                if (sound == null && now >= retry)
+                {
+                    sound = new Audio.Whisper(deviceId);
+                    code = sound.Code;
+                    since = now;
+                    if (!sound.Playing) { sound.Dispose(); sound = null; retry = now + 300; }
+                }
+                if (monitor.Read(deviceId) is not { AgeMs: < 400 } s) continue;
+                last = s;
+                if (s.Number == number || number == 0) return true;
             }
-            if (monitor.Read(deviceId) is { AgeMs: < 400 } s && (s.Number == number || number == 0)) return true;
+            var effects = sound?.Effects();
+            why = sound == null ? $"la sortie ne s'ouvre plus (code {code:X8})"
+                : last != null ? $"le son y passe, mais avec un autre réglage (n° {last.Number} au lieu de {number})"
+                : Loaded() switch { false => "Windows n'a pas chargé le module", true => "Windows a chargé le module, mais aucun son n'y passe", null => "aucun son n'y passe" };
+            Log.Info($"Moteur de son : {why}. Effets annoncés par Windows : {(effects == null ? "inconnus" : effects.Count == 0 ? "aucun" : string.Join(", ", effects.Select(e => e == Announced ? "AstraHub" : e.ToString())))}.");
+            return false;
         }
-        return false;
+        finally { sound?.Dispose(); }
     }
 
-    /// <summary>Une seconde de son inaudible, en WAV.</summary>
-    private static byte[] Whisper()
+    /// <summary>Le moteur audio de Windows a-t-il le module en mémoire ? Null : impossible à savoir.</summary>
+    private static bool? Loaded()
     {
-        const int rate = 48000, bytes = rate * 2;
-        var w = new byte[44 + bytes];
-        "RIFF"u8.CopyTo(w); "WAVEfmt "u8.CopyTo(w.AsSpan(8)); "data"u8.CopyTo(w.AsSpan(36));
-        void I(int at, int v) => BinaryPrimitives.WriteInt32LittleEndian(w.AsSpan(at), v);
-        I(4, 36 + bytes); I(16, 16); I(20, 1 | 1 << 16); I(24, rate); I(28, rate * 2); I(32, 2 | 16 << 16); I(40, bytes);
-        for (int i = 0; i < rate; i++) BinaryPrimitives.WriteInt16LittleEndian(w.AsSpan(44 + i * 2), (short)Math.Round(3 * Math.Sin(2 * Math.PI * 440 * i / rate)));
-        return w;
+        try
+        {
+            using var root = Root();
+            if (Folder(root) is not { } folder || FileUse.Pids(Path.Combine(folder, ModuleFile)) is not { } pids) return null;
+            var hosts = System.Diagnostics.Process.GetProcessesByName("audiodg");
+            try { return hosts.Any(h => pids.Contains(h.Id)); }
+            finally { foreach (var h in hosts) h.Dispose(); }
+        }
+        catch (Exception e) { Log.Error("Module de son en mémoire", e); return null; }
     }
 
     // ───────────── Module et réglages ─────────────
