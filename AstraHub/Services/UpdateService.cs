@@ -8,14 +8,21 @@ using Microsoft.Win32;
 namespace AstraHub.Services;
 
 /// <summary>Nouvelle version publiée : numéro, notes, setup à télécharger et son empreinte.</summary>
-public record UpdateInfo(Version Version, string Label, string Notes, string Url, long Size, string? Sha256, string Page);
+public record UpdateInfo(Version Version, string Label, string Notes, string Url, long Size, string? Sha256, string Page)
+{
+    /// <summary>Fichier de signature joint à la release ; vide s'il manque.</summary>
+    public string SignatureUrl { get; init; } = "";
+    /// <summary>Ce que l'auteur a signé, une fois vérifié. Null : cette version n'est ni proposée ni installée.</summary>
+    public UpdateSignature.Signed? Signed { get; init; }
+}
 
 /// <summary>
 /// Mises à jour d'AstraHub depuis les releases GitHub du projet. Seule la dernière release publique est lue (rien sur
-/// l'utilisateur n'est envoyé). Le setup téléchargé est vérifié par son empreinte SHA-256 publiée par GitHub, puis lancé
-/// en mode silencieux dans le dossier où AstraHub est installé ; AstraHub se ferme et le setup le rouvre.
+/// l'utilisateur n'est envoyé). Une version n'est proposée que si l'auteur l'a signée (<see cref="UpdateSignature"/>) : avoir la
+/// main sur la page GitHub ne suffit pas. Le setup téléchargé doit être exactement celui signé, puis il est lancé en mode
+/// silencieux dans le dossier où AstraHub est installé ; AstraHub se ferme et le setup le rouvre.
 /// </summary>
-public sealed class UpdateService
+public sealed class UpdateService(IReadOnlyList<UpdateSignature.Key>? keys = null)
 {
     public const string Repo = "wadoud4688-sketch/AstraHub";
     /// <summary>Essais : autre serveur que GitHub.</summary>
@@ -128,6 +135,14 @@ public sealed class UpdateService
             App.Settings.Updates.LastCheck = DateTime.Now;
             if (info == null) { SetStatus("Dernière release illisible (pas de setup)."); return null; }
             if (info.Version <= Current) { Available = null; SetStatus($"AstraHub est à jour ({App.VersionLabel})."); return null; }
+            info = await SignedAsync(info);
+            if (info.Signed == null)
+            {
+                Available = null;
+                Log.Info($"Mise à jour {info.Label} : aucune signature valable, elle n'est pas proposée.");
+                SetStatus($"La version {info.Label} est en ligne sans signature valable de l'auteur : AstraHub ne l'installera pas.");
+                return null;
+            }
             Available = info;
             SetStatus($"Version {info.Label} disponible.");
             if (manual || App.Settings.Updates.Skipped != info.Label) Found?.Invoke(info);
@@ -140,6 +155,23 @@ public sealed class UpdateService
             return null;
         }
         finally { Busy = false; Changed?.Invoke(); }
+    }
+
+    /// <summary>
+    /// Vérifie la signature jointe. Elle doit porter sur cette version et cette taille : un ancien setup bien signé, remis en
+    /// ligne sous un numéro plus haut, est refusé.
+    /// </summary>
+    private async Task<UpdateInfo> SignedAsync(UpdateInfo info)
+    {
+        if (info.SignatureUrl.Length == 0) return info;
+        using var response = await Http.GetAsync(info.SignatureUrl, HttpCompletionOption.ResponseHeadersRead);
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return info;
+        response.EnsureSuccessStatusCode();
+        using var reader = new StreamReader(await response.Content.ReadAsStreamAsync());
+        var text = new char[UpdateSignature.MaxLength + 1];
+        int length = await reader.ReadBlockAsync(text);
+        var signed = UpdateSignature.Read(new string(text, 0, length), keys);
+        return signed != null && Parse(signed.Version) == info.Version && signed.Size == info.Size && (info.Sha256 == null || info.Sha256.Equals(signed.Sha256, StringComparison.OrdinalIgnoreCase)) ? info with { Signed = signed } : info;
     }
 
     private static DateTime _limitedUntil;
@@ -168,6 +200,12 @@ public sealed class UpdateService
         if (version == null) return null;
         string label = $"{version.Major}.{version.Minor:00}";
         if (version.Build > 0) label += $".{version.Build}";
+        string SignatureOf(string setup)
+        {
+            foreach (var asset in release.GetProperty("assets").EnumerateArray())
+                if (string.Equals(asset.GetProperty("name").GetString(), setup + UpdateSignature.Suffix, StringComparison.OrdinalIgnoreCase)) return asset.GetProperty("browser_download_url").GetString() ?? "";
+            return "";
+        }
         foreach (var asset in release.GetProperty("assets").EnumerateArray())
         {
             string name = asset.GetProperty("name").GetString() ?? "";
@@ -175,14 +213,15 @@ public sealed class UpdateService
             string? digest = asset.TryGetProperty("digest", out var d) && d.ValueKind == JsonValueKind.String && d.GetString()!.StartsWith("sha256:") ? d.GetString()![7..] : null;
             return new UpdateInfo(version, label, release.TryGetProperty("body", out var body) ? body.GetString() ?? "" : "",
                 asset.GetProperty("browser_download_url").GetString() ?? "", asset.GetProperty("size").GetInt64(), digest,
-                release.TryGetProperty("html_url", out var page) ? page.GetString() ?? "" : "");
+                release.TryGetProperty("html_url", out var page) ? page.GetString() ?? "" : "") { SignatureUrl = SignatureOf(name) };
         }
         return null;
     }
 
-    /// <summary>Télécharge le setup et vérifie son empreinte. Retourne son chemin, ou null (message dans <see cref="Status"/>).</summary>
+    /// <summary>Télécharge le setup et vérifie que c'est celui que l'auteur a signé. Retourne son chemin, ou null (message dans <see cref="Status"/>).</summary>
     public async Task<string?> DownloadAsync(UpdateInfo info, IProgress<double>? progress, CancellationToken cancel)
     {
+        if (info.Signed is not { } signed) { SetStatus("Téléchargement refusé : cette version n'est pas signée par l'auteur."); return null; }
         string dir;
         try { dir = DownloadDir; Directory.CreateDirectory(dir); }
         catch (Exception e)
@@ -207,15 +246,14 @@ public sealed class UpdateService
                 {
                     await target.WriteAsync(buffer.AsMemory(0, n), cancel);
                     done += n;
+                    if (done > signed.Size) throw new InvalidDataException("fichier plus grand que celui signé par l'auteur");
                     if (total > 0) progress?.Report((double)done / total);
                 }
             }
-            if (info.Size > 0 && new FileInfo(part).Length != info.Size) throw new InvalidDataException("taille inattendue");
-            if (info.Sha256 != null)
+            await using (var check = File.OpenRead(part))
             {
-                await using var check = File.OpenRead(part);
                 string hash = Convert.ToHexString(await SHA256.HashDataAsync(check, cancel)).ToLowerInvariant();
-                if (hash != info.Sha256.ToLowerInvariant()) throw new InvalidDataException("empreinte SHA-256 différente de celle publiée");
+                if (check.Length != signed.Size || hash != signed.Sha256) throw new InvalidDataException("ce n'est pas le fichier signé par l'auteur");
             }
             File.Move(part, file, true);
             return file;

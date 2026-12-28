@@ -51,7 +51,7 @@
     relayName: 5,
     relayProto: { ustreamer: 5, context: 19, clientCtx: 1, clientName: 16, version: 17, osName: 18, osVersion: 19 },
     sabr: { media: [20, 21], gate: [57, 8, 5], wait: 35, waitField: 4, waitStrip: 7, redirect: 43, redirectField: 1, sabrErr: 44, strip: [57, 58] },
-    demande: { marques: ['eAFgAQ', 'YAF4AQ', '@pyv', 'oAEBogYBLg', '@chaine'], echecsMax: 2 },
+    demande: { marques: ['eAFgAQ', '-AIB', '2AUB', '@pyv', 'oAEBogYBLg', '@chaine'], echecsMax: 2 },
     pollMs: 250,
     skipWindowMs: 800,
     peekMax: 65536,
@@ -321,7 +321,7 @@
     return () => { if (avait) o[cle] = avant; else delete o[cle]; };
   };
   // Mesuré le 26/12/2026 : « @pyv » est servie par Music et le site mobile, souvent refusée par le site classique ; « @chaine » et
-  // « oAEBogYBLg » y sont refusées une fois sur deux. eAFgAQ et YAF4AQ marchent partout, mais ce sont les mêmes champs.
+  // « oAEBogYBLg » y sont refusées une fois sur deux. « eAFgAQ » marche partout ; « -AIB » et « 2AUB » aussi, avec d'autres champs que lui : si YouTube ferme le premier, elles restent.
   const METHODES = {
     '@pyv': (d) => pose(d.playbackContext, 'adPlaybackContext', { ...d.playbackContext.adPlaybackContext, pyv: true }),
     '@chaine': (d, client) => pose(client, 'clientScreen', 'CHANNEL'),

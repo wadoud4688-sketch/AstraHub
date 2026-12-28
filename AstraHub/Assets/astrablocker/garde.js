@@ -70,15 +70,28 @@
     return fn;
   };
 
-  // Site approximatif : deux derniers niveaux du nom (trois pour co.uk, com.au…).
-  const siteOf = (host) => {
-    host = String(host || '').toLowerCase().replace(/\.$/, '');
-    if (!host || /^[\d.]+$/.test(host) || host.includes(':')) return host;
-    const p = host.split('.');
-    if (p.length <= 2) return host;
-    const n = p[p.length - 2].length <= 3 && p[p.length - 1].length <= 2 ? 3 : 2;
-    return p.slice(-n).join('.');
-  };
+  // Site d'un nom, d'après la liste officielle (version courte, voir suffixes.js).
+  // <suffixes Site>
+  // Fabriqué par tools/AstraBlockerYouTube/suffixes.cjs, ne pas modifier à la main. Liste officielle du 2026-12-23 (https://publicsuffix.org/list/, MPL 2.0).
+  const siteOf = (() => {
+    const S = ' ac:com,edu,gov,mil,net,org, ae:ac,co,gov,mil,net,org,sch, aero:media,press, af:com,edu,gov,net,org, ag:co,com,net,nom,org, ai:com,net,off,org, al:com,edu,gov,mil,net,org, am:co,com,commune,net,org, ao:co,ed,edu,gov,gv,it,og,org,pb, app:netlify,replit,vercel,web, ar:bet,com,coop,edu,gob,gov,int,mil,musica,mutual,net,org,seg,senasa,tur, as:gov, at:ac,co,gv,or, au:act,asn,com,conf,edu,gov,id,net,nsw,nt,org,oz,qld,sa,tas,vic,wa, aw:com, az:biz,co,com,edu,gov,info,int,mil,name,net,org,pp,pro, ba:com,edu,gov,mil,net,org, bb:biz,co,com,edu,gov,info,net,org,store,tv, bd:ac,ai,co,com,edu,gov,id,info,it,mil,net,org,sch,tv, be:ac, bf:gov, bg:b,i, bh:com,edu,gov,net,org, bi:co,com,edu,or,org, bj:africa,agro,architectes,assur,avocats,co,com,eco,econo,edu,info,loisirs,money,net,org,ote,restaurant,resto,tourism,univ, bm:com,edu,gov,net,org, bn:com,edu,gov,net,org, bo:agro,com,edu,gob,ia,info,int,mil,net,org,tv,web, br:art,b,com,coop,edu,eng,fm,gov,ia,ind,inf,med,mil,net,org,pro,rec,tur,tv, bs:com,edu,gov,net,org, bt:com,edu,gov,net,org, bw:ac,agric,co,gov,me,net,org,shop, by:com,gov,mil,of, bz:co,com,edu,gov,net,org, ca:ab,bc,gc,mb,nb,nf,nl,ns,nt,nu,on,pe,qc,sk,yk, cd:gov, ci:ac,asso,co,com,ed,edu,go,gouv,int,net,or,org,xn--aroport-bya, ck:*, cl:co,gob,gov,mil, cm:co,com,gov,net, cn:ac,com,edu,gov,mil,mo,net,org,sc,xn--55qx5d,xn--od0alg, co:com,edu,gov,mil,net,nom,org,repl, com:appspot,blogspot,firebaseapp,herokuapp,myshopify,onrender,wixsite, cr:ac,co,ed,fi,go,or,sa, cu:com,edu,gob,inf,nat,net,org, cv:com,edu,id,int,net,nome,org,publ, cw:com,edu,net,org, cx:gov, cy:ac,biz,com,ekloges,gov,ltd,mil,net,org,press,pro,tm, cz:gov, dev:deno,fly,pages,r2,workers, dm:co,com,edu,gov,net,org, do:art,com,edu,gob,gov,mil,net,org,sld,web, dz:art,asso,com,edu,gov,net,org,pol,soc,tm, ec:art,com,edu,eng,fin,gob,gov,info,k12,med,mil,net,org,pro,tur, ee:aip,com,edu,fie,gov,lib,med,org,pri,riik, eg:ac,com,edu,eun,gov,info,me,mil,name,net,org,sci,sport,tv, er:*, es:com,edu,gob,nom,org, et:biz,com,edu,gov,info,name,net,org, fi:aland, fj:ac,biz,com,edu,gov,id,info,mil,name,net,org,pro, fk:*, fm:com,edu,net,org, fr:asso,avoues,cci,com,gouv,greta,huissier-justice,nom,prd,tm, gd:edu,gov, ge:com,cyb,edu,gov,llc,net,online,org,pvt,school,tnx, gg:co,net,org, gh:biz,com,edu,gov,mil,net,org, gi:com,edu,gov,ltd,mod,org, gl:co,com,edu,net,org, gn:ac,com,edu,gov,net,org, goog:translate, gp:asso,com,edu,mobi,net,org, gr:com,edu,gov,net,org, gt:com,edu,gob,ind,mil,net,org, gu:com,edu,gov,guam,info,net,org,web, gy:co,com,edu,gov,net,org, hk:com,edu,gov,idv,net,org,xn--55qx5d,xn--ciqpn,xn--gmq050i,xn--gmqw5a,xn--io0a7i,xn--lcvr32d,xn--mk0axi,xn--mxtq1m,xn--od0alg,xn--od0aq3b,xn--tn0ag,xn--uc0atv,xn--uc0ay4a,xn--wcvs22d,xn--zf0avx, hn:com,edu,gob,mil,net,org, hr:com,from,iz,name, ht:adult,art,asso,com,coop,edu,firm,gouv,info,med,net,org,perso,pol,pro,rel,shop, hu:co,hotel,info,media,org,priv,shop,tm, id:ac,ai,biz,co,desa,go,kop,mil,my,net,or,ponpes,sch,web,xn--9tfky, ie:gov, il:ac,co,gov,idf,k12,muni,net,org, im:ac,co,com,net,org,tt,tv, in:ac,ai,biz,ca,cn,co,com,coop,edu,fin,firm,gen,gov,ind,info,int,io,me,mil,net,nic,org,pro,school,tv, io:co,com,edu,github,gitlab,gov,mil,net,nom,org,webflow, iq:com,edu,gov,mil,net,org, ir:ac,co,gov,id,net,org,sch,xn--mgba3a4f16a,xn--mgba3a4fra, it:al,ca,cn,co,edu,fm,go,gov,me,mi,mo,ms,or,pe,pr,re,sa,tv,va, je:co,net,org, jm:*, jo:agri,ai,com,edu,eng,fm,gov,mil,net,org,per,phd,sch,tv, jp:ac,co,ed,go,ne,or, ke:ac,co,go,info,me,mobi,ne,or,sc, kg:com,edu,gov,mil,net,org, kh:com,edu,gov,net,org, ki:biz,com,edu,gov,info,net,org, km:ass,asso,com,coop,edu,gouv,gov,medecin,mil,nom,notaires,org,pharmaciens,prd,presse,tm,veterinaire, kn:edu,gov,net,org, kp:com,edu,gov,org,rep,tra, kr:ac,ai,co,go,io,it,me,mil,ms,ne,or,pe,re,sc, kw:com,edu,emb,gov,ind,net,org, ky:com,edu,net,org, kz:com,edu,gov,mil,net,org, la:com,edu,gov,info,int,net,org,per, lb:com,edu,gov,net,org, lc:co,com,edu,gov,net,org, lk:ac,assn,com,edu,gov,grp,hotel,int,ltd,net,ngo,org,sch,soc,web, lr:com,edu,gov,net,org, ls:ac,biz,co,edu,gov,info,net,org,sc, lt:gov, lv:asn,com,conf,edu,gov,id,mil,net,org, ly:com,edu,gov,id,med,net,org,plc,sch, ma:ac,co,gov,net,org,press, mc:asso,tm, me:ac,co,edu,gov,its,net,org,priv, mg:co,com,edu,gov,mil,nom,org,prd, mk:com,edu,gov,inf,name,net,org, ml:ac,art,asso,com,edu,gouv,gov,info,inst,net,org,pr,presse, mm:*, mn:edu,gov,org, mo:com,edu,gov,net,org, mr:gov, ms:com,edu,gov,net,org, mt:com,edu,net,org, mu:ac,co,com,gov,net,or,org, mv:aero,biz,com,coop,edu,gov,info,int,mil,museum,name,net,org,pro, mw:ac,biz,co,com,coop,edu,gov,int,net,org, mx:com,edu,gob,net,org, my:biz,com,edu,gov,mil,name,net,org, mz:ac,adv,co,edu,gov,mil,net,org, na:alt,co,com,gov,net,org, nc:asso,nom, net:azurewebsites,ddns, nf:arts,com,firm,info,net,other,per,rec,store,web, ng:com,edu,gov,i,mil,mobi,name,net,org,sch, ni:ac,biz,co,com,edu,gob,in,info,int,mil,net,nom,org,web, no:al,fm,mil,museum,nt,priv,re,tm,va, np:*, nr:biz,com,edu,gov,info,net,org, nz:ac,co,cri,geek,gen,govt,health,iwi,kiwi,maori,mil,net,org,parliament,school,xn--mori-qsa, om:co,com,edu,gov,med,museum,net,org,pro, org:duckdns,eu, pa:abo,ac,com,edu,gob,ing,med,net,nom,org,sld, pe:com,edu,gob,mil,net,nom,org, pf:com,edu,org, pg:*, ph:com,edu,gov,i,mil,net,ngo,org, pk:ac,biz,com,edu,fam,gkp,gob,gog,gok,gop,gos,gov,net,org,web, pl:agro,biz,com,edu,gov,info,media,mil,net,nom,org,priv,shop,tm,tourism, pn:co,edu,gov,net,org, pr:ac,biz,com,edu,est,gov,info,isla,name,net,org,pro,prof, pro:eng,med, ps:com,edu,gov,net,org,plo,sec, pt:com,edu,gov,int,net,nome,org,publ, pw:gov, py:com,coop,edu,gov,mil,net,org, qa:com,edu,gov,mil,name,net,org,sch, re:asso,com, ro:arts,com,firm,info,nom,nt,org,rec,store,tm,www, rs:ac,co,edu,gov,in,org, rw:ac,co,coop,gov,mil,net,org, sa:com,edu,gov,med,net,org,pub,sch, sb:com,edu,gov,net,org, sc:com,edu,gov,net,org, sd:com,edu,gov,info,med,net,org,tv, se:ac,b,i,org,press,tm, sg:com,edu,gov,net,org, sh:com,gov,mil,net,org,surge, sk:org, sl:com,edu,gov,net,org, sn:art,com,edu,gouv,org,univ, so:com,edu,gov,me,net,org, ss:biz,co,com,edu,gov,me,net,org,sch, st:co,com,consulado,edu,embaixada,mil,net,org,principe,saotome,store, sv:com,edu,gob,org,red, sx:gov, sy:com,edu,gov,mil,net,org, sz:ac,co,org, th:ac,co,go,in,mi,net,or, tj:biz,co,com,edu,go,gov,int,mil,name,net,nic,org,test,web, tl:gov, tm:co,com,edu,gov,mil,net,nom,org, tn:com,ens,fin,gov,ind,info,intl,mincom,nat,net,org,perso,tourism, to:com,edu,gov,mil,net,org, tr:av,bbs,bel,biz,com,dr,edu,gen,gov,info,k12,kep,mil,name,nc,net,org,pol,tel,tsk,tv,web, tt:biz,co,com,edu,gov,info,mil,name,net,org,pro, tw:club,com,ebiz,edu,game,gov,idv,mil,net,org, tz:ac,co,go,hotel,info,me,mil,mobi,ne,or,sc,tv, ua:cn,com,edu,gov,in,net,org, ug:ac,co,com,edu,go,gov,mil,ne,or,org,sc,us, uk:ac,co,gov,ltd,me,net,nhs,org,plc,police, us:al,ca,co,ia,id,in,me,mi,mo,ms,ne,or,pr,sc,va, uy:com,edu,gub,mil,net,org, uz:co,com,net,org, vc:com,edu,gov,mil,net,org, ve:arts,bib,co,com,e12,edu,emprende,firm,gob,gov,ia,info,int,mil,net,nom,org,rar,rec,store,tec,web, vg:edu, vi:co,com,k12,net,org, vn:ac,ai,biz,com,edu,gov,id,info,int,io,name,net,org,pro, vu:com,edu,net,org, ws:com,edu,gov,net,org, xn--j6w193g:xn--55qx5d,xn--od0alg, ye:com,edu,gov,mil,net,org, za:ac,agric,alt,co,edu,gov,grondar,law,mil,net,ngo,nic,nis,nom,org,school,tm,web, zm:ac,biz,co,com,edu,gov,info,mil,net,org,sch, zw:ac,co,gov,mil,org, ';
+    const garde = new Map();
+    return (host) => {
+      host = String(host || '').toLowerCase().replace(/\.$/, '');
+      let r = garde.get(host);
+      if (r !== undefined) return r;
+      const p = host.split('.'), n = p.length;
+      if (n <= 2 || /^[\d.]+$/.test(host) || host.includes(':')) r = host;
+      else {
+        const i = S.indexOf(' ' + p[n - 1] + ':'), l = i < 0 ? '' : ',' + S.slice(i + p[n - 1].length + 2, S.indexOf(' ', i + 1));
+        r = p.slice(l.includes(',' + p[n - 2] + ',') || l === ',*,' ? -3 : -2).join('.');
+      }
+      if (garde.size > 2000) garde.clear();
+      garde.set(host, r);
+      return r;
+    };
+  })();
+  // </suffixes>
   const urlOf = (u) => { try { return new URL(String(u), location.href); } catch (_) { return null; } };
   const webSite = (u) => {
     let x = urlOf(u);
@@ -134,8 +147,8 @@
       const t = n.tagName;
       if (t === 'IFRAME' || t === 'LINK' || (t === 'A' && n.target === '_blank')) return true;
       if (t === 'SCRIPT' || t === 'STYLE') return false;
-      if (onPage(parent) || (n.style && n.style.position === 'fixed')) return true;
-      return !!n.querySelector(INSIDE);
+      if (onPage(parent) || (n.hasAttribute('style') && n.style.position === 'fixed')) return true;
+      return n.firstElementChild !== null && !!n.querySelector(INSIDE);
     }
     return n.nodeType === 11 && (onPage(parent) ? n.children.length > 0 : !!n.querySelector(INSIDE));
   };
@@ -158,9 +171,17 @@
     }, name);
   };
   const outer = (t) => t.parentNode;
-  watchInsert(Node.prototype, 'appendChild', (a) => [a[0]]);
-  watchInsert(Node.prototype, 'insertBefore', (a) => [a[0]]);
-  watchInsert(Node.prototype, 'replaceChild', (a) => [a[0]]);
+  // Les trois plus appelées, des milliers de fois sur une grosse page : même travail, au plus court.
+  for (const name of ['appendChild', 'insertBefore', 'replaceChild']) {
+    const real = Node.prototype[name];
+    Node.prototype[name] = native(function () {
+      try {
+        const n = arguments[0];
+        if (worth(n, this)) { const h = culprit(); if (h) mark(n, h); }
+      } catch (_) { /* jamais bloquant */ }
+      return real.apply(this, arguments);
+    }, name);
+  }
   for (const name of ['append', 'prepend', 'replaceChildren']) watchInsert(Element.prototype, name, (a) => Array.from(a));
   for (const name of ['after', 'before', 'replaceWith']) watchInsert(Element.prototype, name, (a) => Array.from(a), outer);
   watchInsert(Element.prototype, 'insertAdjacentElement', (a) => [a[1]], (t, a) => (/^(beforebegin|afterend)$/i.test(a[0]) ? t.parentNode : t));
@@ -314,8 +335,13 @@
   const noUnload = (() => {
     try { const p = document.featurePolicy; return !!p && p.features().includes('unload') && !p.allowsFeature('unload'); } catch (_) { return false; }
   })();
+  // Fausse alerte reconnue (alertes.js) : elle ne peut plus retenir l'utilisateur par « Voulez-vous vraiment quitter ? ». Chrome suit
+  // l'ordre d'arrivée des écouteurs : le nôtre est donc posé juste avant le premier de la page, et seulement si elle en pose un.
+  let retenue = false, partir = false;
+  document.addEventListener('astrablocker-quitter', () => { partir = true; window.onbeforeunload = null; });
   EventTarget.prototype.addEventListener = native(function addEventListener(type, fn) {
     if (noUnload && type === 'unload' && this === window) return undefined;
+    if (type === 'beforeunload' && !retenue && (this === window || this === undefined)) { retenue = true; realAdd.call(window, 'beforeunload', (e) => { if (partir) e.stopImmediatePropagation(); }); }
     if (isGlobal(this) && (MOUSE.test(type) || KEYS.test(type))) { const a = Array.from(arguments); a[1] = wrap(fn); return realAdd.apply(this, a); }
     return realAdd.apply(this, arguments);
   }, 'addEventListener');
@@ -905,6 +931,7 @@
     if (typeof real !== 'function') continue;
     window[name] = native(function () {
       if (burst()) { tell('popup'); return blocked; }
+      try { if (!document.dispatchEvent(new CustomEvent('astrablocker-boite', { cancelable: true, detail: String(arguments[0] ?? '') }))) return blocked; } catch (_) { /* boîte normale */ } // fausse alerte (alertes.js)
       return real.apply(window, arguments);
     }, name);
   }

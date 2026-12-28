@@ -20,6 +20,8 @@
     <div class="stat"><span class="dim">Éléments bloqués</span><b id="pub">0</b></div>
     <div class="stat"><span class="dim">Pop-ups stoppés</span><b id="popup">0</b></div>
   </div>
+  <p id="detail" class="dim small"></p>
+  <p id="cookieIci" class="small" role="status" hidden></p>
   <section id="bilan" hidden>
     <p class="dim small" id="bilanTitre">Vos 7 derniers jours</p>
     <div id="barres" role="img"></div>
@@ -73,13 +75,33 @@
     <span class="switch" aria-hidden="true"></span>
   </label>
   <p id="strictNote" class="dim small" hidden>Ce site piège les clics : le blocage des pop-ups y est renforcé.</p>
+  <button id="lire" class="action" hidden>Mode lecture</button>
   <button id="pick" class="action">Bloquer un élément de la page</button>
-  <button id="bugue" class="action">Ce site bugue</button>
+  <details id="regles2" hidden>
+    <summary id="regles2Titre">Mes règles sur ce site</summary>
+    <ul id="mesRegles" class="liste"></ul>
+    <button id="regles2Annuler" class="link" hidden>Annuler ma dernière modification</button>
+  </details>
+  <section id="lien" hidden>
+    <button id="lienCopier" class="action">Copier le lien propre de cette page</button>
+    <p id="lienNote" class="dim small" role="status"></p>
+  </section>
+  <button id="bugue" class="action">Ce site marche mal</button>
+  <section id="enquete" hidden>
+    <p id="enqueteEtape" class="dim small"></p>
+    <p id="enqueteQuestion" role="status"></p>
+    <div class="deux"><button id="enqueteOui" class="action">Oui, il marche</button><button id="enqueteNon" class="action">Non</button></div>
+    <button id="enqueteStop" class="link">Arrêter et tout remettre</button>
+  </section>
+  <p id="enqueteFin" class="small" role="status" hidden></p>
+  <p id="coupeNote" class="dim small" hidden></p>
+  <button id="coupeFin" class="link" hidden>Tout remettre sur ce site</button>
   <p id="bugueNote" class="dim small" hidden>Mode doux ici : AstraBlocker ne touche plus à la page. Les pop-ups et les régies connues restent bloqués.</p>
   <button id="bugueFin" class="link" hidden>C'est réparé, remettre le blocage complet</button>
   <p class="dim small" id="learn">Régies apprises : <span id="appris">0</span> · actives ici : <span id="ici">0</span>
     <button id="show" class="link" hidden>Voir la liste</button></p>
-  <ul id="list" hidden></ul>
+  <ul id="list" class="liste" hidden></ul>
+  <p id="revues" class="dim small" hidden></p>
   <button id="forget" class="link" hidden>Oublier ce qu'AstraBlocker a appris sur ce site</button>
   <label class="row">
     <span>Listes publiques</span>
@@ -87,12 +109,25 @@
     <span class="switch" aria-hidden="true"></span>
   </label>
   <p id="listesNote" class="dim small" role="status"></p>
+  <button id="listesRetour" class="link" hidden></button>
   <label class="row">
     <span>Bouclier anti-arnaque</span>
     <input type="checkbox" id="bouclier" role="switch">
     <span class="switch" aria-hidden="true"></span>
   </label>
   <p id="bouclierNote" class="dim small" role="status"></p>
+  <label class="row">
+    <span>Accélérateur</span>
+    <input type="checkbox" id="vite" role="switch" aria-describedby="viteNote">
+    <span class="switch" aria-hidden="true"></span>
+  </label>
+  <p id="viteNote" class="dim small" role="status"></p>
+  <label class="row">
+    <span>Éviter l'AV1</span>
+    <input type="checkbox" id="av1" role="switch" aria-describedby="av1Note">
+    <span class="switch" aria-hidden="true"></span>
+  </label>
+  <p id="av1Note" class="dim small" role="status"></p>
   <label class="row">
     <span>Règles avancées</span>
     <input type="checkbox" id="avancees" role="switch">
@@ -101,8 +136,14 @@
   <p id="avanceesNote" class="dim small" role="status"></p>
   <p id="veille" class="dim small"></p>
   <p id="note" class="dim small"></p>
-  <p class="dim small">Depuis l'installation : <span id="total">0</span> bloqués · <span id="liens">0</span> liens nettoyés · <span id="cookies">0</span> bandeaux de cookies refusés</p>
+  <details id="comptes">
+    <summary>Depuis l'installation : <span id="total">0</span> bloqués</summary>
+    <dl id="totaux"></dl>
+    <p id="totauxNote" class="dim small"></p>
+  </details>
   <script src="pannes.js"></script>
+  <script src="enquete.js"></script>
+  <script src="memoire.js"></script>
   <script src="panneau.js"></script>
 </body>
 </html>

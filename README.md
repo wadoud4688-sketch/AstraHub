@@ -223,7 +223,7 @@ désactivation, qui remet tout comme avant.
 - Non proposé, car sans effet réel : la résolution du minuteur système (depuis Windows 10 2004, elle ne
   vaut que pour le processus qui la demande, pas pour le jeu).
 
-### Version 2.40 — Grand ménage, mode canapé redessiné et progression de l’histoire
+### Version 2.40 — Grand ménage, mode canapé redessiné, progression de l’histoire et AstraBlocker 1.30
 
 - **Moins de mémoire.** Mesuré sur le PC d’essai, avec la même bibliothèque et le même parcours que la 2.32.1 : 105 Mo de RAM à l’ouverture au lieu de 140, 240 Mo au lieu de 360 en mode canapé, 180 Mo au lieu de 335 une fois le canapé refermé.
 - **Moins de mémoire vidéo.** 113 Mo au lieu de 173 après une visite de toutes les pages. Survoler une jaquette de l’accueil en demande 4 Mo au lieu de 62.
@@ -239,6 +239,14 @@ désactivation, qui remet tout comme avant.
 - **Corrections visuelles.** « Mes performances » : les étiquettes « Réglages changés » ne se chevauchent plus et ne passent plus sous la bulle. En thème clair, le Labo et le bandeau « Mode limité » se lisent sur l’image d’un jeu.
 - **Mode canapé redessiné.** De grandes jaquettes en relief, des images nettes venues de Steam, et une lumière qui épouse les coins arrondis, à la souris comme à la manette. Le jeu précédent reste entier à gauche. Nouveau son de déplacement. Les menus de la PS2, de la PS3, de la Switch et de la Vita ne changent pas.
 - **Progression de l’histoire.** Une barre avec son pourcentage, sous la jaquette, dans la fiche du jeu et en mode canapé, avec le chapitre en cours quand le jeu le donne. Elle vient de vos sauvegardes (Cyberpunk 2077, même quand Steam les a mises de côté en changeant de compte) ou des succès Steam liés à l’histoire : plus de 60 jeux solo vérifiés un par un, et tous ceux qui numérotent leurs chapitres. Un jeu solo qui ne dit rien de son histoire montre ses succès, avec une étoile : « 5/21 ». Rien n’est estimé, et le texte des succès cachés n’est jamais montré. Sans succès ni sauvegarde lisible (jeu en ligne, jeu copié sans Steam), il n’y a pas de barre.
+- **AstraBlocker 1.30 : nouveau logo.** Une gardienne et son bouclier, dessinés pour chaque taille d’icône.
+- **AstraBlocker : faux sites et fausses alertes.** Un nom qui en imite un autre (« paypa1.com », « rnicrosoft.com ») est arrêté avant que la page s’ouvre, avec le vrai site proposé. Les pages « votre PC est bloqué, appelez Microsoft », les faux antivirus et les faux « je ne suis pas un robot » qui font coller une commande sont fermés. Tout se vérifie sur votre PC. Une fausse alerte faite d’une seule image peut encore passer.
+- **AstraBlocker : Accélérateur.** La page d’un lien est préparée quand la souris s’y arrête, et les animations sans fin hors de l’écran sont mises en pause. Sur le PC d’essai, la page suivante s’affiche en 89 ms au lieu de 118 (médiane). Ni Chrome ni la connexion ne vont plus vite pour autant. À couper dans le panneau.
+- **AstraBlocker : « Ce site marche mal ».** Quelques questions, et seule la protection qui gêne est coupée, sur ce site seulement. Le bouton remplace « Ce site bugue ».
+- **AstraBlocker : à votre main.** « Bloquer un élément de la page » est refait, vos choix sont rangés dans « Mes règles » et s’annulent d’un clic. Un mode lecture ne garde que l’article, et un clic droit copie un lien sans ses mouchards.
+- **AstraBlocker : plus léger et plus sûr de lui.** Après la mise à jour quotidienne des listes, le navigateur prend 299 Mo au lieu de 374, et le tri des listes ne le fige plus. Des listes publiques abîmées sont refusées ou remplacées par les précédentes. Ce qu’il apprend seul est réexaminé, et retiré s’il s’est trompé. Un refus de cookies n’est compté que si le site l’a confirmé.
+- **AstraBlocker : « Éviter l’AV1 ».** Avec le pilote AMD 26.12.1, une carte RX 7000 peut rejouer d’anciennes images d’une vidéo. Ce réglage, activé seul sur ces cartes, demande un autre format à YouTube, jusqu’en 4K. Il disparaîtra quand AMD aura corrigé son pilote.
+- **Mises à jour signées.** À partir de cette version, AstraHub n’installe qu’une mise à jour signée par son auteur, et AstraBlocker n’accepte que des réparations signées. Un faux setup mis en ligne par quelqu’un qui aurait volé le compte GitHub est refusé.
 
 ### Version 2.32.2 — AstraBlocker : pop-ups, YouTube et listes publiques
 

@@ -386,10 +386,22 @@ test('réponses groupées ou préchargées avec un lien : pubs retirées', () =>
 test('marque refusée : la suivante sert la même vidéo et devient la bonne', () => {
   const {emis, demande, reponse, marque} = page();
   demande('A'); reponse('A','UNPLAYABLE');
-  assert.equal(demande('A'),'YAF4AQ');
+  assert.equal(demande('A'),'-AIB');
   reponse('A');
-  assert.equal(marque(),'YAF4AQ');
-  assert.deepEqual(emis.at(-1),{bonne:'YAF4AQ'});
+  assert.equal(marque(),'-AIB');
+  assert.deepEqual(emis.at(-1),{bonne:'-AIB'});
+});
+test('premier code fermé par YouTube : les suivants, faits d’autres champs, prennent la place', () => {
+  const {c, demande, reponse, marque} = page();
+  const champs = m => Buffer.from(m, 'base64url').toString('hex');
+  for (let i = 0; i < 2; i++) { demande('v'+i); reponse('v'+i,'OK',{adSlots:[{}]}); }
+  assert.equal(marque(),'-AIB');
+  assert.equal(champs(demande('w')),'f80201');
+  for (let i = 0; i < 2; i++) { demande('x'+i); reponse('x'+i,'OK',{adSlots:[{}]}); }
+  assert.equal(marque(),'2AUB');
+  assert.equal(champs(demande('y')),'d80501');
+  reponse('y');
+  assert.ok(c.actif('demande','z'), 'la demande sans pub reste en service');
 });
 test('vidéo vraiment indisponible : la marque n’est pas mise en cause', () => {
   const {emis, demande, reponse, marque, c} = page();
@@ -403,7 +415,8 @@ test('vidéo vraiment indisponible : la marque n’est pas mise en cause', () =>
 });
 test('plus aucune marque : relais disponible, nouvelles marques demandées puis utilisées', () => {
   const {c, emis, demande, reponse, marque} = page();
-  for (let i = 0; i < 10; i++) { demande('v'+i); reponse('v'+i,'OK',{adSlots:[{}]}); }
+  const { marques, echecsMax } = c.__astraYtReglages.demande;
+  for (let i = 0; i < marques.length * echecsMax; i++) { demande('v'+i); reponse('v'+i,'OK',{adSlots:[{}]}); }
   assert.deepEqual(emis,[{panne:true}]);
   assert.ok(!c.actif('demande','A') && c.actif('relais','A'));
   assert.equal(demande('A'),undefined);
@@ -437,12 +450,13 @@ test('délai dépassé, requête interrompue', async () => {
   await assert.rejects(c.limite(10,null,s=>new Promise((_,reject)=>s.onabort=()=>reject(s.reason))),{name:'AbortError'});
 });
 // ───────── Listes publiques ─────────
+globalThis.scheduler ??= { postTask: async (f) => f() }; // présent dans le navigateur, pas dans Node
 const { compilerListes, masquesPour } = require('../../AstraHub/Assets/astrablocker/listes.js');
 const masques = m => ({ ...m, jetons: new Set(m.jetons), sansGen: new Set(m.sansGen), sansTout: new Set(m.sansTout) });
-test('listes publiques : domaines, options, exceptions et règles non traduisibles', () => {
+test('listes publiques : domaines, options, exceptions et règles non traduisibles', async () => {
   const texte = ['! commentaire', '||pub.example^', '||tiers.example^$third-party', '/bandeau/pub.js$script,domain=a.fr|~b.a.fr', '@@||pub.example/ok.js$script',
     '||x.example^$removeparam=y', '/ads[0-9]+/', '||youtube.com/api^', '||annule.example^', '||annule.example^$badfilter', '||pop.example^$popup', '*$script'].join('\n');
-  const { regles, regies } = compilerListes([{ texte, regies: true }], 100);
+  const { regles, regies } = await compilerListes([{ texte, regies: true }], 100);
   const c = regles.map(r => [r.action.type, r.condition]);
   assert.deepEqual(c, [
     ['block', { requestDomains: ['pub.example'] }],
@@ -453,18 +467,18 @@ test('listes publiques : domaines, options, exceptions et règles non traduisibl
   assert.ok(regles[2].priority > regles[0].priority);
   assert.deepEqual(regies, ['pub.example', 'pop.example']);
 });
-test('listes publiques : masques par site, toutes extensions, exceptions et place limitée', () => {
+test('listes publiques : masques par site, toutes extensions, exceptions et place limitée', async () => {
   const texte = ['##.pub-vide', '###bloc', 'site.*##.encart', 'site.fr#@#.pub-vide', 'autre.fr##div:has-text(pub)', '@@||calme.fr^$generichide', '||a.example^$image', '||b.example^$script'].join('\n');
-  const r = compilerListes([{ texte }], 1), m = masques(r.masques);
+  const r = await compilerListes([{ texte }], 1), m = masques(r.masques);
   assert.equal(r.regles.length, 1); assert.equal(r.laissees, 1);
   for (const h of ['www.site.com', 'site.co.uk']) assert.deepEqual(masquesPour(m, h).css, ['.encart']);
   assert.ok(masquesPour(m, 'site.fr').non.has('.pub-vide'));
   assert.deepEqual(masquesPour(m, 'autre.fr').css, []);
   assert.equal(masquesPour(m, 'calme.fr').generique, false);
 });
-test('grandes listes : site ouvrable, sous-domaine pisteur bloqué chez lui, hébergeurs et exceptions épargnés', () => {
+test('grandes listes : site ouvrable, sous-domaine pisteur bloqué chez lui, hébergeurs et exceptions épargnés', async () => {
   const texte = ['||regie.example^', '||track.boutique.example^', '||duckdns.org^', '||moi.duckdns.org^', '||www.vitrine.example^', '||grace.example^', '@@||grace.example^|', '||deja.example^', '||a.deja.example^'].join('\n');
-  const { regles, regies } = compilerListes([{ texte: '||deja.example^' }, { texte, domaines: true }], 100);
+  const { regles, regies } = await compilerListes([{ texte: '||deja.example^' }, { texte, domaines: true }], 100);
   assert.deepEqual(regles.map(r => r.condition), [
     { requestDomains: ['deja.example'] },
     { domainType: 'thirdParty', requestDomains: ['regie.example', 'moi.duckdns.org', 'www.vitrine.example'] },

@@ -35,8 +35,23 @@
     'tp-yt-paper-dialog.ytd-consent-bump-v2-lightbox', '.termly-styles-root', '#cookiescript_injected', '#CookieConsent',
   ].join(',');
   // Éléments dont le nom fait penser à un bandeau de cookies, et boîtes de dialogue : leur texte décide ensuite.
-  const NAMED = ['cookie', 'consent', 'gdpr', 'rgpd', 'cmp', 'privacy'].map((w) => `[id*="${w}" i],[class*="${w}" i]`).join(',');
-  const BOXES = [KNOWN, NAMED, '[role="dialog"]', '[role="alertdialog"]', 'dialog', '[aria-modal="true"]'].join(',');
+  const NOMS = ['cookie', 'consent', 'gdpr', 'rgpd', 'cmp', 'privacy'];
+  const NAMED = NOMS.map((w) => `[id*="${w}" i],[class*="${w}" i]`).join(',');
+  const DIRECTS = [KNOWN, '[role="dialog"]', '[role="alertdialog"]', 'dialog', '[aria-modal="true"]'].join(',');
+  const BOXES = [DIRECTS, NAMED].join(',');
+  // Même réponse que matches(NAMED), sans faire comparer douze motifs à chaque élément : une suite de classes n'est lue qu'une fois.
+  const NOMME = new RegExp(NOMS.join('|'), 'i');
+  const suites = new Map();
+  const nomme = (e) => {
+    const c = e.getAttribute('class');
+    if (c) {
+      let v = suites.get(c);
+      if (v === undefined) { v = NOMME.test(c); if (suites.size < 20000) suites.set(c, v); }
+      if (v) return true;
+    }
+    const id = e.getAttribute('id');
+    return !!id && NOMME.test(id);
+  };
   const SETTINGS_SEL = '#didomi-notice-learn-more-button,#onetrust-pc-btn-handler';
   // Cadres de gestionnaire (Sourcepoint, TrustArc…) posés sur la page.
   const CMP_FRAME = /sp_message|consent|privacy|cmp|cookie|gdpr|didomi|usercentrics|onetrust|trustarc|truste|quantcast|sourcepoint|privacy-mgmt|consensu|cookiebot/i;
@@ -176,21 +191,34 @@
   let mur = false;
   const answerable = (roots) => acceptIn(roots) || !!bestNo(roots) || !!firstBy(roots, SETTINGS, SETTINGS_SEL);
 
+  // Pendant une même lecture, rien ne change dans la page : la position d'un élément n'est demandée qu'une fois.
+  let positions = null;
+  const lireDUnTrait = (f) => {
+    const avant = positions;
+    positions = avant || new Map();
+    try { return f(); } finally { positions = avant; }
+  };
+  const position = (e) => {
+    let p = positions && positions.get(e);
+    if (!p) { p = css(e).position; if (positions) positions.set(e, p); }
+    return p;
+  };
+
   // Élément flottant qui porte le bandeau (fixé à l'écran, collé, ou boîte de dialogue ouverte).
   // wrap : un conteneur de gestionnaire dont le contenu est fixé à l'écran compte comme le bandeau entier.
   const floatingOf = (el, wrap) => {
     for (let e = el, i = 0; e && e.nodeType === 1 && i < 25; i++) {
       if (e === document.body || e === document.documentElement) break;
-      const p = css(e).position;
+      const p = position(e);
       if (p === 'fixed' || p === 'sticky' || e.matches('dialog[open],[aria-modal="true"]')) return e;
       e = e.parentElement || (e.getRootNode() instanceof ShadowRoot ? e.getRootNode().host : null);
     }
     if (!wrap) return null;
     const sr = shadowOf(el);
     for (const k of [...el.children, ...(sr ? sr.children : [])].slice(0, 12)) {
-      const p = css(k).position;
+      const p = position(k);
       if (p === 'fixed' || p === 'sticky' || k.matches('dialog[open],[aria-modal="true"]')) return el;
-      for (const g of [...k.children].slice(0, 8)) { const q = css(g).position; if (q === 'fixed' || q === 'sticky') return el; }
+      for (const g of [...k.children].slice(0, 8)) { const q = position(g); if (q === 'fixed' || q === 'sticky') return el; }
     }
     return null;
   };
@@ -206,12 +234,23 @@
   const tries = new WeakMap();
   const firstSeen = new WeakMap();
   const JAMAIS = /^(head|script|style|link|meta|title|noscript|template|base)$/i; // ne s'affichent pas : jamais un bandeau
+  // Plus de « max » caractères de texte ? Compté sans rien recopier, arrêté dès que c'est sûr : certaines pages portent 2 Mo de données
+  // dans leurs scripts, et les recopier pour les mesurer coûtait plus que tout le reste.
+  const depasse = (el, max) => {
+    const marche = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let n = 0, x; (x = marche.nextNode());) if ((n += x.length) > max) return true;
+    return false;
+  };
   const add = (el) => { if (el && !pending.has(el) && !JAMAIS.test(el.tagName)) { pending.add(el); tries.delete(el); } };
   const drop = (el) => { pending.delete(el); return null; };
   const consider = (n) => {
     if (!n || n.nodeType !== 1) return;
     if (n.matches(BOXES)) add(n);
-    if (n.firstElementChild) for (const x of n.querySelectorAll(BOXES)) add(x);
+    if (n.firstElementChild) {
+      const tous = n.querySelectorAll('*');
+      if (tous.length < 40) for (const x of n.querySelectorAll(BOXES)) add(x);
+      else { const vite = new Set(n.querySelectorAll(DIRECTS)); for (const x of tous) if (vite.has(x) || nomme(x)) add(x); }
+    }
     const p = n.parentNode;
     if (p === document.body || p === document.documentElement || shadowOf(n)) add(n);
     if (n.tagName === 'IFRAME') add(n);
@@ -224,6 +263,7 @@
     const marche = document.createTreeWalker(ctx, NodeFilter.SHOW_TEXT);
     const seen = new Set();
     for (let x; seen.size < 150 && (x = marche.nextNode());) {
+      if (x.length > 5000 && x.parentElement && MUETS.test(x.parentElement.tagName)) continue; // données d'un script : rien à y lire
       if (!MOTS.test(x.data)) continue;
       const el = x.parentElement;
       if (!el || seen.has(el) || MUETS.test(el.tagName) || el.closest('noscript,template')) continue;
@@ -232,13 +272,14 @@
       add(el.closest(BOXES));
     }
   };
-  const scanAll = () => {
+  const scanAll = () => lireDUnTrait(() => {
     if (!document.documentElement) return;
+    fantomes(); // toute la page est relue ici : les arrivées en attente n'ont plus à l'être
     consider(document.documentElement);
     if (!document.body) return;
     for (const c of document.body.children) add(c); // le reste vient d'être cherché dans toute la page
-    if (WORDS.test(document.body.textContent)) deep(document.body); // aucun de ces mots dans la page : rien à lire de plus près
-  };
+    deep(document.body);
+  });
 
   // Un candidat retenu : { el, roots, float, text, known } ; null sinon.
   const judge = (el) => {
@@ -248,9 +289,10 @@
     const sr = shadowOf(el);
     if (!el.getClientRects().length && !(sr && [...sr.children].some((c) => c.getClientRects().length))) return null;
     const known = el.matches(KNOWN) || el.matches(REJECT);
-    const raw = (el.textContent || '') + (sr ? ' ' + sr.textContent : '');
     if (!known) {
-      if (raw.length > (el.matches(NAMED) ? 1000000 : 60000)) return drop(el);
+      const max = el.matches(NAMED) ? 1000000 : 60000;
+      if (depasse(el, max) || (sr && depasse(sr, max))) return drop(el);
+      const raw = (el.textContent || '') + (sr ? ' ' + sr.textContent : '');
       // Racine fantôme d'un gestionnaire : posée vide, remplie quand le bandeau arrive. Rien ne signale ce moment : elle est suivie.
       if (!COOKIE.test(raw) && !CONSENT.test(raw)) return n > (sr && el.matches(NAMED) ? 60 : 6) ? drop(el) : null;
     }
@@ -273,10 +315,13 @@
   // Cadre posé sur la page. Du même site sans adresse (about:blank) : fouillé d'ici. Avec une adresse : son propre
   // anti-cookie s'en charge ; d'un gestionnaire et resté en travers de la page : masqué ici en dernier recours.
   const judgeFrame = (el) => {
-    const r = el.getBoundingClientRect();
-    if (r.width < 200 || r.height < 80 || !shown(el)) return null;
+    // Nom et contenu d'abord : mesurer chaque cadre de pub de la page coûtait un calcul de mise en page pour rien.
     const src = el.getAttribute('src') || '';
     const blank = !src || /^(about:|javascript:)/i.test(src) || el.hasAttribute('srcdoc');
+    if (!blank && !CMP_FRAME.test([el.id, el.name, el.title, src].join(' '))) return null;
+    if (blank) { let b = null; try { b = el.contentDocument && el.contentDocument.body; } catch (_) { /* cadre fermé */ } if (!b || (!b.firstElementChild && !shadowOf(b))) return null; }
+    const r = el.getBoundingClientRect();
+    if (r.width < 200 || r.height < 80 || !shown(el)) return null;
     if (blank) {
       const roots = rootsOf(el);
       if (!roots.length) return null;
@@ -286,7 +331,7 @@
       return { el, roots, float: floatingOf(el), text, known, named: true };
     }
     const f = floatingOf(el);
-    if (!f || !CMP_FRAME.test([el.id, el.name, el.title, src].join(' '))) return null;
+    if (!f) return null;
     if (r.width * r.height < innerWidth * innerHeight * 0.3) return null; // petit bandeau en bas : il ne bloque rien
     return { el, roots: [], float: f, text: '', frame: true };
   };
@@ -304,13 +349,36 @@
   };
 
   // ───────── Agir ─────────
-  let done = false, acted = 0, counted = false, settingsAt = 0, clicks = 0, lastClick = -1e9, toggled = false;
-  const hiddenEls = new WeakSet();
-  const count = () => {
-    if (counted) return;
-    counted = true;
-    try { chrome.runtime.sendMessage({ compte: { cookie: 1 } }).catch(() => {}); } catch (_) { /* extension rechargée */ }
+  let done = false, acted = 0, settingsAt = 0, clicks = 0, lastClick = -1e9, toggled = false;
+  const hiddenEls = new WeakSet(), vrais = new WeakSet();
+  // Ce qui s'est vraiment passé, dit une fois par page (le meilleur constat remplace l'attente) :
+  // cookie : refus cliqué, et le site a fermé lui-même son bandeau ; cookieAttente : refus cliqué, mais le bandeau est resté (il a été
+  // masqué ensuite) ou la page a changé avant ; cookieMasque : aucun refus possible, bandeau masqué, rien accepté ; cookieEchec : resté là.
+  let dit = '', bandeauVu = 0;
+  const count = (quoi) => {
+    if (dit) return;
+    dit = quoi;
+    try { chrome.runtime.sendMessage({ compte: { [quoi]: 1 } }).catch(() => {}); } catch (_) { /* extension rechargée */ }
   };
+  let suivi = null;
+  const parti = (el) => !el.isConnected || !shown(el) || (() => { const r = el.getBoundingClientRect(); return r.width < 2 || r.height < 2 || r.bottom <= 0 || r.right <= 0 || r.top >= innerHeight || r.left >= innerWidth; })();
+  const suivre = (el) => { // le bandeau se ferme-t-il de lui-même après le refus ?
+    if (dit) return;
+    if (suivi) { suivi.el = el; return; }
+    suivi = { el, t: performance.now(), n: 0 };
+    const voir = () => {
+      if (dit) return;
+      const t = performance.now();
+      if (hiddenEls.has(suivi.el) || hiddenEls.has(outerOf(suivi.el))) return count('cookieAttente'); // fermé par AstraBlocker, pas par le site
+      suivi.n = parti(suivi.el) && t - bandeauVu > 600 ? suivi.n + 1 : 0;
+      if (suivi.n >= 2) return count('cookie');
+      if (t - suivi.t > 6000) return count('cookieAttente');
+      setTimeout(voir, 400);
+    };
+    setTimeout(voir, 400);
+  };
+  // La page se recharge ou change juste après le refus : sur les pages de Google c'est leur réponse normale, ailleurs on ne sait pas.
+  window.addEventListener('pagehide', () => { if (suivi && !dit) count(GOOGLE || parti(suivi.el) ? 'cookie' : 'cookieAttente'); });
   const tellParent = (what) => { if (!TOP) try { window.parent.postMessage({ astraCookies: what }, '*'); } catch (_) { /* rien */ } };
   // Le bandeau reprend parfois le clavier en se fermant : rendu au champ où l'on était déjà en train d'écrire.
   const keepField = () => {
@@ -342,32 +410,38 @@
     for (const d of modales) if (d.tagName === 'DIALOG' && d.open) { try { d.close(); } catch (_) { /* rien */ } }
     document.dispatchEvent(new CustomEvent('astrablocker-libre')); // garde.js : les champs de la page sont rendus
   };
-  const refused = () => { acted = performance.now(); count(); tellParent('refus'); unlockSoon(); };
+  // Dans un cadre de gestionnaire, c'est la page qui voit le cadre se fermer : elle fait le constat.
+  const refused = (c) => { acted = performance.now(); if (TOP) suivre(c.float || c.el); else tellParent('refus'); unlockSoon(); };
 
   const check = () => {
     timer = 0;
     if (done) return;
     const now = performance.now();
     const cands = [];
-    for (const el of pending) {
+    lireDUnTrait(() => { for (const el of pending) {
       const n = (tries.get(el) || 0) + 1;
       tries.set(el, n);
-      if (n > 80) { pending.delete(el); continue; }
+      if (n > 80) {
+        pending.delete(el);
+        if (vrais.has(el) && !acted && !parti(el)) count('cookieEchec');
+        continue;
+      }
       const c = judge(el);
       if (c) cands.push(c);
-    }
+    } });
     if (GOOGLE) { if (document.body) cands.push({ el: document.body, roots: [document.body], float: null, text: '', google: true }); }
     else { const d = judgeFrameDoc(); if (d) cands.push(d); }
     // Le plus grand bandeau l'emporte sur ses morceaux.
     const list = cands.filter((c) => !cands.some((o) => o.el !== c.el && !o.frame && (o.float || o.doc || o.known) && o.el.contains(c.el)));
     for (const c of list) if (!firstSeen.has(c.el)) firstSeen.set(c.el, now);
     const real = (c) => !c.frame && !c.google && (c.float || c.doc || c.known);
+    for (const c of list) if (real(c) && c.float && !hiddenEls.has(outerOf(c.float)) && acceptIn(c.roots)) { bandeauVu = now; vrais.add(c.el); }
 
     // 1. Un refus.
     for (const c of list) {
       if (c.frame || clicks >= 10 || !(c.float || c.doc || c.named || c.google)) continue;
       const b = bestNo(c.roots);
-      if (b) { click(b); refused(); return later(400); }
+      if (b) { click(b); refused(c); return later(400); }
     }
     if (!mur && list.some((c) => real(c) && acceptIn(c.roots) && payant(c.roots))) mur = true;
     // 2. Cases décochées puis « Enregistrer » (bandeau à choix, ou panneau ouvert par « Paramètres »).
@@ -379,7 +453,7 @@
       if (!toggles.length && !settingsAt && !toggled) continue;
       toggled = toggled || toggles.length > 0;
       for (const t of toggles) { try { t.click(); } catch (_) { /* rien */ } }
-      setTimeout(() => { if (usable(save)) { click(save); refused(); } }, 250);
+      setTimeout(() => { if (usable(save)) { click(save); refused(c); } }, 250);
       return later(900);
     }
     // 3. « Paramètres » : une seule fois, sur un vrai bandeau.
@@ -404,7 +478,7 @@
       if (now - firstSeen.get(c.el) < wait) continue;
       if (c.doc) { tellParent('mur'); stop(); return; }
       hide(c.float);
-      acted = now; count(); unlockSoon();
+      acted = now; if (!suivi) count('cookieMasque'); unlockSoon();
     }
     if (list.length || pending.size) later(500);
   };
@@ -480,7 +554,7 @@
   let unlocks = [];
   const unlockSoon = () => {
     unlocks.forEach(clearTimeout);
-    unlocks = [300, 1000, 2000, 3500, 6000].map((ms) => setTimeout(() => { try { unlock(); } catch (_) { /* jamais bloquant */ } }, ms));
+    unlocks = [300, 1000, 2000, 3500, 6000].map((ms) => setTimeout(() => auCalme(unlock), ms)); // auCalme : jamais bloquant
   };
 
   // Cadre de gestionnaire de cette page : refusé dedans (« refus »), ou sans refus possible (« mur ») : masqué ici.
@@ -489,10 +563,11 @@
     if (!d || typeof d !== 'object' || (d.astraCookies !== 'mur' && d.astraCookies !== 'refus') || !e.source) return;
     const f = [...document.querySelectorAll('iframe')].find((x) => { try { return x.contentWindow === e.source; } catch (_) { return false; } });
     const fl = f && floatingOf(f);
+    if (d.astraCookies === 'refus' && f) { if (TOP) suivre(fl || f); else tellParent('refus'); }
     if (!fl) return;
     if (d.astraCookies === 'mur') {
       hide(fl === f || norm(fl.innerText).length <= 400 ? fl : f);
-      count();
+      if (TOP) count('cookieMasque');
     }
     acted = performance.now();
     unlockSoon();
@@ -500,39 +575,120 @@
 
   // ───────── Surveiller ─────────
   // Seuls les éléments ajoutés à la page sont examinés ; un bandeau repéré est suivi jusqu'à sa réponse.
+  // Juste après un affichage, la mise en page est à jour : la consulter ne coûte presque rien. Onglet caché : au plus tard une demi-seconde après.
+  // Avant le tout premier affichage, il n'y a pas de bandeau à voir : interroger la page l'obligerait à se calculer deux fois.
+  const ensuite = window.scheduler && scheduler.postTask ? (f) => { scheduler.postTask(f, { priority: 'user-blocking' }).catch(() => {}); } : (f) => setTimeout(f, 0);
+  const auCalme = (f) => {
+    let fait = false;
+    const go = () => { if (fait) return; fait = true; try { f(); } catch (_) { /* jamais bloquant */ } };
+    requestAnimationFrame(() => ensuite(go));
+    setTimeout(go, TOP && !document.hidden ? 1200 : 500);
+  };
   let timer = 0;
-  const later = (ms) => { if (!timer && !done) timer = setTimeout(() => { try { check(); } catch (_) { /* jamais bloquant */ } }, ms); };
-  const mo = new MutationObserver((records) => {
+  const later = (ms) => { if (!timer && !done) timer = setTimeout(() => auCalme(check), ms); };
+  // Pendant le chargement, la page arrive en dizaines de morceaux. Les lire chacun à leur arrivée obligeait le navigateur à recalculer
+  // toute la mise en page à chaque fois (jusqu'à 0,2 s de calcul sur une grosse page) : ils sont notés, puis lus ensemble.
+  const arrives = new Set();
+  let lecture = 0;
+  // Élément posé vide (ou inventé par le site) : seul cas où une racine fantôme peut y porter tout un bandeau.
+  const creux = (n) => { const c = n.firstChild; return !c || n.localName.includes('-') || (c === n.lastChild && c.nodeType === 3 && !c.data.trim()); };
+  const fantomes = () => { for (const n of arrives) if (n.isConnected && creux(n) && shadowOf(n)) add(n); arrives.clear(); };
+  const lireArrives = () => lireDUnTrait(() => {
+    lecture = 0;
+    if (done) return;
     const before = pending.size;
-    // Un élément ajouté dans un autre, ajouté lui aussi, est déjà fouillé avec lui : il n'est pas relu.
     const neufs = new Set();
-    for (const r of records) for (const n of r.addedNodes) if (n.nodeType === 1 && n.isConnected && !JAMAIS.test(n.tagName)) neufs.add(n);
-    const textes = new Map();
-    const texte = (n) => { let t = textes.get(n); if (t === undefined) textes.set(n, t = n.textContent || ''); return t; };
+    for (const n of arrives) if (n.isConnected && !JAMAIS.test(n.localName)) neufs.add(n);
+    arrives.clear();
+    const courts = new Map();
+    const court = (n) => { let v = courts.get(n); if (v === undefined) courts.set(n, v = !depasse(n, 200000)); return v; };
+    // Un élément ajouté dans un autre, ajouté lui aussi, est déjà fouillé avec lui : il n'est pas relu (sauf dans un bloc énorme).
+    const couverts = new Map(), hauts = new Set(); // hauts : ceux que rien d'ajouté ne contient, fouillés en entier
+    const couvert = (n) => {
+      let v = couverts.get(n);
+      if (v !== undefined) return v;
+      const chemin = [];
+      for (let d = n; ;) {
+        chemin.push(d);
+        let p = d.parentNode;
+        while (p && !neufs.has(p)) p = p.parentNode;
+        if (!p) { v = false; hauts.add(d); break; }
+        const w = couverts.get(p);
+        if (w !== undefined) { v = w || court(p); break; }
+        d = p;
+      }
+      // Du plus haut vers le plus bas.
+      for (let k = chemin.length - 1; k >= 0; k--) {
+        if (k < chemin.length - 1) v = v || court(chemin[k + 1]);
+        couverts.set(chemin[k], v);
+      }
+      return v;
+    };
     for (const n of neufs) {
-      let dans = n.parentNode;
-      while (dans && !(neufs.has(dans) && texte(dans).length < 200000)) dans = dans.parentNode;
-      if (dans) { if (n.parentNode === document.body || shadowOf(n)) add(n); continue; }
-      consider(n);
-      const t = texte(n);
-      if (t.length < 200000 && WORDS.test(t)) deep(n);
+      const c = couvert(n);
+      if (hauts.has(n)) consider(n);
+      else if (n.parentNode === document.body || (creux(n) && shadowOf(n))) add(n);
+      if (c) continue;
+      if (court(n) && WORDS.test(n.textContent)) deep(n);
     }
-    if (pending.size !== before) later(200);
+    if (pending.size !== before) later(100);
   });
-  const stop = () => { done = true; mo.disconnect(); clearTimeout(timer); pending.clear(); };
+  const mo = new MutationObserver((records) => {
+    for (const r of records) { const l = r.addedNodes; for (let i = 0; i < l.length; i++) if (l[i].nodeType === 1) arrives.add(l[i]); }
+    if (arrives.size && !lecture) lecture = setTimeout(() => auCalme(lireArrives), 80);
+  });
+  const stop = () => { done = true; mo.disconnect(); clearTimeout(timer); clearTimeout(lecture); pending.clear(); arrives.clear(); };
   const watch = () => {
     if (!document.documentElement) return void setTimeout(watch, 10);
     mo.observe(document.documentElement, { childList: true, subtree: true });
     scanAll();
     later(200);
   };
-  watch();
-  const rescan = () => { if (!done) { scanAll(); later(100); } };
-  document.addEventListener('DOMContentLoaded', rescan, { once: true });
-  window.addEventListener('load', () => { rescan(); setTimeout(rescan, 3000); }, { once: true });
-  // Le bandeau arrive dans les premières secondes : au-delà de 30 s (ou 8 s après une réponse), on ne surveille plus.
-  const end = setInterval(() => {
-    const t = performance.now();
-    if (done || (t > 30000 && (!acted || t - acted > 8000))) { clearInterval(end); stop(); }
-  }, 1000);
+  // Toute la page relue : après un affichage, pas juste avant.
+  const rescan = () => auCalme(() => { if (!done) { scanAll(); later(100); } });
+  const surveiller = () => {
+    watch();
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', rescan, { once: true });
+    if (document.readyState !== 'complete') window.addEventListener('load', () => { rescan(); setTimeout(rescan, 3000); }, { once: true });
+    // Le bandeau arrive dans les premières secondes : au-delà de 30 s (ou 8 s après une réponse), on ne surveille plus.
+    const end = setInterval(() => {
+      const t = performance.now();
+      if (done || (t > 30000 && (!acted || t - acted > 8000))) { clearInterval(end); stop(); }
+    }, 1000);
+  };
+  // Cadre intégré à la page (vidéo, message, carte) : il n'y a presque jamais de bandeau dedans, et une page en porte souvent plusieurs.
+  // Tant que rien n'y parle de cookies, un simple coup d'œil deux fois par seconde au plus, et seulement s'il a changé. Le cadre d'un
+  // gestionnaire est surveillé tout de suite.
+  const isoles = new Set(); // composants isolés du cadre : rien ne signale leur arrivée ni ce qu'ils reçoivent, leur texte est donc relu
+  const isoleParle = (tout) => {
+    const l = document.body.children;
+    for (let i = 0; i < l.length && i < 60; i++) { const s = shadowOf(l[i]); if (s) isoles.add(s); }
+    if (tout) for (const e of document.body.getElementsByTagName('*')) if (creux(e)) { const s = shadowOf(e); if (s) isoles.add(s); }
+    for (const s of isoles) if (MOTS.test(s.textContent)) return true;
+    return false;
+  };
+  const parleDeCookies = () => {
+    const b = document.body;
+    if (b.querySelector(KNOWN) || b.querySelector(REJECT)) return true;
+    const marche = document.createTreeWalker(b, NodeFilter.SHOW_TEXT);
+    for (let x; (x = marche.nextNode());) if (MOTS.test(x.data) && x.parentElement && !MUETS.test(x.parentElement.tagName)) return true;
+    return false;
+  };
+  if (TOP || GOOGLE || CMP_FRAME.test(location.href + ' ' + window.name)) surveiller();
+  else {
+    let change = true;
+    const guet = new MutationObserver(() => { change = true; });
+    guet.observe(document, { childList: true, subtree: true, characterData: true });
+    const regard = () => {
+      if (document.readyState === 'loading' || !document.body || innerWidth < 100 || innerHeight < 40) return; // pas encore là, ou invisible
+      const avant = change;
+      change = false;
+      if (!isoleParle(avant) && !(avant && parleDeCookies())) return;
+      fin();
+      surveiller();
+    };
+    const tic = setInterval(() => { regard(); if (performance.now() > 30000) fin(); }, 500);
+    const fin = () => { clearInterval(tic); guet.disconnect(); };
+    document.addEventListener('DOMContentLoaded', () => setTimeout(regard, 50), { once: true });
+  }
 })();
