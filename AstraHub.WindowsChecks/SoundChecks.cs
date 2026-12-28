@@ -264,6 +264,7 @@ internal static class SoundChecks
                         Must(Math.Abs(heard - drawn[i] - pre) < 0.1, $"{theme.Name} à {at[i]:0} Hz : {heard:0.00} dB au lieu de {drawn[i] + pre:0.00}");
                     }
                 }
+            Audible(run);
             // Les curseurs : la courbe passe par chacun d'eux.
             double[] wish = { 12, -12, 5, 0, -3, 6, 6, -8, 2, 12 };
             var solved = EqCurve.BandFilters(wish);
@@ -277,6 +278,44 @@ internal static class SoundChecks
         var options = new AudioOptions();
         options.Output("a").Boost = 250;
         Must(options.Output("a").Boost == 250 && options.Output("b").Boost == 100, "amplificateur partagé entre deux sorties");
+    }
+
+    /// <summary>
+    /// Chaque thème s'entend, contre le son d'origine et contre les autres : du bruit rose passe par le vrai module, et l'on compare ce
+    /// qui sort, par tiers d'octave. Le 28/12, le thème Film ne changeait que 1,8 dB en moyenne : personne ne l'entendait.
+    /// </summary>
+    private static void Audible(Try run)
+    {
+        const int rate = 48000, n = rate * 2;
+        double[] bands = Enumerable.Range(0, 25).Select(i => 50 * Math.Pow(2, i / 3.0)).ToArray();
+        double[] Through(string id)
+        {
+            var filters = AudioService.SignatureOf(id, 100);
+            // Un sinus par tiers d'octave, tous ensemble, assez faibles pour que le limiteur ne s'en mêle pas.
+            var sound = new float[n];
+            for (int i = 0; i < n; i++) sound[i] = (float)bands.Select((f, k) => 0.004 * Math.Sin(2 * Math.PI * f * i / rate + k * k)).Sum();
+            byte[] settings = SoundEngine.Encode(new SoundSettings(0, EqCurve.LoudnessPreamp(new double[10], filters), 0, filters), 1);
+            Must(run(settings, settings.Length, rate, 1, sound, n, null) > 0, "thème refusé par le module : " + id);
+            return bands.Select(f =>
+            {
+                Complex sum = 0, turn = Complex.FromPolarCoordinates(1, -2 * Math.PI * f / rate), z = 1;
+                double all = 0;
+                for (int i = rate / 2; i < n; i++) { double w = 0.5 - 0.5 * Math.Cos(2 * Math.PI * (i - rate / 2) / (n - rate / 2)); sum += sound[i] * w * z; z *= turn; all += w; }
+                return 20 * Math.Log10(2 * sum.Magnitude / all / 0.004);
+            }).ToArray();
+        }
+        var heard = new[] { "musique", "jeux", "film" }.Select(id => (Id: id, Out: Through(id))).Append((Id: "defaut", Out: Through("defaut"))).ToArray();
+        Must(heard[3].Out.All(v => Math.Abs(v) < 0.05), "thème Défaut : son d'origine modifié");
+        for (int i = 0; i < heard.Length; i++)
+            for (int j = 0; j < i; j++)
+            {
+                double gap = heard[i].Out.Zip(heard[j].Out, (x, y) => Math.Abs(x - y)).Average();
+                Must(gap >= 3, $"{heard[i].Id} et {heard[j].Id} se ressemblent trop : {gap:0.0} dB d'écart en moyenne");
+            }
+        // Un curseur à peine bougé ne fait pas sauter le volume.
+        double small = EqCurve.LoudnessPreamp(new double[] { 0, 0, 0, 0, 0, 0.5, 0, 0, 0, 0 }, Array.Empty<EqFilter>());
+        Must(Math.Abs(small) <= 0.2, $"volume qui saute de {small} dB pour une retouche de 0,5 dB");
+        Console.WriteLine("  Écart moyen avec le son d'origine : " + string.Join(", ", heard.Take(3).Select(h => $"{h.Id} {h.Out.Average(Math.Abs):0.0} dB")));
     }
 
     /// <summary>
@@ -340,6 +379,17 @@ internal static class SoundChecks
             }
             Good(SoundEngine.Place.End, 1, "branchement du premier coup");
             Good(SoundEngine.Place.Mode, 2, "seconde place");
+            // « Son d'origine » : plus aucun traitement ; « Avec AstraHub » : le thème revient, tel qu'il était.
+            audio.Connect(device);
+            byte[] Sent() => File.ReadAllBytes(Directory.GetFiles(folder, key + ".bin", SearchOption.AllDirectories).Single());
+            audio.SendOutput(device);
+            byte[] theme = Sent();
+            audio.SendOriginal(device);
+            byte[] origin = Sent();
+            audio.SendOutput(device);
+            byte[] back = Sent();
+            Must(BitConverter.ToUInt32(theme, 16) == 1 && BitConverter.ToUInt32(theme, 36) == 5 && BitConverter.ToUInt32(origin, 16) == 0 && BitConverter.ToUInt32(origin, 36) == 0 && back.AsSpan(16, 408).SequenceEqual(theme.AsSpan(16, 408)), "comparaison avec le son d'origine");
+            audio.Disconnect(device);
             Good(SoundEngine.Place.Stream, 3, "dernière place");
             heard = null;
             Bad("", "aucune place entendue");

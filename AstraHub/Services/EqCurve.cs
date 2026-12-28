@@ -67,6 +67,11 @@ public static class EqCurve
                 a0 = 1 + alpha / a; a1 = -2 * cos; a2 = 1 - alpha / a;
                 break;
         }
+        return Db(b0, b1, b2, a0, a1, a2, f);
+    }
+
+    private static double Db(double b0, double b1, double b2, double a0, double a1, double a2, double f)
+    {
         var z1 = Complex.FromPolarCoordinates(1, -2 * Math.PI * f / SampleRate);
         var z2 = z1 * z1;
         return 20 * Math.Log10((b0 + b1 * z1 + b2 * z2).Magnitude / (a0 + a1 * z1 + a2 * z2).Magnitude);
@@ -97,16 +102,29 @@ public static class EqCurve
 
     private static double[] Response(EqFilter[] all, int points) => Grid(points).Select(f => all.Sum(x => FilterDb(x, f))).ToArray();
 
+    /// <summary>Ce qu'un thème bien marqué ajoute au volume perçu, en dB : assez pour qu'il ait de l'élan, trop peu pour crier.</summary>
+    private const double Lift = 2;
+
     /// <summary>
-    /// Compensation du moteur d'AstraHub : le thème garde le volume moyen du son d'origine (bruit rose, même énergie par octave), et le
-    /// limiteur retient les seules pointes. Sans cette égalité, un thème paraîtrait meilleur ou moins bon juste parce qu'il est plus fort.
+    /// Poids de chaque fréquence dans le volume perçu : l'oreille selon la norme BS.1770 (celle de la télévision et de YouTube), sur un
+    /// programme moyen, plat par octave jusqu'à 1 kHz puis de moins en moins fort.
+    /// </summary>
+    private static readonly (double Freq, double Weight)[] Heard = Grid(120).Where(f => f is >= 40 and <= 14000).Select(f => (f, Math.Pow(10, (
+        Db(1.53512485958697, -2.69169619938640, 1.19839281085285, 1, -1.69065929318241, 0.73248077421585, f) + Db(1, -2, 1, 1, -1.99004745483398, 0.99007225036621, f)
+        - 4 * Math.Max(0, Math.Log2(f / 1000))) / 10))).ToArray();
+
+    /// <summary>
+    /// Compensation du moteur d'AstraHub : le volume perçu reste celui du son d'origine, plus un léger élan qui grandit avec le réglage
+    /// (rien pour une retouche minuscule, 2 dB pour un thème entier). Le limiteur retient les pointes. À volume strictement égal, les
+    /// thèmes passaient inaperçus (28/12).
     /// </summary>
     public static double LoudnessPreamp(double[] bands, IReadOnlyList<EqFilter> filters)
     {
         var all = filters.Concat(BandFilters(bands)).ToArray();
         if (all.Length == 0) return 0;
-        var heard = Grid(120).Where(f => f is >= 40 and <= 14000).Select(f => Math.Pow(10, all.Sum(x => FilterDb(x, f)) / 10)).Average();
-        return Math.Round(Math.Clamp(-10 * Math.Log10(heard), -12, 3), 1);
+        var gains = Heard.Select(h => all.Sum(x => FilterDb(x, h.Freq))).ToArray();
+        double louder = 10 * Math.Log10(Heard.Zip(gains, (h, g) => h.Weight * Math.Pow(10, g / 10)).Sum() / Heard.Sum(h => h.Weight));
+        return Math.Round(Math.Clamp(Math.Min(Lift, gains.Average(Math.Abs)) - louder, -12, 6), 1);
     }
 
     /// <summary>
