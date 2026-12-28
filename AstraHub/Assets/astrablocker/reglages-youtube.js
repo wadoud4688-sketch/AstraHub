@@ -99,7 +99,7 @@ window.__astraYtReglages = {
   // Essayées dans l'ordre : après echecsMax échecs de suite, la suivante prend la place. Quand aucune ne marche, fond.js
   // cherche les nouvelles dans la liste publique d'uBlock Origin (quick-fixes.txt), et celle qui marche est retenue.
   // « @nom » : autre méthode que « params », écrite dans page.js (METHODES).
-  demande: { marques: ['eAFgAQ', 'YAF4AQ', '@pyv', 'oAEBogYBLg', '@chaine'], echecsMax: 2 },
+  demande: { marques: ['eAFgAQ', '-AIB', '2AUB', '@pyv', 'oAEBogYBLg', '@chaine'], echecsMax: 2 },
 
   // ── 10. Filet de sécurité : cadences.
   pollMs: 250, //intervalle de surveillance du lecteur.

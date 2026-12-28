@@ -47,7 +47,7 @@ public partial class SettingsView : UserControl
         if (App.Updates.Available is { } ready) { UpdatePrompt.Show(ready, false); return; }
         var found = await App.Updates.CheckAsync(manual: true);
         App.SaveSettings();
-        if (found == null) App.Toast(App.Updates.Status, App.Updates.Status.StartsWith("Recherche impossible"));
+        if (found == null) App.Toast(App.Updates.Status, App.Updates.Status.StartsWith("Recherche impossible") || App.Updates.Status.Contains("sans signature valable"));
     }
 
     private void UpdateAuto_Click(object sender, RoutedEventArgs e) { App.Settings.Updates.Auto = UpdateAutoToggle.IsChecked == true; App.SaveSettings(); }

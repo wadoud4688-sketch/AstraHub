@@ -43,6 +43,7 @@ internal static class Program
             return;
         }
         if (args is ["--network-session"]) { NetworkSessionChecks.Verify().GetAwaiter().GetResult(); return; }
+        if (args is ["--updates"]) { UpdateChecks.Verify(); return; }
         if (args is ["--participant-child"]) { Console.ReadLine(); return; }
         if (args is ["--boost-participants"]) { BoostParticipantChecks.Verify(); return; }
         if (args is ["--adaptive-cyberpunk"])
@@ -138,6 +139,7 @@ internal static class Program
         FrameChecks.Verify();
         GlassChecks.Verify();
         VerifyPatchUpdate();
+        UpdateChecks.Verify();
         CyberpunkChecks.Verify();
         var notice = App.StartupErrorWindow("settings.json");
         notice.Left = notice.Top = -30000;

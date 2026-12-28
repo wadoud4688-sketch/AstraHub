@@ -1,5 +1,6 @@
-# Chaque étiquette « v1.48 » envoyée sur GitHub produit la release correspondante :
-# le setup, et un zip avec AstraHub.exe (autonome, sans installation).
+# Chaque étiquette « v1.48 » envoyée sur GitHub teste et compile cette version, puis prépare sa release en brouillon : notes et
+# images Mac. Le setup, sa signature et le zip viennent de l'ordinateur de l'auteur (tools/Preparer-Version.ps1) : AstraHub
+# refuse une mise à jour qu'il n'a pas signée, et sa clé n'est jamais sur GitHub. Le brouillon est publié une fois complet.
 name: Release
 on:
   push:
@@ -75,7 +76,7 @@ jobs:
           $notes = [regex]::Replace($notes, "\r?\n[ \t]{2,}(?!-)", " ")
           $notes += "`n`n**Windows** : Setup (installation classique) ou Zip (AstraHub.exe à lancer directement). Windows 10 / 11 64 bits, aucun prérequis."
           [IO.File]::WriteAllText("$PWD/notes.md", $notes)
-          gh release create "v$env:VERSION" --target $env:GITHUB_SHA "installer/Output/AstraHub-Setup-$env:VERSION.exe" "AstraHub-$env:VERSION-portable.zip" --title "AstraHub $env:VERSION" --notes-file notes.md --latest
+          gh release create "v$env:VERSION" --target $env:GITHUB_SHA --title "AstraHub $env:VERSION" --notes-file notes.md --draft
           if ($LASTEXITCODE -ne 0) { throw 'release' }
           # Version Mac (numéros à part) : ses images disque et sa note suivent la dernière release Windows.
           [Console]::OutputEncoding = [Text.Encoding]::UTF8

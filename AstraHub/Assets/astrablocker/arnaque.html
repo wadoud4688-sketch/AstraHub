@@ -21,12 +21,13 @@
 </head>
 <body>
   <main>
-    <h1>Ce site est signalé comme dangereux</h1>
+    <h1 id="titre">Ce site est signalé comme dangereux</h1>
     <p id="hote"></p>
     <p id="pourquoi"></p>
-    <p>Si vous êtes arrivé ici par un SMS, un e-mail ou une pub, ne donnez ni mot de passe ni carte bancaire.</p>
+    <p id="conseil">Si vous êtes arrivé ici par un SMS, un e-mail ou une pub, ne donnez ni mot de passe ni carte bancaire.</p>
+    <p id="trop" hidden></p>
     <p><button id="retour" type="button">Revenir en sécurité</button><button id="continuer" class="lien" type="button">Continuer quand même</button></p>
-    <p class="dim">AstraBlocker n'a envoyé cette adresse à personne : elle a été cherchée dans une liste enregistrée sur cet ordinateur. Une liste peut se tromper.</p>
+    <p class="dim">AstraBlocker n'a envoyé cette adresse à personne : tout a été vérifié sur cet ordinateur. Il peut se tromper.</p>
   </main>
   <script src="arnaque.js"></script>
 </body>

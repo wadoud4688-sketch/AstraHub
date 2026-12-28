@@ -74,13 +74,14 @@ const etapesDe = (sel) => {
   }
   return e;
 };
-const compilerAvancees = (textes) => {
+const compilerAvancees = async (textes) => {
   const HOTE = /^(?=.{3,253}$)(?:[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?\.)+(?:[a-z0-9-]{2,63}|\*)$/;
   const HOTE_COURT = /^[a-z0-9-]{2,63}\.\*$/;
   const m = new Map();
-  let nb = 0;
+  let nb = 0, n = 0;
   const ranger = (h, k, v) => { let e = m.get(h); if (!e) m.set(h, (e = { s: [], x: [], p: [], y: [] })); e[k].push(v); };
   for (const texte of textes) for (let l of texte.split('\n')) {
+    if (!(++n % 300)) await souffler();
     const i = l.search(/#@?#/);
     if (i < 1 || l[0] === '!') continue;
     l = l.trim();

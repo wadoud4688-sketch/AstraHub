@@ -1,10 +1,10 @@
 {
   "manifest_version": 3,
   "name": "AstraBlocker",
-  "version": "1.22.0",
-  "description": "Le bloqueur d'AstraHub : pubs, traceurs, pop-ups, sponsors dans les vidéos et sites d'arnaque. Aucune page visitée n'est envoyée.",
+  "version": "1.30.1",
+  "description": "Le bloqueur d'AstraHub : pubs, traceurs, pop-ups, sponsors dans les vidéos, sites d'arnaque et fausses alertes. Aucune page visitée n'est envoyée.",
   "minimum_chrome_version": "120",
-  "permissions": ["declarativeNetRequest", "declarativeNetRequestFeedback", "nativeMessaging", "scripting", "storage", "webNavigation", "webRequest"],
+  "permissions": ["contextMenus", "declarativeNetRequest", "nativeMessaging", "scripting", "storage", "webNavigation", "webRequest"],
   "host_permissions": ["<all_urls>"],
   "background": { "service_worker": "fond.js" },
   "action": {

@@ -13,23 +13,40 @@
   window.__astraChasseur = true;
   if (/(^|\.)youtube\.com$/.test(location.hostname)) return; // YouTube : géré par page.js
 
-  const siteOf = (host) => {
-    host = String(host || '').toLowerCase().replace(/\.$/, '');
-    if (!host || /^[\d.]+$/.test(host) || host.includes(':')) return host;
-    const p = host.split('.');
-    if (p.length <= 2) return host;
-    const n = p[p.length - 2].length <= 3 && p[p.length - 1].length <= 2 ? 3 : 2;
-    return p.slice(-n).join('.');
-  };
+  // <suffixes Site>
+  // Fabriqué par tools/AstraBlockerYouTube/suffixes.cjs, ne pas modifier à la main. Liste officielle du 2026-12-23 (https://publicsuffix.org/list/, MPL 2.0).
+  const siteOf = (() => {
+    const S = ' ac:com,edu,gov,mil,net,org, ae:ac,co,gov,mil,net,org,sch, aero:media,press, af:com,edu,gov,net,org, ag:co,com,net,nom,org, ai:com,net,off,org, al:com,edu,gov,mil,net,org, am:co,com,commune,net,org, ao:co,ed,edu,gov,gv,it,og,org,pb, app:netlify,replit,vercel,web, ar:bet,com,coop,edu,gob,gov,int,mil,musica,mutual,net,org,seg,senasa,tur, as:gov, at:ac,co,gv,or, au:act,asn,com,conf,edu,gov,id,net,nsw,nt,org,oz,qld,sa,tas,vic,wa, aw:com, az:biz,co,com,edu,gov,info,int,mil,name,net,org,pp,pro, ba:com,edu,gov,mil,net,org, bb:biz,co,com,edu,gov,info,net,org,store,tv, bd:ac,ai,co,com,edu,gov,id,info,it,mil,net,org,sch,tv, be:ac, bf:gov, bg:b,i, bh:com,edu,gov,net,org, bi:co,com,edu,or,org, bj:africa,agro,architectes,assur,avocats,co,com,eco,econo,edu,info,loisirs,money,net,org,ote,restaurant,resto,tourism,univ, bm:com,edu,gov,net,org, bn:com,edu,gov,net,org, bo:agro,com,edu,gob,ia,info,int,mil,net,org,tv,web, br:art,b,com,coop,edu,eng,fm,gov,ia,ind,inf,med,mil,net,org,pro,rec,tur,tv, bs:com,edu,gov,net,org, bt:com,edu,gov,net,org, bw:ac,agric,co,gov,me,net,org,shop, by:com,gov,mil,of, bz:co,com,edu,gov,net,org, ca:ab,bc,gc,mb,nb,nf,nl,ns,nt,nu,on,pe,qc,sk,yk, cd:gov, ci:ac,asso,co,com,ed,edu,go,gouv,int,net,or,org,xn--aroport-bya, ck:*, cl:co,gob,gov,mil, cm:co,com,gov,net, cn:ac,com,edu,gov,mil,mo,net,org,sc,xn--55qx5d,xn--od0alg, co:com,edu,gov,mil,net,nom,org,repl, com:appspot,blogspot,firebaseapp,herokuapp,myshopify,onrender,wixsite, cr:ac,co,ed,fi,go,or,sa, cu:com,edu,gob,inf,nat,net,org, cv:com,edu,id,int,net,nome,org,publ, cw:com,edu,net,org, cx:gov, cy:ac,biz,com,ekloges,gov,ltd,mil,net,org,press,pro,tm, cz:gov, dev:deno,fly,pages,r2,workers, dm:co,com,edu,gov,net,org, do:art,com,edu,gob,gov,mil,net,org,sld,web, dz:art,asso,com,edu,gov,net,org,pol,soc,tm, ec:art,com,edu,eng,fin,gob,gov,info,k12,med,mil,net,org,pro,tur, ee:aip,com,edu,fie,gov,lib,med,org,pri,riik, eg:ac,com,edu,eun,gov,info,me,mil,name,net,org,sci,sport,tv, er:*, es:com,edu,gob,nom,org, et:biz,com,edu,gov,info,name,net,org, fi:aland, fj:ac,biz,com,edu,gov,id,info,mil,name,net,org,pro, fk:*, fm:com,edu,net,org, fr:asso,avoues,cci,com,gouv,greta,huissier-justice,nom,prd,tm, gd:edu,gov, ge:com,cyb,edu,gov,llc,net,online,org,pvt,school,tnx, gg:co,net,org, gh:biz,com,edu,gov,mil,net,org, gi:com,edu,gov,ltd,mod,org, gl:co,com,edu,net,org, gn:ac,com,edu,gov,net,org, goog:translate, gp:asso,com,edu,mobi,net,org, gr:com,edu,gov,net,org, gt:com,edu,gob,ind,mil,net,org, gu:com,edu,gov,guam,info,net,org,web, gy:co,com,edu,gov,net,org, hk:com,edu,gov,idv,net,org,xn--55qx5d,xn--ciqpn,xn--gmq050i,xn--gmqw5a,xn--io0a7i,xn--lcvr32d,xn--mk0axi,xn--mxtq1m,xn--od0alg,xn--od0aq3b,xn--tn0ag,xn--uc0atv,xn--uc0ay4a,xn--wcvs22d,xn--zf0avx, hn:com,edu,gob,mil,net,org, hr:com,from,iz,name, ht:adult,art,asso,com,coop,edu,firm,gouv,info,med,net,org,perso,pol,pro,rel,shop, hu:co,hotel,info,media,org,priv,shop,tm, id:ac,ai,biz,co,desa,go,kop,mil,my,net,or,ponpes,sch,web,xn--9tfky, ie:gov, il:ac,co,gov,idf,k12,muni,net,org, im:ac,co,com,net,org,tt,tv, in:ac,ai,biz,ca,cn,co,com,coop,edu,fin,firm,gen,gov,ind,info,int,io,me,mil,net,nic,org,pro,school,tv, io:co,com,edu,github,gitlab,gov,mil,net,nom,org,webflow, iq:com,edu,gov,mil,net,org, ir:ac,co,gov,id,net,org,sch,xn--mgba3a4f16a,xn--mgba3a4fra, it:al,ca,cn,co,edu,fm,go,gov,me,mi,mo,ms,or,pe,pr,re,sa,tv,va, je:co,net,org, jm:*, jo:agri,ai,com,edu,eng,fm,gov,mil,net,org,per,phd,sch,tv, jp:ac,co,ed,go,ne,or, ke:ac,co,go,info,me,mobi,ne,or,sc, kg:com,edu,gov,mil,net,org, kh:com,edu,gov,net,org, ki:biz,com,edu,gov,info,net,org, km:ass,asso,com,coop,edu,gouv,gov,medecin,mil,nom,notaires,org,pharmaciens,prd,presse,tm,veterinaire, kn:edu,gov,net,org, kp:com,edu,gov,org,rep,tra, kr:ac,ai,co,go,io,it,me,mil,ms,ne,or,pe,re,sc, kw:com,edu,emb,gov,ind,net,org, ky:com,edu,net,org, kz:com,edu,gov,mil,net,org, la:com,edu,gov,info,int,net,org,per, lb:com,edu,gov,net,org, lc:co,com,edu,gov,net,org, lk:ac,assn,com,edu,gov,grp,hotel,int,ltd,net,ngo,org,sch,soc,web, lr:com,edu,gov,net,org, ls:ac,biz,co,edu,gov,info,net,org,sc, lt:gov, lv:asn,com,conf,edu,gov,id,mil,net,org, ly:com,edu,gov,id,med,net,org,plc,sch, ma:ac,co,gov,net,org,press, mc:asso,tm, me:ac,co,edu,gov,its,net,org,priv, mg:co,com,edu,gov,mil,nom,org,prd, mk:com,edu,gov,inf,name,net,org, ml:ac,art,asso,com,edu,gouv,gov,info,inst,net,org,pr,presse, mm:*, mn:edu,gov,org, mo:com,edu,gov,net,org, mr:gov, ms:com,edu,gov,net,org, mt:com,edu,net,org, mu:ac,co,com,gov,net,or,org, mv:aero,biz,com,coop,edu,gov,info,int,mil,museum,name,net,org,pro, mw:ac,biz,co,com,coop,edu,gov,int,net,org, mx:com,edu,gob,net,org, my:biz,com,edu,gov,mil,name,net,org, mz:ac,adv,co,edu,gov,mil,net,org, na:alt,co,com,gov,net,org, nc:asso,nom, net:azurewebsites,ddns, nf:arts,com,firm,info,net,other,per,rec,store,web, ng:com,edu,gov,i,mil,mobi,name,net,org,sch, ni:ac,biz,co,com,edu,gob,in,info,int,mil,net,nom,org,web, no:al,fm,mil,museum,nt,priv,re,tm,va, np:*, nr:biz,com,edu,gov,info,net,org, nz:ac,co,cri,geek,gen,govt,health,iwi,kiwi,maori,mil,net,org,parliament,school,xn--mori-qsa, om:co,com,edu,gov,med,museum,net,org,pro, org:duckdns,eu, pa:abo,ac,com,edu,gob,ing,med,net,nom,org,sld, pe:com,edu,gob,mil,net,nom,org, pf:com,edu,org, pg:*, ph:com,edu,gov,i,mil,net,ngo,org, pk:ac,biz,com,edu,fam,gkp,gob,gog,gok,gop,gos,gov,net,org,web, pl:agro,biz,com,edu,gov,info,media,mil,net,nom,org,priv,shop,tm,tourism, pn:co,edu,gov,net,org, pr:ac,biz,com,edu,est,gov,info,isla,name,net,org,pro,prof, pro:eng,med, ps:com,edu,gov,net,org,plo,sec, pt:com,edu,gov,int,net,nome,org,publ, pw:gov, py:com,coop,edu,gov,mil,net,org, qa:com,edu,gov,mil,name,net,org,sch, re:asso,com, ro:arts,com,firm,info,nom,nt,org,rec,store,tm,www, rs:ac,co,edu,gov,in,org, rw:ac,co,coop,gov,mil,net,org, sa:com,edu,gov,med,net,org,pub,sch, sb:com,edu,gov,net,org, sc:com,edu,gov,net,org, sd:com,edu,gov,info,med,net,org,tv, se:ac,b,i,org,press,tm, sg:com,edu,gov,net,org, sh:com,gov,mil,net,org,surge, sk:org, sl:com,edu,gov,net,org, sn:art,com,edu,gouv,org,univ, so:com,edu,gov,me,net,org, ss:biz,co,com,edu,gov,me,net,org,sch, st:co,com,consulado,edu,embaixada,mil,net,org,principe,saotome,store, sv:com,edu,gob,org,red, sx:gov, sy:com,edu,gov,mil,net,org, sz:ac,co,org, th:ac,co,go,in,mi,net,or, tj:biz,co,com,edu,go,gov,int,mil,name,net,nic,org,test,web, tl:gov, tm:co,com,edu,gov,mil,net,nom,org, tn:com,ens,fin,gov,ind,info,intl,mincom,nat,net,org,perso,tourism, to:com,edu,gov,mil,net,org, tr:av,bbs,bel,biz,com,dr,edu,gen,gov,info,k12,kep,mil,name,nc,net,org,pol,tel,tsk,tv,web, tt:biz,co,com,edu,gov,info,mil,name,net,org,pro, tw:club,com,ebiz,edu,game,gov,idv,mil,net,org, tz:ac,co,go,hotel,info,me,mil,mobi,ne,or,sc,tv, ua:cn,com,edu,gov,in,net,org, ug:ac,co,com,edu,go,gov,mil,ne,or,org,sc,us, uk:ac,co,gov,ltd,me,net,nhs,org,plc,police, us:al,ca,co,ia,id,in,me,mi,mo,ms,ne,or,pr,sc,va, uy:com,edu,gub,mil,net,org, uz:co,com,net,org, vc:com,edu,gov,mil,net,org, ve:arts,bib,co,com,e12,edu,emprende,firm,gob,gov,ia,info,int,mil,net,nom,org,rar,rec,store,tec,web, vg:edu, vi:co,com,k12,net,org, vn:ac,ai,biz,com,edu,gov,id,info,int,io,name,net,org,pro, vu:com,edu,net,org, ws:com,edu,gov,net,org, xn--j6w193g:xn--55qx5d,xn--od0alg, ye:com,edu,gov,mil,net,org, za:ac,agric,alt,co,edu,gov,grondar,law,mil,net,ngo,nic,nis,nom,org,school,tm,web, zm:ac,biz,co,com,edu,gov,info,mil,net,org,sch, zw:ac,co,gov,mil,org, ';
+    const garde = new Map();
+    return (host) => {
+      host = String(host || '').toLowerCase().replace(/\.$/, '');
+      let r = garde.get(host);
+      if (r !== undefined) return r;
+      const p = host.split('.'), n = p.length;
+      if (n <= 2 || /^[\d.]+$/.test(host) || host.includes(':')) r = host;
+      else {
+        const i = S.indexOf(' ' + p[n - 1] + ':'), l = i < 0 ? '' : ',' + S.slice(i + p[n - 1].length + 2, S.indexOf(' ', i + 1));
+        r = p.slice(l.includes(',' + p[n - 2] + ',') || l === ',*,' ? -3 : -2).join('.');
+      }
+      if (garde.size > 2000) garde.clear();
+      garde.set(host, r);
+      return r;
+    };
+  })();
+  // </suffixes>
+  // Un des sites de cette liste, ou un de ses sous-domaines.
+  const dans = (host, liste) => { for (let h = String(host || ''); h;) { if (liste.has(h)) return true; const i = h.indexOf('.'); if (i < 0) return false; h = h.slice(i + 1); } return false; };
   const urlOf = (u) => { try { return new URL(String(u), location.href); } catch (_) { return null; } };
   const hostOf = (u) => { if (!u) return ''; const x = urlOf(u); return x && /^https?:$/.test(x.protocol) ? x.hostname.toLowerCase() : ''; }; // adresse vide : aucune (pas la page)
   const myHost = (() => { try { return new URL(self.origin).hostname; } catch (_) { return location.hostname; } })();
   const mySite = siteOf(myHost);
   const top = window.top === window;
-  const topSite = (() => {
-    if (top) return mySite;
-    try { const o = location.ancestorOrigins; return o.length ? siteOf(new URL(o[o.length - 1]).hostname) : ''; } catch (_) { return ''; }
+  const topHost = (() => {
+    if (top) return myHost;
+    try { const o = location.ancestorOrigins; return o.length ? new URL(o[o.length - 1]).hostname : ''; } catch (_) { return ''; }
   })();
+  const topSite = siteOf(topHost);
+  const ici = (site) => topHost === site || topHost.endsWith('.' + site); // sites tels que le service de fond les a rangés
   const tell = (k) => { try { document.dispatchEvent(new CustomEvent('astrablocker', { detail: k })); } catch (_) { /* rien */ } };
 
   // Contenus intégrés légitimes : jamais traités comme des pubs.
@@ -42,7 +59,7 @@
     // Liens que les gens mettent eux-mêmes sur leur page : communauté, dons, soutien.
     'discord.gg', 'streamelements.com', 'streamlabs.com', 'patreon.com', 'ko-fi.com', 'buymeacoffee.com', 'tipeee.com',
     'tipeeestream.com', 'paypal.me', 'linktr.ee', 'bsky.app', 'threads.net', 'throne.com']);
-  const isContent = (host) => { const s = siteOf(host); return CONTENT.has(s) || /^google\.[a-z.]+$/.test(s); };
+  const isContent = (host) => dans(host, CONTENT) || /(^|\.)google\.[a-z]{2,3}(\.[a-z]{2})?$/.test(host);
   // Fenêtres flottantes légitimes : discussion avec le support, consentement aux cookies, lecteurs vidéo.
   const WIDGET = new Set(['intercom.io', 'intercomcdn.com', 'crisp.chat', 'tawk.to', 'zendesk.com', 'zdassets.com', 'zopim.com',
     'drift.com', 'driftt.com', 'hubspot.com', 'hs-scripts.com', 'hsforms.net', 'hscollectedforms.net', 'livechatinc.com',
@@ -52,7 +69,7 @@
     'termly.io', 'osano.com', 'sirdata.com', 'sp-prod.net', 'privacymanager.io', 'cookieyes.com', 'trustpilot.com',
     'jwplayer.com', 'jwpcdn.com', 'jwplatform.com', 'brightcove.net', 'brightcove.com', 'kaltura.com', 'wistia.com', 'wistia.net',
     'vidyard.com', 'dmcdn.net', 'rumble.com', 'ok.ru', 'vk.com', 'zoom.us', 'calendly.com', 'typeform.com']);
-  const safe = (host) => !host || isContent(host) || WIDGET.has(siteOf(host));
+  const safe = (host) => !host || isContent(host) || dans(host, WIDGET);
   // Domaines qui servent aussi la mise en page ou le code d'origine du site (feuilles de style, polices, modules) :
   // le site lui-même, sous un autre nom (CDN maison). Jamais appris ni traités comme une régie. Les preuves sont
   // relevées et gardées par relais.js (même monde isolé) ; dans un cadre secondaire, le service de fond demande
@@ -81,7 +98,7 @@
     return false;
   };
 
-  // Régies apprises (pour ce site et partout), éléments bloqués à la main.
+  // Régies apprises, pour ce site et partout.
   let known = new Set();
   const knownAd = (h) => {
     for (let x = h; x;) {
@@ -92,27 +109,20 @@
     }
     return false;
   };
-  let style = null;
   const load = async () => {
     try {
-      const { appris = {}, caches = {} } = await chrome.storage.local.get(['appris', 'caches']);
-      known = new Set(Object.entries(appris).filter(([, v]) => v.f || v.s.length >= 2 || v.s.includes(topSite)).map(([h]) => h));
+      const { appris = {} } = await chrome.storage.local.get('appris');
+      known = new Set(Object.entries(appris).filter(([, v]) => (v.f || v.s.length >= 2 || v.s.some(ici)) && !(v.non || []).some(ici)).map(([h]) => h));
       settled = new WeakSet(); // nouvelles régies connues : tous les liens sont rejugés
-      if (top) {
-        const sel = (caches[topSite] || []).filter((s) => { try { document.createDocumentFragment().querySelector(s); return true; } catch (_) { return false; } });
-        // Rien n'est ajouté à la page tant qu'aucun élément n'y a été bloqué à la main (le reste est dans cosmetique.css).
-        if (!style && sel.length) { style = document.createElement('style'); (document.head || document.documentElement).appendChild(style); }
-        if (style) style.textContent = sel.length ? sel.join(',\n') + ' { display: none !important; }' : '';
-      }
       later();
     } catch (_) { /* extension rechargée */ }
   };
   load();
-  try { chrome.storage.onChanged.addListener((c, area) => { if (area === 'local' && (c.appris || c.caches)) load(); }); } catch (_) { /* rien */ }
+  try { chrome.storage.onChanged.addListener((c, area) => { if (area === 'local' && c.appris) load(); }); } catch (_) { /* rien */ }
 
   const learn = (host) => {
     if (!host || siteOf(host) === topSite || siteOf(host) === mySite || safe(host) || partner(host)) return;
-    tell('appris:' + host);
+    tell('appris:' + host + ':page');
   };
 
   // ───────── Masquage ─────────
@@ -122,7 +132,7 @@
     hidden.add(el);
     el.style.setProperty('display', 'none', 'important');
     el.setAttribute('data-astra-cache', ''); // tient même si la régie réécrit le style de l'élément
-    tell('pub');
+    tell('masque');
     // Enveloppe restée vide (« Publicité », marge…) : repliée aussi.
     let p = el.parentElement;
     for (let i = 0; i < 3 && p && p !== document.body && p !== document.documentElement; i++, p = p.parentElement) {
@@ -186,8 +196,11 @@
     const src = (f.getAttribute('src') || '').trim();
     if (src && !/^(about:blank|javascript:)/i.test(src)) return false;
     let fixed = false, z = 0;
-    for (let e = f, i = 0; e && e !== document.body && e !== document.documentElement && i < 6; e = e.parentElement, i++) {
-      if (WNAME.test(named(e))) return false;
+    const tour = [];
+    for (let e = f, i = 0; e && e !== document.body && e !== document.documentElement && i < 6; e = e.parentElement, i++) tour.push(e);
+    // Les noms d'abord : ils se lisent sans calculer la page.
+    if (tour.some((e) => WNAME.test(named(e)))) return false;
+    for (const e of tour) {
       const cs = getComputedStyle(e);
       z = Math.max(z, parseInt(cs.zIndex, 10) || 0);
       if (cs.position === 'fixed') fixed = true;
@@ -228,14 +241,25 @@
     veiled.delete(f);
     if (v[0]) f.style.setProperty('visibility', v[0], v[1]); else f.style.removeProperty('visibility');
   };
-  const quick = (records) => {
-    if (!top) return;
-    for (const m of records) {
-      for (const n of m.addedNodes) {
-        if (n.nodeType !== 1) continue;
-        const frames = n.tagName === 'IFRAME' ? [n] : n.querySelector('iframe') ? n.querySelectorAll('iframe') : [];
-        for (const f of frames) if (!hidden.has(f) && !by(f) && blankShape(f)) veil(f);
-      }
+  // Le verdict de forme demande la place du cadre à l'écran. La demander dès l'insertion forçait un calcul complet de la page à chaque
+  // cadre ; le navigateur prévient ici juste après son propre calcul et juste avant d'afficher : même protection, sans ce coût.
+  const vusCadres = new WeakSet();
+  const forme = typeof ResizeObserver === 'function' ? new ResizeObserver((l) => {
+    for (const { target: f } of l) {
+      if (f.isConnected && !f.getClientRects().length) continue; // posé caché : jugé au moment où il est montré
+      forme.unobserve(f);
+      try { if (!hidden.has(f) && !by(f) && blankShape(f)) veil(f); } catch (_) { /* jamais bloquant */ }
+    }
+  }) : null;
+  const cadres = document.getElementsByTagName('iframe'); // liste tenue à jour par le navigateur
+  const quick = () => {
+    if (!top || !forme) return;
+    for (let i = 0; i < cadres.length; i++) {
+      const f = cadres[i];
+      if (vusCadres.has(f)) continue;
+      vusCadres.add(f);
+      const src = (f.getAttribute('src') || '').trim();
+      if (!src || /^(about:blank|javascript:)/i.test(src)) forme.observe(f);
     }
   };
   // Calque vide posé au même endroit (piège à clics) : retiré avec.
@@ -297,7 +321,8 @@
   };
   const folded = new Map(); // bloc replié -> style « display » d'origine et contenu au moment du repli
   const given = new WeakSet(); // blocs rendus au site (il s'en sert) : plus jamais repliés
-  const sigOf = (el) => el.getElementsByTagName('*').length + ':' + el.textContent.length;
+  // Au-delà de 40 éléments, un bloc n'est jamais vide (emptySlot) : la longueur de son texte n'y apprendrait rien.
+  const sigOf = (el) => { const n = el.getElementsByTagName('*').length; return n > 40 ? String(n) : n + ':' + el.textContent.length; };
   const fold = (el) => {
     folded.set(el, [el.style.getPropertyValue('display'), el.style.getPropertyPriority('display'), sigOf(el)]);
     el.style.setProperty('display', 'none', 'important');
@@ -326,17 +351,17 @@
   // Une étiquette seule dans son coin désigne sa carte ; la carte est retirée si elle ressemble à ses voisines (élément de liste),
   // ou si elle porte aussi un nom de pub. Un lien « Publicité » de pied de page ou de rubrique n'est pas une étiquette.
   const ETIQUETTE = /^[\s[(•·|]*((contenus?|articles?|offres?|annonces?) )?(sponsoris[ée]e?s?|publicit[ée]|publi-?(r[ée]dactionnel|reportage)|sponsored|promoted|advertisement|advertorial|anzeige|gesponsert|patrocinado|sponsorizzato|gesponsord)[\s\])•·|:]*$/i;
-  const LOW = "translate(., 'ABCDEFGHIJKLMNOPQRSTUVWXYZÉ', 'abcdefghijklmnopqrstuvwxyzé')";
-  const XE = `.//text()[string-length(.) < 60][${['sponsor', 'publi', 'promoted', 'advert', 'anzeige', 'patrocinado'].map((w) => `contains(${LOW}, '${w}')`).join(' or ')}]`;
   const MOT = /sponsor|publi|promoted|advert|anzeige|patrocinado/i;
   const cartes = new Set();
   const PIED = 'footer,nav,header,form,[role="navigation"],[role="contentinfo"],[contenteditable],[class*="footer" i],[id*="footer" i],[class*="menu" i],[class*="breadcrumb" i],[class*="cookie" i],[class*="consent" i]';
   const etiquettes = (root) => {
-    if (!top || cartes.size > 200 || !MOT.test(root.textContent || '')) return;
-    let l;
-    try { l = document.evaluate(XE, root, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null); } catch (_) { return; }
-    for (let i = 0; i < l.snapshotLength && i < 200; i++) {
-      const n = l.snapshotItem(i), e = n.parentElement;
+    if (!top || cartes.size > 200) return;
+    // Textes courts lus un par un : bien plus rapide qu'une requête XPath sur une grande page.
+    const marche = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let n, i = 0; i < 200 && (n = marche.nextNode());) {
+      if (n.length >= 60 || !MOT.test(n.data)) continue;
+      i++;
+      const e = n.parentElement;
       if (e && ETIQUETTE.test(n.data) && !/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|TITLE|OPTION)$/.test(e.tagName)) cartes.add(e);
     }
   };
@@ -367,10 +392,24 @@
       const voisin = p && [...p.children].slice(0, 60).find((v) => v !== c && v.childElementCount && genre(v) === g);
       if (!voisin) continue;
       const texte = (c.textContent || '').replace(/\s+/g, ' ').trim().length - seul.length;
-      if (texte >= 12 && texte <= 900 && (c.querySelector('img,picture,a[href]') || c.closest('a[href]'))) return c;
+      if (texte >= 12 && texte <= 900 && (c.querySelector('img,picture,a[href]') || c.closest('a[href]'))) {
+        // Un intertitre de l'article dans le même bloc que la pub : seule la pub s'en va.
+        const k = encartDe(e, seul);
+        return k && c.contains(k) && [...c.querySelectorAll('h2,h3,h4')].some((h) => !k.contains(h)) ? k : c;
+      }
       if (c.querySelector('img,picture')) liste = true; // la carte s'arrête ici : son titre est l'étiquette elle-même
     }
-    return nom;
+    return nom || encartDe(e, seul);
+  };
+  // Encart isolé dans un article : aucun voisin à qui le comparer. Il faut donc que le site ait lui-même déclaré publicitaires tous
+  // ses liens (« sponsored », « nofollow »). Seul le plus petit bloc qui les contient est retiré : ce qui suit appartient à l'article.
+  const encartDe = (e, seul) => {
+    let c = e.parentElement;
+    for (let i = 0; c && i < 8 && !c.querySelector('a[href]'); i++) c = c.parentElement;
+    if (!c || !/^(DIV|SECTION|ASIDE|FIGURE)$/.test(c.tagName) || !c.parentElement.closest('article,main') || c.querySelector('main,article,h1,form,textarea,audio,video,iframe') || !c.querySelector('img,picture')) return null;
+    const liens = [...c.querySelectorAll('a[href]')], r = c.getBoundingClientRect(), texte = c.innerText.trim().length - seul.length;
+    return liens.length <= 6 && liens.every((a) => /(^|\s)(sponsored|nofollow)(\s|$)/i.test(a.rel)) && r.width >= 250 && r.height >= 100 && r.height <= 720 && texte >= 12 && texte <= 600
+      && !/player|lecteur|podcast|comment|avis|review/i.test(c.id + ' ' + (c.getAttribute('class') || '')) ? c : null;
   };
   const retirerCartes = (over) => {
     for (const e of cartes) {
@@ -403,6 +442,10 @@
       if (!emptySlot(el)) unfold(el);
     }
     if (freshAll) { freshAll = false; fresh = []; discover(document.documentElement); }
+    if (fresh.length > 1) {
+      const lot = new Set(fresh);
+      fresh = [...lot].filter((n) => { for (let p = n.parentNode; p; p = p.parentNode) if (lot.has(p)) return false; return n.isConnected; });
+    }
     while (fresh.length && !over()) discover(fresh.pop());
     // Lectures d'abord, écritures ensuite : replier un bloc entre deux mesures forcerait la page entière à se
     // recalculer à chaque fois.
@@ -514,8 +557,8 @@
       if (tiles.length >= 2) {
         frameDone = true;
         document.documentElement.style.setProperty('visibility', 'hidden', 'important');
-        tell('pub');
-        tell('appris:' + myHost);
+        tell('masque');
+        tell('appris:' + myHost + ':page');
       }
     }
     // 5. Carte flottante posée par le script d'un autre site (fausse notification « Get a Free VPN », bulle « Skip Ad ») :
@@ -552,16 +595,23 @@
     if (document.hidden) { du = true; return; }
     try { scan(); } catch (_) { /* jamais bloquant */ }
   };
+  const ensuite = window.scheduler && scheduler.postTask ? (f) => { scheduler.postTask(f, { priority: 'user-blocking' }).catch(() => {}); } : (f) => setTimeout(f, 0);
   const later = () => {
     if (queued || du) return;
     queued = true;
-    setTimeout(() => { queued = false; tour(); }, 300);
+    // Juste après un affichage : la mise en page est à jour, la consulter ne coûte presque rien. Au plus tard une demi-seconde après.
+    setTimeout(() => {
+      let fait = false; // un seul tour par demande : le minuteur de secours ne relance pas le suivant
+      const go = () => { if (fait) return; fait = true; queued = false; tour(); };
+      requestAnimationFrame(() => ensuite(go));
+      setTimeout(go, 500);
+    }, top ? 280 : 700); // cadre intégré (vidéo, message…) : il change sans arrêt, et il y a peu à y retirer
   };
   document.addEventListener('visibilitychange', () => { if (du && !document.hidden) { du = false; tour(); } });
   // Surveillance dès le début du chargement : les cadres suspects sont voilés avant même d'être affichés.
   let started = false, watching = false;
   const mo = new MutationObserver((records) => {
-    try { quick(records); } catch (_) { /* jamais bloquant */ }
+    try { quick(); } catch (_) { /* jamais bloquant */ }
     if (started) { noted(records); later(); }
   });
   const watch = () => {
