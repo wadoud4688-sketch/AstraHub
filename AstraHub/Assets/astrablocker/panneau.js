@@ -330,6 +330,33 @@ const mot = (n, un, des) => `${fmt(n)} ${n > 1 ? des : un}`;
   };
   if (site) { regle(''); $('regles2Annuler').onclick = () => regle('annuler'); }
 
+  // Listes publiques (EasyList, uBlock Origin…) : reçues chaque jour par le service de fond.
+  const listes = (e) => {
+    $('listesPub').checked = !(e && e.coupe);
+    // Retour en arrière : dernières listes qui ont tenu une journée sans casser de site.
+    const gel = e && !e.coupe && e.gel > Date.now();
+    $('listesRetour').hidden = !e || e.coupe || !(gel || (e.sure && e.sure !== e.actuelle));
+    $('listesRetour').textContent = gel ? 'Reprendre les nouvelles listes' : e && e.sure ? `Revenir aux listes du ${jour(e.sure)}` : '';
+    $('listesRetour').dataset.gel = gel ? '1' : '';
+    if (gel) { $('listesNote').textContent = `Listes du ${jour(e.t)} remises${e.auto ? ' : les nouvelles cassaient plusieurs sites' : ''}. Nouvel essai le ${jour(e.gel)}.`; return; }
+    $('listesNote').textContent = e && e.coupe ? 'Coupées : seules les règles d\'AstraBlocker sont utilisées.'
+      : e && e.t ? `${fmt(e.domaines)} domaines de pub et de pistage · mises à jour le ${new Date(e.t).toLocaleDateString('fr-FR')}`
+        : 'Première réception en cours…';
+  };
+  listes((await chrome.storage.local.get('listesPub')).listesPub);
+  chrome.storage.onChanged.addListener((c, zone) => { if (zone === 'local' && c.listesPub) listes(c.listesPub.newValue); });
+  $('listesRetour').addEventListener('click', async () => {
+    $('listesRetour').disabled = true;
+    const r = await chrome.runtime.sendMessage($('listesRetour').dataset.gel ? { listesPub: true } : { listesRetour: true }).catch(() => null);
+    $('listesRetour').disabled = false;
+    if (!r || ($('listesRetour').dataset.gel && r.gel > Date.now())) $('note').textContent = 'Impossible pour l\'instant : les listes actuelles restent en place.';
+  });
+  $('listesPub').addEventListener('change', async () => {
+    $('listesPub').disabled = true;
+    await chrome.runtime.sendMessage({ listesPub: $('listesPub').checked }).catch(() => null);
+    $('listesPub').disabled = false;
+  });
+
   if (!site) {
     $('row').classList.add('disabled');
     $('on').disabled = true;
@@ -409,32 +436,6 @@ const mot = (n, un, des) => `${fmt(n)} ${n > 1 ? des : un}`;
     const r = await chrome.runtime.sendMessage({ murSite: site, on: $('mur').checked, tab: tab.id }).catch(() => null);
     if (r) { state.mur = r.mur; show(state); }
     $('mur').disabled = false;
-  });
-  // Listes publiques (EasyList, uBlock Origin…) : reçues chaque jour par le service de fond.
-  const listes = (e) => {
-    $('listesPub').checked = !(e && e.coupe);
-    // Retour en arrière : dernières listes qui ont tenu une journée sans casser de site.
-    const gel = e && !e.coupe && e.gel > Date.now();
-    $('listesRetour').hidden = !e || e.coupe || !(gel || (e.sure && e.sure !== e.actuelle));
-    $('listesRetour').textContent = gel ? 'Reprendre les nouvelles listes' : e && e.sure ? `Revenir aux listes du ${jour(e.sure)}` : '';
-    $('listesRetour').dataset.gel = gel ? '1' : '';
-    if (gel) { $('listesNote').textContent = `Listes du ${jour(e.t)} remises${e.auto ? ' : les nouvelles cassaient plusieurs sites' : ''}. Nouvel essai le ${jour(e.gel)}.`; return; }
-    $('listesNote').textContent = e && e.coupe ? 'Coupées : seules les règles d\'AstraBlocker sont utilisées.'
-      : e && e.t ? `${fmt(e.domaines)} domaines de pub et de pistage · mises à jour le ${new Date(e.t).toLocaleDateString('fr-FR')}`
-        : 'Première réception en cours…';
-  };
-  listes((await chrome.storage.local.get('listesPub')).listesPub);
-  chrome.storage.onChanged.addListener((c, zone) => { if (zone === 'local' && c.listesPub) listes(c.listesPub.newValue); });
-  $('listesRetour').addEventListener('click', async () => {
-    $('listesRetour').disabled = true;
-    const r = await chrome.runtime.sendMessage($('listesRetour').dataset.gel ? { listesPub: true } : { listesRetour: true }).catch(() => null);
-    $('listesRetour').disabled = false;
-    if (!r || ($('listesRetour').dataset.gel && r.gel > Date.now())) $('note').textContent = 'Impossible pour l\'instant : les listes actuelles restent en place.';
-  });
-  $('listesPub').addEventListener('change', async () => {
-    $('listesPub').disabled = true;
-    await chrome.runtime.sendMessage({ listesPub: $('listesPub').checked }).catch(() => null);
-    $('listesPub').disabled = false;
   });
   $('libre').addEventListener('change', async () => {
     $('libre').disabled = true;
