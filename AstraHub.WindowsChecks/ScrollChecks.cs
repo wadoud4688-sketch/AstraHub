@@ -32,7 +32,10 @@ internal static class ScrollChecks
     internal static void Verify()
     {
         VerifySpring();
-        VerifyPage();
+        // Avec et sans les effets d'animation de Windows, quel que soit le réglage de ce PC.
+        bool? forced = PopupMotion.Forced;
+        try { foreach (bool motion in new[] { true, false }) { PopupMotion.Forced = motion; VerifyPage(); } }
+        finally { PopupMotion.Forced = forced; }
         VerifyRates();
         VerifyRamButton();
         Console.WriteLine("Défilement : glissement, listes imbriquées, choix fermés, cadence et bouton RAM de l'accueil vérifiés");

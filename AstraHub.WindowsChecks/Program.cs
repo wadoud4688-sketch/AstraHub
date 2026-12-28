@@ -35,6 +35,8 @@ internal static class Program
     {
         // Les essais ont leur propre journal : celui de l'utilisateur ne doit jamais recevoir leurs lignes.
         AstraHub.Core.Log.Redirect = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"astrahub-controles-{Environment.ProcessId}.log");
+        // Comme un Windows aux effets d'animation coupés (c'est le cas des machines de GitHub).
+        if (Environment.GetEnvironmentVariable("ASTRA_SANS_ANIMATION") == "1") AstraHub.Controls.PopupMotion.Forced = false;
         if (args is [MonitoringChecks.ShieldArg]) { Environment.Exit(MonitoringChecks.Shielded()); return; }
         if (args is ["--network-loopback"])
         {

@@ -6,7 +6,9 @@ namespace AstraHub.Controls;
 
 internal static class PopupMotion
 {
-    internal static bool Enabled => SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast;
+    internal static bool Enabled => Forced ?? SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast;
+    /// <summary>Contrôles : rejoue le réglage « effets d'animation » de Windows, sans y toucher.</summary>
+    internal static bool? Forced;
 
     internal static void Attach(Window window)
     {

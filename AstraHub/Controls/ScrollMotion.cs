@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 
 namespace AstraHub.Controls;
 
@@ -33,6 +34,12 @@ internal static class ScrollMotion
     /// <summary>Une page glisse : les jaquettes qui passent sous la souris attendent la fin pour s'incliner.</summary>
     internal static bool Rolling => Running.Count > 0;
     internal static event Action? Settled;
+
+    /// <summary>Animations coupées dans Windows : place demandée que la page n'a pas encore prise. Un cran qui suit aussitôt part de là.</summary>
+    private static (ScrollViewer View, double At)? _jump;
+
+    /// <summary>Où la page va s'arrêter, sans nouveau cran.</summary>
+    private static double Place(ScrollViewer view) => Running.Find(g => g.View == view)?.Target ?? (_jump is { } j && j.View == view ? j.At : view.VerticalOffset);
 
     private static bool _attached;
 
@@ -112,7 +119,7 @@ internal static class ScrollMotion
 
     private static bool CanMove(ScrollViewer view, int delta)
     {
-        double at = Running.Find(g => g.View == view)?.Target ?? view.VerticalOffset;
+        double at = Place(view);
         return delta > 0 ? at > .5 : at < view.ScrollableHeight - .5;
     }
 
@@ -129,9 +136,9 @@ internal static class ScrollMotion
 
     private static void By(ScrollViewer view, double distance, double pull)
     {
-        double from = view.VerticalOffset;
+        double from = Place(view);
         // Demi-tour : on repart d'où l'on est, sans finir le chemin d'avant.
-        if (Running.Find(g => g.View == view) is { } now) from = (now.Target - now.At) * distance < 0 ? now.At : now.Target;
+        if (Running.Find(g => g.View == view) is { } now && (now.Target - now.At) * distance < 0) from = now.At;
         Go(view, from + distance, pull);
     }
 
@@ -143,6 +150,9 @@ internal static class ScrollMotion
         {
             if (glide != null) Drop(glide);
             view.ScrollToVerticalOffset(target);
+            // Oubliée une fois la page dessinée à sa place : « Loaded » passe juste après.
+            if (_jump == null) view.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => { _jump = null; });
+            _jump = (view, target);
             return;
         }
         if (glide == null)
